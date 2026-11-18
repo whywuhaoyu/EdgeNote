@@ -1,0 +1,13 @@
+{
+  "projectProfile": "Personal",
+  "github": {
+    "repository": "whywuhaoyu/EdgeNote",
+    "branch": "main",
+    "autoPush": false
+  },
+  "backups": {
+    "program": true,
+    "data": false,
+    "localHistory": false
+  }
+}

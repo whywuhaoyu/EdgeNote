@@ -1,0 +1,2153 @@
+use crate::{
+    auxiliary,
+    calendar_window::CalendarPreferences,
+    reminders::{rule_for_date, DueReminder, ReminderLedger},
+    storage::{
+        create_unique, parse_date, parse_time, read_legacy, validate, AppData, Category,
+        CaptureReference, ChecklistItem, Draft, Item, OccurrenceOverride, Schedule, SchedulePeriod, Settings,
+    },
+};
+use chrono::{DateTime, Local};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::fs;
+use std::fs::{File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+mod library;
+pub use library::{LibraryInfo, LibraryPreview};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasNode {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    #[serde(default)]
+    group_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasGroup {
+    name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Viewport {
+    x: f64,
+    y: f64,
+    zoom: f64,
+}
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            zoom: 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteWindow {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub topmost: bool,
+    pub visible: bool,
+    #[serde(default)]
+    pub collapsed: bool,
+}
+
+impl Default for NoteWindow {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width: 320,
+            height: 270,
+            topmost: false,
+            visible: false,
+            collapsed: false,
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteWindowPatch {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub topmost: Option<bool>,
+    pub visible: Option<bool>,
+    pub collapsed: Option<bool>,
+}
+
+impl NoteWindowPatch {
+    fn apply(self, window: &mut NoteWindow) {
+        if let Some(value) = self.x {
+            window.x = value;
+        }
+        if let Some(value) = self.y {
+            window.y = value;
+        }
+        if let Some(value) = self.width {
+            window.width = value;
+        }
+        if let Some(value) = self.height {
+            window.height = value;
+        }
+        if let Some(value) = self.topmost {
+            window.topmost = value;
+        }
+        if let Some(value) = self.visible {
+            window.visible = value;
+        }
+        if let Some(value) = self.collapsed {
+            window.collapsed = value;
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub current_entry_id: Option<String>,
+    pub nodes: BTreeMap<String, CanvasNode>,
+    pub groups: BTreeMap<String, CanvasGroup>,
+    pub viewport: Viewport,
+    pub windows: BTreeMap<String, NoteWindow>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Focus {
+    pub entry_id: String,
+    pub minutes: u32,
+    pub elapsed_seconds: u32,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub version: u32,
+    pub generation: u64,
+    pub revision: u64,
+    #[serde(default)]
+    pub saved_revision: u64,
+    #[serde(default)]
+    pub save_error: Option<String>,
+    pub data: AppData,
+    pub workspace: Workspace,
+    pub calendar_preferences: CalendarPreferences,
+    pub reminders: ReminderLedger,
+    pub focus: Option<Focus>,
+    #[serde(default, skip_serializing_if = "entry_history_is_empty")]
+    entry_history: EntryHistory,
+    #[serde(default)]
+    lunar_imported: bool,
+}
+
+impl Snapshot {
+    pub fn clear_entry_history(&mut self) {
+        self.entry_history = Arc::default();
+    }
+
+    fn remember_entry(&mut self, id: String, previous: Option<HistoryRecord>) {
+        if let Some(previous) = previous {
+            let history = Arc::make_mut(&mut self.entry_history);
+            let versions = Arc::make_mut(history.entry(id).or_default());
+            versions.insert(0, previous);
+            versions.truncate(ENTRY_HISTORY_LIMIT);
+        }
+    }
+}
+
+const ENTRY_HISTORY_LIMIT: usize = 30;
+type EntryHistory = Arc<BTreeMap<String, Arc<Vec<HistoryRecord>>>>;
+
+fn entry_history_is_empty(history: &EntryHistory) -> bool {
+    history.is_empty()
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum HistoryField {
+    Text,
+    Tags,
+    Checklist,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum HistoryKind {
+    Created,
+    Edited,
+    Restored,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryRecord {
+    revision: u64,
+    saved_at: String,
+    kind: HistoryKind,
+    changed_fields: Vec<HistoryField>,
+    text: String,
+    tags: Vec<String>,
+    checklist: Vec<ChecklistItem>,
+}
+
+impl HistoryRecord {
+    fn before_change(
+        item: &Item,
+        text: &str,
+        tags: &[String],
+        checklist: &[ChecklistItem],
+        now: &DateTime<Local>,
+        kind: HistoryKind,
+    ) -> Option<Self> {
+        let mut changed_fields = Vec::new();
+        if item.text != text {
+            changed_fields.push(HistoryField::Text);
+        }
+        if item.tags != tags {
+            changed_fields.push(HistoryField::Tags);
+        }
+        if item.checklist != checklist {
+            changed_fields.push(HistoryField::Checklist);
+        }
+        if changed_fields.is_empty() {
+            return None;
+        }
+
+        let (kind, saved_at) = if matches!(kind, HistoryKind::Edited)
+            && item.revision <= 1
+            && item.created_at == item.updated_at
+        {
+            changed_fields = vec![HistoryField::Text];
+            if !item.tags.is_empty() {
+                changed_fields.push(HistoryField::Tags);
+            }
+            if !item.checklist.is_empty() {
+                changed_fields.push(HistoryField::Checklist);
+            }
+            (HistoryKind::Created, item.created_at.clone())
+        } else {
+            (kind, now.to_rfc3339())
+        };
+
+        Some(Self {
+            revision: item.revision,
+            saved_at,
+            kind,
+            changed_fields,
+            text: item.text.clone(),
+            tags: item.tags.clone(),
+            checklist: item.checklist.clone(),
+        })
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mutation {
+    pub snapshot: Snapshot,
+    pub error: Option<String>,
+    pub applied: bool,
+}
+
+#[derive(Default)]
+pub struct Tick {
+    pub present: bool,
+    pub changed: bool,
+    pub focus_changed: bool,
+    pub focus_finished: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPreview {
+    version: u32,
+    item_count: usize,
+    category_count: usize,
+    draft_count: usize,
+    note_window_count: usize,
+    has_focus: bool,
+    generation: u64,
+    revision: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Operation {
+    SaveEntry {
+        id: String,
+        expected_revision: Option<u64>,
+        kind: String,
+        text: String,
+        category_id: Option<String>,
+        schedule: Option<Schedule>,
+        effective_from: Option<String>,
+        draft_id: Option<String>,
+        tags: Option<Vec<String>>,
+        priority: Option<bool>,
+        checklist: Option<Vec<ChecklistItem>>,
+        references: Option<Vec<CaptureReference>>,
+    },
+    SetDone {
+        id: String,
+        date: Option<String>,
+        done: bool,
+    },
+    SetArchived {
+        id: String,
+        archived: bool,
+    },
+    SetTrashed {
+        id: String,
+        trashed: bool,
+    },
+    SetPriority {
+        id: String,
+        priority: bool,
+    },
+    SetChecklist {
+        id: String,
+        expected_revision: u64,
+        checklist: Vec<ChecklistItem>,
+    },
+    RestoreEntryHistory {
+        id: String,
+        revision: u64,
+        expected_revision: u64,
+    },
+    SetPinned {
+        id: String,
+        pinned: bool,
+    },
+    SaveDraft {
+        id: String,
+        draft: Option<Draft>,
+    },
+    SaveCategory {
+        id: String,
+        name: String,
+    },
+    SetSettings {
+        settings: Settings,
+    },
+    SetOccurrence {
+        id: String,
+        date: String,
+        #[serde(rename = "override")]
+        override_value: Option<OccurrenceOverride>,
+        expected_occurrence_revision: Option<u64>,
+    },
+    SetCurrent {
+        id: Option<String>,
+    },
+    SetNodes {
+        nodes: BTreeMap<String, CanvasNode>,
+    },
+    SetGroups {
+        groups: BTreeMap<String, CanvasGroup>,
+        nodes: BTreeMap<String, CanvasNode>,
+    },
+    SetViewport {
+        viewport: Viewport,
+    },
+    SetNoteWindow {
+        id: String,
+        layout: NoteWindow,
+    },
+    PatchNoteWindow {
+        id: String,
+        patch: NoteWindowPatch,
+    },
+    SetCalendarPreferences {
+        preferences: CalendarPreferences,
+    },
+    ImportCalendarLunar {
+        show_lunar: bool,
+    },
+    SetFocus {
+        action: String,
+        entry_id: Option<String>,
+        minutes: Option<u32>,
+    },
+    ReminderAction {
+        key: String,
+        action: String,
+        minutes: Option<u32>,
+    },
+    RetrySave,
+}
+
+#[derive(Default)]
+struct State {
+    library: library::LibraryState,
+    current: Option<Snapshot>,
+    load_error: Option<String>,
+    preview: Option<(PathBuf, Snapshot, u64, u64)>,
+    presented: bool,
+    focus_clock: Option<(u64, u32)>,
+    focus_checkpoint: u32,
+}
+
+pub struct Repository {
+    pub directory: PathBuf,
+    state: Mutex<State>,
+}
+
+impl Repository {
+    pub fn new(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            state: Mutex::new(State::default()),
+        }
+    }
+
+    #[cfg(test)]
+    fn file(&self) -> PathBuf {
+        self.directory.join("edgenote-v3.json")
+    }
+
+    fn load(&self, state: &mut State) -> Result<(), String> {
+        if state.current.is_some() {
+            return Ok(());
+        }
+        if let Some(error) = &state.load_error {
+            return Err(error.clone());
+        }
+        let initial = state.library.mount(&self.directory).and_then(|()| {
+            Self::read_initial(
+                state.library.active_directory(&self.directory),
+                state.library.has_selection(),
+            )
+        });
+        match initial {
+            Ok((mut snapshot, format)) => {
+                let was_running = snapshot
+                    .focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.status == "running");
+                pause_snapshot(&mut snapshot);
+                snapshot.saved_revision = snapshot.revision;
+                snapshot.save_error = None;
+                if format.needs_migration() || was_running {
+                    if was_running {
+                        snapshot.revision = next_revision(snapshot.revision)?;
+                    }
+                    Self::persist(state.library.active_directory(&self.directory), &mut snapshot);
+                }
+                state.current = Some(snapshot);
+                Ok(())
+            }
+            Err(error) => {
+                state.load_error = Some(error.clone());
+                Err(error)
+            }
+        }
+    }
+
+    fn read_initial(
+        directory: &Path,
+        require_existing: bool,
+    ) -> Result<(Snapshot, library::LibraryFormat), String> {
+        use library::LibraryFormat;
+        let path = directory.join("edgenote-v3.json");
+        match read_file(&path)? {
+            Some(bytes) => Ok((decode(&bytes, false)?.0, LibraryFormat::V3)),
+            None if path
+                .with_extension("json.bak")
+                .try_exists()
+                .map_err(|e| e.to_string())? =>
+            {
+                Err("新版主数据缺失，已保留备用文件，请从备份恢复。".into())
+            }
+            None => {
+                let previous = directory.join("edgenote-v2.json");
+                if let Some(bytes) = read_file(&previous)? {
+                    return Ok((decode(&bytes, false)?.0, LibraryFormat::V2));
+                }
+                if previous
+                    .with_extension("json.bak")
+                    .try_exists()
+                    .map_err(|e| e.to_string())?
+                {
+                    return Err("旧版主数据缺失，请使用备用文件恢复。".into());
+                }
+                let legacy = directory.join("edgenote.json");
+                let existing = legacy.try_exists().map_err(|e| e.to_string())?;
+                let data = read_legacy(directory)
+                    .map_err(|error| format!("无法迁移旧事项数据：{error}"))?;
+                let format = if existing && legacy.try_exists().map_err(|e| e.to_string())? {
+                    LibraryFormat::V1
+                } else if require_existing {
+                    return Err("所选目录中没有悬笺数据文件。".into());
+                } else {
+                    LibraryFormat::Empty
+                };
+                let calendar_preferences = auxiliary::read::<CalendarPreferences>(
+                    &directory.join("calendar-preferences.json"),
+                )
+                .map_err(|error| format!("无法迁移旧月历设置：{error}"))?;
+                let reminders =
+                    auxiliary::read::<ReminderLedger>(&directory.join("reminders.json"))
+                        .map_err(|error| format!("无法迁移旧提醒：{error}"))?;
+                Ok((from_legacy(data, calendar_preferences, reminders)?, format))
+            }
+        }
+    }
+
+    pub fn load_snapshot(&self) -> Result<Snapshot, String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        self.load(&mut state)?;
+        Ok(state.current.as_ref().unwrap().clone())
+    }
+
+    pub fn entry_history(&self, generation: u64, id: &str) -> Result<Vec<HistoryRecord>, String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        self.load(&mut state)?;
+        let current = state.current.as_ref().unwrap();
+        if current.generation != generation {
+            return Err("数据已切换，请重新打开事项。".into());
+        }
+        if !current.data.items.iter().any(|item| item.id == id) {
+            return Err("这条事项已不存在。".into());
+        }
+        Ok(current.entry_history.get(id).map_or_else(Vec::new, |versions| versions.to_vec()))
+    }
+
+    pub fn entry_reference(
+        &self,
+        generation: u64,
+        id: &str,
+        index: usize,
+        target: &str,
+    ) -> Result<CaptureReference, String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        self.load(&mut state)?;
+        let current = state.current.as_ref().unwrap();
+        if current.generation != generation {
+            return Err("数据已恢复，请重新打开事项。".into());
+        }
+        current.data.items.iter()
+            .find(|item| item.id == id && !item.trashed)
+            .and_then(|item| item.references.get(index))
+            .filter(|reference| reference.target() == target)
+            .cloned()
+            .ok_or_else(|| "引用已变更，请重新打开事项。".into())
+    }
+
+    pub fn apply(&self, generation: u64, operation: Operation) -> Result<Mutation, String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        self.load(&mut state)?;
+        let current = state.current.as_ref().unwrap();
+        if current.generation != generation {
+            return Ok(rejected(current, "数据已恢复，请重新打开当前内容。"));
+        }
+        let mut next = current.clone();
+        let retry = matches!(operation, Operation::RetrySave);
+        let now = Local::now();
+        let result = change(&mut next, operation, now).and_then(|changed| {
+            if changed {
+                validate_snapshot(&next)?;
+            }
+            Ok(changed)
+        });
+        let changed = match result {
+            Ok(changed) => changed,
+            Err(error) => return Ok(rejected(current, &error)),
+        };
+        if changed {
+            next.revision = next_revision(next.revision)?;
+            let running = next
+                .focus
+                .as_ref()
+                .filter(|focus| focus.status == "running");
+            let reset_clock = match (&current.focus, running) {
+                (Some(before), Some(after)) => {
+                    before.status != "running" || before.entry_id != after.entry_id
+                }
+                _ => true,
+            };
+            if reset_clock {
+                state.focus_clock =
+                    running.map(|focus| (crate::windowing::awake_ticks(), focus.elapsed_seconds));
+                state.focus_checkpoint =
+                    next.focus.as_ref().map_or(0, |focus| focus.elapsed_seconds);
+            }
+            Self::persist(state.library.active_directory(&self.directory), &mut next);
+            state.current = Some(next.clone());
+        } else if retry {
+            Self::persist(state.library.active_directory(&self.directory), &mut next);
+            state.current = Some(next.clone());
+        }
+        Ok(Mutation {
+            error: next.save_error.clone(),
+            snapshot: next,
+            applied: true,
+        })
+    }
+
+    pub fn patch_note_window(
+        &self,
+        generation: u64,
+        id: &str,
+        patch: NoteWindowPatch,
+    ) -> Result<Mutation, String> {
+        self.apply(
+            generation,
+            Operation::PatchNoteWindow {
+                id: id.into(),
+                patch,
+            },
+        )
+    }
+
+    pub fn pause_focus_on_suspend(&self) -> Result<Mutation, String> {
+        let snapshot = self.load_snapshot()?;
+        self.apply(
+            snapshot.generation,
+            Operation::SetFocus {
+                action: "pause".into(),
+                entry_id: None,
+                minutes: None,
+            },
+        )
+    }
+
+    pub fn tick(&self, now: DateTime<Local>) -> Result<Tick, String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        self.load(&mut state)?;
+        let mut outcome = Tick::default();
+        let mut checkpoint = state.focus_checkpoint;
+        let clock = state.focus_clock;
+        let presented = state.presented;
+        let directory = state.library.active_directory(&self.directory).to_path_buf();
+        let snapshot = state.current.as_mut().unwrap();
+        if let (Some(focus), Some((started, previous))) = (&mut snapshot.focus, clock) {
+            if focus.status == "running" {
+                let seconds = crate::windowing::awake_ticks().saturating_sub(started) / 10_000_000;
+                let elapsed = u64::from(previous)
+                    .saturating_add(seconds)
+                    .min(u64::from(focus.minutes) * 60) as u32;
+                if elapsed != focus.elapsed_seconds {
+                    focus.elapsed_seconds = elapsed;
+                    outcome.focus_changed = true;
+                    if elapsed >= focus.minutes * 60 {
+                        focus.status = "finished".into();
+                        outcome.focus_finished = true;
+                    }
+                    if outcome.focus_finished || elapsed.saturating_sub(checkpoint) >= 10 {
+                        outcome.changed = true;
+                        checkpoint = elapsed;
+                    }
+                }
+            }
+        }
+        let (changed, present) = snapshot.reminders.tick(&snapshot.data, now);
+        outcome.changed |= changed;
+        outcome.present =
+            present || (!presented && !snapshot.reminders.due(&snapshot.data).is_empty());
+        if outcome.changed {
+            snapshot.revision = next_revision(snapshot.revision)?;
+            Self::persist(&directory, snapshot);
+        }
+        if outcome.focus_finished {
+            state.focus_clock = None;
+        }
+        state.focus_checkpoint = checkpoint;
+        state.presented = true;
+        Ok(outcome)
+    }
+
+    pub fn due(&self) -> Result<Vec<DueReminder>, String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        self.load(&mut state)?;
+        let snapshot = state.current.as_ref().unwrap();
+        Ok(snapshot.reminders.due(&snapshot.data))
+    }
+
+    fn persist(directory: &Path, snapshot: &mut Snapshot) {
+        let old_saved = snapshot.saved_revision;
+        snapshot.saved_revision = snapshot.revision;
+        snapshot.save_error = None;
+        if let Err(error) = auxiliary::write(&directory.join("edgenote-v3.json"), snapshot) {
+            snapshot.saved_revision = old_saved;
+            snapshot.save_error = Some(error);
+        }
+    }
+
+    pub fn export_snapshot(&self, path: &Path, rescue: bool) -> Result<String, String> {
+        let snapshot = self.load_snapshot()?;
+        if !rescue && snapshot.save_error.is_some() {
+            return Err("仍有未保存内容，请先重试保存，或使用“救出当前内容”。".into());
+        }
+        let mut copy = snapshot;
+        pause_snapshot(&mut copy);
+        copy.save_error = None;
+        copy.saved_revision = copy.revision;
+        write_new(
+            path,
+            &serde_json::to_vec_pretty(&copy).map_err(|e| e.to_string())?,
+        )?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    pub fn preview_backup(&self, path: &Path) -> Result<BackupPreview, String> {
+        let bytes = read_file(path)?.ok_or("找不到所选备份文件。")?;
+        let (snapshot, source_version) = decode(&bytes, true)?;
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        let _ = self.load(&mut state);
+        let (generation, revision) = state
+            .current
+            .as_ref()
+            .map_or((0, 0), |current| (current.generation, current.revision));
+        let preview = BackupPreview {
+            version: source_version,
+            item_count: snapshot.data.items.len(),
+            category_count: snapshot.data.categories.len(),
+            draft_count: snapshot.data.drafts.len(),
+            note_window_count: snapshot
+                .workspace
+                .windows
+                .values()
+                .filter(|window| window.visible)
+                .count(),
+            has_focus: snapshot.focus.is_some(),
+            generation,
+            revision,
+        };
+        state.preview = Some((path.to_path_buf(), snapshot, generation, revision));
+        Ok(preview)
+    }
+
+    pub fn restore_backup(
+        &self,
+        path: &Path,
+        generation: u64,
+        expected_revision: u64,
+    ) -> Result<Snapshot, String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        let _ = self.load(&mut state);
+        let (actual_generation, actual_revision) = state
+            .current
+            .as_ref()
+            .map_or((0, 0), |current| (current.generation, current.revision));
+        if (generation, expected_revision) != (actual_generation, actual_revision) {
+            return Err("预览后数据已有变动，请重新预览再恢复。".into());
+        }
+        let (selected_path, mut restored, preview_generation, preview_revision) =
+            state.preview.clone().ok_or("请先预览备份。")?;
+        if selected_path != path
+            || (preview_generation, preview_revision) != (generation, expected_revision)
+        {
+            return Err("备份文件已变更，请重新预览。".into());
+        }
+        state.library.mount(&self.directory)?;
+        let directory = state.library.active_directory(&self.directory);
+        let file = directory.join("edgenote-v3.json");
+        if let Some(current) = &state.current {
+            write_recovery(
+                directory,
+                "before-restore",
+                &serde_json::to_vec_pretty(current).map_err(|e| e.to_string())?,
+            )?;
+        } else {
+            for path in [file.clone(), file.with_extension("json.bak")] {
+                if let Some(bytes) = read_file(&path)? {
+                    write_recovery(directory, "before-restore-original", &bytes)?;
+                }
+            }
+        }
+        restored.generation = next_revision(actual_generation.max(restored.generation))?;
+        restored.revision = next_revision(actual_revision.max(restored.revision))?;
+        restored.saved_revision = restored.revision;
+        restored.save_error = None;
+        restored.lunar_imported = true;
+        pause_snapshot(&mut restored);
+        auxiliary::write(&file, &restored)?;
+        state.current = Some(restored.clone());
+        state.load_error = None;
+        state.preview = None;
+        state.presented = false;
+        state.focus_clock = None;
+        state.focus_checkpoint = 0;
+        Ok(restored)
+    }
+}
+
+fn rejected(snapshot: &Snapshot, message: &str) -> Mutation {
+    Mutation {
+        snapshot: snapshot.clone(),
+        error: Some(message.into()),
+        applied: false,
+    }
+}
+
+fn next_revision(revision: u64) -> Result<u64, String> {
+    revision
+        .checked_add(1)
+        .filter(|value| *value < 9_007_199_254_740_992)
+        .ok_or("数据版本号超出可用范围。".into())
+}
+
+fn from_legacy(
+    mut data: AppData,
+    calendar_preferences: CalendarPreferences,
+    mut reminders: ReminderLedger,
+) -> Result<Snapshot, String> {
+    if !data.draft.text.is_empty()
+        || data.draft.editing_id.is_some()
+        || data.draft.schedule.is_some()
+    {
+        let mut migrated = data.draft.clone();
+        if let Some(item) = data
+            .items
+            .iter()
+            .find(|item| Some(&item.id) == migrated.editing_id.as_ref())
+        {
+            migrated.base_revision = Some(item.revision);
+        }
+        data.drafts.entry("main".into()).or_insert(migrated);
+    }
+    data.draft = AppData::default().draft;
+    reminders.migrate(&data)?;
+    let snapshot = Snapshot {
+        version: 3,
+        generation: 1,
+        revision: 1,
+        saved_revision: 1,
+        save_error: None,
+        data,
+        workspace: Workspace::default(),
+        calendar_preferences,
+        reminders,
+        focus: None,
+        entry_history: Arc::default(),
+        lunar_imported: false,
+    };
+    validate_snapshot(&snapshot)?;
+    Ok(snapshot)
+}
+
+fn decode(bytes: &[u8], allow_legacy: bool) -> Result<(Snapshot, u32), String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|error| format!("数据格式错误，原文件已保留：{error}"))?;
+    match value.get("version").and_then(serde_json::Value::as_u64) {
+        Some(version @ (2 | 3)) => {
+            let mut snapshot: Snapshot = serde_json::from_value(value)
+                .map_err(|error| format!("数据结构不完整，原文件已保留：{error}"))?;
+            snapshot.version = 3;
+            validate_snapshot(&snapshot)?;
+            validate_entry_history(&snapshot)?;
+            Ok((snapshot, version as u32))
+        }
+        Some(1) if allow_legacy => {
+            let data: AppData = serde_json::from_value(value)
+                .map_err(|error| format!("旧版事项备份无效：{error}"))?;
+            from_legacy(
+                data,
+                CalendarPreferences::default(),
+                ReminderLedger::default(),
+            )
+            .map(|snapshot| (snapshot, 1))
+        }
+        _ => Err("备份版本不受支持，原文件已保留。".into()),
+    }
+}
+
+fn read_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    let limit = 256 * 1024 * 1024;
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("文件读取失败：{error}")),
+    };
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("文件读取失败：{e}"))?;
+    if bytes.len() as u64 > limit {
+        return Err("备份超过 256 MB，已停止读取。".into());
+    }
+    Ok(Some(bytes))
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|error| format!("无法新建备份（已有文件不会被覆盖）：{error}"))?;
+    file.write_all(bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("备份写入未完成，请改用新的文件名和目录：{error}"))
+}
+
+fn write_recovery(directory: &Path, prefix: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let (path, mut file) = create_unique(directory, prefix, "json")?;
+    file.write_all(bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("无法生成操作前备份，原数据未替换：{error}"))?;
+    Ok(path)
+}
+
+fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
+    if snapshot.version != 3 || snapshot.generation == 0 {
+        return Err("数据版本无效。".into());
+    }
+    next_revision(snapshot.generation)?;
+    next_revision(snapshot.revision)?;
+    validate(&snapshot.data)?;
+    let workspace = &snapshot.workspace;
+    let entries: std::collections::HashMap<_, _> = snapshot
+        .data
+        .items
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry))
+        .collect();
+    if workspace.current_entry_id.as_ref().is_some_and(|id| {
+        entries
+            .get(id.as_str())
+            .is_none_or(|entry| entry.archived || entry.trashed)
+    }) {
+        return Err("当前事项不存在或已归档。".into());
+    }
+    if !(0.25..=3.0).contains(&workspace.viewport.zoom)
+        || !valid_coord(workspace.viewport.x)
+        || !valid_coord(workspace.viewport.y)
+        || workspace.groups.iter().any(|(id, group)| {
+            id.is_empty() || group.name.trim().is_empty() || group.name.chars().count() > 80
+        })
+    {
+        return Err("画布视角或分组无效。".into());
+    }
+    for (id, node) in &workspace.nodes {
+        if !entries.contains_key(id.as_str())
+            || !valid_coord(node.x)
+            || !valid_coord(node.y)
+            || !(60.0..=4000.0).contains(&node.width)
+            || !(24.0..=4000.0).contains(&node.height)
+            || node
+                .group_id
+                .as_ref()
+                .is_some_and(|group| !workspace.groups.contains_key(group))
+        {
+            return Err("画布节点的位置、尺寸或分组引用无效。".into());
+        }
+    }
+    for (id, window) in &workspace.windows {
+        if entries.get(id.as_str()).is_none_or(|entry| {
+            entry.kind != "note" || ((entry.archived || entry.trashed) && window.visible)
+        }) || !(100..=32_768).contains(&window.width)
+            || !(64..=32_768).contains(&window.height)
+        {
+            return Err("独立便签窗口的尺寸或关联事项无效。".into());
+        }
+    }
+    if snapshot.focus.as_ref().is_some_and(|focus| {
+        !matches!(focus.status.as_str(), "running" | "paused" | "finished")
+            || !(1..=180).contains(&focus.minutes)
+            || focus.elapsed_seconds > focus.minutes * 60
+            || entries
+                .get(focus.entry_id.as_str())
+                .is_none_or(|entry| (entry.archived || entry.trashed) && focus.status == "running")
+    }) {
+        return Err("专注会话数据无效。".into());
+    }
+    let calendar = &snapshot.calendar_preferences;
+    if !(0.35..=1.0).contains(&calendar.opacity) || (calendar.embedded && calendar.topmost) {
+        return Err("月历窗口的设置无效。".into());
+    }
+    snapshot.reminders.validate(&snapshot.data)
+}
+
+fn validate_entry_history(snapshot: &Snapshot) -> Result<(), String> {
+    if snapshot.entry_history.is_empty() {
+        return Ok(());
+    }
+    let entries: std::collections::HashMap<_, _> = snapshot.data.items.iter()
+        .map(|entry| (entry.id.as_str(), entry.revision))
+        .collect();
+    for (id, versions) in snapshot.entry_history.iter() {
+        let revision = entries.get(id.as_str()).ok_or("修改历史引用的事项不存在。")?;
+        if versions.is_empty()
+            || versions.len() > ENTRY_HISTORY_LIMIT
+            || versions[0].revision >= *revision
+            || versions.windows(2).any(|pair| pair[0].revision <= pair[1].revision)
+            || versions.iter().any(|version| {
+                let mut check_ids = std::collections::HashSet::new();
+                version.changed_fields.is_empty()
+                    || version.text.trim().is_empty()
+                    || version.text.chars().count() > 20_000
+                    || DateTime::parse_from_rfc3339(&version.saved_at).is_err()
+                    || version.tags.iter().any(|tag| tag.trim().is_empty())
+                    || version.checklist.iter().any(|row| {
+                        row.id.trim().is_empty() || row.text.trim().is_empty() || !check_ids.insert(&row.id)
+                    })
+            })
+        {
+            return Err("事项修改历史无效。".into());
+        }
+    }
+    Ok(())
+}
+
+fn deactivate_entry(snapshot: &mut Snapshot, id: &str) {
+    if let Some(window) = snapshot.workspace.windows.get_mut(id) {
+        window.visible = false;
+    }
+    if snapshot.workspace.current_entry_id.as_deref() == Some(id) {
+        snapshot.workspace.current_entry_id = None;
+    }
+    if let Some(focus) = snapshot
+        .focus
+        .as_mut()
+        .filter(|f| f.entry_id == id && f.status == "running")
+    {
+        focus.status = "paused".into();
+    }
+}
+
+fn valid_coord(value: f64) -> bool {
+    value.is_finite() && value.abs() <= 1_000_000.0
+}
+
+fn pause_snapshot(snapshot: &mut Snapshot) {
+    if let Some(focus) = snapshot
+        .focus
+        .as_mut()
+        .filter(|focus| focus.status == "running")
+    {
+        focus.status = "paused".into();
+    }
+}
+
+fn change(
+    snapshot: &mut Snapshot,
+    operation: Operation,
+    now: DateTime<Local>,
+) -> Result<bool, String> {
+    match operation {
+        Operation::SaveEntry {
+            id,
+            expected_revision,
+            kind,
+            text,
+            category_id,
+            schedule,
+            effective_from,
+            draft_id,
+            tags,
+            priority,
+            checklist,
+            references,
+        } => {
+            let text = text.trim().to_owned();
+            let tags = tags.map(|raw| {
+                let mut result = Vec::new();
+                for tag in raw {
+                    let value = tag.trim();
+                    if !value.is_empty() && !result.iter().any(|v| v == value) {
+                        result.push(value.to_owned());
+                    }
+                }
+                result
+            });
+            if text.is_empty() {
+                return Err("请先写下一点内容。".into());
+            }
+            if let Some(item) = snapshot.data.items.iter_mut().find(|item| item.id == id) {
+                if item.trashed {
+                    return Err("这条纸笺已移入废纸篓，请先还原。".into());
+                }
+                let changed = tags.as_ref().is_some_and(|v| v != &item.tags)
+                    || priority.is_some_and(|v| v != item.priority)
+                    || checklist.as_ref().is_some_and(|v| v != &item.checklist)
+                    || references.as_ref().is_some_and(|v| v != &item.references)
+                    || item.kind != kind
+                    || item.text != text
+                    || item.category_id != category_id
+                    || item.schedule != schedule;
+                if changed && expected_revision != Some(item.revision) {
+                    return Err(
+                        "这条事项已在另一个窗口修改，当前草稿已保留，请对照后再保存。".into(),
+                    );
+                }
+                if item.kind != kind {
+                    return Err("编辑时不能切换待办和便签类型。".into());
+                }
+                if changed {
+                    let previous = HistoryRecord::before_change(
+                        item,
+                        &text,
+                        tags.as_deref().unwrap_or(&item.tags),
+                        checklist.as_deref().unwrap_or(&item.checklist),
+                        &now,
+                        HistoryKind::Edited,
+                    );
+                    change_schedule(item, schedule, effective_from.as_deref(), now.date_naive())?;
+                    if let Some(tags) = tags {
+                        item.tags = tags;
+                    }
+                    if let Some(priority) = priority {
+                        item.priority = priority;
+                    }
+                    if let Some(checklist) = checklist {
+                        item.checklist = checklist;
+                    }
+                    if let Some(references) = references {
+                        item.references = references;
+                    }
+                    item.text = text;
+                    item.category_id = category_id;
+                    touch(item, &now)?;
+                    snapshot.remember_entry(id, previous);
+                }
+                let cleared = draft_id.is_some_and(|id| snapshot.data.drafts.remove(&id).is_some());
+                return Ok(changed || cleared);
+            }
+            if expected_revision.is_some() {
+                return Err("这条事项已不存在，请另存当前草稿。".into());
+            }
+            let time = now.to_rfc3339();
+            snapshot.data.items.insert(
+                0,
+                Item {
+                    id,
+                    kind,
+                    text,
+                    done: false,
+                    archived: false,
+                    created_at: time.clone(),
+                    updated_at: time,
+                    category_id,
+                    schedule,
+                    completed_dates: Vec::new(),
+                    revision: 1,
+                    pinned: false,
+                    tags: tags.unwrap_or_default(),
+                    priority: priority.unwrap_or(false),
+                    checklist: checklist.unwrap_or_default(),
+                    references: references.unwrap_or_default(),
+                    trashed: false,
+                    occurrence_revisions: BTreeMap::new(),
+                    overrides: BTreeMap::new(),
+                    series_from: None,
+                    previous_schedules: Vec::new(),
+                },
+            );
+            if let Some(id) = draft_id {
+                snapshot.data.drafts.remove(&id);
+            }
+        }
+        Operation::SetDone { id, date, done } => {
+            return set_done(item_mut(snapshot, &id)?, date.as_deref(), done, &now);
+        }
+        Operation::SetArchived { id, archived } => {
+            let item = item_mut(snapshot, &id)?;
+            if item.archived == archived {
+                return Ok(false);
+            }
+            item.archived = archived;
+            touch(item, &now)?;
+            if archived {
+                deactivate_entry(snapshot, &id);
+            }
+        }
+        Operation::SetTrashed { id, trashed } => {
+            let item = item_mut(snapshot, &id)?;
+            if item.trashed == trashed {
+                return Ok(false);
+            }
+            item.trashed = trashed;
+            touch(item, &now)?;
+            if trashed {
+                deactivate_entry(snapshot, &id);
+            }
+        }
+        Operation::SetChecklist {
+            id,
+            expected_revision,
+            checklist,
+        } => {
+            let item = item_mut(snapshot, &id)?;
+            if item.trashed {
+                return Err("请先还原这条纸笺。".into());
+            }
+            if item.checklist == checklist {
+                return Ok(false);
+            }
+            if expected_revision != item.revision {
+                return Err("清单已在另一窗口更改，请核对后重试。".into());
+            }
+            let previous = HistoryRecord::before_change(
+                item, &item.text, &item.tags, &checklist, &now, HistoryKind::Edited,
+            );
+            item.checklist = checklist;
+            touch(item, &now)?;
+            snapshot.remember_entry(id, previous);
+        }
+        Operation::RestoreEntryHistory { id, revision, expected_revision } => {
+            let version = snapshot.entry_history.get(&id)
+                .and_then(|versions| versions.iter().find(|version| version.revision == revision))
+                .cloned()
+                .ok_or("这条历史版本已不存在，请重新打开修改历史。")?;
+            let item = item_mut(snapshot, &id)?;
+            if item.trashed {
+                return Err("请先还原这条纸笺。".into());
+            }
+            if item.revision != expected_revision {
+                return Err("这条事项已在另一个窗口修改，请重新打开修改历史。".into());
+            }
+            let previous = HistoryRecord::before_change(
+                item, &version.text, &version.tags, &version.checklist, &now, HistoryKind::Restored,
+            );
+            if previous.is_none() {
+                return Ok(false);
+            }
+            item.text = version.text;
+            item.tags = version.tags;
+            item.checklist = version.checklist;
+            touch(item, &now)?;
+            snapshot.remember_entry(id, previous);
+        }
+        Operation::SetPriority { id, priority } => {
+            let item = item_mut(snapshot, &id)?;
+            if item.trashed {
+                return Err("请先还原这条纸笺。".into());
+            }
+            if item.priority == priority {
+                return Ok(false);
+            }
+            item.priority = priority;
+            touch(item, &now)?;
+        }
+        Operation::SetPinned { id, pinned } => {
+            let item = item_mut(snapshot, &id)?;
+            if item.pinned == pinned {
+                return Ok(false);
+            }
+            item.pinned = pinned;
+            touch(item, &now)?;
+        }
+        Operation::SaveDraft { id, draft } => {
+            if id.trim().is_empty() || id.chars().count() > 200 {
+                return Err("草稿标识无效。".into());
+            }
+            match draft {
+                Some(draft) => {
+                    if snapshot.data.drafts.get(&id) == Some(&draft) {
+                        return Ok(false);
+                    }
+                    snapshot.data.drafts.insert(id, draft);
+                }
+                None => return Ok(snapshot.data.drafts.remove(&id).is_some()),
+            }
+        }
+        Operation::SaveCategory { id, name } => {
+            let name = name.trim().to_owned();
+            if name.is_empty() || name.chars().count() > 32 {
+                return Err("请输入 1 至 32 字的分类名称。".into());
+            }
+            if snapshot
+                .data
+                .categories
+                .iter()
+                .any(|category| category.name == name && category.id != id)
+            {
+                return Err("已有同名分类。".into());
+            }
+            if let Some(category) = snapshot
+                .data
+                .categories
+                .iter_mut()
+                .find(|category| category.id == id)
+            {
+                if category.name == name {
+                    return Ok(false);
+                }
+                category.name = name;
+            } else {
+                snapshot.data.categories.push(Category { id, name });
+            }
+        }
+        Operation::SetSettings { settings } => snapshot.data.settings = settings,
+        Operation::SetOccurrence {
+            id,
+            date,
+            override_value,
+            expected_occurrence_revision,
+        } => {
+            let item = item_mut(snapshot, &id)?;
+            let version = item.occurrence_revisions.get(&date).copied().unwrap_or(0);
+            if expected_occurrence_revision.is_some_and(|expected| expected != version) {
+                return Err("本次排期已在另一个窗口更改，草稿已保留。".into());
+            }
+            let original = parse_date(&date)?;
+            if item.archived
+                || item.trashed
+                || item.kind != "task"
+                || (rule_for_date(item, original).is_none() && !item.overrides.contains_key(&date))
+            {
+                return Err("这一次事项已不存在或已归档。".into());
+            }
+            if item.completed_dates.contains(&date)
+                || (item.done
+                    && item
+                        .schedule
+                        .as_ref()
+                        .is_some_and(|schedule| schedule.repeat == "none" && schedule.date == date))
+            {
+                return Err("请先撤销这一次完成，再修改安排。".into());
+            }
+            match override_value {
+                Some(mut exception) => {
+                    parse_date(&exception.date)?;
+                    if let Some(time) = &exception.time {
+                        parse_time(time)?;
+                    }
+                    exception.original_remind = rule_for_date(item, original)
+                        .map(|rule| rule.remind)
+                        .or_else(|| {
+                            item.overrides
+                                .get(&date)
+                                .and_then(|previous| previous.original_remind)
+                        });
+                    if item.overrides.get(&date) == Some(&exception) {
+                        return Ok(false);
+                    }
+                    item.overrides.insert(date.clone(), exception);
+                }
+                None => {
+                    if item.overrides.remove(&date).is_none() {
+                        return Ok(false);
+                    }
+                }
+            }
+            item.occurrence_revisions
+                .insert(date, next_revision(version)?);
+            touch(item, &now)?;
+        }
+        Operation::SetCurrent { id } => {
+            if snapshot.workspace.current_entry_id == id {
+                return Ok(false);
+            }
+            snapshot.workspace.current_entry_id = id;
+        }
+        Operation::SetNodes { nodes } => snapshot.workspace.nodes.extend(nodes),
+        Operation::SetGroups { groups, nodes } => {
+            snapshot.workspace.groups = groups;
+            snapshot.workspace.nodes.extend(nodes);
+        }
+        Operation::SetViewport { viewport } => snapshot.workspace.viewport = viewport,
+        Operation::SetNoteWindow { id, layout } => {
+            snapshot.workspace.windows.insert(id, layout);
+        }
+        Operation::PatchNoteWindow { id, patch } => {
+            let window = snapshot.workspace.windows.entry(id).or_default();
+            patch.apply(window);
+        }
+        Operation::SetCalendarPreferences { preferences } => {
+            snapshot.calendar_preferences = preferences;
+            snapshot.lunar_imported = true;
+        }
+        Operation::ImportCalendarLunar { show_lunar } => {
+            if snapshot.lunar_imported {
+                return Ok(false);
+            }
+            snapshot.calendar_preferences.show_lunar = show_lunar;
+            snapshot.lunar_imported = true;
+        }
+        Operation::SetFocus {
+            action,
+            entry_id,
+            minutes,
+        } => {
+            return change_focus(snapshot, &action, entry_id, minutes);
+        }
+        Operation::ReminderAction {
+            key,
+            action,
+            minutes,
+        } => {
+            let receipt = snapshot
+                .reminders
+                .receipts
+                .iter()
+                .find(|receipt| receipt.key == key)
+                .ok_or("这次提醒已不存在。")?;
+            let item_id = receipt.item_id.clone();
+            let date = receipt.occurrence_date.clone();
+            if action == "complete" {
+                if !snapshot
+                    .reminders
+                    .due(&snapshot.data)
+                    .iter()
+                    .any(|entry| entry.key == key)
+                {
+                    let item = item_mut(snapshot, &item_id)?;
+                    if item.completed_dates.contains(&date) || item.done {
+                        return Ok(false);
+                    }
+                    return Err("这次提醒已发生变化，请刷新后重试。".into());
+                }
+                return set_done(item_mut(snapshot, &item_id)?, Some(&date), true, &now);
+            }
+            if receipt.status == "pending"
+                && !snapshot
+                    .reminders
+                    .due(&snapshot.data)
+                    .iter()
+                    .any(|entry| entry.key == key)
+            {
+                return Err("这次提醒已发生变化，请刷新后重试。".into());
+            }
+            return snapshot.reminders.act(&key, &action, minutes);
+        }
+        Operation::RetrySave => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn item_mut<'a>(snapshot: &'a mut Snapshot, id: &str) -> Result<&'a mut Item, String> {
+    snapshot
+        .data
+        .items
+        .iter_mut()
+        .find(|item| item.id == id)
+        .ok_or_else(|| "这条事项已不存在。".into())
+}
+
+fn touch(item: &mut Item, now: &DateTime<Local>) -> Result<(), String> {
+    item.revision = next_revision(item.revision)?;
+    item.updated_at = now.to_rfc3339();
+    Ok(())
+}
+
+fn set_done(
+    item: &mut Item,
+    date: Option<&str>,
+    done: bool,
+    now: &DateTime<Local>,
+) -> Result<bool, String> {
+    if item.kind != "task" || item.archived || item.trashed {
+        return Err("只能完成尚未归档的待办。".into());
+    }
+    let changed = match date {
+        Some(date) => {
+            let parsed = parse_date(date)?;
+            if rule_for_date(item, parsed).is_none() && !item.overrides.contains_key(date) {
+                return Err("这一次事项已不存在。".into());
+            }
+            if item
+                .overrides
+                .get(date)
+                .is_some_and(|exception| exception.skipped)
+            {
+                return Err("这一次事项已跳过。".into());
+            }
+            if item
+                .schedule
+                .as_ref()
+                .is_some_and(|schedule| schedule.repeat == "none" && schedule.date == date)
+            {
+                let changed = item.done != done;
+                item.done = done;
+                changed
+            } else {
+                let contains = item
+                    .completed_dates
+                    .iter()
+                    .any(|completed| completed == date);
+                if done && !contains {
+                    item.completed_dates.push(date.into());
+                    item.completed_dates.sort_unstable();
+                } else if !done && contains {
+                    item.completed_dates.retain(|completed| completed != date);
+                }
+                contains != done
+            }
+        }
+        None => {
+            if item
+                .schedule
+                .as_ref()
+                .is_some_and(|schedule| schedule.repeat != "none")
+            {
+                return Err("请先选择要修改的期次。".into());
+            }
+            if let Some(date) = item.schedule.as_ref().map(|schedule| schedule.date.clone()) {
+                return set_done(item, Some(&date), done, now);
+            }
+            let changed = item.done != done;
+            item.done = done;
+            changed
+        }
+    };
+    if changed {
+        touch(item, now)?;
+    }
+    Ok(changed)
+}
+
+fn change_schedule(
+    item: &mut Item,
+    schedule: Option<Schedule>,
+    effective_from: Option<&str>,
+    today: chrono::NaiveDate,
+) -> Result<(), String> {
+    if item.schedule == schedule {
+        return Ok(());
+    }
+    let old = item.schedule.as_ref();
+    let next = schedule.as_ref();
+    let old_repeats = old.is_some_and(|rule| rule.repeat != "none");
+    let new_repeats = next.is_some_and(|rule| rule.repeat != "none");
+    let only_remind_changed = match (old, next) {
+        (Some(old), Some(next)) => {
+            old.date == next.date
+                && old.time == next.time
+                && old.repeat == next.repeat
+                && old.interval == next.interval
+                && old.weekdays == next.weekdays
+                && old.shift_holidays == next.shift_holidays
+        }
+        _ => false,
+    };
+    let effective_date = effective_from.map(parse_date).transpose()?.unwrap_or(today);
+    let rule_start = item.series_from.as_deref().map(parse_date).transpose()?;
+    // 立即切换现行规则时保留同一期回执的身份和稍后提醒时间。
+    if only_remind_changed && effective_date == today && rule_start.is_none_or(|from| from <= today)
+    {
+        item.schedule = schedule;
+        return Ok(());
+    }
+    if old_repeats || new_repeats {
+        let date = effective_date;
+        if date < today {
+            return Err("整个系列只能从今天或以后的日期开始变更。".into());
+        }
+        let boundary = date.format("%Y-%m-%d").to_string();
+        item.previous_schedules
+            .retain(|period| period.from < boundary);
+        for period in &mut item.previous_schedules {
+            if period.until > boundary {
+                period.until = boundary.clone();
+            }
+        }
+        if let Some(old) = old {
+            let anchor = parse_date(&old.date)?;
+            let from = rule_start.map_or(anchor, |from| from.max(anchor));
+            if from < date {
+                item.previous_schedules.push(SchedulePeriod {
+                    schedule: old.clone(),
+                    from: from.format("%Y-%m-%d").to_string(),
+                    until: boundary.clone(),
+                });
+                if !old_repeats && item.done && !item.completed_dates.contains(&old.date) {
+                    item.completed_dates.push(old.date.clone());
+                }
+            }
+        }
+        item.series_from = schedule.as_ref().map(|_| boundary);
+    } else {
+        item.series_from = None;
+    }
+    if new_repeats {
+        item.done = false;
+    } else if old_repeats {
+        item.done = next.is_some_and(|rule| item.completed_dates.contains(&rule.date));
+        // 恢复单次后按其 done 字段处理，不让旧周期日期永久压住撤销操作。
+        if let Some(rule) = next {
+            item.completed_dates.retain(|date| date != &rule.date);
+        }
+    }
+    item.schedule = schedule;
+    Ok(())
+}
+
+fn change_focus(
+    snapshot: &mut Snapshot,
+    action: &str,
+    entry_id: Option<String>,
+    minutes: Option<u32>,
+) -> Result<bool, String> {
+    match action {
+        "start" => {
+            let entry_id = entry_id.ok_or("请先选择一个事项。")?;
+            if !snapshot
+                .data
+                .items
+                .iter()
+                .any(|entry| entry.id == entry_id && !entry.archived && !entry.trashed)
+            {
+                return Err("事项已归档或不存在。".into());
+            }
+            let minutes = minutes.unwrap_or(25);
+            if !(1..=180).contains(&minutes) {
+                return Err("专注时长请设为 1 至 180 分钟。".into());
+            }
+            if let Some(focus) = &snapshot.focus {
+                if focus.status != "finished" {
+                    if focus.entry_id == entry_id && focus.status == "running" {
+                        return Ok(false);
+                    }
+                    return Err("请先结束现有专注，再开始新的专注。".into());
+                }
+            }
+            snapshot.focus = Some(Focus {
+                entry_id,
+                minutes,
+                elapsed_seconds: 0,
+                status: "running".into(),
+            });
+        }
+        "pause" => {
+            let Some(focus) = snapshot
+                .focus
+                .as_mut()
+                .filter(|focus| focus.status == "running")
+            else {
+                return Ok(false);
+            };
+            focus.status = "paused".into();
+        }
+        "resume" => {
+            let Some(focus) = snapshot
+                .focus
+                .as_mut()
+                .filter(|focus| focus.status == "paused")
+            else {
+                return Ok(false);
+            };
+            if !snapshot
+                .data
+                .items
+                .iter()
+                .any(|entry| entry.id == focus.entry_id && !entry.archived && !entry.trashed)
+            {
+                return Err("关联事项已归档，请先恢复事项。".into());
+            }
+            focus.status = "running".into();
+        }
+        "end" => return Ok(snapshot.focus.take().is_some()),
+        _ => return Err("专注操作无效。".into()),
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn create_entry(id: &str, text: &str, expected_revision: Option<u64>) -> Operation {
+        Operation::SaveEntry {
+            id: id.into(),
+            expected_revision,
+            kind: "note".into(),
+            text: text.into(),
+            category_id: None,
+            schedule: None,
+            effective_from: None,
+            draft_id: None,
+            tags: None,
+            priority: None,
+            checklist: None,
+            references: None,
+        }
+    }
+
+    #[test]
+    fn entry_history_restores_only_one_entries_content_and_survives_backup() {
+        use serde_json::json;
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("entry-history-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        let repository = Repository::new(directory.clone());
+        let generation = repository.load_snapshot().unwrap().generation;
+        let apply = |operation| repository.apply(generation, serde_json::from_value(operation).unwrap()).unwrap();
+        let schedule = json!({"date":"2026-11-18", "time":"14:30", "repeat":"daily", "remind":true});
+        let checklist = json!([{"id":"a", "text":"确认议程", "done":false}]);
+        let created = apply(json!({
+            "type":"saveEntry", "id":"review", "kind":"task", "text":"评审旧稿",
+            "schedule":schedule, "tags":["工作"], "checklist":checklist
+        }));
+        assert!(created.applied && created.error.is_none());
+        assert!(repository.entry_history(generation, "review").unwrap().is_empty());
+        assert!(repository.apply(generation, create_entry("other", "另一条纸笺", None)).unwrap().applied);
+        let edit = json!({
+            "type":"saveEntry", "id":"review", "kind":"task", "text":"评审新稿", "expectedRevision":1,
+            "schedule":schedule, "tags":["纪要"], "checklist":checklist
+        });
+        assert!(apply(edit.clone()).applied);
+        assert!(apply(edit).applied); // 重复点击保存，内容相同，不增加历史。
+        assert!(apply(json!({"type":"setChecklist", "id":"review", "expectedRevision":2,
+            "checklist":[{"id":"a", "text":"确认议程", "done":true}]})).applied);
+        assert!(apply(json!({"type":"setDone", "id":"review", "date":"2026-11-19", "done":true})).applied);
+        let records = repository.entry_history(generation, "review").unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].changed_fields, vec![HistoryField::Checklist]);
+        assert!(matches!(records[1].kind, HistoryKind::Created));
+        assert_eq!(serde_json::to_value(&records[0]).unwrap()["changedFields"], json!(["checklist"]));
+        assert!(repository.entry_history(generation, "other").unwrap().is_empty());
+
+        let stale = apply(json!({"type":"restoreEntryHistory", "id":"review", "revision":1, "expectedRevision":3}));
+        assert!(!stale.applied);
+        let restore = apply(json!({"type":"restoreEntryHistory", "id":"review", "revision":1, "expectedRevision":4}));
+        assert!(restore.applied && restore.error.is_none(), "{:?}", restore.error);
+        let reviewed = restore.snapshot.data.items.iter().find(|item| item.id == "review").unwrap();
+        assert_eq!(reviewed.text, "评审旧稿");
+        assert_eq!(reviewed.tags, vec!["工作"]);
+        assert!(!reviewed.checklist[0].done);
+        assert_eq!(reviewed.completed_dates, vec!["2026-11-19"]);
+        assert_eq!(serde_json::to_value(reviewed.schedule.as_ref().unwrap()).unwrap(), schedule);
+        assert_eq!(restore.snapshot.data.items.iter().find(|item| item.id == "other").unwrap().text, "另一条纸笺");
+
+        drop(repository);
+        let repository = Repository::new(directory.clone());
+        let records = repository.entry_history(generation, "review").unwrap();
+        assert_eq!(records.len(), 3);
+        assert!(matches!(records[0].kind, HistoryKind::Restored));
+        assert_eq!(records[0].text, "评审新稿");
+        assert!(records[0].checklist[0].done);
+        let backup = directory.join("entry-history-backup.json");
+        repository.export_snapshot(&backup, false).unwrap();
+        let preview = repository.preview_backup(&backup).unwrap();
+        let restored = repository.restore_backup(&backup, preview.generation, preview.revision).unwrap();
+        assert!(repository.entry_history(generation, "review").is_err());
+        assert_eq!(repository.entry_history(restored.generation, "review").unwrap()[0].revision, 4);
+        let prior = repository.apply(restored.generation, Operation::RestoreEntryHistory {
+            id: "review".into(), revision: 4, expected_revision: 5,
+        }).unwrap();
+        assert!(prior.applied && prior.error.is_none());
+        let reviewed = prior.snapshot.data.items.iter().find(|item| item.id == "review").unwrap();
+        assert_eq!(reviewed.text, "评审新稿");
+        assert!(reviewed.checklist[0].done);
+    }
+
+    #[test]
+    fn entry_references_survive_backup_and_omitted_edits() {
+        use serde_json::json;
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("references-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        fs::create_dir_all(&directory).unwrap();
+        let repository = Repository::new(directory.clone());
+        let generation = repository.load_snapshot().unwrap().generation;
+        let target = "https://example.com/review#notes";
+        let file = r"C:\项目\评审纪要.docx";
+        let created = repository.apply(generation, serde_json::from_value(json!({
+            "type": "saveEntry", "id": "review", "kind": "task", "text": "看评审纪要",
+            "references": [{"kind": "url", "target": target}, {"kind": "file", "target": file}]
+        })).unwrap()).unwrap();
+        assert!(created.applied, "{:?}", created.error);
+        let revision = created.snapshot.data.items[0].revision;
+        assert_eq!(repository.entry_reference(generation, "review", 0, target).unwrap().target(), target);
+        assert_eq!(repository.entry_reference(generation, "review", 1, file).unwrap().target(), file);
+        assert!(repository.entry_reference(generation, "review", 0, file).is_err());
+        assert!(repository.entry_reference(generation, "review", 2, file).is_err());
+
+        let edited = repository.apply(generation, serde_json::from_value(json!({
+            "type": "saveEntry", "id": "review", "kind": "task", "text": "补充纪要",
+            "expectedRevision": revision
+        })).unwrap()).unwrap();
+        assert!(edited.applied, "{:?}", edited.error);
+        assert_eq!(edited.snapshot.data.items[0].references.len(), 2);
+        let backup = directory.join("backup.json");
+        repository.export_snapshot(&backup, false).unwrap();
+
+        let removed = repository.apply(generation, serde_json::from_value(json!({
+            "type": "saveEntry", "id": "review", "kind": "task", "text": "补充纪要",
+            "expectedRevision": edited.snapshot.data.items[0].revision,
+            "references": []
+        })).unwrap()).unwrap();
+        assert!(removed.applied, "{:?}", removed.error);
+        assert!(removed.snapshot.data.items[0].references.is_empty());
+        assert!(repository.entry_reference(generation, "review", 0, target).is_err());
+        let preview = repository.preview_backup(&backup).unwrap();
+        let restored = repository.restore_backup(&backup, preview.generation, preview.revision).unwrap();
+        assert!(repository.entry_reference(generation, "review", 0, target).is_err());
+        assert!(repository.entry_reference(restored.generation, "review", 0, target).is_ok());
+    }
+
+    #[test]
+    fn migration_conflict_and_restore_keep_authoritative_generation() {
+        let directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!(
+                "v2-{}-{}",
+                std::process::id(),
+                Local::now().timestamp_nanos_opt().unwrap()
+            ));
+        fs::create_dir_all(&directory).unwrap();
+        let mut legacy = AppData::default();
+        legacy.draft.text = "旧版草稿".into();
+        let legacy_bytes = serde_json::to_vec(&legacy).unwrap();
+        fs::write(directory.join("edgenote.json"), &legacy_bytes).unwrap();
+        let repository = Repository::new(directory.clone());
+        let initial = repository.load_snapshot().unwrap();
+        assert_eq!(initial.data.drafts["main"].text, "旧版草稿");
+        assert_eq!(
+            fs::read(directory.join("edgenote.json")).unwrap(),
+            legacy_bytes
+        );
+
+        let created = repository
+            .apply(initial.generation, create_entry("one", "原文本", None))
+            .unwrap();
+        assert!(created.applied && created.error.is_none());
+        let old_revision = created.snapshot.data.items[0].revision;
+        let exported = directory.join("test-export.json");
+        repository.export_snapshot(&exported, false).unwrap();
+
+        let edited = repository
+            .apply(
+                initial.generation,
+                create_entry("one", "另一窗口的内容", Some(old_revision)),
+            )
+            .unwrap();
+        assert!(edited.applied && edited.error.is_none());
+        let stale = repository
+            .apply(
+                initial.generation,
+                create_entry("one", "过时内容", Some(old_revision)),
+            )
+            .unwrap();
+        assert!(!stale.applied);
+        assert_eq!(stale.snapshot.data.items[0].text, "另一窗口的内容");
+
+        let preview = repository.preview_backup(&exported).unwrap();
+        let newer = repository
+            .apply(initial.generation, create_entry("two", "预览后新增", None))
+            .unwrap();
+        assert!(repository
+            .restore_backup(&exported, preview.generation, preview.revision)
+            .is_err());
+        assert!(repository
+            .restore_backup(&exported, preview.generation, newer.snapshot.revision)
+            .is_err());
+
+        let preview = repository.preview_backup(&exported).unwrap();
+        let restored = repository
+            .restore_backup(&exported, preview.generation, preview.revision)
+            .unwrap();
+        assert!(restored.generation > initial.generation);
+        assert_eq!(restored.data.items.len(), 1);
+        assert_eq!(restored.data.items[0].text, "原文本");
+        assert!(
+            !repository
+                .apply(initial.generation, create_entry("three", "迟到写入", None))
+                .unwrap()
+                .applied
+        );
+        drop(repository);
+        let restarted = Repository::new(directory);
+        assert_eq!(
+            restarted.load_snapshot().unwrap().generation,
+            restored.generation
+        );
+    }
+
+    #[test]
+    fn v2_migration_and_backup_preserve_occurrences_drafts_and_paper() {
+        use serde_json::json;
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!(
+                "paid-{}-{}",
+                std::process::id(),
+                Local::now().timestamp_nanos_opt().unwrap()
+            ));
+        fs::create_dir_all(&directory).unwrap();
+        let item = json!({"id":"review","kind":"task","text":"校稿","schedule":{
+            "date":"2026-11-01","time":"09:00","repeat":"daily","remind":true},
+            "done":false,"archived":false,"createdAt":"2026-11-01T09:00:00+08:00","updatedAt":"2026-11-01T09:00:00+08:00",
+            "completedDates":["2026-11-02"],"overrides":{"2026-11-03":{"date":"2026-11-04","time":"10:00","skipped":false}}});
+        let repo = Repository::new(directory.clone());
+        let mut legacy = serde_json::to_value(
+            from_legacy(
+                AppData::default(),
+                CalendarPreferences::default(),
+                ReminderLedger::default(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        legacy["version"] = json!(2);
+        legacy["data"]["items"] = json!([item]);
+        let original = serde_json::to_vec(&legacy).unwrap();
+        let old_path = directory.join("edgenote-v2.json");
+        fs::write(&old_path, &original).unwrap();
+        let version = repo.load_snapshot().unwrap();
+        let apply = |val| {
+            repo.apply(version.generation, serde_json::from_value(val).unwrap())
+                .unwrap()
+        };
+        let occurrence = |date: &str, revision: u64, time: &str| {
+            json!({"type":"setOccurrence","id":"review",
+            "date":date,"expectedOccurrenceRevision":revision,"override":{"date":"2026-11-04","time":time,"skipped":false}})
+        };
+        assert!(apply(occurrence("2026-11-03", 0, "12:00")).applied);
+        assert!(apply(occurrence("2026-11-04", 0, "13:00")).applied);
+        assert!(!apply(occurrence("2026-11-03", 0, "14:00")).applied);
+        assert!(apply(json!({"type":"saveDraft","id":"main","draft":{"text":"校稿","kind":"task","editingId":"review",
+            "occurrenceDate":"2026-11-03","occurrenceEdit":{"date":"2026-11-05","time":"14:55","scope":"occurrence",
+            "baseRevision":0,"effectiveFrom":"2026-11-03"}}})).applied);
+        assert!(apply(json!({"type":"saveEntry","id":"paper","kind":"note","text":"评审纪要","tags":["评审","评审"],
+            "priority":true,"checklist":[{"id":"proof","text":"核对原稿","done":true}]})).applied);
+        assert!(apply(json!({"type":"setTrashed","id":"paper","trashed":true})).applied);
+        let backup = directory.join("paid-backup.json");
+        repo.export_snapshot(&backup, false).unwrap();
+        assert!(apply(json!({"type":"setTrashed","id":"paper","trashed":false})).applied);
+        let preview = repo.preview_backup(&backup).unwrap();
+        let restored = repo
+            .restore_backup(&backup, preview.generation, preview.revision)
+            .unwrap();
+        let paper = restored
+            .data
+            .items
+            .iter()
+            .find(|e| e.id == "paper")
+            .unwrap();
+        assert!(paper.priority && paper.trashed && paper.checklist[0].done);
+        assert_eq!(paper.tags, vec!["评审"]);
+        let task = restored
+            .data
+            .items
+            .iter()
+            .find(|e| e.id == "review")
+            .unwrap();
+        assert_eq!(task.completed_dates, vec!["2026-11-02"]);
+        assert_eq!(task.overrides["2026-11-03"].time.as_deref(), Some("12:00"));
+        assert_eq!(task.occurrence_revisions["2026-11-04"], 1);
+        assert_eq!(
+            restored.data.drafts["main"]
+                .occurrence_edit
+                .as_ref()
+                .unwrap()
+                .time,
+            "14:55"
+        );
+        assert_eq!(fs::read(old_path).unwrap(), original);
+    }
+
+    #[test]
+    fn series_edit_changes_future_dates_and_keeps_manual_exceptions() {
+        let day = parse_date("2026-11-17").unwrap();
+        let old = Schedule {
+            date: "2026-11-15".into(),
+            time: Some("09:00".into()),
+            repeat: "daily".into(),
+            remind: true,
+            interval: 1,
+            weekdays: vec![],
+            shift_holidays: false,
+        };
+        let mut item: Item = serde_json::from_value(serde_json::json!({
+            "id": "task", "kind": "task", "text": "喝水", "done": false,
+            "archived": false, "createdAt": "2026-11-15T00:00:00Z",
+            "updatedAt": "2026-11-15T00:00:00Z", "schedule": old,
+            "completedDates": ["2026-11-16"],
+            "overrides": {"2026-11-19": {"date":"2026-11-23","time":"16:00","skipped":false}}
+        }))
+        .unwrap();
+        let next = Schedule {
+            date: "2026-11-17".into(),
+            time: Some("10:00".into()),
+            repeat: "weekly".into(),
+            remind: true,
+            interval: 1,
+            weekdays: vec![],
+            shift_holidays: false,
+        };
+        change_schedule(&mut item, Some(next), Some("2026-11-17"), day).unwrap();
+        assert_eq!(
+            rule_for_date(&item, parse_date("2026-11-16").unwrap())
+                .unwrap()
+                .repeat,
+            "daily"
+        );
+        assert_eq!(rule_for_date(&item, day).unwrap().repeat, "weekly");
+        assert!(rule_for_date(&item, parse_date("2026-11-19").unwrap()).is_none());
+        assert_eq!(item.overrides["2026-11-19"].date, "2026-11-23");
+        assert_eq!(item.completed_dates, ["2026-11-16"]);
+    }
+
+    #[test]
+    fn rescue_exports_working_copy_when_atomic_save_is_blocked() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!(
+                "rescue-{}-{}",
+                std::process::id(),
+                Local::now().timestamp_nanos_opt().unwrap()
+            ));
+        let store = Repository::new(directory.clone());
+        let initial = store.load_snapshot().unwrap();
+        let original = fs::read(store.file()).unwrap();
+        // 在隔离目录中让原子替换的备份路径成为目录，阻断落盘。
+        fs::create_dir(directory.join("edgenote-v3.json.bak")).unwrap();
+        let result = store
+            .apply(
+                initial.generation,
+                create_entry("rescue", "仅在工作快照", None),
+            )
+            .unwrap();
+        assert!(result.applied);
+        assert!(result.snapshot.save_error.is_some());
+        assert!(result.snapshot.saved_revision < result.snapshot.revision);
+        assert_eq!(fs::read(store.file()).unwrap(), original);
+        assert!(store
+            .export_snapshot(&directory.join("normal.json"), false)
+            .is_err());
+        let recovery = directory.join("rescue.json");
+        store.export_snapshot(&recovery, true).unwrap();
+        let exported = decode(&fs::read(recovery).unwrap(), false).unwrap().0;
+        assert_eq!(exported.data.items[0].text, "仅在工作快照");
+    }
+
+    #[test]
+    fn unknown_schema_and_invalid_layout_are_rejected_without_writing() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!(
+                "unknown-{}-{}",
+                std::process::id(),
+                Local::now().timestamp_nanos_opt().unwrap()
+            ));
+        let store = Repository::new(directory.clone());
+        let initial = store.load_snapshot().unwrap();
+        let original = fs::read(store.file()).unwrap();
+        let input = directory.join("import.json");
+        fs::write(&input, br#"{"version":99}"#).unwrap();
+        assert!(store.preview_backup(&input).is_err());
+        assert!(store
+            .restore_backup(&input, initial.generation, initial.revision)
+            .is_err());
+
+        let mut broken = initial.clone();
+        broken.workspace.current_entry_id = Some("missing".into());
+        fs::write(&input, serde_json::to_vec(&broken).unwrap()).unwrap();
+        assert!(store.preview_backup(&input).is_err());
+        assert_eq!(fs::read(store.file()).unwrap(), original);
+
+        fs::write(store.file(), br#"{"version":99}"#).unwrap();
+        drop(store);
+        let reopened = Repository::new(directory);
+        assert!(reopened.load_snapshot().is_err());
+        assert!(reopened
+            .apply(initial.generation, create_entry("no", "不应覆盖", None))
+            .is_err());
+        assert_eq!(fs::read(reopened.file()).unwrap(), br#"{"version":99}"#);
+    }
+
+    #[test]
+    fn future_reminder_toggle_keeps_prior_occurrences_and_immediate_restart_recovers_same_receipt()
+    {
+        use chrono::{Duration, TimeZone};
+        let today = parse_date("2026-11-17").unwrap();
+        let starts = parse_date("2026-11-20").unwrap();
+        let at = |day: chrono::NaiveDate, minute| {
+            Local
+                .from_local_datetime(&day.and_hms_opt(9, minute, 0).unwrap())
+                .earliest()
+                .unwrap()
+        };
+        let enabled = Schedule {
+            date: "2026-11-17".into(),
+            time: Some("09:00".into()),
+            repeat: "daily".into(),
+            remind: true,
+            interval: 1,
+            weekdays: vec![],
+            shift_holidays: false,
+        };
+        let disabled = Schedule {
+            remind: false,
+            ..enabled.clone()
+        };
+        let mut data = AppData::default();
+        data.items.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "task", "kind": "task", "text": "周报", "done": false, "archived": false,
+                "createdAt": "2026-11-17T00:00:00Z", "updatedAt": "2026-11-17T00:00:00Z",
+                "schedule": enabled
+            }))
+            .unwrap(),
+        );
+        change_schedule(
+            &mut data.items[0],
+            Some(disabled.clone()),
+            Some("2026-11-20"),
+            today,
+        )
+        .unwrap();
+        let mut ledger = ReminderLedger::default();
+        for offset in 0..3 {
+            let day = today + Duration::days(offset);
+            assert!(
+                ledger.tick(&data, at(day, 0)).1,
+                "生效日前第 {offset} 天仍应提醒"
+            );
+        }
+        assert_eq!(ledger.receipts.len(), 3);
+        assert_eq!(ledger.tick(&data, at(starts, 0)), (false, false));
+        assert!(ledger
+            .receipts
+            .iter()
+            .all(|receipt| receipt.status == "pending"));
+
+        change_schedule(
+            &mut data.items[0],
+            Some(enabled.clone()),
+            Some("2026-11-20"),
+            starts,
+        )
+        .unwrap();
+        assert!(ledger.tick(&data, at(starts, 1)).1);
+        let same_day = ledger.receipts.last_mut().unwrap();
+        let receipt_id = same_day.key.clone();
+        same_day.status = "snoozed".into();
+        same_day.snooze_until = Some(at(starts, 6).timestamp());
+        change_schedule(
+            &mut data.items[0],
+            Some(disabled),
+            Some("2026-11-20"),
+            starts,
+        )
+        .unwrap();
+        assert!(!ledger.tick(&data, at(starts, 2)).1);
+        assert_eq!(ledger.receipts.last().unwrap().status, "cancelled");
+        change_schedule(
+            &mut data.items[0],
+            Some(enabled),
+            Some("2026-11-20"),
+            starts,
+        )
+        .unwrap();
+        assert!(!ledger.tick(&data, at(starts, 5)).1);
+        assert!(ledger.tick(&data, at(starts, 6)).1);
+        assert_eq!(ledger.receipts.len(), 4);
+        assert_eq!(ledger.receipts.last().unwrap().key, receipt_id);
+    }
+}

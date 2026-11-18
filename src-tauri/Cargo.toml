@@ -1,0 +1,36 @@
+[package]
+name = "edgenote"
+version = "0.3.0"
+description = "悬笺 Windows 桌面便签与待办原型"
+authors = ["EdgeNote"]
+edition = "2021"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[lib]
+name = "edgenote_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.6.3", features = [] }
+tauri-codegen = "=2.6.3"
+
+[dependencies]
+tauri = { version = "=2.11.6", features = ["tray-icon"] }
+tauri-macros = "=2.6.3"
+tauri-runtime = "=2.11.3"
+tauri-runtime-wry = "=2.11.4"
+tauri-utils = "=2.9.3"
+tauri-plugin-single-instance = "=2.4.5"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+chrono = "=0.4.45"
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell_Common", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Com", "Win32_System_Registry", "Win32_System_StationsAndDesktops", "Win32_System_WindowsProgramming"] }
+
+[profile.release]
+strip = true
+opt-level = "s"
+codegen-units = 1
+lto = true

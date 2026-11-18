@@ -1,0 +1,1326 @@
+mod aux_windows;
+mod auxiliary;
+mod calendar_window;
+mod native_io;
+mod reminders;
+mod repository;
+mod storage;
+mod windowing;
+
+use calendar_window::{CalendarPreferences, CalendarState, WeekStart};
+use reminders::DueReminder;
+use repository::{BackupPreview, HistoryRecord, LibraryInfo, LibraryPreview, Mutation, Operation, Repository, Snapshot};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, State};
+use windowing::IslandMode;
+
+#[derive(Clone)]
+struct WindowState {
+    mode: IslandMode,
+    material: windowing::CheckedMaterial,
+    dock: String,
+    monitor: Option<String>,
+    hide_fullscreen: bool,
+    suppressed: bool,
+    manual_until: Instant,
+}
+
+struct Runtime {
+    store: Repository,
+    directory: PathBuf,
+    window: Mutex<WindowState>,
+    calendar: CalendarState,
+    status: Mutex<RuntimeStatus>,
+    window_creation: Mutex<()>,
+    workbench_request: Mutex<Option<aux_windows::WorkbenchRequest>>,
+    note_geometry: Mutex<BTreeMap<String, Instant>>,
+    calendar_change: Mutex<()>,
+    draft_editors: Mutex<BTreeSet<String>>,
+    flush: Mutex<Option<FlushRequest>>,
+    flush_received: Condvar,
+    lifecycle: Mutex<()>,
+    restoring: Mutex<Option<u64>>,
+}
+
+struct FlushRequest {
+    ticket: u64,
+    wait_for: BTreeSet<String>,
+    failed: bool,
+}
+
+static FLUSH_TICKET: AtomicU64 = AtomicU64::new(1);
+
+struct RestoreGuard<'a> {
+    app: &'a tauri::AppHandle,
+    ticket: u64,
+}
+
+impl Drop for RestoreGuard<'_> {
+    fn drop(&mut self) {
+        let runtime = self.app.state::<Runtime>();
+        if let Ok(mut restoring) = runtime.restoring.lock() {
+            *restoring = None;
+            let _ = self.app.emit(
+                "restore-finished",
+                serde_json::json!({"ticket":self.ticket}),
+            );
+        };
+    }
+}
+
+fn ensure_not_restoring(runtime: &Runtime) -> Result<(), String> {
+    if runtime
+        .restoring
+        .lock()
+        .map_err(|_| "数据恢复状态暂不可用")?
+        .is_some()
+    {
+        Err("正在恢复数据，请稍后。".into())
+    } else {
+        Ok(())
+    }
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeStatus {
+    shortcut_registered: bool,
+    reminder_error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MonitorChoice {
+    id: String,
+    name: String,
+    primary: bool,
+}
+
+#[tauri::command]
+async fn load_snapshot(runtime: State<'_, Runtime>) -> Result<Snapshot, String> {
+    let mut snapshot = runtime.store.load_snapshot()?;
+    snapshot.clear_entry_history();
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn entry_history(
+    entry_id: String,
+    generation: u64,
+    runtime: State<'_, Runtime>,
+) -> Result<Vec<HistoryRecord>, String> {
+    runtime.store.entry_history(generation, &entry_id)
+}
+
+#[tauri::command]
+async fn apply_operation(
+    generation: u64,
+    operation: Operation,
+    runtime: State<'_, Runtime>,
+    app: tauri::AppHandle,
+) -> Result<Mutation, String> {
+    let apply_note_visibility = matches!(
+        &operation,
+        Operation::SetArchived { .. } | Operation::SetTrashed { .. } | Operation::SetNoteWindow { .. }
+    );
+    let apply_window_settings = matches!(&operation, Operation::SetSettings { .. });
+    let mut mutation = runtime.store.apply(generation, operation)?;
+    if mutation.applied && apply_note_visibility {
+        // 归档或恢复后，独立窗根据当前状态显示，窗口布局仍保留。
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(message) = aux_windows::restore_notes(&app, false) {
+                emit_native_error(&app, message);
+            }
+        });
+    }
+    if mutation.applied && apply_window_settings {
+        refresh_window_settings(&app, &mutation.snapshot, false);
+    }
+    notify_changes(&app);
+    mutation.snapshot.clear_entry_history();
+    Ok(mutation)
+}
+
+fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, reposition: bool) {
+    let runtime = app.state::<Runtime>();
+    let Ok(mut window) = runtime.window.lock() else {
+        return;
+    };
+    let settings = &snapshot.data.settings;
+    let changed = window.dock != settings.dock || window.monitor != settings.monitor;
+    window.dock = settings.dock.clone();
+    window.monitor = settings.monitor.clone();
+    window.hide_fullscreen = settings.hide_fullscreen;
+    let current = window.clone();
+    drop(window);
+    if (changed || reposition) && !current.suppressed {
+        if let Some(window) = app.get_webview_window("main") {
+            if let Err(message) = windowing::arrange(
+                &window,
+                current.mode,
+                false,
+                &current.dock,
+                current.monitor.as_deref(),
+            ) {
+                emit_native_error(app, message);
+            }
+        }
+    }
+}
+
+fn notify_changes(app: &tauri::AppHandle) {
+    let _ = app.emit("data-changed", ());
+    let _ = app.emit("reminders-changed", ());
+}
+
+fn editor_is_foreground(app: &tauri::AppHandle, mode: IslandMode) -> bool {
+    let Some(owner) = windowing::foreground_owner() else {
+        return false;
+    };
+    app.webview_windows().iter().any(|(label, window)| {
+        (label == "workbench"
+            || label.starts_with("note-")
+            || (label == "main" && matches!(mode, IslandMode::Capture | IslandMode::CaptureSchedule
+                | IslandMode::CaptureReferences | IslandMode::CaptureReview | IslandMode::CaptureDetails)))
+            && window.hwnd().is_ok_and(|handle| handle.0 as isize == owner)
+    })
+}
+
+fn publish_mutation(
+    app: &tauri::AppHandle,
+    result: Result<Mutation, String>,
+) -> Result<(), String> {
+    let mutation = result?;
+    notify_changes(app);
+    mutation.error.map_or(Ok(()), Err)
+}
+
+fn emit_native_error(app: &tauri::AppHandle, message: String) {
+    let _ = app.emit("native-error", serde_json::json!({"message": message}));
+}
+
+#[tauri::command]
+async fn load_state(runtime: State<'_, Runtime>) -> Result<storage::AppData, String> {
+    Ok(runtime.store.load_snapshot()?.data)
+}
+
+#[tauri::command]
+fn get_runtime_status(runtime: State<'_, Runtime>) -> Result<RuntimeStatus, String> {
+    Ok(runtime.status.lock().map_err(|_| "状态暂不可用")?.clone())
+}
+
+#[tauri::command]
+async fn open_calendar(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_calendar_inner(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn open_calendar_inner(app: &tauri::AppHandle) -> Result<(), String> {
+    let runtime = app.state::<Runtime>();
+    let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
+    let window = if let Some(window) = app.get_webview_window("calendar") {
+        window
+    } else {
+        let window = tauri::WebviewWindowBuilder::new(
+            app,
+            "calendar",
+            tauri::WebviewUrl::App("index.html?view=calendar".into()),
+        )
+        .title("悬笺 · 月历")
+        .inner_size(960.0, 700.0)
+        .min_inner_size(780.0, 620.0)
+        .decorations(false)
+        .shadow(false)
+        .resizable(true)
+        .center()
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+        windowing::configure_app_frame(&window)?;
+        window
+    };
+    let preferences = runtime.store.load_snapshot()?.calendar_preferences;
+    // 若解开屏幕后找不到可用的桌面宿主，仍然可见普通日历。
+    if let Err(error) = runtime.calendar.apply(&window, preferences.clone()) {
+        runtime.calendar.apply(
+            &window,
+            CalendarPreferences {
+                embedded: false,
+                ..preferences.clone()
+            },
+        )?;
+        emit_native_error(app, error);
+    }
+    windowing::set_visible(&window, true)?;
+    if !preferences.embedded {
+        windowing::activate_window(&window)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn close_calendar(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("calendar") {
+        windowing::set_visible(&window, false)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn calendar_request_edit(
+    id: String,
+    occurrence_date: Option<String>,
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    if !runtime
+        .store
+        .load_snapshot()?
+        .data
+        .items
+        .iter()
+        .any(|item| item.id == id)
+    {
+        return Err("此事项已不存在，请刷新日历。".into());
+    }
+    aux_windows::open_workbench(app, Some(id), None, occurrence_date, None).await
+}
+
+#[tauri::command]
+async fn calendar_request_new(date: String, app: tauri::AppHandle) -> Result<(), String> {
+    let parsed =
+        chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|_| "请选择有效日期")?;
+    if parsed.format("%Y-%m-%d").to_string() != date {
+        return Err("日期格式不正确。".into());
+    }
+    aux_windows::open_workbench(app, None, Some(date), None, None).await
+}
+
+#[tauri::command]
+fn get_calendar_preferences(runtime: State<'_, Runtime>) -> Result<CalendarPreferences, String> {
+    let saved = runtime.store.load_snapshot()?.calendar_preferences;
+    Ok(runtime
+        .calendar
+        .get()?
+        .map_or(saved.clone(), |actual| CalendarPreferences {
+            show_lunar: saved.show_lunar,
+            gan_zhi: saved.gan_zhi,
+            week_start: saved.week_start,
+            ..actual
+        }))
+}
+
+#[tauri::command]
+async fn calendar_preferences(
+    opacity: f64,
+    embedded: bool,
+    topmost: bool,
+    show_lunar: Option<bool>,
+    week_start: Option<WeekStart>,
+    gan_zhi: Option<bool>,
+    generation: Option<u64>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    // apply 会串行调整窗口并向主线程获取 HWND，不能让主线程等待同一把锁。
+    tauri::async_runtime::spawn_blocking(move || {
+        let window = app.get_webview_window("calendar").ok_or("请先打开月历")?;
+        let runtime = app.state::<Runtime>();
+        let _calendar = runtime
+            .calendar_change
+            .lock()
+            .map_err(|_| "日历设置暂不可用")?;
+        let snapshot = runtime.store.load_snapshot()?;
+        if generation.is_some_and(|value| value != snapshot.generation) {
+            return Err("数据已恢复，请重新打开日历设置。".into());
+        }
+        let preferences = runtime.calendar.apply(
+            &window,
+            CalendarPreferences {
+                opacity,
+                embedded,
+                topmost,
+                show_lunar: show_lunar.unwrap_or(snapshot.calendar_preferences.show_lunar),
+                week_start: week_start.unwrap_or(snapshot.calendar_preferences.week_start),
+                gan_zhi: gan_zhi.unwrap_or(snapshot.calendar_preferences.gan_zhi),
+            },
+        )?;
+        publish_mutation(
+            &app,
+            runtime.store.apply(
+                snapshot.generation,
+                Operation::SetCalendarPreferences { preferences },
+            ),
+        )
+    })
+    .await
+    .map_err(|error| format!("日历设置暂时无法更新：{error}"))?
+}
+
+#[tauri::command]
+async fn migrate_legacy_lunar(
+    show_lunar: bool,
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    let snapshot = runtime.store.load_snapshot()?;
+    publish_mutation(
+        &app,
+        runtime.store.apply(
+            snapshot.generation,
+            Operation::ImportCalendarLunar { show_lunar },
+        ),
+    )
+}
+
+#[tauri::command]
+fn get_due_reminders(runtime: State<'_, Runtime>) -> Result<Vec<DueReminder>, String> {
+    runtime.store.due()
+}
+
+#[tauri::command]
+fn hide_reminders(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("reminders") {
+        windowing::set_visible(&window, false)?;
+    }
+    Ok(())
+}
+
+fn show_reminders(app: &tauri::AppHandle) -> Result<(), String> {
+    let runtime = app.state::<Runtime>();
+    let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
+    let window = if let Some(window) = app.get_webview_window("reminders") {
+        window
+    } else {
+        tauri::WebviewWindowBuilder::new(
+            app,
+            "reminders",
+            tauri::WebviewUrl::App("index.html?view=reminders".into()),
+        )
+        .title("悬笺 · 提醒")
+        .decorations(false)
+        .shadow(false)
+        .inner_size(420.0, 460.0)
+        .min_inner_size(360.0, 260.0)
+        .center()
+        .always_on_top(true)
+        .focused(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?
+    };
+    windowing::configure_app_frame(&window)?;
+    windowing::set_visible(&window, true)?;
+    let _ = app.emit("reminders-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn sync_island_material(
+    source: tauri::WebviewWindow,
+    solid_fallback: bool,
+) -> Result<&'static str, String> {
+    if source.label() != "main" {
+        return Err("请从事务岛调整窗口材质。".into());
+    }
+    let hwnd = source.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = source.state::<Runtime>();
+        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        let enabled = !solid_fallback && !state.suppressed && state.mode == IslandMode::Compact && state.dock == "top";
+        Ok(state.material.apply(hwnd as _, enabled))
+    }).await.map_err(|error| format!("无法读取事务岛材质：{error}"))?
+}
+
+#[tauri::command]
+fn set_island_mode(
+    mode: IslandMode,
+    activate: bool,
+    dock: String,
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    if !matches!(dock.as_str(), "top" | "left" | "right") {
+        return Err("不支持的停靠位置".to_string());
+    }
+    let (current, changed) = {
+        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        let changed = state.mode != mode || state.dock != dock || state.suppressed;
+        state.mode = mode;
+        state.dock = dock;
+        if activate {
+            state.manual_until = Instant::now() + Duration::from_secs(5);
+            state.suppressed = false;
+        }
+        (state.clone(), changed)
+    };
+    if current.suppressed {
+        return Ok(());
+    }
+    let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
+    if !changed {
+        if activate && !window.is_focused().map_err(|e| e.to_string())? {
+            windowing::activate_window(&window)?;
+        }
+        return Ok(());
+    }
+    windowing::arrange(
+        &window,
+        mode,
+        activate,
+        &current.dock,
+        current.monitor.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn get_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorChoice>, String> {
+    let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
+    let primary = window
+        .primary_monitor()
+        .map_err(|e| e.to_string())?
+        .map(|m| windowing::monitor_id(&m));
+    Ok(window
+        .available_monitors()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .enumerate()
+        .map(|(index, monitor)| {
+            let id = windowing::monitor_id(monitor);
+            MonitorChoice {
+                primary: primary.as_deref() == Some(&id),
+                id,
+                name: format!("显示器 {}", index + 1),
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn set_monitor(
+    id: String,
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
+    if !window
+        .available_monitors()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .any(|m| windowing::monitor_id(m) == id)
+    {
+        return Err("此显示器已断开，请重新选择".to_string());
+    }
+    let current = {
+        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        state.monitor = Some(id);
+        state.clone()
+    };
+    if current.suppressed {
+        return Ok(());
+    }
+    windowing::arrange(
+        &window,
+        current.mode,
+        false,
+        &current.dock,
+        current.monitor.as_deref(),
+    )
+}
+
+#[tauri::command]
+async fn choose_capture_file(source: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    if source.label() != "main" {
+        return Err("请从事务岛快记选择文件。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        native_io::choose_capture_file(owner)
+    })
+    .await
+    .map_err(|_| "无法选择文件。".to_owned())?
+}
+
+#[tauri::command]
+async fn open_entry_reference(
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    entry_id: String,
+    index: usize,
+    target: String,
+    generation: u64,
+) -> Result<(), String> {
+    if source.label() != "workbench" {
+        return Err("请从工作台事项打开引用。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        ensure_not_restoring(&runtime)?;
+        let reference = runtime.store.entry_reference(generation, &entry_id, index, &target)?;
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        native_io::open_capture_reference(owner, reference)
+    })
+    .await
+    .map_err(|_| "无法打开引用。".to_owned())?
+}
+
+#[tauri::command]
+async fn export_backup(
+    rescue: Option<bool>,
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<Option<String>, String> {
+    let rescue = rescue.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+        let name = if rescue {
+            format!("悬笺救援-{stamp}.json")
+        } else {
+            format!("悬笺备份-{stamp}.json")
+        };
+        let Some(path) = native_io::choose_backup(owner, Some(&name))? else {
+            return Ok(None);
+        };
+        let draft_result = flush_editors(&app, None);
+        if !rescue {
+            draft_result?;
+            aux_windows::persist_note_geometry(&app, true)?;
+        }
+        app.state::<Runtime>()
+            .store
+            .export_snapshot(&path, rescue)
+            .map(Some)
+    })
+    .await
+    .map_err(|error| format!("无法导出备份：{error}"))?
+}
+
+#[tauri::command]
+async fn preview_backup(
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<Option<SelectedBackup>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        let Some(path) = native_io::choose_backup(owner, None)? else {
+            return Ok(None);
+        };
+        flush_editors(&app, None)?;
+        aux_windows::persist_note_geometry(&app, true)?;
+        let preview = app.state::<Runtime>().store.preview_backup(&path)?;
+        Ok(Some(SelectedBackup {
+            path: path.to_string_lossy().into_owned(),
+            preview,
+        }))
+    })
+    .await
+    .map_err(|error| format!("无法预览备份：{error}"))?
+}
+
+#[derive(Serialize)]
+struct SelectedBackup {
+    path: String,
+    #[serde(flatten)]
+    preview: BackupPreview,
+}
+
+#[tauri::command]
+fn library_info(runtime: State<'_, Runtime>) -> Result<LibraryInfo, String> {
+    runtime.store.library_info()
+}
+
+#[tauri::command]
+async fn open_library_directory(source: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let info = app.state::<Runtime>().store.library_info()?;
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        native_io::open_library_directory(owner, std::path::Path::new(&info.active_path))
+    }).await.map_err(|_| "无法打开数据目录。".to_owned())?
+}
+
+#[tauri::command]
+async fn preview_library(
+    rollback: bool,
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<Option<LibraryPreview>, String> {
+    if source.label() != "workbench" {
+        return Err("请在偏好设置中切换数据目录。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        ensure_not_restoring(&runtime)?;
+        if rollback {
+            return runtime.store.preview_library_rollback().map(Some);
+        }
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        let Some(path) = native_io::choose_library(owner)? else {
+            return Ok(None);
+        };
+        runtime.store.preview_library(&path).map(Some)
+    }).await.map_err(|_| "无法预览数据目录。".to_owned())?
+}
+
+#[tauri::command]
+async fn switch_library(token: u64, source: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Mutation, String> {
+    if source.label() != "workbench" {
+        return Err("请在偏好设置中切换数据目录。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        replace_data(&app, true, |runtime| runtime.store.switch_library(token))
+    }).await.map_err(|_| "无法切换数据目录。".to_owned())?
+}
+
+#[tauri::command]
+async fn restore_backup(
+    path: String,
+    generation: u64,
+    expected_revision: u64,
+    app: tauri::AppHandle,
+) -> Result<Mutation, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        replace_data(&app, false, |runtime| runtime.store.restore_backup(
+            std::path::Path::new(&path),
+            generation,
+            expected_revision,
+        ))
+    })
+    .await
+    .map_err(|error| format!("无法恢复备份：{error}"))?
+}
+
+fn replace_data(
+    app: &tauri::AppHandle,
+    save_positions: bool,
+    change: impl FnOnce(&Runtime) -> Result<Snapshot, String>,
+) -> Result<Mutation, String> {
+    let runtime = app.state::<Runtime>();
+    let _lifecycle = runtime
+        .lifecycle
+        .try_lock()
+        .map_err(|_| "正在退出或恢复数据，请稍后。")?;
+    let ticket = FLUSH_TICKET.fetch_add(1, Ordering::Relaxed);
+    *runtime
+        .restoring
+        .lock()
+        .map_err(|_| "数据恢复状态暂不可用")? = Some(ticket);
+    let _restoring = RestoreGuard { app, ticket };
+    flush_editors(app, Some(ticket))?;
+    let _calendar = runtime
+        .calendar_change
+        .lock()
+        .map_err(|_| "日历设置暂不可用")?;
+    if save_positions && runtime.store.load_snapshot().is_ok() {
+        aux_windows::persist_note_geometry(app, true)?;
+    }
+    let mut dirty_positions = runtime
+        .note_geometry
+        .lock()
+        .map_err(|_| "窗口位置暂不可用")?;
+    let mut workbench_request = runtime
+        .workbench_request
+        .lock()
+        .map_err(|_| "工作台请求暂不可用")?;
+    let mut snapshot = change(&runtime)?;
+    dirty_positions.clear();
+    *workbench_request = None;
+    drop(workbench_request);
+    drop(dirty_positions);
+    refresh_window_settings(app, &snapshot, true);
+    if let Some(window) = app.get_webview_window("calendar") {
+        if let Err(message) = runtime
+            .calendar
+            .apply(&window, snapshot.calendar_preferences.clone())
+        {
+            emit_native_error(app, message);
+        }
+    }
+    if let Err(message) = aux_windows::restore_notes(app, true) {
+        emit_native_error(app, message);
+    }
+    if let Some(window) = app.get_webview_window("reminders") {
+        if let Err(message) = windowing::set_visible(&window, false) {
+            emit_native_error(app, message);
+        }
+    }
+    notify_changes(app);
+    let _ = app.emit("focus-changed", ());
+    snapshot.clear_entry_history();
+    Ok(Mutation {
+        snapshot,
+        error: None,
+        applied: true,
+    })
+}
+
+#[tauri::command]
+fn get_autostart(runtime: State<'_, Runtime>) -> Result<native_io::AutostartStatus, String> {
+    native_io::autostart_status(&runtime.directory)
+}
+
+#[tauri::command]
+fn set_autostart(
+    enabled: bool,
+    source: tauri::WebviewWindow,
+    runtime: State<'_, Runtime>,
+) -> Result<native_io::AutostartStatus, String> {
+    if source.label() != "workbench" {
+        return Err("请在工作台设置开机启动。".into());
+    }
+    native_io::set_autostart(&runtime.directory, enabled)
+}
+
+#[tauri::command]
+async fn focus_control(
+    action: String,
+    entry_id: Option<String>,
+    duration_seconds: Option<u32>,
+    minutes: Option<u32>,
+    generation: Option<u64>,
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+) -> Result<Mutation, String> {
+    if duration_seconds.is_some_and(|seconds| seconds % 60 != 0) {
+        return Err("专注时长按分钟设置。".into());
+    }
+    let minutes = minutes.or(duration_seconds.map(|seconds| seconds / 60));
+    let generation = match generation {
+        Some(value) => value,
+        None => runtime.store.load_snapshot()?.generation,
+    };
+    let mut mutation = runtime.store.apply(
+        generation,
+        Operation::SetFocus {
+            action,
+            entry_id,
+            minutes,
+        },
+    )?;
+    let _ = app.emit("focus-changed", ());
+    notify_changes(&app);
+    mutation.snapshot.clear_entry_history();
+    Ok(mutation)
+}
+
+#[tauri::command]
+fn get_focus(runtime: State<'_, Runtime>) -> Result<Option<repository::Focus>, String> {
+    Ok(runtime.store.load_snapshot()?.focus)
+}
+
+#[tauri::command]
+fn register_draft_editor(
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    let label = source.label();
+    if label == "main" || label == "workbench" || label.starts_with("note-") {
+        runtime
+            .draft_editors
+            .lock()
+            .map_err(|_| "草稿窗口暂不可用")?
+            .insert(label.into());
+        let restoring = runtime
+            .restoring
+            .lock()
+            .map_err(|_| "数据恢复状态暂不可用")?;
+        if let Some(ticket) = *restoring {
+            app.emit_to(
+                label,
+                "request-app-flush",
+                serde_json::json!({"ticket": ticket, "freeze": true}),
+            )
+            .map_err(|error| format!("无法同步恢复状态：{error}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn ack_app_flush(
+    ticket: u64,
+    ok: bool,
+    source: tauri::WebviewWindow,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    let mut flush = runtime.flush.lock().map_err(|_| "草稿保存暂不可用")?;
+    if let Some(request) = flush.as_mut() {
+        if request.ticket == ticket && request.wait_for.remove(source.label()) {
+            request.failed |= !ok;
+            runtime.flush_received.notify_all();
+        }
+    }
+    Ok(())
+}
+
+fn flush_editors(app: &tauri::AppHandle, freeze_ticket: Option<u64>) -> Result<(), String> {
+    let runtime = app.state::<Runtime>();
+    let editors = runtime
+        .draft_editors
+        .lock()
+        .map_err(|_| "草稿窗口暂不可用")?
+        .iter()
+        .filter(|label| app.get_webview_window(label).is_some())
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let ticket = freeze_ticket.unwrap_or_else(|| FLUSH_TICKET.fetch_add(1, Ordering::Relaxed));
+    let mut flush = runtime.flush.lock().map_err(|_| "草稿保存暂不可用")?;
+    if flush.is_some() {
+        return Err("正在保存其他窗口的草稿，请稍后。".into());
+    }
+    *flush = Some(FlushRequest {
+        ticket,
+        wait_for: editors.clone(),
+        failed: false,
+    });
+    drop(flush);
+    for label in editors {
+        if let Err(error) = app.emit_to(
+            label,
+            "request-app-flush",
+            serde_json::json!({"ticket":ticket, "freeze":freeze_ticket.is_some()}),
+        ) {
+            *runtime.flush.lock().map_err(|_| "草稿保存暂不可用")? = None;
+            return Err(format!("无法通知编辑窗口保存草稿：{error}"));
+        }
+    }
+    let flush = runtime.flush.lock().map_err(|_| "草稿保存暂不可用")?;
+    let (mut flush, _) = runtime
+        .flush_received
+        .wait_timeout_while(flush, Duration::from_secs(4), |state| {
+            state
+                .as_ref()
+                .is_some_and(|request| !request.failed && !request.wait_for.is_empty())
+        })
+        .map_err(|_| "草稿保存暂不可用")?;
+    let request = flush.take().ok_or("草稿保存状态已变化。")?;
+    if request.failed || !request.wait_for.is_empty() {
+        return Err("有窗口未能保存草稿，请检查后重试。".into());
+    }
+    Ok(())
+}
+
+fn exit_inner(app: &tauri::AppHandle) -> Result<(), String> {
+    let runtime = app.state::<Runtime>();
+    let _lifecycle = runtime
+        .lifecycle
+        .try_lock()
+        .map_err(|_| "正在退出或恢复数据，请稍后。")?;
+    flush_editors(app, None)?;
+    if runtime.store.load_snapshot().is_err() {
+        // 数据损坏使应用保持只读，此时没有打开的工作快照可被退出覆盖。
+        app.exit(0);
+        return Ok(());
+    }
+    aux_windows::persist_note_geometry(app, true)?;
+    publish_mutation(app, runtime.store.pause_focus_on_suspend())?;
+    let snapshot = runtime.store.load_snapshot()?;
+    if snapshot.saved_revision < snapshot.revision || snapshot.save_error.is_some() {
+        return Err("仍有内容未保存，请重试保存或使用救援导出。".into());
+    }
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+async fn exit_app(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || exit_inner(&app))
+        .await
+        .map_err(|error| format!("退出未完成：{error}"))?
+}
+
+fn request_open(app: &tauri::AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let current = if let Ok(mut state) = runtime.window.lock() {
+        state.mode = IslandMode::Capture;
+        state.suppressed = false;
+        state.manual_until = Instant::now() + Duration::from_secs(5);
+        state.clone()
+    } else {
+        return;
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = windowing::arrange(
+            &window,
+            IslandMode::Capture,
+            true,
+            &current.dock,
+            current.monitor.as_deref(),
+        );
+        let _ = window.emit("request-open", ());
+    }
+}
+
+fn tray_image() -> tauri::image::Image<'static> {
+    // 浅暖灰纸面和茶金线条，与小岛采用同一套配色。
+    let mut pixels = vec![0u8; 32 * 32 * 4];
+    for y in 0..32usize {
+        for x in 0..32usize {
+            let i = (y * 32 + x) * 4;
+            if (3..=28).contains(&x) && (3..=28).contains(&y) {
+                pixels[i..i + 4].copy_from_slice(&[238, 233, 223, 255]);
+            }
+            if (9..=23).contains(&x) && ((11..=13).contains(&y) || (18..=20).contains(&y)) {
+                pixels[i..i + 4].copy_from_slice(&[111, 83, 48, 255]);
+            }
+        }
+    }
+    tauri::image::Image::new_owned(pixels, 32, 32)
+}
+
+fn data_directory() -> Result<PathBuf, String> {
+    let mut args = std::env::args().skip(1);
+    let mut directory = None;
+    while let Some(arg) = args.next() {
+        if arg == "--data-dir" {
+            directory = Some(PathBuf::from(
+                args.next().ok_or("--data-dir 后需要数据目录")?,
+            ));
+        } else {
+            return Err(format!("不认识启动参数：{arg}"));
+        }
+    }
+    let directory = match directory {
+        Some(path) => path,
+        None => std::env::current_exe()
+            .map_err(|e| e.to_string())?
+            .parent()
+            .ok_or("无法确定程序目录")?
+            .join("data"),
+    };
+    if directory.is_absolute() {
+        Ok(directory)
+    } else {
+        Ok(std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(directory))
+    }
+}
+
+fn start_shortcut_thread(app: tauri::AppHandle) {
+    std::thread::spawn(move || unsafe {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+        let registered = RegisterHotKey(
+            std::ptr::null_mut(),
+            1,
+            MOD_ALT | MOD_CONTROL | MOD_NOREPEAT,
+            0x4E,
+        ) != 0;
+        if let Ok(mut status) = app.state::<Runtime>().status.lock() {
+            status.shortcut_registered = registered;
+        }
+        if !registered {
+            let _ = app.emit("native-error", serde_json::json!({"message":"Ctrl+Alt+N 已被其他程序使用，可继续从边缘或托盘打开悬笺。"}));
+            return;
+        }
+        let mut message: MSG = std::mem::zeroed();
+        while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+            if message.message == WM_HOTKEY && message.wParam == 1 {
+                request_open(&app);
+            }
+        }
+        UnregisterHotKey(std::ptr::null_mut(), 1);
+    });
+}
+
+pub fn run() {
+    let directory = match data_directory() {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("{error}");
+            return;
+        }
+    };
+    let store = Repository::new(directory.clone());
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            request_open(app)
+        }))
+        .manage(Runtime {
+            store,
+            directory,
+            calendar: CalendarState::new(),
+            status: Mutex::new(RuntimeStatus::default()),
+            window_creation: Mutex::new(()),
+            workbench_request: Mutex::new(None),
+            note_geometry: Mutex::new(BTreeMap::new()),
+            calendar_change: Mutex::new(()),
+            draft_editors: Mutex::new(BTreeSet::new()),
+            flush: Mutex::new(None),
+            flush_received: Condvar::new(),
+            lifecycle: Mutex::new(()),
+            restoring: Mutex::new(None),
+            window: Mutex::new(WindowState {
+                mode: IslandMode::Compact,
+                material: Default::default(),
+                dock: "top".into(),
+                monitor: None,
+                hide_fullscreen: true,
+                suppressed: false,
+                manual_until: Instant::now(),
+            }),
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_state,
+            load_snapshot,
+            apply_operation,
+            entry_history,
+            set_island_mode,
+            sync_island_material,
+            get_monitors,
+            set_monitor,
+            choose_capture_file,
+            open_entry_reference,
+            export_backup,
+            preview_backup,
+            restore_backup,
+            library_info,
+            open_library_directory,
+            preview_library,
+            switch_library,
+            exit_app,
+            open_calendar,
+            close_calendar,
+            calendar_request_edit,
+            calendar_request_new,
+            get_calendar_preferences,
+            calendar_preferences,
+            migrate_legacy_lunar,
+            get_due_reminders,
+            hide_reminders,
+            get_runtime_status,
+            get_autostart,
+            set_autostart,
+            focus_control,
+            get_focus,
+            register_draft_editor,
+            ack_app_flush,
+            aux_windows::open_workbench,
+            aux_windows::take_workbench_request,
+            aux_windows::aux_window_control,
+            aux_windows::open_note_window,
+            aux_windows::close_aux_window,
+            aux_windows::set_note_window,
+            aux_windows::start_aux_drag
+        ])
+        .setup(|app| {
+            // 单实例拦截完成后才读取库。损坏时仍可进入设置进行回退或恢复。
+            if let Ok(snapshot) = app.state::<Runtime>().store.load_snapshot() {
+                let runtime = app.state::<Runtime>();
+                if let Ok(mut window) = runtime.window.lock() {
+                    let settings = snapshot.data.settings;
+                    window.dock = settings.dock;
+                    window.monitor = settings.monitor;
+                    window.hide_fullscreen = settings.hide_fullscreen;
+                };
+            }
+            let open = MenuItem::with_id(app, "open", "快速记录", true, None::<&str>)?;
+            let workbench = MenuItem::with_id(app, "workbench", "打开工作台", true, None::<&str>)?;
+            let exit = MenuItem::with_id(app, "exit", "退出悬笺", true, None::<&str>)?;
+            let calendar = MenuItem::with_id(app, "calendar", "打开月历", true, None::<&str>)?;
+            let reminder = MenuItem::with_id(app, "reminders", "待处理提醒", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &workbench, &calendar, &reminder, &exit])?;
+            TrayIconBuilder::with_id("edgenote-tray")
+                .icon(tray_image())
+                .tooltip("悬笺")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "open" => request_open(app),
+                    "workbench" => aux_windows::request_workbench(app, None, None, None),
+                    "calendar" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || { if let Err(message) = open_calendar_inner(&app) { let _ = app.emit("native-error", serde_json::json!({"message":message})); } });
+                    },
+                    "reminders" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || { if let Err(message) = show_reminders(&app) { let _ = app.emit("native-error", serde_json::json!({"message":message})); } });
+                    },
+                    "exit" => {
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            if let Err(message) = exit_inner(&app) {
+                                request_open(&app);
+                                emit_native_error(&app, message);
+                            }
+                        });
+                    }
+                    _ => (),
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        }
+                    ) {
+                        request_open(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
+            window.set_icon(tray_image())?;
+            windowing::configure_app_frame(&window).map_err(std::io::Error::other)?;
+            let current = app
+                .state::<Runtime>()
+                .window
+                .lock()
+                .map_err(|_| "窗口状态暂不可用")?
+                .clone();
+            windowing::arrange(
+                &window,
+                IslandMode::Compact,
+                false,
+                &current.dock,
+                current.monitor.as_deref(),
+            )
+            .map_err(std::io::Error::other)?;
+            start_shortcut_thread(app.handle().clone());
+            let reminder_app = app.handle().clone();
+            std::thread::spawn(move || {
+                let runtime = reminder_app.state::<Runtime>();
+                if let Err(message) = aux_windows::restore_notes(&reminder_app, false) {
+                    emit_native_error(&reminder_app, message);
+                }
+                let mut pending_presentation = false;
+                let mut presentation_error = None;
+                loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    let Some(main) = reminder_app.get_webview_window("main") else { break; };
+                    if ensure_not_restoring(&runtime).is_err() { continue; }
+                    let result = runtime.store.tick(chrono::Local::now());
+                    match result {
+                        Ok(tick) => {
+                            if let Ok(mut status) = runtime.status.lock() { status.reminder_error = None; }
+                            if tick.changed { notify_changes(&reminder_app); }
+                            if tick.focus_changed { let _ = reminder_app.emit("focus-changed", ()); }
+                            if tick.focus_finished { let _ = reminder_app.emit("focus-finished", ()); }
+                            pending_presentation |= tick.present;
+                            let (mode, monitor) = runtime.window.lock().ok()
+                                .map(|state| (state.mode, state.monitor.clone()))
+                                .unwrap_or((IslandMode::Compact, None));
+                            if pending_presentation
+                                && !editor_is_foreground(&reminder_app, mode)
+                                && !windowing::fullscreen_on_selected(&main, monitor.as_deref()) {
+                                let result = runtime.store.due().and_then(|due| {
+                                    if due.is_empty() { Ok(()) } else { show_reminders(&reminder_app) }
+                                });
+                                match result {
+                                    Ok(()) => { pending_presentation = false; presentation_error = None; }
+                                    Err(message) if presentation_error.as_ref() != Some(&message) => {
+                                        emit_native_error(&reminder_app, message.clone());
+                                        presentation_error = Some(message);
+                                    }
+                                    Err(_) => {}
+                                }
+                            }
+                        }
+                        Err(message) => {
+                            if let Ok(mut status) = runtime.status.lock() {
+                                if status.reminder_error.as_deref() != Some(&message) {
+                                    status.reminder_error = Some(message.clone());
+                                    let _ = reminder_app.emit("native-error", serde_json::json!({"message":format!("提醒暂时停止：{message}")}));
+                                }
+                            }
+                        }
+                    }
+                    if let Err(message) = aux_windows::persist_note_geometry(&reminder_app, false) {
+                        emit_native_error(&reminder_app, message);
+                    }
+                }
+            });
+            let app_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let mut fingerprint = String::new();
+                loop {
+                    std::thread::sleep(Duration::from_millis(800));
+                    let Some(window) = app_handle.get_webview_window("main") else {
+                        break;
+                    };
+                    let runtime = app_handle.state::<Runtime>();
+                    let current = match runtime.window.lock() {
+                        Ok(state) => state.clone(),
+                        Err(_) => break,
+                    };
+                    let should_hide = current.hide_fullscreen
+                        && Instant::now() > current.manual_until
+                        && windowing::fullscreen_on_selected(&window, current.monitor.as_deref());
+                    if should_hide != current.suppressed {
+                        if let Ok(mut state) = runtime.window.lock() {
+                            state.suppressed = should_hide;
+                        }
+                        if should_hide {
+                            let _ = windowing::set_visible(&window, false);
+                        } else {
+                            let _ = windowing::arrange(
+                                &window,
+                                current.mode,
+                                false,
+                                &current.dock,
+                                current.monitor.as_deref(),
+                            );
+                        }
+                    }
+                    let new_fingerprint = windowing::screen_fingerprint(&window);
+                    if fingerprint != new_fingerprint {
+                        fingerprint = new_fingerprint;
+                        if !should_hide {
+                            let _ = windowing::arrange(
+                                &window,
+                                current.mode,
+                                false,
+                                &current.dock,
+                                current.monitor.as_deref(),
+                            );
+                        }
+                        let _ = window.emit("monitors-changed", ());
+                        if let Err(message) = aux_windows::restore_notes(&app_handle, true) {
+                            emit_native_error(&app_handle, message);
+                        }
+                    }
+                }
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let label = window.label();
+                if label == "main" {
+                    let _ = window.emit("request-collapse", ());
+                } else {
+                    let registered = window.state::<Runtime>().draft_editors.lock()
+                        .is_ok_and(|editors| editors.contains(label));
+                    if registered {
+                        let _ = window.emit("request-aux-close", ());
+                    } else if let Some(webview) = window.app_handle().get_webview_window(label) {
+                        let app = window.app_handle().clone();
+                        std::thread::spawn(move || {
+                            if let Err(message) = aux_windows::hide_aux_window(&webview, &app, None) {
+                                emit_native_error(&app, message);
+                            }
+                        });
+                    }
+                }
+            }
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => aux_windows::note_geometry_changed(window),
+            _ => {}
+        })
+        .run(tauri::generate_context!())
+        .expect("无法启动悬笺 EdgeNote");
+}

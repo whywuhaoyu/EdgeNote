@@ -1,0 +1,64 @@
+const shapes = {
+  note: 'M5 3h14v14l-4 4H5zM15 21v-4h4M8 8h8M8 12h6',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  board: 'M3 4h18v16H3zM7 8h4v4H7zM13 12h4v4h-4z',
+  calendar: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2',
+  check: 'm5 12 4 4 10-10',
+  plus: 'M12 5v14M5 12h14',
+  close: 'm6 6 12 12m0-12L6 18',
+  collapse: 'M5 12h14',
+  pin: 'M8 3h8l-1 5 3 3v2H6v-2l3-3-1-5M12 13v8',
+  arrow: 'M5 12h14m-6-6 6 6-6 6',
+  down: 'm6 9 6 6 6-6',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l4 2',
+  hourglass: 'M6 3h12M6 21h12M8 3v4l4 5 4-5V3m-8 18v-4l4-5 4 5v4M8 6h8',
+  alarm: 'M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9v4l3 2M6 3 3 6m15-3 3 3',
+  folderOpen: 'M3 7h7l2 2h8v3M3 7v13h16l3-8H6l-3 8',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 6-3 7-3 9h18c0-2-3-3-3-9m-8 12a2 2 0 0 0 4 0',
+  edit: 'M4 5h12M4 10h10M4 15h5m3 5 4-1 6-7-3-3-6 7z',
+  pencil: 'm4 16-1 5 5-1L21 7a2.12 2.12 0 0 0-3-3L4 16Zm12-10 3 3M11 21h10',
+  tag: 'M3 4h9l8 8a2 2 0 0 1 0 3l-5 5a2 2 0 0 1-3 0l-9-9V4zm4 4h.01',
+  link: 'M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-6-5.5l-2 2m2 5a4 4 0 0 0-6-.5l-4 4a4 4 0 0 0 6 5.5l2-2',
+  paperclip: 'm9 14 7-7a2.1 2.1 0 0 1 3 3l-9 9a4 4 0 0 1-5.7-5.7l9.5-9.5m-2 13 7-7',
+  folder: 'M3 7h7l2 2h9v11H3zM3 7V5h7l2 2h7v2',
+  search: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 6 6',
+  settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3v2m0 14v2M3 12h2m14 0h2M6 6l1 1m10 10 1 1M6 18l1-1M17 7l1-1',
+  archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
+  copy: 'M8 7h12v14H8zM16 7V3H4v14h4',
+  shield: 'M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6z',
+  swap: 'M3 8h16l-4-4m4 4-4 4m6 4H5l4-4m-4 4 4 4',
+  drive: 'M3 12 5 6h14l2 6v6H3zm0 0h18M7 15h.01M10 15h.01',
+  rescue: 'M5 5l14 14m0-14L5 19M6 2l16 16-4 4L2 6zM18 2l4 4-7 7m-3 3-6 6-4-4 7-7',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+  filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  launch: 'M13 4h7v7m0-7-9 9m-2-8H4v15h15v-5',
+  play: 'm8 5 12 7-12 7z',
+  pause: 'M9 5v14m6-14v14',
+  stop: 'M6 6h12v12H6z',
+  focus: 'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M12 10v4m-2-2h4',
+  back: 'm14 5-7 7 7 7',
+  alert: 'M12 4 3 20h18zM12 9v5m0 3h.01',
+} as const;
+
+export function Icon({ name, size = 18 }: { name: keyof typeof shapes; size?: number }) {
+  return <svg className="glyph" width={size} height={size} viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={shapes[name]} />
+  </svg>;
+}
+
+const stitchSymbols = {
+  note: 'event_note', list: 'view_list', board: 'space_dashboard', calendar: 'calendar_today',
+  check: 'check', plus: 'add', close: 'close', collapse: 'remove', pin: 'push_pin',
+  arrow: 'arrow_forward', down: 'keyboard_arrow_down', clock: 'schedule', hourglass: 'hourglass_top',
+  alarm: 'alarm', folderOpen: 'folder_open', bell: 'notifications', edit: 'edit_note', folder: 'folder',
+  search: 'search', settings: 'tune', gear: 'settings', archive: 'archive', trash: 'delete', filter: 'filter_list',
+  launch: 'open_in_new', play: 'play_arrow', pause: 'pause', stop: 'stop',
+  focus: 'fullscreen', back: 'arrow_back', alert: 'warning',
+  grid: 'grid_4x4', pan: 'pan_tool', fit: 'aspect_ratio', pinTop: 'vertical_align_top',
+  more: 'more_horiz', code: 'code_blocks', book: 'menu_book', info: 'info',
+} as const;
+
+export function StitchIcon({ name, size = 18 }: { name: keyof typeof stitchSymbols; size?: number }) {
+  return <span className="glyph stitch-symbol" style={{ fontSize: size }} aria-hidden="true">{stitchSymbols[name]}</span>;
+}

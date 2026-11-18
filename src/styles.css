@@ -1,0 +1,103 @@
+@charset "UTF-8";
+@font-face {
+  font-family: "Work Sans";
+  src: url("./assets/fonts/work-sans-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("./assets/fonts/newsreader-latin-normal.woff2") format("woff2");
+  font-weight: 400 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Newsreader";
+  src: url("./assets/fonts/newsreader-latin-italic.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 400 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("./assets/fonts/noto-sans-sc.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Serif SC";
+  src: url("./assets/fonts/noto-serif-sc.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Material Symbols Outlined";
+  src: url("./assets/fonts/material-symbols-outlined.woff2") format("woff2");
+  font-display: block;
+}
+
+:root {
+  font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+  color: #252a25;
+  background: transparent;
+  font-size: 15px;
+  font-synthesis: none;
+  --paper: #f8f5eb;
+  --surface: #f0ebdf;
+  --accent: #765424;
+  --accent-strong: #674722;
+  --muted: #666458;
+  --line: #e2dcd0;
+  --soft: #eee3d0;
+  --green: #385d4d;
+  --error: #9f4132;
+  --stitch-sans: "Work Sans", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  --stitch-mono: "JetBrains Mono", "Noto Sans SC", "Microsoft YaHei UI", monospace;
+  --stitch-serif: "Newsreader", "Noto Serif SC", "SimSun", serif;
+  --stitch-cjk-sans: "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  --stitch-cjk-serif: "Noto Serif SC", "SimSun", serif;
+}
+* { box-sizing: border-box; }
+:root[data-paper=rice] { --paper: #f6f5ed; --surface: #e5e7d9; --soft: #dfe5d6; --line: #cdd2c3; --accent: #5d6b4e; --accent-strong: #43563e; }
+:root[data-paper=rice] :is(.workbench-entry:not(.entry-overdue), .canvas-note, .note-content, .workbench-editor) { background-color: var(--paper); }
+:root[data-paper=rice] :is(.workbench-main, .canvas-stage) { background-color: #eceee3; }
+:root[data-paper=rice] :is(.category-rail, .workbench-status, .note-footer, .note-titlebar) { background-color: var(--surface); }
+:root[data-paper=rice] :is(.calendar-app, .reminder-app) { --calendar-paper: #f6f5ed; --calendar-line: #cdd2c3; }
+html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+button, input, textarea, select { font: inherit; }
+button { border: 0; color: inherit; background: none; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .58; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+button { touch-action: manipulation; }
+svg, .glyph { flex: none; vertical-align: middle; }
+.stitch-symbol {
+  display: inline-block; width: 1em; height: 1em; overflow: hidden; white-space: nowrap;
+  font-family: "Material Symbols Outlined"; font-weight: 400; font-style: normal;
+  line-height: 1; letter-spacing: normal; text-transform: none; font-feature-settings: "liga";
+}
+input, select, textarea { color: inherit; border: 1px solid #b2a99b; border-radius: 5px; background: #fdfaf3; }
+input, select { min-height: 32px; padding: 3px 6px; }
+input[type=checkbox] { min-height: auto; accent-color: var(--green); }
+textarea { line-height: 1.6; }
+::selection { background: #ded6c3; }
+small { font-size: 12px; }
+.icon-button { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 6px; padding: 0; }
+.icon-button.small { width: 26px; height: 26px; }
+.icon-button:hover, .text-button:hover, .plain-button:hover { background: var(--soft); color: var(--accent-strong); }
+.icon-button[aria-pressed=true] { background: var(--soft); color: var(--accent-strong); }
+.text-button, .plain-button, .primary-button { min-height: 32px; padding: 4px 9px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.primary-button { background: var(--accent); color: #fff; }
+.primary-button:hover { background: var(--accent-strong); }
+.empty-inline { color: var(--muted); padding: 7px 2px; }
+.feedback { color: var(--error); font-size: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+.motion-reduced *, .motion-reduced *::before, .motion-reduced *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

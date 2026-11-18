@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "EdgeNote",
+  "version": "0.3.0",
+  "identifier": "local.edgenote.prototype",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist-web-release-0.3"
+  },
+  "app": {
+    "windows": [{
+      "label": "main",
+      "title": "悬笺 EdgeNote",
+      "width": 576,
+      "height": 44,
+      "resizable": false,
+      "decorations": false,
+      "transparent": true,
+      "shadow": false,
+      "alwaysOnTop": true,
+      "skipTaskbar": true,
+      "visible": false,
+      "focus": false,
+      "backgroundColor": "#00000000"
+    }],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost; script-src 'self'",
+      "capabilities": ["default"]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": []
+  }
+}

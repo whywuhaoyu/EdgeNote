@@ -1,0 +1,436 @@
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { Solar } from 'lunar-javascript';
+import { auxWindowControl, isDesktop, openWorkbench } from './api';
+import { StitchIcon as Icon } from './icons';
+import type { CalendarPreferences as Preferences } from './types';
+import { useSnapshot } from './state';
+import { effectiveReminderAt } from './reminder-display';
+import { categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, lunarFull, lunarLabel, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
+import './calendar.css';
+
+const initialPreferences: Preferences = { opacity: 1, embedded: false, topmost: false, showLunar: true, weekStart: 'sunday' };
+const weekdayNames = ['日', '一', '二', '三', '四', '五', '六'];
+const sundayFirst = [0, 1, 2, 3, 4, 5, 6];
+const mondayFirst = [1, 2, 3, 4, 5, 6, 0];
+const repeatNames = { none: '', daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年', workday: '工作日' };
+
+const noteTemplates = {
+  '会议纪要': '会议纪要\n讨论事项：\n决定：\n跟进人：',
+  '工作复盘': '工作复盘\n今天完成：\n待跟进：\n下一步：',
+  '灵感随记': '灵感随记\n想法：\n可以先试：',
+};
+
+function MonthArrow({ next = false }: { next?: boolean }) {
+  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={next ? 'm10 5 7 7-7 7' : 'm14 5-7 7 7 7'} />
+  </svg>;
+}
+
+export default function Calendar() {
+  const now = new Date();
+  const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1, 12));
+  const [selected, setSelected] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12));
+  const [todayKey, setTodayKey] = useState(() => dateKey(now));
+  const { snapshot, error: storeError, mutate } = useSnapshot();
+  const data = snapshot?.data;
+  const [error, setError] = useState('');
+  const [maximized, setMaximized] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [quickEntry, setQuickEntry] = useState('');
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<keyof typeof noteTemplates | ''>('');
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const quickRef = useRef<HTMLTextAreaElement>(null);
+  const quickComposition = useRef(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [category, setCategory] = useState('all');
+  const [preferences, setPreferences] = useState<Preferences>(initialPreferences);
+  const [preferenceBusy, setPreferenceBusy] = useState(false);
+  const preferencesRef = useRef(initialPreferences);
+  const savedPreferences = useRef(initialPreferences);
+  const preferenceQueue = useRef(Promise.resolve());
+  const preferenceVersion = useRef(0);
+  const opacityTimer = useRef<ReturnType<typeof setTimeout>>();
+  const settingsRef = useRef<HTMLDivElement>(null);
+  const generation = useRef(snapshot?.generation);
+  generation.current = snapshot?.generation;
+  const showLunar = preferences.showLunar;
+  const weekStart = preferences.weekStart ?? 'sunday';
+
+  useEffect(() => {
+    const clock = setInterval(() => setTodayKey(dateKey(new Date())), 30000);
+    return () => { clearTimeout(opacityTimer.current); clearInterval(clock); };
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktop || !snapshot?.calendarPreferences || preferenceBusy) return;
+    const value = snapshot.calendarPreferences;
+    preferencesRef.current = value;
+    savedPreferences.current = value;
+    setPreferences(value);
+  }, [snapshot?.calendarPreferences, preferenceBusy]);
+
+  useEffect(() => { clearTimeout(opacityTimer.current); }, [snapshot?.generation]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const outside = (event: PointerEvent) => { if (!settingsRef.current?.contains(event.target as Node)) setSettingsOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSettingsOpen(false); };
+    document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [settingsOpen]);
+
+  const applyPreferences = (next: Preferences) => {
+    const version = ++preferenceVersion.current;
+    const expectedGeneration = generation.current;
+    preferencesRef.current = next; setPreferences(next); setPreferenceBusy(true);
+    preferenceQueue.current = preferenceQueue.current.then(async () => {
+      try {
+        if (generation.current !== expectedGeneration) return;
+        if (isDesktop) await invoke('calendar_preferences', { ...next, generation: expectedGeneration });
+        savedPreferences.current = next;
+      } catch (reason) {
+        let message = `设置更新失败：${String(reason)}`;
+        try {
+          const actual = await invoke<Preferences>('get_calendar_preferences');
+          savedPreferences.current = actual;
+          if (version === preferenceVersion.current) { preferencesRef.current = actual; setPreferences(actual); }
+        } catch (readReason) {
+          message += `；当前状态读取失败：${String(readReason)}`;
+        }
+        setError(message);
+      } finally { if (version === preferenceVersion.current) setPreferenceBusy(false); }
+    });
+  };
+  const opacity = (value: number) => {
+    const next = { ...preferencesRef.current, opacity: value / 100 };
+    preferencesRef.current = next; setPreferences(next);
+    clearTimeout(opacityTimer.current);
+    opacityTimer.current = setTimeout(() => applyPreferences(next), 150);
+  };
+  const setting = (update: Partial<Preferences>) => { clearTimeout(opacityTimer.current); applyPreferences({ ...preferencesRef.current, ...update }); };
+  const close = async () => {
+    clearTimeout(opacityTimer.current);
+    if (preferencesRef.current.opacity !== savedPreferences.current.opacity) applyPreferences(preferencesRef.current);
+    await preferenceQueue.current;
+    if (isDesktop) await invoke('close_calendar').catch(reason => setError(String(reason)));
+    else window.close();
+  };
+  const edit = async (event: Occurrence) => {
+    try { await openWorkbench(event.item.id, undefined, event.originalDate); }
+    catch (reason) { setError(`打开失败：${String(reason)}`); }
+  };
+  const add = async (date = selected) => {
+    try { await openWorkbench(undefined, dateKey(date)); }
+    catch (reason) { setError(`打开失败：${String(reason)}`); }
+  };
+  const changeMonth = (offset: number) => {
+    const next = new Date(month.getFullYear(), month.getMonth() + offset, 1, 12);
+    setMonth(next); setSelected(next);
+  };
+  const today = () => { const date = new Date(); setMonth(new Date(date.getFullYear(), date.getMonth(), 1, 12)); setSelected(new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12)); };
+  const visibleItems = useMemo(() => {
+    const search = query.trim().toLocaleLowerCase();
+    return (data?.items || []).filter(item =>
+      !item.trashed && (category === 'all' || (category === 'uncategorized' ? !item.categoryId : item.categoryId === category)) &&
+      (!search || item.text.toLocaleLowerCase().includes(search) || item.tags?.some(tag => tag.toLocaleLowerCase().includes(search.replace(/^#/, '')))));
+  }, [data, category, query]);
+  const days = useMemo(() => monthDays(month, weekStart), [month, weekStart]);
+  const monthItems = useMemo(() => new Map(days.map(day => [dateKey(day), occurrencesOn(visibleItems, day)])), [days, visibleItems]);
+  const selectedItems = useMemo(() => occurrencesOn(visibleItems, selected), [visibleItems, selected]);
+  const selectedKey = dateKey(selected);
+  const skippedItems = useMemo(() => visibleItems.filter(item => !item.archived && item.kind === 'task').flatMap(item =>
+    Object.entries(item.overrides ?? {}).flatMap(([originalDate, exception]) =>
+      exception.skipped && exception.date === selectedKey ? [{ item, originalDate, exception }] : [])), [visibleItems, selectedKey]);
+  const receipts = useMemo(() => {
+    const byItem = new Map<string, NonNullable<typeof snapshot>['reminders']['receipts']>();
+    for (const receipt of snapshot?.reminders.receipts ?? []) {
+      const group = byItem.get(receipt.itemId);
+      if (group) group.push(receipt); else byItem.set(receipt.itemId, [receipt]);
+    }
+    return byItem;
+  }, [snapshot?.reminders.receipts]);
+  const visibleTime = (value: Occurrence) => {
+    const at = effectiveReminderAt(value.item, value, receipts.get(value.item.id) ?? []);
+    if (!at) return value.time;
+    const clock = at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return dateKey(at) === value.date ? clock : dateKey(at).slice(5) + ' ' + clock;
+  };
+  const categoryName = (item: Occurrence['item']) => data?.categories.find(value => value.id === item.categoryId)?.name || '未分类';
+  const issue = error || storeError || snapshot?.saveError;
+  const toggleDone = (event: Occurrence) => mutate({ type: 'setDone', id: event.item.id, date: event.originalDate, done: !event.done }, snapshot?.generation);
+  const windowAction = (action: 'minimize' | 'toggleMaximize') => {
+    void auxWindowControl(action).then(setMaximized).catch(reason => setError(String(reason)));
+  };
+  const changeOccurrence = async (event: Occurrence, action: 'postpone' | 'skip') => {
+    if (!snapshot || busy) return;
+    const item = snapshot.data.items.find(value => value.id === event.item.id);
+    const current = item && occurrenceFor(item, event.originalDate);
+    if (!current || current.done || current.item.kind !== 'task' || current.date !== event.date || current.time !== event.time) {
+      setError('这一次事项已变化，请重新确认。');
+      return;
+    }
+    const actual = action === 'postpone' ? effectiveReminderAt(current.item, current, receipts.get(current.item.id) ?? []) : null;
+    const date = actual || parseDay(current.date);
+    if (!date || (action === 'postpone' && !current.time)) return;
+    let targetDate = current.date;
+    let targetTime = current.time;
+    if (action === 'postpone' && targetTime) {
+      const [hours, minutes] = actual ? [actual.getHours(), actual.getMinutes()] : targetTime.split(':').map(Number);
+      date.setHours(hours + 1, minutes, 0, 0);
+      targetDate = dateKey(date);
+      targetTime = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await mutate({ type: 'setOccurrence', id: current.item.id, date: current.originalDate,
+        expectedOccurrenceRevision: event.item.occurrenceRevisions?.[event.originalDate] ?? 0,
+        override: { date: targetDate, time: targetTime, skipped: action === 'skip' } }, snapshot.generation);
+      if (saved && current.date !== targetDate) {
+        setSelected(value => dateKey(value) === current.date ? date : value);
+        if (!monthItems.has(targetDate)) setMonth(value => value === month ? new Date(date.getFullYear(), date.getMonth(), 1, 12) : value);
+      }
+    } finally { setBusy(false); }
+  };
+  const restoreOccurrence = ({ item, originalDate, exception }: (typeof skippedItems)[number]) => {
+    const schedule = scheduleForOccurrence(item, originalDate);
+    const followsSeries = schedule && exception.date === effectiveDay(schedule, originalDate) && exception.time === schedule.time;
+    void mutate({ type: 'setOccurrence', id: item.id, date: originalDate,
+      expectedOccurrenceRevision: item.occurrenceRevisions?.[originalDate] ?? 0,
+      override: followsSeries ? null : { ...exception, skipped: false } }, snapshot?.generation);
+  };
+  const dragRegion = isDesktop && !preferences.embedded ? true : undefined;
+  const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开工作台失败：' + String(reason))); };
+  const saveQuickEntry = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = quickEntry.trim();
+    if (!isDesktop || !snapshot || !text || quickComposition.current || quickSaving) return;
+    setQuickSaving(true);
+    setError('');
+    try {
+      const saved = await mutate({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null, kind: selectedTemplate ? 'note' : 'task', text,
+        categoryId: snapshot.data.categories.find(value => value.id === category)?.id ?? null,
+        schedule: { date: selectedKey, time: null, remind: false, repeat: 'none' } }, snapshot.generation);
+      if (saved) {
+        setQuickEntry('');
+        setSelectedTemplate('');
+        setQuery('');
+      }
+    } finally { setQuickSaving(false); }
+  };
+  const monthLabel = `${month.getFullYear()}年 ${month.getMonth() + 1}月`;
+  const monthLunar = useMemo(() => {
+    const lunar = Solar.fromYmd(month.getFullYear(), month.getMonth() + 1, 15).getLunar();
+    return lunar.getYearInGanZhi() + lunar.getYearShengXiao() + '年 · ' + lunar.getMonthZhi() + '月';
+  }, [month]);
+  const monthEvents = days.filter(day => day.getMonth() === month.getMonth()).flatMap(day => monthItems.get(dateKey(day)) ?? []);
+  const currentTask = selectedItems.find(value => value.item.kind === 'task' && !value.done);
+
+  return <main className={`calendar-app ${preferences.embedded ? 'is-embedded' : ''} ${data?.settings.reducedMotion ? 'motion-reduced' : ''}`}
+    data-testid="calendar-app" style={!isDesktop ? { opacity: preferences.opacity } : undefined}>
+    <header className="calendar-titlebar">
+      <div className="calendar-brand" data-tauri-drag-region={dragRegion}><i className="calendar-bookmark" aria-hidden="true" />悬笺<span className="calendar-brand-en">EdgeNote</span><small>v0.3</small></div>
+      <nav className="calendar-views" aria-label="悬笺视图">
+        <button type="button" onClick={() => openMain('today')}>今日事务</button>
+        <button type="button" className="calendar-board-tab" onClick={() => openMain('all')}>便签看板</button>
+        <button type="button" onClick={() => openMain('archive')}>归档索引</button>
+      </nav>
+      <div className="calendar-drag" data-tauri-drag-region={dragRegion} />
+      <label className="calendar-search"><Icon name="search" size={15} /><input type="search" aria-label="搜索日历事项" placeholder="搜索日历事项…"
+        value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <button className="text-button calendar-pin" type="button" disabled={!isDesktop || preferenceBusy || preferences.embedded}
+        aria-pressed={preferences.topmost} onClick={() => setting({ topmost: !preferences.topmost })}><Icon name="pin" size={16} />置顶钉住</button>
+      <button className="primary-button calendar-create" type="button" aria-label="为选中日期添加事项" data-testid="calendar-add"
+        onClick={() => { void add(); }}><Icon name="plus" size={16} />新建纸笺</button>
+      <div className="calendar-window-controls" role="group" aria-label="窗口操作">
+        {dragRegion && <>
+          <button className="icon-button" type="button" aria-label="最小化月历" title="最小化月历" onClick={() => windowAction('minimize')}><Icon name="collapse" size={17} /></button>
+          <button className="icon-button" type="button" aria-label={maximized ? '还原月历' : '最大化月历'} title={maximized ? '还原月历' : '最大化月历'} onClick={() => windowAction('toggleMaximize')}>
+            <span className={`window-maximize-glyph${maximized ? ' restored' : ''}`} aria-hidden="true" />
+          </button>
+        </>}
+        <button className="icon-button calendar-close" type="button" aria-label="隐藏日历" title="隐藏日历" data-testid="calendar-close" onClick={() => { void close(); }}><Icon name="close" size={17} /></button>
+      </div>
+    </header>
+    <div className="calendar-toolbar">
+      <nav className="calendar-navigation" aria-label="月份切换">
+        <button className="icon-button" type="button" aria-label="上个月" data-testid="previous-month" onClick={() => changeMonth(-1)}><MonthArrow /></button>
+        <h1 data-testid="calendar-month">{monthLabel}</h1>
+        <button className="icon-button" type="button" aria-label="下个月" data-testid="next-month" onClick={() => changeMonth(1)}><MonthArrow next /></button>
+      </nav>
+      {showLunar && <span className="calendar-lunar-month" title={monthLunar}>{monthLunar}</span>}
+      <button type="button" className="text-button calendar-today" data-testid="calendar-today" onClick={today}>回到今天</button>
+      <div className="calendar-modes" role="group" aria-label="历法视图">
+        <button type="button" aria-pressed={!preferences.ganZhi} onClick={() => setting({ ganZhi: false, showLunar: true })}>公历·农历并列</button>
+        <button type="button" aria-pressed={!!preferences.ganZhi} onClick={() => setting({ ganZhi: true, showLunar: true })}>纯干支节气</button>
+      </div>
+      <div className="calendar-actions">
+        <div className="calendar-legend" aria-hidden="true"><span>事务便签</span><span>节气物候</span><span>高优先级</span></div>
+        <div className="calendar-options" ref={settingsRef}>
+          <button className="text-button calendar-preferences" type="button" aria-label="日历设置" title={category === 'all' ? '日历设置' : '日历设置（已筛选分类）'} aria-expanded={settingsOpen}
+            data-testid="calendar-settings" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" size={16} /><span>视图偏好</span></button>
+          {settingsOpen && <div className="calendar-popover" aria-label="日历设置面板">
+            <label className="opacity-label" htmlFor="calendar-opacity"><span>不透明度</span><span>{Math.round(preferences.opacity * 100)}%</span></label>
+            <input id="calendar-opacity" aria-label="日历不透明度" data-testid="calendar-opacity" type="range" min="35" max="100"
+              value={Math.round(preferences.opacity * 100)} onChange={event => opacity(Number(event.target.value))} />
+            <label className="calendar-option"><span>一周开始于</span><select data-testid="calendar-week-start" value={weekStart}
+              onChange={event => setting({ weekStart: event.target.value === 'monday' ? 'monday' : 'sunday' })}>
+              <option value="sunday">周日</option><option value="monday">周一</option>
+            </select></label>
+            <label className="calendar-option"><span>日历分类</span><select data-testid="calendar-category" value={category} onChange={event => setCategory(event.target.value)}>
+              <option value="all">全部分类</option><option value="uncategorized">未分类</option>
+              {data?.categories.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}
+            </select></label>
+            <label className="calendar-option"><span>显示农历</span><input type="checkbox" data-testid="calendar-lunar" checked={showLunar}
+              onChange={event => setting({ showLunar: event.target.checked, ganZhi: false })} /></label>
+            <label className="calendar-option"><span>嵌入桌面</span><input type="checkbox" data-testid="calendar-embedded" checked={preferences.embedded}
+              disabled={!isDesktop || preferenceBusy} onChange={event => setting({ embedded: event.target.checked, topmost: event.target.checked ? false : preferencesRef.current.topmost })} /></label>
+            <label className="calendar-option"><span>置顶</span><input type="checkbox" data-testid="calendar-topmost" checked={preferences.topmost}
+              disabled={!isDesktop || preferenceBusy || preferences.embedded} onChange={event => setting({ topmost: event.target.checked })} /></label>
+          </div>}
+        </div>
+      </div>
+    </div>
+    <div className="calendar-content">
+      <section className="calendar-grid-area" aria-label="月历">
+        <div className="calendar-weekdays">{(weekStart === 'monday' ? mondayFirst : sundayFirst)
+          .map(day => <span key={day} data-weekday={day}>周{weekdayNames[day]}</span>)}</div>
+        <div className="calendar-grid" role="grid" aria-label={monthLabel}>
+          {days.map(date => {
+            const key = dateKey(date);
+            const items = monthItems.get(key) ?? [];
+            const lunar = showLunar ? Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate()).getLunar() : null;
+            const solarTerm = lunar?.getJieQi();
+            return <div key={key} role="gridcell" aria-label={key} aria-current={key === todayKey ? 'date' : undefined}
+              aria-selected={key === selectedKey} tabIndex={key === selectedKey ? 0 : -1} data-testid={`calendar-day-${key}`} data-weekday={date.getDay()}
+              className={`calendar-day${date.getMonth() === month.getMonth() ? '' : ' other-month'}${key === todayKey ? ' is-today' : ''}${key === selectedKey ? ' is-selected' : ''}${solarTerm ? ' solar-term' : ''}`}
+              onClick={() => setSelected(date)} onDoubleClick={() => { setSelected(date); void add(date); }} onKeyDown={event => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected(date); return; }
+                const offsets: Record<string, number> = { ArrowUp: -7, ArrowDown: 7, ArrowLeft: -1, ArrowRight: 1 };
+                const offset = offsets[event.key];
+                if (offset === undefined) return;
+                event.preventDefault();
+                const target = parseDay(key)!;
+                target.setDate(target.getDate() + offset);
+                setSelected(target);
+                if (!monthItems.has(dateKey(target))) setMonth(new Date(target.getFullYear(), target.getMonth(), 1, 12));
+                requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="calendar-day-${dateKey(target)}"]`)?.focus());
+              }}>
+              <div className="day-heading">
+                <span className="day-number">{preferences.ganZhi && lunar ? lunar.getDayInGanZhi() : date.getDate()}</span>
+                {key === todayKey && <span className="calendar-today-tag">今天</span>}
+                {showLunar && <span className="lunar-date">{solarTerm || (preferences.ganZhi ? '' : lunarLabel(date))}</span>}
+              </div>
+              <div className="day-events">
+                {items.slice(0, 2).map(value => {
+                  const time = visibleTime(value);
+                  const description = time ? `${time} · ${value.item.text}` : value.item.text;
+                  return <button key={`${value.item.id}-${value.originalDate}`} className={`calendar-event${value.done ? ' done' : ''}`}
+                    style={{ '--event-color': value.item.priority ? 'var(--calendar-red)' : 'var(--calendar-accent)' } as React.CSSProperties} title={description}
+                    aria-label={`编辑 ${value.originalDate} 这一期 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
+                    onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setSelected(date); void edit(value); }}>
+                    <span className="event-time">{time}</span><span>{value.item.text.split('\n')[0]}</span>
+                  </button>;
+                })}
+                {solarTerm && lunar && <span className="calendar-phenology"><i aria-hidden="true">✳</i>初候{lunar.getWuHou()}</span>}
+                {items.length > 2 && <span className="more-events">另有 {items.length - 2} 项</span>}
+              </div>
+            </div>;
+          })}
+        </div>
+      </section>
+      <aside className="calendar-agenda" aria-label="选中日期事项">
+        <div className="agenda-date">
+          <div className="agenda-day-heading">
+            <h2><i className="calendar-bookmark" aria-hidden="true" />{selected.getMonth() + 1}月{selected.getDate()}日{showLunar && <span> · 农历{lunarFull(selected)}</span>}</h2>
+            <span>星期{weekdayNames[selected.getDay()]}</span>
+          </div>
+          <div className="agenda-summary">{selectedItems.filter(value => !value.done && value.item.kind === 'task').length} 项待办</div>
+        </div>
+        <div className="agenda-list">
+          {!data && !issue ? <p className="calendar-empty">正在读取…</p> : !selectedItems.length && !skippedItems.length && <p className="calendar-empty">这一天还没有安排</p>}
+          {selectedItems.map(value => {
+            const [title, ...lines] = value.item.text.split('\n');
+            const details = lines.join('\n').trim();
+            const schedule = scheduleForOccurrence(value.item, value.originalDate);
+            const isTask = value.item.kind === 'task';
+            const time = visibleTime(value);
+            return <article className={`agenda-card${isTask ? '' : ' agenda-note'}${value.done ? ' done' : ''}`} key={`${value.item.id}-${value.originalDate}`}>
+              <div className="agenda-row">
+                {isTask ? <input type="checkbox" checked={value.done} disabled={busy} onChange={() => { void toggleDone(value); }}
+                  aria-label={`${value.done ? '撤销' : '完成'} ${value.originalDate} ${title}`} /> : <Icon name="note" size={16} />}
+                <div className="agenda-item-content">
+                  <div className="agenda-meta">
+                    <span className="agenda-time" title={time !== value.time ? '原排期 ' + (value.time || '') : undefined}>{time !== value.time ? '提醒 ' : ''}{time || '全天'}</span>
+                    {schedule?.repeat && schedule.repeat !== 'none' && <span className="agenda-repeat">{repeatNames[schedule.repeat]}重复</span>}
+                    {isTask && value.item.priority && <span className="agenda-priority-label">高优先级</span>}
+                  </div>
+                  <button type="button" className="agenda-item" data-testid={`agenda-entry-${value.item.id}-${value.originalDate}`} onClick={() => { void edit(value); }}>
+                    <span className="agenda-item-title">{title}</span>
+                  </button>
+                  {details && <p className="agenda-details">{details}</p>}
+                  <div className="agenda-item-context">
+                    <span><i className="agenda-marker" style={{ background: categoryColor(value.item.categoryId) }} />{categoryName(value.item)}</span>
+                    {value.date !== value.originalDate && <span>原定 {value.originalDate.slice(5)}</span>}
+                  </div>
+                </div>
+                {isTask && <button type="button" className="icon-button small agenda-priority"
+                  aria-label={value.item.priority ? '取消高优先级' : '设为高优先级'}
+                  title={value.item.priority ? '取消高优先级' : '设为高优先级'} aria-pressed={!!value.item.priority} disabled={!isDesktop || busy}
+                  onClick={() => void mutate({ type: 'setPriority', id: value.item.id, priority: !value.item.priority }, snapshot?.generation)}><Icon name="alert" size={15} /></button>}
+              </div>
+              {isTask && (value === currentTask || value.item.overrides?.[value.originalDate]) && !value.done && <div className="agenda-occurrence-actions">
+                <span className="agenda-occurrence-label">按次操作：</span>
+                <button className="agenda-complete" type="button" disabled={busy} onClick={() => { void toggleDone(value); }}><Icon name="check" size={12} />完成本次</button>
+                {value.time && <button type="button" disabled={busy} aria-label="顺延本次 1 小时" onClick={() => { void changeOccurrence(value, 'postpone'); }}>仅推迟1小时</button>}
+                <button type="button" disabled={busy} aria-label="跳过本次" onClick={() => { void changeOccurrence(value, 'skip'); }}>跳过</button>
+              </div>}
+              {schedule && schedule.repeat !== 'none' && <div className="agenda-rule-link">
+                <button type="button" onClick={() => void edit(value)}>规则调整</button></div>}
+            </article>;
+          })}
+          {skippedItems.map(value => <div key={`${value.item.id}-${value.originalDate}-skipped`} className="agenda-card agenda-skipped">
+            <div><div className="agenda-item-title">{value.item.text.split('\n')[0]}</div><small>已跳过本次</small></div>
+            <button type="button" className="text-button" onClick={() => restoreOccurrence(value)}>还原</button>
+          </div>)}
+        </div>
+        <footer className="agenda-footer">
+          <form className="agenda-quick-entry" onSubmit={event => { void saveQuickEntry(event); }}>
+            <div className="agenda-quick-input"><textarea ref={quickRef} rows={selectedTemplate ? 4 : 1} aria-label="为选中日期快速添加待办" placeholder="添加待办或纸笺备注…" data-testid="calendar-quick-entry" value={quickEntry}
+              disabled={quickSaving || !isDesktop || !snapshot} maxLength={10000} onChange={event => setQuickEntry(event.target.value)}
+              onCompositionStart={() => { quickComposition.current = true; }} onCompositionEnd={() => { quickComposition.current = false; }}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.ctrlKey || (!selectedTemplate && !event.shiftKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+              }} /><Icon name="clock" size={14} /></div>
+            <button className="primary-button" type="submit" disabled={!quickEntry.trim() || quickSaving || !isDesktop || !snapshot}>添加</button>
+          </form>
+          <div className="calendar-template-bar"><small>{selectedTemplate ? 'Ctrl + Enter 保存纸笺' : '回车添加待办'}</small>
+            {selectedTemplate ? <button type="button" onClick={() => setSelectedTemplate('')}>改为待办</button> : <button type="button" aria-expanded={templatesOpen}
+              disabled={quickSaving || !isDesktop} onClick={() => setTemplatesOpen(!templatesOpen)}><Icon name="note" size={13} />插入模板纸笺</button>}
+            {templatesOpen && <div className="calendar-templates" role="group" aria-label="纸笺模板">
+              {(Object.keys(noteTemplates) as (keyof typeof noteTemplates)[]).map(name => <button key={name} type="button" onClick={() => {
+                setSelectedTemplate(name); setQuickEntry(current => current.trim() ? current + '\n' + noteTemplates[name] : noteTemplates[name]);
+                setTemplatesOpen(false); quickRef.current?.focus();
+              }}>{name}</button>)}
+            </div>}
+          </div>
+        </footer>
+      </aside>
+    </div>
+    <footer className="calendar-status">
+      <span>{preferences.embedded ? '嵌入桌面' : '独立窗口'} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+      {!hasWorkCalendar(month.getFullYear()) && visibleItems.some(item => item.schedule?.repeat === 'workday' || item.schedule?.shiftHolidays) &&
+        <span className="calendar-workday-notice">此年未收录调休：工作日按周一至周五，顺延保留原日期</span>}
+      <span className="calendar-month-summary">本月 {monthEvents.length} 项安排 · {monthEvents.filter(value => value.done).length} 项已完成</span>
+      {isDesktop && snapshot && <span>{snapshot.saveError ? '保存失败' : snapshot.savedRevision < snapshot.revision ? '正在保存' : '已保存到本机'}</span>}
+    </footer>
+    {issue && <div className="calendar-error" role="alert"><span>{issue}</span>
+      {error && <button className="icon-button" type="button" aria-label="关闭日历提示" onClick={() => setError('')}><Icon name="close" size={16} /></button>}
+    </div>}
+  </main>;
+}

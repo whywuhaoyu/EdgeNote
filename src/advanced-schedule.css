@@ -1,0 +1,49 @@
+.schedule-rule { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line, #d8d0c2); }
+.rule-heading, .rule-heading label, .rule-shift, .rule-interval { display: flex; gap: 7px; align-items: center; }
+.rule-heading, .rule-shift { justify-content: space-between; }
+.rule-heading strong { font-size: 14px; }
+.schedule-rule .rule-heading label { display: inline-flex; margin: 0; padding: 2px 6px; border-radius: 4px; background: #e4eddf; color: #41664c; font-size: 11px; }
+.schedule-rule input[type=checkbox] { margin: 0; width: 14px; height: 14px; min-height: 14px; accent-color: #41664c; }
+.rule-frequencies, .rule-week > div { display: flex; gap: 3px; }
+.rule-frequencies { padding: 3px; border: 1px solid #d9d1c4; background: #eeeae0; border-radius: 6px; flex-wrap: wrap; }
+.rule-frequencies button, .rule-week button { flex: 1 1 auto; min-width: 0; min-height: 27px; padding: 2px 5px; border: 1px solid transparent; border-radius: 4px; font-size: 12px; }
+.rule-frequencies button[aria-pressed=true] { background: #fffdf8; color: #785528; border-color: #d0c6b6; }
+.rule-detail { padding: 9px 11px; border-radius: 6px; background: #f6f3eb; border: 1px solid #dbd2c5; }
+.rule-detail > * + * { margin-top: 8px; padding-top: 7px; border-top: 1px solid #dfd8cb; }
+.rule-week > span, .rule-detail small { display: block; color: #65665d; font-size: 11px; }
+.rule-week > div { gap: 5px; margin-top: 5px; }
+.rule-week button { background: #fffcf6; border-color: #d9d0c3; }
+.rule-week button[aria-pressed=true] { background: #806137; border-color: #72542f; color: #fff; }
+.schedule-rule .rule-detail label { display: flex; gap: 7px; align-items: center; font-size: 12px; }
+.schedule-rule .rule-interval { justify-content: flex-start; }
+.schedule-rule .rule-interval input { min-width: 42px; width: 55px; min-height: 25px; text-align: center; }
+.schedule-rule { margin: 0; min-width: 0; padding: 8px 0 0; border: none; border-top: 1px solid var(--line); }
+.rule-times { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.rule-times:empty { display: none; }
+.rule-times > label { flex: 1; }
+.schedule-rule .rule-detail .rule-trigger { display: grid; grid-template-columns: minmax(0, 1fr); align-content: end; gap: 2px; }
+.rule-trigger > span { white-space: nowrap; }
+.rule-detail .rule-trigger input { width: 100%; min-width: 82px; min-height: 25px; }
+.rule-detail input, .rule-detail button { font-variant-numeric: tabular-nums; }
+.schedule-rule .rule-detail .rule-interval input { width: 50px; }
+.schedule-rule .rule-heading label, .schedule-rule .rule-detail label { min-height: 22px; }
+.rule-detail .rule-shift { cursor: pointer; }
+.schedule-rule .rule-shift input { appearance: none; width: 34px; height: 18px; border: 1px solid #929a8e; border-radius: 13px; background: #d4dbcf; cursor: pointer; }
+.schedule-rule .rule-shift input::before { content: ''; display: block; width: 12px; height: 12px; margin: 2px; background: #fff; border-radius: 50%; }
+.schedule-rule .rule-shift input:checked { border-color: #47684f; background: #47684f; }
+.schedule-rule .rule-shift input:checked::before { transform: translateX(15px); }
+.rule-dialog-content .schedule-rule { gap: 7px; padding-top: 9px; border-color: var(--schedule-rule); }
+.rule-dialog-content .rule-detail { background: transparent; border: 1px solid var(--schedule-rule); border-radius: 1px; padding: 8px 10px; }
+.rule-dialog-content .rule-detail > * + * { padding-top: 6px; margin-top: 6px; border-color: var(--schedule-rule); }
+.rule-dialog-content .rule-week button, .rule-dialog-content .rule-frequencies button { min-height: 27px; border-radius: 0; }
+.rule-dialog-content .rule-frequencies { padding: 0; gap: 0; border: 1px solid var(--schedule-rule); border-radius: 1px; background: transparent; }
+.rule-dialog-content .rule-frequencies button { border: 0; }
+.rule-dialog-content .rule-frequencies button + button { border-inline-start: 1px solid var(--schedule-rule); }
+.rule-dialog-content .rule-frequencies button[aria-pressed=true] { background: var(--schedule-chrome); color: inherit; font-weight: 650; }
+.rule-dialog-content .rule-week > div { justify-content: space-between; }
+.rule-dialog-content .rule-week button { flex: 1; border-color: var(--schedule-rule); background: transparent; }
+.rule-dialog-content .rule-week button[aria-pressed=true] { border-color: var(--accent); background: var(--accent); }
+.rule-dialog-content fieldset:disabled :is(button,input) { opacity: 1; cursor: default; }
+.rule-dialog-content fieldset:disabled button:not([aria-pressed=true]) { color: #585e54; }
+.rule-dialog-content .rule-heading label { padding: 0; border-radius: 0; background: transparent; color: var(--green); }
+.rule-dialog-content .rule-year-note { font-size: 10px; }

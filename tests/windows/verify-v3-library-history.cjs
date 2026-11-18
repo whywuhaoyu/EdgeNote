@@ -1,0 +1,265 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+function seedLegacy(run, dataDir, day) {
+  const directory = path.join(run, '旧纸笺 库');
+  fs.mkdirSync(directory);
+  const file = path.join(directory, 'edgenote.json');
+  const { data } = JSON.parse(fs.readFileSync(path.join(dataDir, 'edgenote-v2.json'), 'utf8'));
+  const seedItem = data.items[0];
+  data.items = [{
+    ...seedItem, id: 'legacy-review', text: '准备周五需求评审\n核对评审范围和交付时间。',
+    schedule: { date: day(7), time: '14:30', repeat: 'none', remind: true },
+    tags: ['讨论', '项目'],
+    checklist: [
+      { id: 'agenda', text: '准备会议议程', done: true },
+      { id: 'document', text: '整理评审资料', done: false },
+    ],
+    references: [{ kind: 'url', target: 'https://example.com/review' }],
+  }, {
+    ...seedItem, id: 'legacy-other', text: '旧库的发布记录\n这条纸笺没有修改历史。', schedule: null,
+  }];
+  fs.writeFileSync(file, JSON.stringify(data));
+  return { directory, file };
+}
+
+const normalized = value => path.normalize(value.trim().replace(/^\\\\\?\\/, '')).toLowerCase();
+const snapshotFile = directory => path.join(directory, 'edgenote-v3.json');
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const itemIn = (snapshot, id) => snapshot.data.items.find(item => item.id === id);
+
+function jsonFiles(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const location = path.join(directory, entry.name);
+    if (entry.isDirectory()) return jsonFiles(location);
+    return entry.name.endsWith('.json') ? [location] : [];
+  });
+}
+
+function findRecovery(directory, known, entryId, text) {
+  const backups = path.join(directory, 'library-backups');
+  if (!fs.existsSync(backups)) return undefined;
+  return jsonFiles(backups).filter(file => !known.has(file) && path.basename(file).startsWith('before-switch-')).find(file => {
+    const snapshot = readJson(file);
+    return snapshot.data?.items?.some(item => item.id === entryId && item.text === text);
+  });
+}
+
+module.exports = async function verifyLibraryHistory({
+  bench, invoke, state, change, wait, shot, pass, restart, openSettings, run, dataDir, digest, day, getPid,
+}) {
+  const original = await state();
+  const originalItems = original.data.items;
+  const legacy = seedLegacy(run, dataDir, day);
+  const oldHash = digest(legacy.file);
+  const wrongDirectory = path.join(run, '不支持的库');
+  fs.mkdirSync(wrongDirectory);
+  const wrongFile = path.join(wrongDirectory, 'edgenote.json');
+  fs.writeFileSync(wrongFile, '{"version":99}');
+  const wrongHash = digest(wrongFile);
+  const button = (name, container = bench) => container.getByRole('button', { name, exact: true });
+  const switchDialog = () => bench.getByRole('dialog', { name: '切换数据目录', exact: true });
+  const rollbackDialog = () => bench.getByRole('dialog', { name: '回退数据目录', exact: true });
+  const historyDialog = () => bench.getByRole('dialog', { name: '修改历史', exact: true });
+  const card = id => bench.locator('article[data-entry-id="' + id + '"]');
+  const entry = id => state().then(snapshot => itemIn(snapshot, id));
+  const showData = async () => {
+    bench = await openSettings();
+    bench.setDefaultTimeout(10000);
+    await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
+  };
+  const checkDirectory = async expected => {
+    const currentPath = bench.getByTestId('current-library-path');
+    await wait(async () => await currentPath.isVisible()
+      && normalized(await currentPath.innerText()) === normalized(expected), '确认显示正在使用的数据目录 ' + expected);
+  };
+  const select = async file => {
+    const pressed = button('选择旧库').click();
+    // 模态选择器出现时浏览器甚至可能仍在等待 click 的回执。
+    pressed.catch(() => {});
+    await wait(() => {
+      const result = spawnSync('python', [
+        path.join(__dirname, 'select-owned-file.py'), String(getPid()), '选择旧库文件', file,
+      ], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      if (result.status === 2) return false;
+      assert.equal(result.status, 0, result.error?.message || result.stderr);
+      return true;
+    }, '隔离桌面原生文件选择器', 10000);
+    await pressed;
+  };
+  const openHistory = async id => {
+    const menu = card(id);
+    await menu.locator('.entry-more summary').click();
+    await button('修改历史', menu).click();
+    await historyDialog().waitFor();
+  };
+
+  await showData();
+  await checkDirectory(dataDir);
+  await shot(bench, 'library-01-current');
+  await select('--cancel');
+  await checkDirectory(dataDir);
+  assert.equal(await switchDialog().isVisible(), false);
+  const sourceBefore = new Set(jsonFiles(dataDir));
+  await select(wrongFile);
+  const invalid = bench.locator('.library-feedback[role="alert"]');
+  await invalid.waitFor();
+  assert.match(await invalid.innerText(), /不受支持|旧库.*无效|无法读取|数据格式异常/);
+  await checkDirectory(dataDir);
+  assert.equal(digest(wrongFile), wrongHash);
+  assert.deepEqual(fs.readdirSync(wrongDirectory), ['edgenote.json']);
+  assert.deepEqual(new Set(jsonFiles(dataDir)), sourceBefore);
+  pass('从 Windows 对话框取消或选择不支持的库均保持当前目录与原文件');
+
+  await select(legacy.file);
+  await switchDialog().waitFor();
+  await shot(bench, 'library-02-switch-preview');
+  assert.equal(digest(legacy.file), oldHash);
+  assert.deepEqual(fs.readdirSync(legacy.directory), ['edgenote.json']);
+  assert.deepEqual(new Set(jsonFiles(dataDir)), sourceBefore);
+  assert.deepEqual((await state()).data.items, originalItems);
+  await button('取消', switchDialog()).click();
+  await switchDialog().waitFor({ state: 'hidden' });
+  await checkDirectory(dataDir);
+
+  await select(legacy.file);
+  await button('备份并切换', switchDialog()).click();
+  await switchDialog().waitFor({ state: 'hidden' });
+  await checkDirectory(legacy.directory);
+  const switched = await state();
+  assert(switched.generation > original.generation);
+  assert.equal(switched.version, 3);
+  assert.equal(switched.data.items.length, 2);
+  assert(itemIn(switched, 'legacy-review'));
+  assert.equal(digest(legacy.file), oldHash);
+  const switchBackup = findRecovery(dataDir, sourceBefore, 'paper-a', originalItems.find(item => item.id === 'paper-a').text);
+  assert(switchBackup, '切换前必须留下可读取且含有原事项的快照');
+  const stale = await invoke(bench, 'apply_operation', {
+    generation: original.generation,
+    operation: {
+      type: 'saveEntry', id: 'stale-window', expectedRevision: null,
+      kind: 'note', text: '旧窗口延后提交', categoryId: null, schedule: null,
+    },
+  });
+  assert.equal(stale.applied, false, '切换前的旧窗口不能把事项写进新库');
+  assert.equal(await entry('stale-window'), undefined);
+  await shot(bench, 'library-03-switched');
+  pass('只读预览后备份原库并切换到实际旧库目录，旧版文件原样保留');
+
+  await restart();
+  await showData();
+  await checkDirectory(legacy.directory);
+  await button('返回工作台').click();
+  await openHistory('legacy-other');
+  await historyDialog().getByText('暂无修改历史', { exact: true }).waitFor();
+  assert.equal(await historyDialog().getByTestId('history-version').count(), 0);
+  const emptyRestore = button('恢复此版本', historyDialog());
+  if (await emptyRestore.count()) assert(await emptyRestore.isDisabled());
+  await shot(bench, 'history-01-empty');
+  await button('关闭', historyDialog()).last().click();
+  await historyDialog().waitFor({ state: 'hidden' });
+  pass('重新启动仍使用旧库，未修改便签无伪造的历史记录');
+
+  const review = await entry('legacy-review');
+  const title = '准备周五需求评审';
+  await button(title, card('legacy-review')).click();
+  const editor = bench.locator('form.workbench-editor');
+  const body = editor.getByRole('textbox', { name: '事项内容', exact: true });
+  const tags = editor.getByRole('textbox', { name: '添加标签' });
+  const firstUpdate = title + '\n记录设计组提出的两项补充。';
+  await body.fill(firstUpdate);
+  await button('移除标签：讨论', editor).click();
+  await tags.fill('待反馈');
+  await tags.press('Enter');
+  await editor.getByRole('checkbox', { name: '准备会议议程' }).uncheck();
+  await button('保存', editor).click();
+  await editor.waitFor({ state: 'hidden' });
+  await wait(async () => (await entry(review.id)).text === firstUpdate, '真实工作台保存变更');
+
+  // 用非内容字段的晚近修改验证历史恢复的字段边界。
+  let current = await entry(review.id);
+  const secondSchedule = { date: day(8), time: '09:45', repeat: 'none', remind: false };
+  await change(bench, {
+    type: 'saveEntry', id: current.id, expectedRevision: current.revision, kind: current.kind,
+    text: current.text, categoryId: null, priority: true, schedule: secondSchedule,
+    references: [{ kind: 'url', target: 'https://example.com/updated-review' }],
+  });
+  await card(review.id).getByText('优先', { exact: true }).waitFor();
+  await card(review.id).getByRole('checkbox', { name: '整理评审资料' }).click();
+  await wait(async () => (await entry(review.id)).checklist.find(row => row.id === 'document').done, '列表勾选留下历史');
+  await button(title, card(review.id)).click();
+  const secondUpdate = title + '\n新增：确认终稿与签收日期。';
+  await body.fill(secondUpdate);
+  await button('保存', editor).click();
+  await editor.waitFor({ state: 'hidden' });
+  current = await entry(review.id);
+  assert.equal(current.text, secondUpdate);
+  assert.notDeepEqual(current.schedule, review.schedule);
+  assert.notDeepEqual(current.checklist, review.checklist);
+
+  await openHistory(review.id);
+  const versions = historyDialog().getByTestId('history-version');
+  await wait(async () => await versions.count() === 3, '历史记录正文、标签和清单真实改动');
+  await versions.last().click();
+  assert.match(await historyDialog().innerText(), /核对评审范围和交付时间/);
+  await shot(bench, 'history-02-version');
+  const other = await entry('legacy-other');
+  await button('恢复此版本', historyDialog()).click();
+  await wait(async () => (await entry(review.id)).text === review.text, '仅恢复选定历史版本');
+  const restored = await entry(review.id);
+  for (const field of ['text', 'tags', 'checklist']) assert.deepEqual(restored[field], review[field]);
+  for (const field of ['kind', 'categoryId', 'priority', 'schedule', 'references', 'completedDates'])
+    assert.deepEqual(restored[field], current[field]);
+  assert.deepEqual(await entry('legacy-other'), other);
+  await historyDialog().waitFor({ state: 'hidden' });
+  await openHistory(review.id);
+  await historyDialog().getByTestId('history-version').first().click();
+  assert.match(await historyDialog().innerText(), /确认终稿与签收日期/);
+  await button('关闭', historyDialog()).last().click();
+  await historyDialog().waitFor({ state: 'hidden' });
+  pass('单条历史还原正文、标签、清单，排期、引用、归属及其他事项保持当前值，恢复之前的内容仍可预览');
+
+  // 继续走产品保存入口，确认落盘到旧库，而不是启动根。
+  await button('新建纸笺').click();
+  const bookmark = '切换之后新记的一项';
+  await body.fill(bookmark);
+  await button('保存', editor).click();
+  await editor.waitFor({ state: 'hidden' });
+  const added = (await state()).data.items.find(item => item.text === bookmark);
+  assert(added);
+  assert(itemIn(readJson(snapshotFile(legacy.directory)), added.id));
+  assert.equal(itemIn(readJson(snapshotFile(dataDir)), added.id), undefined);
+
+  await restart();
+  await showData();
+  await checkDirectory(legacy.directory);
+  await button('返回工作台').click();
+  await openHistory(review.id);
+  await wait(async () => await historyDialog().getByTestId('history-version').count() === 4, '重启后历史记录仍在');
+  await button('关闭', historyDialog()).last().click();
+  pass('重启后仍可查看恢复前后的历史，旧库新增事项已落盘');
+
+  await showData();
+  const previousBackups = new Set(jsonFiles(dataDir));
+  await button('回退到上一个目录').click();
+  await rollbackDialog().waitFor();
+  await shot(bench, 'library-04-rollback-preview');
+  await button('备份并回退', rollbackDialog()).click();
+  await rollbackDialog().waitFor({ state: 'hidden' });
+  await checkDirectory(dataDir);
+  assert(findRecovery(dataDir, previousBackups, added.id, bookmark),
+    '回退前应备份刚才写入的内容');
+  assert.deepEqual((await state()).data.items, originalItems);
+  pass('回退前备份刚写入的旧库，返回原目录后两套数据各自保留');
+
+  await restart();
+  await showData();
+  await checkDirectory(dataDir);
+  assert.deepEqual((await state()).data.items, originalItems);
+  assert.equal(itemIn(readJson(snapshotFile(legacy.directory)), added.id).text, bookmark);
+  assert.equal(digest(legacy.file), oldHash);
+  await shot(bench, 'library-05-reopened-after-rollback');
+  pass('回退后的目录选择跨重启生效，原始旧库文件和切入后的新记录均保留');
+};

@@ -1,0 +1,105 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, LibraryInfo, LibraryPreview, Monitor, Mutation, Snapshot, V2Operation, WorkbenchRequest, validateData } from './types';
+
+export const isDesktop = '__TAURI_INTERNALS__' in window;
+const DEMO_KEY = 'edgenote-browser-preview-v1';
+
+function loadPreviewData(): AppData {
+  const text = localStorage.getItem(DEMO_KEY);
+  return text ? validateData(JSON.parse(text)) : emptyData();
+}
+
+export async function monitors(): Promise<Monitor[]> {
+  return isDesktop ? invoke<Monitor[]>('get_monitors') : [{ id: 'preview', name: '浏览器预览', primary: true }];
+}
+
+export async function selectMonitor(id: string): Promise<void> {
+  if (isDesktop) await invoke('set_monitor', { id });
+}
+
+export async function exit(): Promise<void> {
+  if (isDesktop) await invoke('exit_app');
+}
+
+export async function onNative<T = unknown>(event: string, callback: (payload: T) => void): Promise<() => void> {
+  return isDesktop ? listen<T>(event, event => callback(event.payload)) : () => undefined;
+}
+
+export async function openCalendar(): Promise<void> {
+  if (isDesktop) await invoke('open_calendar');
+  else window.open(`${location.origin}${location.pathname}?view=calendar`, 'edgenote-calendar', 'width=1000,height=760');
+}
+
+export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; reminderError: string | null }> {
+  return isDesktop ? invoke('get_runtime_status') : { shortcutRegistered: true, reminderError: null };
+}
+
+export async function loadSnapshot(): Promise<Snapshot> {
+  if (isDesktop) return invoke('load_snapshot');
+  return {
+    version: 3, generation: 1, revision: 0, savedRevision: 0, saveError: null, data: loadPreviewData(),
+    workspace: { currentEntryId: null, groups: {}, nodes: {}, viewport: { x: 0, y: 0, zoom: 1 }, windows: {} },
+    calendarPreferences: { opacity: 1, embedded: false, topmost: false, showLunar: true, weekStart: 'sunday' },
+    reminders: { receipts: [] }, focus: null,
+  };
+}
+
+export function applyOperation(generation: number, operation: V2Operation): Promise<Mutation> {
+  if (!isDesktop) return Promise.reject(new Error('请在 Windows 应用中保存修改。'));
+  return invoke('apply_operation', { generation, operation });
+}
+
+export type IslandMode = 'compact' | 'peek' | 'capture' | 'captureSchedule' | 'captureReferences' | 'captureReview' | 'captureDetails';
+export async function setIslandMode(mode: IslandMode, dock: Dock, activate = false): Promise<void> {
+  if (isDesktop) await invoke('set_island_mode', { mode, dock, activate });
+}
+
+export async function openWorkbench(entryId?: string, date?: string, occurrenceDate?: string): Promise<void> {
+  if (isDesktop) await invoke('open_workbench', { entryId, date, occurrenceDate });
+  else window.open(`${location.pathname}?view=workbench`, 'edgenote-workbench');
+}
+
+export async function openWorkbenchSection(section: 'all' | 'today' | 'settings'): Promise<void> {
+  if (isDesktop) await invoke('open_workbench', { section });
+  else window.open(`${location.pathname}?view=workbench&section=${section}`, 'edgenote-workbench');
+}
+
+export function takeWorkbenchRequest(): Promise<WorkbenchRequest | null> {
+  return isDesktop ? invoke('take_workbench_request') : Promise.resolve(null);
+}
+
+export function openNoteWindow(id: string, generation?: number): Promise<void> { return invoke('open_note_window', { id, generation }); }
+export function closeAuxWindow(generation?: number): Promise<void> { return invoke('close_aux_window', { generation }); }
+export function setNoteWindow(topmost?: boolean, collapsed?: boolean, generation?: number): Promise<void> { return invoke('set_note_window', { topmost, collapsed, generation }); }
+export function startAuxDrag(): Promise<void> { return invoke('start_aux_drag'); }
+export function auxWindowControl(action: 'minimize' | 'toggleMaximize' | 'toggleTopmost'): Promise<boolean> {
+  return invoke('aux_window_control', { action });
+}
+export interface AutostartStatus { enabled: boolean; stale: boolean }
+export function getAutostart(): Promise<AutostartStatus> { return invoke('get_autostart'); }
+export function setAutostart(enabled: boolean): Promise<AutostartStatus> { return invoke('set_autostart', { enabled }); }
+export async function focusControl(action: 'start' | 'pause' | 'resume' | 'finish', entryId?: string, durationSeconds?: number, generation?: number): Promise<void> {
+  const result = await invoke<Mutation>('focus_control', { action: action === 'finish' ? 'end' : action, entryId, durationSeconds, generation });
+  if (!result.applied || result.error) throw new Error(result.error || '专注状态未更新。');
+}
+export function getFocus(): Promise<Focus | null> { return isDesktop ? invoke('get_focus') : Promise.resolve(null); }
+export function chooseCaptureFile(): Promise<string | null> {
+  return isDesktop ? invoke('choose_capture_file') : Promise.reject(new Error('请在 Windows 应用中选择文件。'));
+}
+export function openEntryReference(entryId: string, index: number, target: string, generation: number): Promise<void> {
+  return isDesktop ? invoke('open_entry_reference', { entryId, index, target, generation })
+    : Promise.reject(new Error('请在 Windows 应用中打开引用。'));
+}
+export function exportBackupFile(rescue = false): Promise<string | null> { return invoke('export_backup', { rescue }); }
+export function previewBackup(): Promise<BackupPreview | null> { return invoke('preview_backup'); }
+export function restoreBackup(preview: BackupPreview): Promise<Mutation> {
+  return invoke('restore_backup', { path: preview.path, generation: preview.generation, expectedRevision: preview.revision });
+}
+export function getLibraryInfo(): Promise<LibraryInfo> { return invoke('library_info'); }
+export function openLibraryDirectory(): Promise<void> { return invoke('open_library_directory'); }
+export function previewLibrary(rollback: boolean): Promise<LibraryPreview | null> { return invoke('preview_library', { rollback }); }
+export function switchLibrary(token: number): Promise<Mutation> { return invoke('switch_library', { token }); }
+export function getEntryHistory(entryId: string, generation: number): Promise<EntryHistoryRecord[]> {
+  return invoke('entry_history', { entryId, generation });
+}

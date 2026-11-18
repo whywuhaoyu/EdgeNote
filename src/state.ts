@@ -1,0 +1,73 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { applyOperation, getFocus, loadSnapshot, onNative } from './api';
+import type { Snapshot, V2Operation } from './types';
+
+export function useSnapshot(watchFocus = false) {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [error, setError] = useState('');
+  const current = useRef<Snapshot | null>(null);
+  const accept = useCallback((next: Snapshot) => {
+    const prior = current.current;
+    if (prior && (next.generation < prior.generation ||
+      (next.generation === prior.generation && next.revision < prior.revision))) return;
+    current.current = next;
+    document.documentElement.dataset.paper = next.data.settings.paperPreset ?? 'warm';
+    setSnapshot(next);
+  }, []);
+
+  const reload = useCallback(async () => {
+    try {
+      const next = await loadSnapshot();
+      const prior = current.current;
+      if (!prior || next.generation > prior.generation) setError('');
+      accept(next);
+    }
+    catch (reason) { setError(String(reason)); }
+  }, [accept]);
+
+  useEffect(() => {
+    let active = true;
+    const dataSubscription = onNative('data-changed', () => { if (active) void reload(); }).catch(reason => {
+        if (active) setError(`无法监听数据变化：${String(reason)}`);
+        return () => {};
+    });
+    const subscriptions = [dataSubscription];
+    if (watchFocus) subscriptions.push(onNative('focus-changed', () => {
+      const prior = current.current;
+      if (!active || !prior) return;
+      void getFocus().then(focus => {
+        if (active && current.current === prior) accept({ ...prior, focus });
+      }).catch(reason => { if (active) setError(`无法读取专注状态：${String(reason)}`); });
+    }).catch(reason => {
+      if (active) setError(`无法监听专注变化：${String(reason)}`);
+      return () => {};
+    }));
+    void dataSubscription.then(() => { if (active) void reload(); });
+    return () => {
+      active = false;
+      for (const subscription of subscriptions) void subscription.then(stop => stop());
+    };
+  }, [accept, reload, watchFocus]);
+
+  const dispatch = useCallback(async (operation: V2Operation, expectedGeneration?: number) => {
+    const generation = expectedGeneration ?? current.current?.generation;
+    try {
+      if (generation === undefined) throw new Error('请等数据载入后再操作。');
+      const result = await applyOperation(generation, operation);
+      accept(result.snapshot);
+      if (!result.applied) throw new Error(result.error || '操作未保存，请重新确认后再试。');
+      setError('');
+      return result.snapshot;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      throw reason;
+    }
+  }, [accept]);
+
+  const mutate = useCallback(async (operation: V2Operation, expectedGeneration?: number) => {
+    try { await dispatch(operation, expectedGeneration); return true; }
+    catch { return false; }
+  }, [dispatch]);
+
+  return { snapshot, error, dispatch, mutate, reload, clearError: () => setError('') };
+}

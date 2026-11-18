@@ -1,0 +1,684 @@
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    pub kind: String,
+    pub text: String,
+    pub done: bool,
+    pub archived: bool,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<Schedule>,
+    #[serde(default)]
+    pub completed_dates: Vec<String>,
+    #[serde(default)]
+    pub revision: u64,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub overrides: BTreeMap<String, OccurrenceOverride>,
+    #[serde(default)]
+    pub series_from: Option<String>,
+    #[serde(default)]
+    pub occurrence_revisions: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub previous_schedules: Vec<SchedulePeriod>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub checklist: Vec<ChecklistItem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<CaptureReference>,
+    #[serde(default)]
+    pub trashed: bool,
+    #[serde(default)]
+    pub priority: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChecklistItem {
+    pub id: String,
+    pub text: String,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum CaptureReference {
+    Url { target: String },
+    File { target: String },
+}
+
+impl CaptureReference {
+    pub fn target(&self) -> &str {
+        match self {
+            Self::Url { target } | Self::File { target } => target,
+        }
+    }
+}
+
+pub(crate) fn reference_url(target: &str) -> Result<tauri::Url, String> {
+    if target.chars().any(char::is_control) {
+        return Err("网页链接含有无效字符。".into());
+    }
+    let url = tauri::Url::parse(target).map_err(|_| "网页链接格式无效。")?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("只支持 HTTP 或 HTTPS 网页链接。".into());
+    }
+    Ok(url)
+}
+
+pub(crate) fn reference_path(target: &str) -> Result<&Path, String> {
+    let path = Path::new(target);
+    let mut components = path.components();
+    let normal_prefix = matches!(components.next(), Some(Component::Prefix(prefix))
+        if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(_, _)));
+    if !normal_prefix
+        || components.next() != Some(Component::RootDir)
+        || path.file_name().is_none()
+        || target.chars().any(char::is_control)
+        || !components.all(|part| match part {
+            Component::Normal(name) => !name.to_string_lossy().contains([':', '"', '<', '>', '?', '*', '|']),
+            _ => false,
+        })
+    {
+        return Err("文件引用需要有效的绝对文件路径。".into());
+    }
+    Ok(path)
+}
+
+fn validate_references(references: &[CaptureReference]) -> Result<(), String> {
+    for reference in references {
+        match reference {
+            CaptureReference::Url { target } => { reference_url(target)?; }
+            CaptureReference::File { target } => { reference_path(target)?; }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OccurrenceOverride {
+    pub date: String,
+    pub time: Option<String>,
+    pub skipped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_remind: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchedulePeriod {
+    pub schedule: Schedule,
+    pub from: String,
+    pub until: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Schedule {
+    pub date: String,
+    pub time: Option<String>,
+    pub repeat: String,
+    pub remind: bool,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub interval: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weekdays: Vec<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shift_holidays: bool,
+}
+
+fn one() -> u32 { 1 }
+fn is_one(value: &u32) -> bool { *value == 1 }
+fn warm_paper() -> String { "warm".into() }
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandTheme {
+    #[default]
+    Warm,
+    Rice,
+    Mist,
+    Graphite,
+    Aurora,
+    Ice,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandCompactContent {
+    #[default]
+    Detail,
+    Summary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandMotion {
+    System,
+    Soft,
+    Swift,
+    Spring,
+    Off,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandExpandTrigger {
+    #[default]
+    Hover,
+    Click,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub dock: String,
+    pub monitor: Option<String>,
+    pub hide_fullscreen: bool,
+    #[serde(default)]
+    pub reduced_motion: bool,
+    #[serde(default)]
+    pub solid_island_fallback: bool,
+    #[serde(default = "warm_paper")]
+    pub paper_preset: String,
+    #[serde(default)]
+    pub snap_grid: bool,
+    #[serde(default)]
+    pub island_theme: IslandTheme,
+    #[serde(default)]
+    pub island_compact_content: IslandCompactContent,
+    // 旧数据缺少事务岛动效时，继续沿用全局减少动效设置。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_motion: Option<IslandMotion>,
+    #[serde(default)]
+    pub island_expand_trigger: IslandExpandTrigger,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    pub text: String,
+    pub kind: String,
+    #[serde(default)]
+    pub editing_id: Option<String>,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<Schedule>,
+    #[serde(default)]
+    pub base_revision: Option<u64>,
+    #[serde(default)]
+    pub occurrence_date: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub priority: bool,
+    #[serde(default)]
+    pub occurrence_edit: Option<OccurrenceEdit>,
+    #[serde(default)]
+    pub checklist: Vec<ChecklistItem>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<CaptureReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OccurrenceEdit {
+    pub scope: String,
+    pub date: String,
+    pub time: String,
+    pub effective_from: String,
+    pub base_revision: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppData {
+    pub version: u32,
+    pub items: Vec<Item>,
+    pub settings: Settings,
+    pub draft: Draft,
+    #[serde(default)]
+    pub categories: Vec<Category>,
+    #[serde(default)]
+    pub drafts: BTreeMap<String, Draft>,
+}
+
+impl Default for AppData {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            items: Vec::new(),
+            categories: Vec::new(),
+            drafts: BTreeMap::new(),
+            settings: Settings {
+                dock: "top".into(),
+                monitor: None,
+                hide_fullscreen: true,
+                reduced_motion: false,
+                solid_island_fallback: false,
+                paper_preset: warm_paper(),
+                snap_grid: false,
+                island_theme: IslandTheme::Warm,
+                island_compact_content: IslandCompactContent::Detail,
+                island_motion: Some(IslandMotion::System),
+                island_expand_trigger: IslandExpandTrigger::Hover,
+            },
+            draft: Draft {
+                text: String::new(),
+                kind: "task".into(),
+                editing_id: None,
+                category_id: None,
+                schedule: None,
+                base_revision: None,
+                occurrence_date: None,
+                tags: Vec::new(),
+                priority: false,
+                occurrence_edit: None,
+                checklist: Vec::new(),
+                references: Vec::new(),
+            },
+        }
+    }
+}
+
+pub(crate) fn read_legacy(directory: &Path) -> Result<AppData, String> {
+    let bytes = match fs::read(directory.join("edgenote.json")) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            match fs::metadata(directory.join("edgenote.json.bak")) {
+                Ok(_) => return Err("主数据文件缺失，但备份仍存在。已停止迁移。".into()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Ok(AppData::default())
+                }
+                Err(error) => return Err(format!("无法检查旧数据备份：{error}")),
+            }
+        }
+        Err(error) => return Err(format!("旧数据文件无法读取：{error}")),
+    };
+    let data: AppData =
+        serde_json::from_slice(&bytes).map_err(|e| format!("旧数据格式异常，原文件已保留：{e}"))?;
+    validate(&data)?;
+    Ok(data)
+}
+
+pub(crate) fn validate(data: &AppData) -> Result<(), String> {
+    if !matches!(data.settings.paper_preset.as_str(), "warm" | "rice") {
+        return Err("不支持此纸墨预设。".into());
+    }
+    if data.version != 1 {
+        return Err("数据版本不受支持，已保留原文件。".into());
+    }
+    if !matches!(data.settings.dock.as_str(), "top" | "left" | "right") {
+        return Err("停靠位置数据无效。".into());
+    }
+    if data
+        .settings
+        .monitor
+        .as_ref()
+        .is_some_and(|id| id.trim().is_empty())
+    {
+        return Err("显示器标识不能为空字符串。".into());
+    }
+    if !matches!(data.draft.kind.as_str(), "task" | "note") {
+        return Err("草稿类型无效。".into());
+    }
+    let mut ids = HashSet::new();
+    let mut category_ids = HashSet::new();
+    for category in &data.categories {
+        if category.id.trim().is_empty()
+            || category.name.trim().is_empty()
+            || !category_ids.insert(category.id.as_str())
+        {
+            return Err("分类名称或标识为空，或分类标识重复。".into());
+        }
+    }
+    let valid_category = |id: &Option<String>| {
+        id.as_ref()
+            .is_none_or(|id| category_ids.contains(id.as_str()))
+    };
+    for item in &data.items {
+        validate_references(&item.references)?;
+        let mut check_ids = HashSet::new();
+        if item.tags.iter().any(|tag| tag.trim().is_empty())
+            || item.checklist.iter().any(|entry| entry.id.trim().is_empty() || entry.text.trim().is_empty() || !check_ids.insert(&entry.id)) {
+            return Err("便签标签或清单条目无效。".into());
+        }
+        for completed in &item.completed_dates {
+            let parsed = chrono::NaiveDate::parse_from_str(completed, "%Y-%m-%d")
+                .map_err(|_| "完成日期无效")?;
+            if parsed.format("%Y-%m-%d").to_string() != *completed {
+                return Err("完成日期格式无效。".into());
+            }
+        }
+        if !valid_category(&item.category_id) {
+            return Err("事项引用的分类不存在。".into());
+        }
+        if let Some(schedule) = &item.schedule {
+            validate_schedule(schedule)?;
+        }
+        let current_from = item.series_from.as_deref().map(parse_date).transpose()?;
+        let mut previous_until = None;
+        for period in &item.previous_schedules {
+            validate_schedule(&period.schedule)?;
+            let from = parse_date(&period.from)?;
+            let until = parse_date(&period.until)?;
+            if from >= until
+                || previous_until.is_some_and(|end| from < end)
+                || current_from.is_some_and(|start| until > start)
+            {
+                return Err("历史重复计划范围无效。".into());
+            }
+            previous_until = Some(until);
+        }
+        for (date, occurrence) in &item.overrides {
+            parse_date(date)?;
+            parse_date(&occurrence.date)?;
+            if let Some(time) = &occurrence.time {
+                parse_time(time)?;
+            }
+        }
+        if item.id.trim().is_empty() || !ids.insert(item.id.as_str()) {
+            return Err("便签标识为空或重复，已停止写入。".into());
+        }
+        if !matches!(item.kind.as_str(), "task" | "note")
+            || item.text.trim().is_empty()
+            || item.created_at.trim().is_empty()
+            || item.updated_at.trim().is_empty()
+            || item.text.chars().count() > 20_000
+            || chrono::DateTime::parse_from_rfc3339(&item.created_at).is_err()
+            || chrono::DateTime::parse_from_rfc3339(&item.updated_at).is_err()
+        {
+            return Err("便签类型、内容或时间字段不完整。".into());
+        }
+    }
+    for draft in std::iter::once(&data.draft).chain(data.drafts.values()) {
+        validate_references(&draft.references)?;
+        if !matches!(draft.kind.as_str(), "task" | "note") || draft.text.chars().count() > 20_000 {
+            return Err("草稿类型或长度无效。".into());
+        }
+        if !valid_category(&draft.category_id) {
+            return Err("草稿分类不存在。".into());
+        }
+        if let Some(schedule) = &draft.schedule {
+            validate_schedule(schedule)?;
+        }
+        if let Some(date) = &draft.occurrence_date {
+            parse_date(date)?;
+        }
+        if let Some(id) = &draft.editing_id {
+            if !ids.contains(id.as_str()) {
+                return Err("编辑草稿引用的事项不存在。".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn old_data_without_calendar_fields_remains_readable() {
+        let old = r#"{"version":1,"items":[],"settings":{"dock":"top","monitor":null,"hideFullscreen":true,"reducedMotion":true},"draft":{"text":"旧草稿","kind":"note"}}"#;
+        let data: AppData = serde_json::from_str(old).unwrap();
+        assert!(data.categories.is_empty());
+        assert!(data.draft.schedule.is_none());
+        assert!(data.draft.references.is_empty());
+        assert_eq!(data.draft.text, "旧草稿");
+        assert!(data.settings.reduced_motion);
+        let saved = serde_json::to_value(&data).unwrap();
+        assert_eq!(saved["settings"]["islandTheme"], "warm");
+        assert_eq!(saved["settings"]["islandCompactContent"], "detail");
+        assert_eq!(saved["settings"]["islandExpandTrigger"], "hover");
+        assert!(saved["settings"].get("islandMotion").is_none());
+        assert!(validate(&data).is_ok());
+    }
+
+    #[test]
+    fn island_settings_survive_app_data_roundtrip() {
+        let mut data = AppData::default();
+        let defaults = serde_json::to_value(&data).unwrap();
+        assert_eq!(defaults["settings"]["islandTheme"], "warm");
+        assert_eq!(defaults["settings"]["islandMotion"], "system");
+
+        data.settings.island_compact_content = IslandCompactContent::Summary;
+        data.settings.island_expand_trigger = IslandExpandTrigger::Click;
+        data.settings.solid_island_fallback = true;
+
+        for (theme, motion, theme_id, motion_id) in [
+            (IslandTheme::Mist, IslandMotion::Off, "mist", "off"),
+            (IslandTheme::Graphite, IslandMotion::Swift, "graphite", "swift"),
+            (IslandTheme::Aurora, IslandMotion::Spring, "aurora", "spring"),
+            (IslandTheme::Ice, IslandMotion::System, "ice", "system"),
+        ] {
+            data.settings.island_theme = theme;
+            data.settings.island_motion = Some(motion);
+            let saved = serde_json::to_value(&data).unwrap();
+            assert_eq!(saved["settings"]["islandTheme"], theme_id);
+            assert_eq!(saved["settings"]["islandCompactContent"], "summary");
+            assert_eq!(saved["settings"]["islandMotion"], motion_id);
+            assert_eq!(saved["settings"]["islandExpandTrigger"], "click");
+            assert_eq!(saved["settings"]["solidIslandFallback"], true);
+
+            let restored: AppData = serde_json::from_value(saved.clone()).unwrap();
+            assert!(validate(&restored).is_ok());
+            assert_eq!(serde_json::to_value(&restored).unwrap(), saved);
+        }
+    }
+
+    #[test]
+    fn capture_references_validate_and_roundtrip_without_copying_files() {
+        let mut data = AppData::default();
+        data.draft.references = vec![
+            CaptureReference::Url { target: "https://example.com/weekly?x=1#agenda".into() },
+            CaptureReference::File { target: r"C:\项目资料\周五 评审.docx".into() },
+        ];
+        validate(&data).unwrap();
+        let saved = serde_json::to_value(&data).unwrap();
+        assert_eq!(saved["draft"]["references"][0]["kind"], "url");
+        assert_eq!(saved["draft"]["references"][1]["kind"], "file");
+        let restored: AppData = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.draft.references, data.draft.references);
+
+        for target in ["file:///C:/outline.docx", "javascript:alert(1)", "https://\nexample.com"] {
+            assert!(reference_url(target).is_err(), "{target:?}");
+        }
+        for target in [
+            r"周报.pdf", r"C:周报.pdf", r"C:\", r"C:\项目\..\周报.pdf",
+            r"C:\项目\周报.pdf:流", r"\\.\C:\周报.pdf",
+        ] {
+            assert!(reference_path(target).is_err(), "{target:?}");
+        }
+    }
+
+    #[test]
+    fn invalid_calendar_date_and_missing_category_are_rejected() {
+        let mut data = AppData::default();
+        data.draft.category_id = Some("missing".into());
+        assert!(validate(&data).is_err());
+        data.draft.category_id = None;
+        data.draft.schedule = Some(Schedule {
+            date: "2026-02-29".into(),
+            time: Some("09:00".into()),
+            repeat: "none".into(),
+            remind: true,
+            interval: 1,
+            weekdays: vec![],
+            shift_holidays: false,
+        });
+        assert!(validate(&data).is_err());
+        data.draft.schedule.as_mut().unwrap().date = "2024-02-29".into();
+        assert!(validate(&data).is_ok());
+    }
+    #[test]
+    fn corrupt_legacy_file_is_rejected_and_retained() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../work/rust-tests/legacy-{unique}"));
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("edgenote.json");
+        fs::write(&path, b"invalid-json").unwrap();
+        assert!(read_legacy(&directory).is_err());
+        assert_eq!(fs::read(path).unwrap(), b"invalid-json");
+    }
+}
+
+pub(crate) fn validate_schedule(schedule: &Schedule) -> Result<(), String> {
+    parse_date(&schedule.date)?;
+    if let Some(time) = &schedule.time {
+        parse_time(time)?;
+    }
+    if !matches!(
+        schedule.repeat.as_str(),
+        "none" | "daily" | "weekly" | "monthly" | "yearly" | "workday"
+    ) {
+        return Err("不支持此重复方式。".into());
+    }
+    if schedule.remind && schedule.time.is_none() {
+        return Err("开启提醒时，请选择提醒时间。".into());
+    }
+    if !(1..=365).contains(&schedule.interval)
+        || (matches!(schedule.repeat.as_str(), "none" | "workday") && schedule.interval != 1)
+        || (!schedule.weekdays.is_empty() && schedule.repeat != "weekly")
+        || schedule.weekdays.iter().any(|day| !(1..=7).contains(day))
+        || schedule.weekdays.iter().collect::<HashSet<_>>().len() != schedule.weekdays.len() {
+        return Err("请检查周期间隔和重复星期。".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_date(value: &str) -> Result<chrono::NaiveDate, String> {
+    let date =
+        chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| "请选择有效日期。")?;
+    if value.len() != 10 || date.format("%Y-%m-%d").to_string() != value {
+        return Err("日期格式应为 YYYY-MM-DD。".into());
+    }
+    Ok(date)
+}
+
+pub(crate) fn parse_time(value: &str) -> Result<chrono::NaiveTime, String> {
+    let time = chrono::NaiveTime::parse_from_str(value, "%H:%M").map_err(|_| "请选择有效时间。")?;
+    if time.format("%H:%M").to_string() != value {
+        return Err("时间格式应为 HH:mm。".into());
+    }
+    Ok(time)
+}
+
+pub(crate) fn create_unique(
+    directory: &Path,
+    prefix: &str,
+    extension: &str,
+) -> Result<(PathBuf, File), String> {
+    // 文件名包含 UTC Unix 毫秒、进程号和序号；create_new 确保绝不覆盖旧备份。
+    let milliseconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "系统时间早于 UTC 1970 年，无法生成备份文件名。")?
+        .as_millis();
+    for _ in 0..32 {
+        let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = directory.join(format!(
+            "{prefix}-{milliseconds}-{}-{sequence}.{extension}",
+            std::process::id()
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("无法创建数据文件：{error}")),
+        }
+    }
+    Err("备份文件名持续冲突，未覆盖任何已有文件。".into())
+}
+
+#[cfg(windows)]
+pub(crate) fn replace_atomically(
+    temporary: &Path,
+    destination: &Path,
+    backup: &Path,
+) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, ReplaceFileW, MOVEFILE_WRITE_THROUGH,
+    };
+    let wide = |path: &Path| {
+        path.as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect::<Vec<u16>>()
+    };
+    let temporary_wide = wide(temporary);
+    let destination_wide = wide(destination);
+    let backup_wide = wide(backup);
+    let existing = match fs::metadata(destination) {
+        Ok(_) => true,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    let succeeded = unsafe {
+        if existing {
+            // ReplaceFile 的 WRITE_THROUGH 标志未受 Windows 支持，先由 sync_all 落盘。
+            ReplaceFileW(
+                destination_wide.as_ptr(),
+                temporary_wide.as_ptr(),
+                backup_wide.as_ptr(),
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        } else {
+            // 不使用 REPLACE_EXISTING：并发新建时宁可失败，也不覆盖另一份数据。
+            MoveFileExW(
+                temporary_wide.as_ptr(),
+                destination_wide.as_ptr(),
+                MOVEFILE_WRITE_THROUGH,
+            )
+        }
+    };
+    if succeeded == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn replace_atomically(
+    temporary: &Path,
+    destination: &Path,
+    backup: &Path,
+) -> io::Result<()> {
+    match fs::metadata(destination) {
+        Ok(_) => {
+            fs::copy(destination, backup)?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    fs::rename(temporary, destination)
+}

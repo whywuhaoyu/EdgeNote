@@ -1,0 +1,434 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+function testPdf() {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] /Resources <<>> /Contents 4 0 R >>',
+    '<< /Length 0 >>\nstream\nendstream',
+  ];
+  let file = '%PDF-1.4\n';
+  const offsets = objects.map((body, index) => {
+    const offset = file.length;
+    file += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  const crossReference = file.length;
+  file += 'xref\n0 5\n0000000000 65535 f \n';
+  for (const offset of offsets) file += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  return file + `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${crossReference}\n%%EOF\n`;
+}
+
+async function readSettingsColors(bench) {
+  return bench.evaluate(() => {
+    const one = selector => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('缺少设置控件 ' + selector);
+      return element;
+    };
+    const dockCards = [...document.querySelectorAll('.settings-dock-option')];
+    const expandCards = [...document.querySelectorAll('.settings-trigger-options > label')];
+    const tabs = [...document.querySelectorAll('.island-settings-tabs [role=tab]')];
+    const checked = card => card.querySelector('input[type=radio]').checked;
+
+    // 通过 WebView 的颜色解析获取 sRGB，兼容 CSS 变量与 color-mix 的计算值。
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d', { willReadFrequently:true });
+    const rgba = color => {
+      context.clearRect(0,0,1,1);
+      context.fillStyle = color;
+      context.fillRect(0,0,1,1);
+      return context.getImageData(0,0,1,1).data;
+    };
+    const composite = (foreground, background) => {
+      const alpha = foreground[3] / 255;
+      return background.map((value, index) => foreground[index] * alpha + value * (1 - alpha));
+    };
+    const fill = element => {
+      if (!element) return [255,255,255];
+      const color = rgba(getComputedStyle(element).backgroundColor);
+      return color[3] === 255 ? Array.from(color.slice(0,3)) : composite(color,fill(element.parentElement));
+    };
+    const channel = value => {
+      const unit = value / 255;
+      return unit <= 0.04045 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = ([r,g,b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    const measure = (label, cssColor, background) => {
+      const foreground = composite(rgba(cssColor),background);
+      const a = luminance(foreground), b = luminance(background);
+      return { label, foreground, background, ratio:(Math.max(a,b) + 0.05) / (Math.min(a,b) + 0.05) };
+    };
+    const boundaryColor = style => {
+      if (parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none') return style.borderTopColor;
+      // 减少动效的关闭轨道也可以用内描边表达边界。
+      const inset = style.boxShadow.includes('inset') && style.boxShadow.match(/(?:rgba?|color)\([^)]*\)/u);
+      return inset?.[0] ?? style.backgroundColor;
+    };
+    const textContrast = [];
+    const controlContrast = [];
+    const label = (name, node) => textContrast.push(measure(name,getComputedStyle(node).color,fill(node)));
+    const edge = (name, node, background, pseudo) =>
+      controlContrast.push(measure(name,boundaryColor(getComputedStyle(node,pseudo)),background));
+    const cardBoundaries = (name, card, indicator) => {
+      edge(name + '边框对填色',card,fill(card));
+      edge(name + '边框对页面',card,fill(card.parentElement));
+      edge(name + '单选标记',indicator,fill(card),'::before');
+    };
+
+    for (const card of dockCards) {
+      const caption = card.querySelector('.settings-dock-label');
+      const name = caption.textContent;
+      label(name,caption);
+      cardBoundaries(name,card,caption);
+    }
+    for (const card of expandCards) {
+      const caption = card.querySelector('strong');
+      const name = caption.textContent;
+      label(name,caption);
+      label(name + '说明',card.querySelector('small'));
+      cardBoundaries(name,card,card);
+    }
+    for (const tab of tabs) label(tab.textContent + '页签',tab);
+    label('自动保存',one('.settings-save-state'));
+    const monitor = one('.settings-monitor-select select');
+    const monitorGroup = one('.settings-dock-details');
+    label('目标显示器标签',monitor.closest('label').querySelector('span'));
+    label('目标显示器选项',monitor);
+    edge('显示器选择框边线对填色',monitor,fill(monitor));
+    edge('显示器选择框边线对面板',monitor,fill(monitorGroup));
+    const offSwitch = one('.settings-dock-details input[role=switch]:not(:checked)');
+    edge('关闭开关边线对面板',offSwitch,fill(offSwitch.parentElement));
+    return {
+      surfaces:{
+        desk:fill(one('.workbench-settings')), titlebar:fill(one('.workbench-titlebar')), paper:fill(monitorGroup),
+        dockUnselected:dockCards.filter(card => !checked(card)).map(fill),
+        expandUnselected:expandCards.filter(card => !checked(card)).map(fill),
+      },
+      textContrast, controlContrast,
+    };
+  });
+}
+
+module.exports = async function verifyQuickCapture({
+  main, bench, invoke, state, wait, shot, pass, probe, windowFor, day, sleep, run, dataDir, report,
+}) {
+  const app = main.getByTestId('app');
+  const capsule = main.getByTestId('capsule');
+  const field = main.getByRole('textbox', { name: '快记内容', exact: true });
+  const review = main.locator('.island-review');
+  const settings = bench.locator('.workbench-settings');
+  const tab = name => bench.getByRole('tab', { name, exact: true });
+  const button = name => main.getByRole('button', { name, exact: true });
+  const waitMode = expected => wait(async () => await app.getAttribute('data-mode') === expected, '事务岛 ' + expected);
+  const nativeFrame = (title, width, height, dock) => wait(() => {
+    const frame = windowFor(title);
+    if (!frame) return null;
+    const scale = frame.dpi / 96;
+    if (frame.width !== Math.round(width * scale) || frame.height !== Math.round(height * scale)) return null;
+    if (!dock) return frame;
+    const work = probe('monitor-work',frame.hwnd);
+    if (dock === 'top' && frame.top !== work.top) return null;
+    if (dock === 'left' && frame.left !== work.left) return null;
+    if (dock === 'right' && frame.left + frame.width !== work.right) return null;
+    return frame;
+  }, `${title} ${dock ?? ''} ${width}×${height}`);
+  const captureShot = async (name, height) => {
+    const frame = await nativeFrame('悬笺 EdgeNote',576,height,'top');
+    const region = probe('region',frame.hwnd);
+    modeReport.captureRegions.push({ name, frame, ...region });
+    // PrintWindow 的 RGB 截图可在裁掉的位置补黑，需以 HWND 的实际区域判定窗口四角。
+    assert.ok(region.shapeType > 0,name + ' 必须有有效的 Win32 窗口区域');
+    assert.deepEqual(region.corners,[false,false,false,false],name + ' 四角不应落在窗口区域内');
+    assert.deepEqual(region.edges,[true,true,true,true],name + ' 四条直边中点应命中窗口区域');
+    assert.equal(region.center,true,name + ' 窗口中心应命中窗口区域');
+    const clipped = await main.evaluate(() => {
+      const elements = document.querySelectorAll('.island-capture-line,.island-review,.island-reference-chips,.island-actions');
+      return [...elements].filter(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.top < -1 || rect.bottom > innerHeight + 1 || rect.left < -1 || rect.right > innerWidth + 1;
+      }).map(element => element.className);
+    });
+    assert.deepEqual(clipped, [], name + ' 控件没有超出快记窗口');
+    await shot(main,name);
+  };
+  const collapse = async () => {
+    await app.dispatchEvent('keydown', { key: 'Escape', bubbles: true });
+    await waitMode('compact');
+  };
+  const openPeek = async () => {
+    await capsule.evaluate(node => node.click());
+    await waitMode('peek');
+  };
+  const quickAction = async () => {
+    await button('快记').evaluate(node => node.click());
+    await waitMode('capture');
+    await field.waitFor();
+  };
+  const openCapture = async () => {
+    await openPeek();
+    await quickAction();
+  };
+  const findSaved = (value, label) => wait(async () => {
+    const snapshot = await state();
+    return snapshot.savedRevision === snapshot.revision
+      && snapshot.data.items.find(item => item.text === value);
+  }, label);
+  const pasteLink = async url => {
+    const intercepted = await field.evaluate((node, address) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', address);
+      return !node.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    }, url);
+    assert.equal(intercepted,true,'快记捕获本次粘贴事件');
+  };
+  const modeReport = { dockFrames: [], settingsTabs: [], captureRegions: [], dataPath: path.basename(dataDir) };
+  report.quickCapture = modeReport;
+
+  await tab('停靠').waitFor();
+  assert.equal((await state()).data.settings.islandExpandTrigger ?? 'hover','hover');
+  const onlyClick = bench.getByRole('radio', { name: '仅点击展开', exact: true });
+  await onlyClick.evaluate(node => node.click());
+  await wait(async () => (await state()).data.settings.islandExpandTrigger === 'click'
+    && await app.getAttribute('data-expand-trigger') === 'click', '应用并持久化仅点击展开');
+  await wait(async () => await onlyClick.isChecked(), '仅点击展开已选中');
+  for (const name of ['外观','运行','数据与备份','停靠']) {
+    await tab(name).click();
+    await wait(async () => await tab(name).getAttribute('aria-selected') === 'true', '切换设置页签 ' + name);
+    const frame = await nativeFrame('悬笺 · 工作台',1060,720);
+    assert.ok(!await bench.locator('.category-rail').isVisible(), name + ' 不出现工作台分类栏');
+    const paneStart = await settings.evaluate(node => node.getBoundingClientRect().left);
+    assert.ok(paneStart <= 4, name + ' 设置区从内容窗口左边开始，未给分类栏留白');
+    modeReport.settingsTabs.push({ name, frame, paneStart });
+  }
+  await wait(async () => await settings.locator('.settings-save-state').getAttribute('data-state') === 'ready','设置已保存');
+  await shot(bench,'quick-trigger-settings');
+  pass('旧设置默认悬停，设置页四个页签保持原生尺寸并能选中仅点击展开');
+
+  const colors = await readSettingsColors(bench);
+  modeReport.settingsColors = colors;
+  const { desk, titlebar, paper, dockUnselected, expandUnselected } = colors.surfaces;
+  assert.deepEqual(dockUnselected,[paper,paper],'未选停靠卡与显示器面板应统一纸色');
+  assert.deepEqual(expandUnselected,[paper],'未选展开卡与显示器面板应统一纸色');
+  assert.deepEqual(titlebar,desk,'标题栏与设置页桌面底色应一致');
+  assert.notDeepEqual(desk,paper,'纸色应与桌面底色区分');
+  for (const [measurements, minimum] of [[colors.textContrast,4.5],[colors.controlContrast,3]]) {
+    for (const { label, ratio } of measurements) {
+      assert.ok(ratio >= minimum,`${label}实测对比度为 ${ratio.toFixed(2)}∶1，低于 ${minimum}∶1`);
+    }
+  }
+  pass('设置的桌面色和纸色一致分层，文字与功能边界达到对比度验收线');
+
+  for (const [dock,label] of [['left','屏幕左侧'], ['right','屏幕右侧'], ['top','顶部中央']]) {
+    await bench.getByRole('radio', { name: label, exact: true }).evaluate(node => node.click());
+    await wait(async () => (await state()).data.settings.dock === dock
+      && (await app.getAttribute('class')).includes('dock-' + dock),'切换停靠 ' + dock);
+    await waitMode('compact');
+    await capsule.dispatchEvent('mouseover', { relatedTarget: null });
+    await sleep(340);
+    assert.equal(await app.getAttribute('data-mode'),'compact',dock + ' 仅悬停不展开');
+    await openPeek();
+    const frame = await nativeFrame('悬笺 EdgeNote',dock === 'top' ? 576 : 360,dock === 'top' ? 364 : 426,dock);
+    modeReport.dockFrames.push({ dock, frame });
+    await quickAction();
+    await nativeFrame('悬笺 EdgeNote',576,104,dock);
+    await collapse();
+  }
+  await bench.getByRole('radio', { name: '悬停展开', exact: true }).evaluate(node => node.click());
+  await wait(async () => await app.getAttribute('data-expand-trigger') === 'hover', '恢复悬停模式');
+  await capsule.dispatchEvent('mouseover', { relatedTarget: null });
+  await waitMode('peek');
+  await collapse();
+  await onlyClick.evaluate(node => node.click());
+  await wait(async () => await app.getAttribute('data-expand-trigger') === 'click', '切回仅点击展开');
+  await bench.getByRole('button', { name: '返回工作台', exact: true }).click();
+  await bench.locator('.workbench[data-view=list]').waitFor();
+  assert.ok(await bench.locator('.category-rail').isVisible(), '返回后恢复工作台分类');
+  await nativeFrame('悬笺 · 工作台',1060,720);
+  pass('顶部和两侧仅点击展开，清单快记入口可用，切回悬停即时生效，设置可返回工作台');
+
+  await openCapture();
+  const original = '明早九点提醒我提交报价';
+  const tomorrow = day(1);
+  const itemsBefore = (await state()).data.items;
+  await captureShot('quick-base',104);
+  await field.fill(original);
+  await field.press('Enter');
+  await review.waitFor();
+  assert.equal(await review.locator('time').getAttribute('datetime'),tomorrow + 'T09:00');
+  assert.match(await review.innerText(),/提交报价/);
+  await captureShot('quick-review',188);
+  await field.press('Enter');
+  await field.press('Enter');
+  await sleep(350);
+  assert.deepEqual((await state()).data.items,itemsBefore,'确认前重复回车未写入事项');
+
+  await field.fill('明天九点提醒我提交报价');
+  await field.press('Enter');
+  const candidates = review.getByLabel('提醒时间候选',{exact:true});
+  await candidates.locator(`option[value="${tomorrow}T09:00"]`).waitFor({state:'attached'});
+  await candidates.locator(`option[value="${tomorrow}T21:00"]`).waitFor({state:'attached'});
+  await candidates.selectOption(tomorrow + 'T09:00');
+  await button('改时间').click();
+  const confirmTime = review.getByLabel('确认提醒时间',{exact:true});
+  assert.equal(await confirmTime.inputValue(),'09:00');
+  await confirmTime.fill('10:15');
+  await button('设置快记标签').click();
+  await main.getByLabel('快记标签',{exact:true}).waitFor();
+  const visibleCandidate = await review.evaluate(node =>
+    node.querySelector('time')?.dateTime ?? node.querySelector('select')?.selectedOptions[0]?.value
+  );
+  assert.equal(visibleCandidate,tomorrow + 'T10:15','切换标签仍准确显示自定时间');
+  assert.deepEqual((await state()).data.items,itemsBefore,'更改确认时间未写入事项');
+  await button('保存并设提醒').click();
+  const saved = await findSaved('提交报价','保存已确认的明日提醒');
+  assert.equal(saved.kind,'task');
+  assert.equal(saved.schedule?.date,tomorrow);
+  assert.equal(saved.schedule?.time,'10:15');
+  assert.equal(saved.schedule?.repeat,'none');
+  assert.equal(saved.schedule?.remind,true);
+  await waitMode('peek');
+  modeReport.confirmed = { title:saved.text, date:tomorrow, suggestedTime:'09:00', visibleAfterTags:visibleCandidate, time:saved.schedule.time };
+  pass('确认卡识别本地明天九点，重复回车不保存；多候选的自定时间切换标签后显示准确，明确确认后写入十点十五单次提醒');
+
+  await collapse();
+  await openCapture();
+  const plain = '明天9:300提醒我提交其他文档';
+  const beforeMissing = (await state()).data.items;
+  await field.fill(plain);
+  await field.press('Enter');
+  await review.getByText('未识别提醒时间',{exact:true}).waitFor();
+  assert.ok(await button('保存并设提醒').isDisabled(),'未选择时间时不能创建提醒');
+  await captureShot('quick-no-time',188);
+  await field.press('Enter');
+  await field.press('Enter');
+  await sleep(350);
+  assert.deepEqual((await state()).data.items,beforeMissing,'未识别时间且重复回车时不写入事项');
+  await button('不设提醒').click();
+  const withoutReminder = await findSaved(plain,'明确不设提醒并保留原句');
+  assert.equal(withoutReminder.kind,'task');
+  assert.equal(withoutReminder.schedule ?? null,null);
+  await waitMode('peek');
+
+  await collapse();
+  await openCapture();
+  const beforeRepair = (await state()).data.items;
+  await field.fill('复核归档，明天下午提醒我');
+  await field.press('Enter');
+  await button('选时间').click();
+  await review.getByLabel('确认提醒日期',{exact:true}).fill(tomorrow);
+  await confirmTime.fill('10:30');
+  assert.deepEqual((await state()).data.items,beforeRepair,'补选时间未立即创建提醒');
+  await button('保存并设提醒').click();
+  const repaired = await findSaved('复核归档','补选时间后按明确确认创建提醒');
+  assert.deepEqual([repaired.schedule?.date,repaired.schedule?.time,repaired.schedule?.remind],[tomorrow,'10:30',true]);
+  await waitMode('peek');
+  modeReport.missingTime = {
+    skippedTitle:withoutReminder.text,
+    repaired:{ title:repaired.text, date:tomorrow, time:repaired.schedule.time },
+  };
+  pass('未识别提醒时间时阻止静默保存，可以保留原句不设提醒，也可以补选时间后确认');
+
+  await collapse();
+  await openCapture();
+  const url = new URL('https://example.com/报价').href;
+  const sameHost = new URL('https://example.com/原始记录').href;
+  const linkLabels = ['example.com /报价','example.com /原始记录'];
+  await pasteLink(url);
+  await app.locator('.island-reference-chip[data-kind=url]').waitFor();
+  const fileName = '报价单验收样本.pdf';
+  const fileTarget = path.resolve(run,fileName);
+  fs.writeFileSync(fileTarget,testPdf(), { flag:'wx' });
+  const title = '核对报价单和原始链接';
+  await field.fill(title);
+  await collapse();
+  // 注入应用已注册的 Tauri 事件，检验事件接入与保存。没有触发 Windows Explorer 的物理拖放。
+  await invoke(main,'plugin:event|emit_to',{
+    target:{kind:'AnyLabel',label:'main'},event:'tauri://drag-drop',
+    payload:{paths:[fileTarget],position:{x:12,y:12}},
+  });
+  await waitMode('capture');
+  await app.locator('.island-reference-chip[data-kind=file]').waitFor();
+  assert.equal(await field.inputValue(),title,'文件收录保留快记标题');
+  assert.equal(await app.locator('.island-reference-chip').count(),2);
+  await captureShot('quick-references',150);
+  await pasteLink(sameHost);
+  const draftReferences = app.locator('.island-reference-chips');
+  for (const name of linkLabels) {
+    await draftReferences.getByText(name,{exact:true}).waitFor();
+  }
+  await button('存入纸笺').click();
+  const referenceTask = await findSaved(title,'链接和文件共同写入待办');
+  assert.equal(referenceTask.kind,'task');
+  assert.equal(referenceTask.schedule ?? null,null);
+  const expected = [{kind:'url',target:url},{kind:'file',target:fileTarget},{kind:'url',target:sameHost}];
+  assert.deepEqual(referenceTask.references,expected);
+  const diskSnapshot = JSON.parse(fs.readFileSync(path.join(dataDir,'edgenote-v3.json'),'utf8'));
+  assert.deepEqual(diskSnapshot.data.items.find(item => item.id === referenceTask.id).references,expected);
+  const referenceSearch = bench.getByRole('searchbox',{name:'搜索事项和便签',exact:true});
+  await referenceSearch.fill('先前筛选');
+  await invoke(main,'open_workbench',{section:'all'});
+  await wait(async () => await referenceSearch.inputValue() === '','工作台收到显示全部的原生请求');
+  await referenceSearch.fill(title);
+  const card = bench.locator(`[data-entry-id="${referenceTask.id}"]`);
+  const references = card.locator('.editor-references');
+  for (const name of [...linkLabels,fileName]) {
+    await references.getByText(name,{exact:true}).waitFor();
+  }
+  const links = await references.getByRole('button',{name:'打开链接',exact:true}).all();
+  assert.equal(links.length,2);
+  for (const link of links) assert.ok(await link.isEnabled());
+  assert.ok(await references.getByRole('button',{name:'在资源管理器中显示',exact:true}).isEnabled());
+  await references.scrollIntoViewIfNeeded();
+  const referenceView = await references.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    const list = node.closest('.entry-list')?.getBoundingClientRect();
+    const top = Math.max(0,list?.top ?? 0);
+    const bottom = Math.min(innerHeight,list?.bottom ?? innerHeight);
+    return { top:rect.top, bottom:rect.bottom, visible:rect.top >= top && rect.bottom <= bottom
+      && rect.left >= 0 && rect.right <= innerWidth };
+  });
+  assert.ok(referenceView.visible,'目标卡片的完整引用区在工作台截图视口内');
+  await shot(bench,'quick-list-references');
+  modeReport.references = {
+    itemId:referenceTask.id, received:['合成粘贴事件','合成 Tauri 文件拖放事件'],
+    displayedLabels:[linkLabels[0],fileName,linkLabels[1]], referenceView, openedExternal:false,
+  };
+  pass('合成粘贴与定向 Tauri 文件事件写入同一待办，工作台完整显示三个引用并能区分两个同域链接，未调用外部应用');
+
+  const laterTitle = '回归样本 · 今日第五期';
+  const initial = await state();
+  const created = await invoke(main,'apply_operation',{
+    generation:initial.generation,
+    operation:{ type:'saveEntry', id:'today-fifth-test', expectedRevision:null, kind:'task',
+      text:laterTitle, categoryId:null, schedule:{ date:day(), time:'23:59', repeat:'none', remind:false } },
+  });
+  assert.ok(created.applied, '第五个今日事项已创建');
+  for (const dock of ['top','left']) {
+    await collapse();
+    const current = await state();
+    const moved = await invoke(main,'apply_operation',{
+      generation:current.generation, operation:{ type:'setSettings', settings:{ ...current.data.settings, dock } },
+    });
+    assert.ok(moved.applied);
+    await wait(async () => (await app.getAttribute('class')).includes('dock-' + dock), '切换到 ' + dock);
+    await invoke(main,'open_workbench',{section:'archive'});
+    const search = bench.getByRole('searchbox',{name:'搜索事项和便签',exact:true});
+    const archive = bench.getByRole('button',{name:'归档索引',exact:true});
+    await wait(async () => await archive.getAttribute('aria-pressed') === 'true','工作台预先停在归档');
+    await search.fill('旧筛选');
+    await openPeek();
+    assert.equal(await app.locator('.island-event').count(),4,'事务岛仍只显示四期');
+    assert.equal(await app.locator('.island-event').filter({hasText:laterTitle}).count(),0);
+    await main.getByRole('button',{name:/看板视图/}).click();
+    await bench.getByRole('heading',{name:'今日事务',exact:true}).waitFor();
+    assert.equal(await search.inputValue(),'','看板入口清除旧筛选');
+    await bench.locator('[data-entry-id="today-fifth-test"]').getByRole('button',{name:laterTitle,exact:true}).waitFor();
+  }
+  await shot(bench,'quick-today-board');
+  pass('顶部和左侧事务岛看板入口直达今日逐期列表，第五期可找到，不受工作台旧筛选影响');
+  pass('本轮快记实拍四角均在原生窗口区域外，四条直边中点和窗口中心均命中');
+};

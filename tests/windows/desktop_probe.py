@@ -1,0 +1,97 @@
+"""本项目原生窗口验收辅助。仅操作显式指定的测试窗口/坐标。"""
+import ctypes
+import ctypes.wintypes as w
+import json
+import sys
+
+sys.stdout.reconfigure(encoding='utf-8')
+
+u = ctypes.windll.user32
+u.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+u.GetForegroundWindow.restype = w.HWND
+u.WindowFromPoint.restype = w.HWND
+u.GetWindowRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
+u.ClientToScreen.argtypes = [w.HWND, ctypes.POINTER(w.POINT)]
+u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+u.GetWindowRgn.argtypes = [w.HWND, w.HANDLE]
+u.SetForegroundWindow.argtypes = [w.HWND]
+u.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
+u.GetParent.argtypes = [w.HWND]
+u.GetParent.restype = w.HWND
+u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+
+def windows(pid):
+    found = []
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def enum(hwnd, _):
+        process_id = w.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+        if process_id.value == pid and u.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(512)
+            u.GetWindowTextW(hwnd, buf, 512)
+            rect = w.RECT()
+            u.GetWindowRect(hwnd, ctypes.byref(rect))
+            found.append({"hwnd": hwnd, "title": buf.value,
+                          "left": rect.left, "top": rect.top,
+                          "width": rect.right-rect.left, "height": rect.bottom-rect.top,
+                          "dpi": u.GetDpiForWindow(hwnd)})
+        return True
+    u.EnumWindows(enum, 0)
+    return found
+
+cmd = sys.argv[1]
+if cmd == 'query':
+    print(json.dumps({"windows": windows(int(sys.argv[2])), "foreground": u.GetForegroundWindow()}, ensure_ascii=False))
+elif cmd == 'window-state':
+    hwnd = w.HWND(int(sys.argv[2]))
+    rect = w.RECT()
+    title = ctypes.create_unicode_buffer(256)
+    u.GetWindowTextW(hwnd,title,256)
+    u.GetWindowRect(hwnd,ctypes.byref(rect))
+    print(json.dumps(dict(hwnd=hwnd.value,title=title.value,visible=bool(u.IsWindowVisible(hwnd)),left=rect.left,top=rect.top,
+                          width=rect.right-rect.left,height=rect.bottom-rect.top,style=u.GetWindowLongW(hwnd,-16)),ensure_ascii=False))
+elif cmd == 'monitor-work':
+    class MonitorInfo(ctypes.Structure):
+        _fields_ = [('size', w.DWORD), ('monitor', w.RECT), ('work', w.RECT), ('flags', w.DWORD)]
+    u.MonitorFromWindow.argtypes = [w.HWND, w.DWORD]
+    u.MonitorFromWindow.restype = w.HANDLE
+    u.GetMonitorInfoW.argtypes = [w.HANDLE, ctypes.POINTER(MonitorInfo)]
+    monitor = u.MonitorFromWindow(w.HWND(int(sys.argv[2])), 2)
+    info = MonitorInfo()
+    info.size = ctypes.sizeof(info)
+    if not u.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        raise ctypes.WinError()
+    print(json.dumps({key: getattr(info.work, key) for key in ('left', 'top', 'right', 'bottom')}))
+elif cmd == 'info':
+    hwnd = w.HWND(int(sys.argv[2]))
+    parent = u.GetParent(hwnd)
+    cls = ctypes.create_unicode_buffer(256)
+    if parent:
+        u.GetClassNameW(parent, cls, 256)
+    alpha = ctypes.c_ubyte()
+    color, flags = w.DWORD(), w.DWORD()
+    okay = u.GetLayeredWindowAttributes(hwnd, ctypes.byref(color), ctypes.byref(alpha), ctypes.byref(flags))
+    outer = w.RECT()
+    client = w.POINT()
+    u.GetWindowRect(hwnd, ctypes.byref(outer))
+    u.ClientToScreen(hwnd, ctypes.byref(client))
+    print(json.dumps({'parent': parent, 'parentClass': cls.value, 'visible': bool(u.IsWindowVisible(hwnd)), 'alpha': alpha.value if okay else None, 'style': u.GetWindowLongW(hwnd, -16), 'exStyle': u.GetWindowLongW(hwnd, -20), 'clientTopInset': client.y - outer.top}))
+elif cmd == 'region':
+    hwnd = w.HWND(int(sys.argv[2]))
+    gdi = ctypes.windll.gdi32
+    gdi.CreateRectRgn.restype = w.HANDLE
+    gdi.PtInRegion.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_int]
+    gdi.DeleteObject.argtypes = [w.HANDLE]
+    rect = w.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(rect))
+    width, height = rect.right - rect.left, rect.bottom - rect.top
+    shape = gdi.CreateRectRgn(0, 0, 1, 1)
+    try:
+        shape_type = u.GetWindowRgn(hwnd, shape)
+        corners = [bool(gdi.PtInRegion(shape, x, y)) for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))]
+        edges = [bool(gdi.PtInRegion(shape, x, y)) for x, y in (
+            (width // 2, 0), (0, height // 2), (width - 1, height // 2), (width // 2, height - 1))]
+        print(json.dumps({'shapeType': shape_type, 'corners': corners, 'edges': edges,
+                          'center': bool(gdi.PtInRegion(shape, width // 2, height // 2))}))
+    finally:
+        gdi.DeleteObject(shape)
