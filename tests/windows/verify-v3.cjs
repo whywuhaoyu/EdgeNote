@@ -517,6 +517,7 @@ async function verify() {
     await shot(reminders,'13-reminders-details');
     await secondary.getByRole('button',{name:'知道了',exact:true}).click();
     await secondary.waitFor({state:'hidden'});
+    assert.ok(windowFor('悬笺 · 提醒'), '还有待处理提醒时不隐藏窗口');
     await shot(reminders,'13-reminders-single');
     await change(main,{type:'setFocus',action:'start',entryId:'pending',minutes:25});
     await main.getByTestId('capsule').dispatchEvent('mouseover',{relatedTarget:null});
@@ -529,8 +530,7 @@ async function verify() {
   }
   await card.getByRole('button',{name:'5 分钟后',exact:true}).click();
   const snooze=await wait(async()=>(await state()).reminders.receipts.find(r=>r.itemId==='pending'&&r.status==='snoozed'),'回执延时');
-  if (windowFor('悬笺 · 提醒')) await reminders.getByLabel('隐藏提醒').click();
-  await wait(()=>!windowFor('悬笺 · 提醒'),'延期后隐藏提醒窗口');
+  await wait(()=>!windowFor('悬笺 · 提醒'),'延后最后一条提醒后自动隐藏提醒窗口', 3000);
   const target=snooze.snoozeUntil*1000;
   const hhmm=new Date(target).toTimeString().slice(0,5);
   const reminderApp=main.getByTestId('app');

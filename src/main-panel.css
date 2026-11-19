@@ -694,7 +694,7 @@
 .canvas-guide dt { color: var(--accent-strong); font-weight: 650; }
 .canvas-guide dd { color: var(--canvas-muted); }
 .canvas-guide kbd { white-space: nowrap; font: 500 11px/1.4 var(--stitch-mono); color: var(--canvas-ink); }
-.canvas-stage { position: relative; overflow: hidden; background-color: var(--canvas-field); background-image: radial-gradient(circle,var(--canvas-rule) 1px,transparent 1px); cursor: crosshair; touch-action: none; }
+.canvas-stage { position: relative; overflow: clip; background-color: var(--canvas-field); background-image: radial-gradient(circle,var(--canvas-rule) 1px,transparent 1px); cursor: crosshair; touch-action: none; }
 .canvas-stage:focus-visible { outline-offset: -3px; }
 .canvas-stage.panning { cursor: grab; }
 .canvas-stage.panning:active, .canvas-stage.panning:active .canvas-title { cursor: grabbing; }
@@ -805,7 +805,7 @@
   .workbench-titlebar { gap: 4px; padding-left: 9px; }
   .workbench-brand { padding-right: 6px; font-size: 14px; }
   .workbench-tabs { gap: 1px; }
-  .workbench-tabs button { padding: 0 6px; font-size: 12px; }
+  .workbench-tabs button { padding: 0 3px; font-size: 12px; }
   .workbench-drag { min-width: 4px; }
   .workbench-window-controls > button { width: 29px; }
   .entry-tools > .icon-button { width: 26px; }

@@ -456,11 +456,21 @@ fn get_due_reminders(runtime: State<'_, Runtime>) -> Result<Vec<DueReminder>, St
 }
 
 #[tauri::command]
-fn hide_reminders(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("reminders") {
-        windowing::set_visible(&window, false)?;
-    }
-    Ok(())
+async fn hide_reminders(app: tauri::AppHandle, only_if_empty: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
+        // 与弹出共用串行窗口操作，刚到期的新提醒不随上一条一起收起。
+        if only_if_empty.unwrap_or(false) && !runtime.store.due()?.is_empty() {
+            return Ok(());
+        }
+        if let Some(window) = app.get_webview_window("reminders") {
+            windowing::set_visible(&window, false)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("无法隐藏提醒窗口：{error}"))?
 }
 
 fn show_reminders(app: &tauri::AppHandle) -> Result<(), String> {

@@ -4,7 +4,7 @@ import { Solar } from 'lunar-javascript';
 import { auxWindowControl, isDesktop, onNative, openWorkbench } from './api';
 import { StitchIcon as Icon } from './icons';
 import { islandThemeStyle, islandThemeTone } from './island-appearance';
-import { entryPriority, priorityLabels, type CalendarPreferences as Preferences } from './types';
+import { entryPriority, priorityLabels, type CalendarPreferences as Preferences, type Entry } from './types';
 import { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
 import { categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, lunarFull, lunarLabel, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
@@ -22,6 +22,11 @@ const noteTemplates = {
   '灵感随记': '灵感随记\n想法：\n可以先试：',
 };
 
+function matchesSearch(item: Entry, search: string) {
+  return !search || item.text.toLocaleLowerCase().includes(search) ||
+    item.tags?.some(tag => tag.toLocaleLowerCase().includes(search.replace(/^#/, '')));
+}
+
 function MonthArrow({ next = false }: { next?: boolean }) {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={next ? 'm10 5 7 7-7 7' : 'm14 5-7 7 7 7'} />
@@ -33,7 +38,7 @@ export default function Calendar() {
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1, 12));
   const [selected, setSelected] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12));
   const [todayKey, setTodayKey] = useState(() => dateKey(now));
-  const { snapshot, error: storeError, mutate } = useSnapshot();
+  const { snapshot, error: storeError, dispatch, mutate } = useSnapshot();
   const data = snapshot?.data;
   const theme = data?.settings.islandTheme ?? 'warm';
   const palette = data?.settings.islandPalette?.[theme];
@@ -50,6 +55,8 @@ export default function Calendar() {
   const quickComposition = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(location.search).get('preferences') === '1');
   const [category, setCategory] = useState('all');
+  const selectedCategory = data?.categories.find(value => value.id === category);
+  const activeCategory = selectedCategory?.id ?? (category === 'uncategorized' ? category : 'all');
   const [preferences, setPreferences] = useState<Preferences>(initialPreferences);
   const [preferencesGeneration, setPreferencesGeneration] = useState<number>();
   const [presentation, setPresentation] = useState(0);
@@ -70,6 +77,10 @@ export default function Calendar() {
     const clock = setInterval(() => setTodayKey(dateKey(new Date())), 30000);
     return () => { clearTimeout(opacityTimer.current); clearInterval(clock); };
   }, []);
+
+  useEffect(() => {
+    if (data && category !== activeCategory) setCategory(activeCategory);
+  }, [activeCategory, category, data]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -159,7 +170,10 @@ export default function Calendar() {
     catch (reason) { setError(`打开失败：${String(reason)}`); }
   };
   const add = async (date = selected) => {
-    try { await openWorkbench(undefined, dateKey(date)); }
+    try {
+      if (isDesktop) await invoke('open_workbench', { date: dateKey(date), categoryId: selectedCategory?.id });
+      else await openWorkbench(undefined, dateKey(date));
+    }
     catch (reason) { setError(`打开失败：${String(reason)}`); }
   };
   const changeMonth = (offset: number) => {
@@ -170,9 +184,8 @@ export default function Calendar() {
   const visibleItems = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     return (data?.items || []).filter(item =>
-      !item.trashed && (category === 'all' || (category === 'uncategorized' ? !item.categoryId : item.categoryId === category)) &&
-      (!search || item.text.toLocaleLowerCase().includes(search) || item.tags?.some(tag => tag.toLocaleLowerCase().includes(search.replace(/^#/, '')))));
-  }, [data, category, query]);
+      !item.trashed && (activeCategory === 'all' || (item.categoryId ?? 'uncategorized') === activeCategory) && matchesSearch(item, search));
+  }, [data, activeCategory, query]);
   const days = useMemo(() => monthDays(month, weekStart), [month, weekStart]);
   const monthItems = useMemo(() => new Map(days.map(day => [dateKey(day), occurrencesOn(visibleItems, day)])), [days, visibleItems]);
   const selectedItems = useMemo(() => occurrencesOn(visibleItems, selected), [visibleItems, selected]);
@@ -246,16 +259,25 @@ export default function Calendar() {
     if (!isDesktop || !snapshot || !text || quickComposition.current || quickSaving) return;
     setQuickSaving(true);
     setError('');
+    const id = crypto.randomUUID();
+    const kind = selectedTemplate ? 'note' : 'task';
     try {
-      const saved = await mutate({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null, kind: selectedTemplate ? 'note' : 'task', text,
-        categoryId: snapshot.data.categories.find(value => value.id === category)?.id
-          ?? (selectedTemplate ? snapshot.data.defaultCategories?.note : snapshot.data.defaultCategories?.task) ?? null,
+      const result = await dispatch({ type: 'saveEntry', id, expectedRevision: null, kind, text,
+        categoryId: selectedCategory?.id ?? snapshot.data.defaultCategories?.[kind] ?? null,
         schedule: { date: selectedKey, time: null, remind: false, repeat: 'none' } }, snapshot.generation);
-      if (saved) {
-        setQuickEntry('');
-        setSelectedTemplate('');
-        setQuery('');
+      setQuickEntry('');
+      setSelectedTemplate('');
+      const saved = result.data.items.find(item => item.id === id);
+      if (!result.saveError && saved) {
+        // 未分类仅筛选旧条目。新条目沿用系统默认分类，并在保存后显示到所属分类。
+        const savedCategory = saved.categoryId ?? 'uncategorized';
+        if (activeCategory !== 'all' && activeCategory !== savedCategory) {
+          setCategory(current => current === category ? savedCategory : current);
+        }
+        setQuery(current => current === query && !matchesSearch(saved, current.trim().toLocaleLowerCase()) ? '' : current);
       }
+    } catch {
+      // 失败原因由快照钩子显示，保留输入供再次提交。
     } finally { setQuickSaving(false); }
   };
   const monthLabel = `${month.getFullYear()}年 ${month.getMonth() + 1}月`;
@@ -315,7 +337,7 @@ export default function Calendar() {
           <button type="button" aria-pressed={!!preferences.ganZhi} disabled={!preferencesReady} onClick={() => setting({ ganZhi: true, showLunar: true })}>纯干支节气</button>
         </div>
         <div className="calendar-options" ref={settingsRef}>
-          <button className="text-button calendar-preferences" type="button" aria-label="日历设置" title={category === 'all' ? '日历设置' : '日历设置（已筛选分类）'} aria-expanded={settingsOpen}
+          <button className="text-button calendar-preferences" type="button" aria-label="日历设置" title={activeCategory === 'all' ? '日历设置' : `日历设置（${selectedCategory?.name ?? '未分类'}）`} aria-expanded={settingsOpen}
             data-testid="calendar-settings" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" size={16} /><span>视图偏好</span></button>
           {settingsOpen && <div className="calendar-popover" aria-label="日历设置面板">
             <label className="opacity-label" htmlFor="calendar-opacity"><span>月历不透明度</span><span>{Math.round(preferences.opacity * 100)}%</span></label>
@@ -325,7 +347,7 @@ export default function Calendar() {
               onChange={event => setting({ weekStart: event.target.value === 'monday' ? 'monday' : 'sunday' })}>
               <option value="sunday">周日</option><option value="monday">周一</option>
             </select></label>
-            <label className="calendar-option"><span>日历分类</span><select data-testid="calendar-category" value={category} onChange={event => setCategory(event.target.value)}>
+            <label className="calendar-option"><span>日历分类</span><select data-testid="calendar-category" value={activeCategory} onChange={event => setCategory(event.target.value)}>
               <option value="all">全部分类</option><option value="uncategorized">未分类</option>
               {data?.categories.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}
             </select></label>
@@ -404,7 +426,9 @@ export default function Calendar() {
           </div>
         </div>
         <div className="agenda-list">
-          {!data && !issue ? <p className="calendar-empty">正在读取…</p> : !selectedItems.length && !skippedItems.length && <p className="calendar-empty">这一天还没有安排</p>}
+          {!data && !issue ? <p className="calendar-empty">正在读取…</p> : !selectedItems.length && !skippedItems.length && <p className="calendar-empty">
+            {query.trim() || activeCategory !== 'all' ? '这一天没有符合筛选的安排' : '这一天还没有安排'}
+          </p>}
           {selectedItems.map(value => {
             const [title, ...lines] = value.item.text.split('\n');
             const details = lines.join('\n').trim();

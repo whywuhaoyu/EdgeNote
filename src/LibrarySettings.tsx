@@ -20,7 +20,9 @@ export default function LibrarySettings({ children, busy, onChanged }: {
   const [working, setWorking] = useState(false);
   const [issue, setIssue] = useState('');
   const [notice, setNotice] = useState('');
-  const [trialPackage, setTrialPackage] = useState<{ path: string } | { error: string }>();
+  const [trialPath, setTrialPath] = useState('');
+  const [trialFeedback, setTrialFeedback] = useState<{ error?: string; copied?: boolean }>({});
+  const [exportingTrial, setExportingTrial] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const unavailable = busy || working || !api.isDesktop;
 
@@ -71,12 +73,26 @@ export default function LibrarySettings({ children, busy, onChanged }: {
 
   function exportTrialPackage() {
     void run(async () => {
-      setTrialPackage(undefined);
+      setTrialFeedback({});
+      setExportingTrial(true);
       try {
         const path = await api.exportTrialPackage();
-        if (path) setTrialPackage({ path });
+        if (path) setTrialPath(path);
       } catch (reason) {
-        setTrialPackage({ error: reason instanceof Error ? reason.message : String(reason) });
+        setTrialFeedback({ error: reason instanceof Error ? reason.message : String(reason) });
+      } finally {
+        setExportingTrial(false);
+      }
+    });
+  }
+
+  function copyTrialPath() {
+    void run(async () => {
+      try {
+        await navigator.clipboard.writeText(trialPath);
+        setTrialFeedback({ copied: true });
+      } catch {
+        setTrialFeedback({ error: '无法复制路径，可选中路径后手动复制。' });
       }
     });
   }
@@ -124,12 +140,17 @@ export default function LibrarySettings({ children, busy, onChanged }: {
       <h2 id="library-trial-heading">分享试用</h2>
       <div className="library-row"><span>Windows x64 部署包<small>只包含悬笺程序、部署工具和说明。对方解压后双击「一键部署」。</small></span>
         <button type="button" className="plain-button" disabled={unavailable} onClick={exportTrialPackage}>
-          <Icon name="archive" size={15} />导出一键部署包
+          <Icon name="archive" size={15} />{exportingTrial ? '正在导出…' : '导出一键部署包'}
         </button>
       </div>
-      {trialPackage && ('path' in trialPackage
-        ? <p className="library-feedback" role="status">已导出部署包 · <PathLines path={trialPackage.path} /></p>
-        : <p className="library-feedback" role="alert">{trialPackage.error}</p>)}
+      {trialPath && <div className="library-trial-result">
+        <p className="library-feedback" role="status">已导出部署包 · <PathLines path={trialPath} /></p>
+        <button type="button" className="plain-button" disabled={unavailable} onClick={copyTrialPath}>
+          <OutlineIcon name="copy" size={14} />复制部署包路径
+        </button>
+      </div>}
+      {trialFeedback.error && <p className="library-feedback" role="alert">{trialFeedback.error}</p>}
+      {trialFeedback.copied && <p className="library-feedback" role="status">已复制部署包路径。</p>}
     </section>
     {preview && <dialog ref={dialog} className="library-dialog data-dialog" aria-labelledby="library-dialog-heading"
       onCancel={event => { event.preventDefault(); dismiss(); }}>

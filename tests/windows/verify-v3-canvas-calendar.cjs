@@ -61,6 +61,27 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await invoke(calendar, 'close_calendar');
   await change(main, { type: 'setCalendarPreferences', preferences: defaults });
 
+  const layoutSwitch = bench.getByRole('group', { name: '显示方式', exact: true });
+  await change(main, { type: 'setArchived', id: 'paper-b', archived: true });
+  await bench.getByRole('button', { name: '书单', exact: true }).waitFor();
+  assert.equal(await layoutSwitch.count(), 0);
+  assert.equal(await bench.getByRole('heading', { name: '归档', exact: true }).count(), 1);
+  await shot(bench, 'workbench-layout-archive');
+  const categoryRail = bench.getByRole('complementary', { name: '分类', exact: true });
+  await categoryRail.getByRole('button', { name: /^废纸篓/ }).click();
+  assert.equal(await layoutSwitch.count(), 0);
+  await categoryRail.getByRole('button', { name: '今日与逾期', exact: true }).click();
+  assert.equal(await layoutSwitch.count(), 0);
+  const board = bench.getByRole('button', { name: '便签看板', exact: true });
+  await board.click();
+  for (const scope of ['已完成', '逾期']) {
+    await bench.getByLabel('筛选事项', { exact: true }).click();
+    await bench.getByRole('navigation', { name: '事项状态', exact: true }).getByRole('button', { name: scope, exact: true }).click();
+    assert.equal(await layoutSwitch.count(), 0);
+    assert.equal(await bench.locator('.workbench-scope-label').textContent(), scope);
+  }
+  pass('归档、废纸篓、今日与逾期及状态筛选不显示会跳出原范围的画布入口');
+
   const category = 'canvas-lab';
   const item = 'canvas-offscreen';
   const title = '画布位置演练';
@@ -77,6 +98,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   ].map(selector => getComputedStyle(element.querySelector(selector)).backgroundColor));
   const listStyle = await railStyle();
   await bench.getByRole('button', { name: '画布', exact: true }).click();
+  assert.equal(await categoryRail.getByRole('button', { name: '画布实验', exact: true }).getAttribute('aria-pressed'), 'true');
   const canvas = bench.getByRole('region', { name: '自由画布' });
   const locate = canvas.getByRole('button', { name: '查看当前事项' });
   await locate.waitFor();
@@ -120,6 +142,33 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.equal(await bench.evaluate(() => devicePixelRatio), beforeDpr);
   await canvas.getByRole('button', { name: '拖动画布', exact: true }).click();
   pass('画布出界可定位，导览可展开，拖卡保存位置，平移和 Ctrl 加滚轮只调整视口');
+
+  const keyboardItem = 'canvas-keyboard-offscreen';
+  const keyboardTitle = '键盘视口演练';
+  await change(main, { type: 'saveEntry', id: keyboardItem, expectedRevision: null, kind: 'note',
+    text: keyboardTitle, categoryId: category, schedule: null });
+  await change(main, { type: 'setNodes', nodes: { [keyboardItem]: { x: -4600, y: -3200, width: 230, height: 150, groupId: null } } });
+  const keyboardCard = canvas.getByRole('button', { name: keyboardTitle, exact: true });
+  await keyboardCard.waitFor({ state: 'attached' });
+  const stage = canvas.locator('.canvas-stage');
+  const isFocused = () => keyboardCard.evaluate(element => element === document.activeElement);
+  const beforeFocus = (await state()).workspace.viewport;
+  await stage.focus();
+  for (let step = 0; step < 10 && !await isFocused(); step++) await bench.keyboard.press('Tab');
+  assert.ok(await isFocused(), '视野外卡片可用 Tab 到达');
+  await wait(async () => (await state()).workspace.viewport.x !== beforeFocus.x, '键盘焦点更新画布视口');
+  const focusCamera = (await state()).workspace.viewport;
+  assert.equal(focusCamera.zoom, beforeFocus.zoom);
+  assert.deepEqual(await stage.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
+  const keyboardBox = await keyboardCard.boundingBox();
+  const bounds = await stage.boundingBox();
+  assert.ok(keyboardBox && bounds && keyboardBox.x >= bounds.x && keyboardBox.y >= bounds.y &&
+    keyboardBox.x + keyboardBox.width <= bounds.x + bounds.width && keyboardBox.y + keyboardBox.height <= bounds.y + bounds.height);
+  await shot(bench, 'canvas-keyboard-focus');
+  await canvas.getByRole('button', { name: '定位视野外事项', exact: true }).click();
+  await wait(async () => (await state()).workspace.viewport.x !== focusCamera.x, '在新的键盘视口定位另一张卡片');
+  assert.deepEqual(await stage.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
+  pass('Tab 聚焦远端卡片时只平移画布，相机缩放不变，定位按钮仍可找到其他卡片');
 
   const savedSettings = (await state()).data.settings;
   await change(main, { type: 'setSettings', settings: { ...savedSettings, islandTheme: 'aurora' } });

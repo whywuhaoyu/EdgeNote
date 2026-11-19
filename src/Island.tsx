@@ -139,6 +139,9 @@ export default function Island() {
   const [now, setNow] = useState(() => new Date());
   const [countdownNow, setCountdownNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
+  const [captureSavePending, setCaptureSavePending] = useState(false);
+  const captureLocked = saving || captureSavePending;
+  const retryCaptureButton = useRef<HTMLButtonElement>(null);
   const [reminders, setReminders] = useState<DueReminder[]>([]);
   const editor = useRef<HTMLTextAreaElement>(null);
   const feedTablist = useRef<HTMLDivElement>(null);
@@ -238,14 +241,24 @@ export default function Island() {
     if (islandMotion === 'off') stopMotion.current?.();
   }, [islandMotion]);
 
+  useLayoutEffect(() => {
+    if (captureSavePending && !saving) retryCaptureButton.current?.focus({ preventScroll: true });
+  }, [captureSavePending, saving]);
+
   const report = (reason: unknown) => setStatus(String(reason));
+  const pendingCaptureMessage = '快记尚未写盘，请先重试保存。';
   useNativeDraftFlush(async () => {
+    if (captureSavePending) throw new Error(pendingCaptureMessage);
     if (composing.current || saving || savingCategory) throw new Error('请先结束快记输入。');
     const result = await flushCapture();
     const saveError = result ? result.saveError : currentState.current?.saveError;
     if (saveError) throw new Error(saveError);
   }, reload, report);
   const switchMode = (next: IslandMode, activate = false) => {
+    if (captureLocked && (next === 'compact' || (captureInPanel && next === 'capture'))) {
+      report(captureSavePending ? pendingCaptureMessage : '快记正在保存。');
+      return;
+    }
     clearTimeout(hover.current);
     clearTimeout(leave.current);
     requestedMode.current = next;
@@ -328,6 +341,7 @@ export default function Island() {
     setCategoryPanel(null);
     setCategoryName('');
     setCaptureInPanel(false);
+    setCaptureSavePending(false);
     clearTimeout(previewTimer.current);
     setBodyPreview(null);
   }, [snapshot?.generation]);
@@ -389,6 +403,7 @@ export default function Island() {
   const clearReview = () => { setReview(null); setCandidate(null); setReviewEditing(false); };
   const closeBodyPreview = () => { clearTimeout(previewTimer.current); setBodyPreview(null); };
   const selectFeed = (id: string | null) => {
+    if (captureInPanel && captureLocked) return;
     closeBodyPreview();
     setFeedCategory(id);
     if (captureInPanel && id && !saving && !composing.current && !hasCaptureContent(draftRef.current)) {
@@ -396,7 +411,7 @@ export default function Island() {
     }
   };
   const openInlineCapture = (createCategory = false) => {
-    if (saving || savingCategory || composing.current) return;
+    if (captureLocked || savingCategory || composing.current) return;
     closeBodyPreview();
     clearTimeout(leave.current);
     setFloatActions(false);
@@ -418,7 +433,7 @@ export default function Island() {
     if (!createCategory) requestAnimationFrame(() => editor.current?.focus());
   };
   const closeInlineCapture = async () => {
-    if (saving || savingCategory || composing.current) return;
+    if (captureLocked || savingCategory || composing.current) return;
     try {
       const result = await flushCapture();
       const failure = result?.saveError || currentState.current?.saveError;
@@ -448,15 +463,15 @@ export default function Island() {
       textStyles: current.text.trim() ? current.textStyles : undefined,
       kind: current.text.trim() ? current.kind : 'task' });
   };
-  const drag = useRef({ appendReferences, saving, captureInPanel });
-  drag.current = { appendReferences, saving, captureInPanel };
+  const drag = useRef({ appendReferences, captureLocked, captureInPanel });
+  drag.current = { appendReferences, captureLocked, captureInPanel };
   useEffect(() => {
     if (!api.isDesktop) return;
     let alive = true;
     const stop = getCurrentWindow().onDragDropEvent(({ payload }) => {
       if (!alive) return;
       setDropActive(payload.type === 'enter' || payload.type === 'over');
-      if (payload.type !== 'drop' || drag.current.saving || !currentState.current) return;
+      if (payload.type !== 'drop' || drag.current.captureLocked || !currentState.current) return;
       drag.current.appendReferences(payload.paths.map(target => ({ kind: 'file', target })));
       if (!drag.current.captureInPanel) switchRef.current('capture', true);
     });
@@ -467,7 +482,7 @@ export default function Island() {
     const generation = currentState.current?.generation;
     try {
       const target = await api.chooseCaptureFile();
-      if (target && generation !== undefined && generation === currentState.current?.generation && !drag.current.saving) {
+      if (target && generation !== undefined && generation === currentState.current?.generation && !drag.current.captureLocked) {
         appendReferences([{ kind: 'file', target }]);
       }
     } catch (reason) { report(reason); }
@@ -506,8 +521,37 @@ export default function Island() {
     finally { setSavingCategory(false); }
   };
 
+  const closeCaptureOptions = () => {
+    clearReview();
+    setScheduleOpen(false);
+    setTagsOpen(false);
+    setFormatOpen(false);
+    setCategoryPanel(null);
+    setCategoryName('');
+  };
+  const finishCaptureSave = () => {
+    const next = { text: '', kind: 'note' as const, categoryId: draftCategory };
+    draftRef.current = next;
+    setDraft(next);
+    if (captureInPanel && activeCategory && next.categoryId !== activeCategory) setFeedCategory(next.categoryId);
+    setCaptureInPanel(false);
+    setCaptureSavePending(false);
+    closeCaptureOptions();
+    updatePendingTag('');
+    setStatus('已记下');
+    switchMode('peek');
+  };
+  const retryCaptureSave = async () => {
+    if (saving || !captureSavePending || !snapshot) return;
+    setSaving(true);
+    try {
+      const result = await dispatch({ type: 'retrySave' }, snapshot.generation);
+      if (!result.saveError) finishCaptureSave();
+    } catch (reason) { report(reason); }
+    finally { setSaving(false); }
+  };
   const save = async (confirmed?: 'reminder' | 'entry') => {
-    if (!draftRef.current.text.trim() || saving || savingCategory || composing.current) return;
+    if (!draftRef.current.text.trim() || captureLocked || savingCategory || composing.current || !snapshot) return;
     commitPendingTags();
     const current = draftRef.current;
     if (!confirmed && review) return;
@@ -549,27 +593,19 @@ export default function Island() {
     }
     setSaving(true);
     try {
-      await flushCapture().catch(() => null);
-      const okay = await mutate({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null,
+      const flushed = await flushCapture();
+      if (flushed?.saveError) throw new Error(flushed.saveError);
+      const result = await dispatch({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null,
         kind: schedule && schedule.repeat !== 'none' ? 'task' : current.kind,
         text: title, textStyles, categoryId: draftCategory, tags: current.tags, references: current.references,
-        schedule, draftId }, snapshot?.generation);
-      if (okay) {
-        const next = { text: '', kind: 'note' as const, categoryId: draftCategory };
-        draftRef.current = next;
-        setDraft(next);
-        if (captureInPanel && activeCategory && next.categoryId !== activeCategory) setFeedCategory(next.categoryId);
-        setCaptureInPanel(false);
-        clearReview();
-        setScheduleOpen(false);
-        setTagsOpen(false); updatePendingTag('');
-        setFormatOpen(false);
-        setCategoryPanel(null);
-        setCategoryName('');
-        setStatus('已记下');
-        switchMode('peek');
-      }
-    } finally { setSaving(false); }
+        schedule, draftId }, snapshot.generation);
+      if (result.saveError) {
+        // 事项已经进入内存，重试只补写同一份数据。
+        closeCaptureOptions();
+        setCaptureSavePending(true);
+      } else finishCaptureSave();
+    } catch (reason) { report(reason); }
+    finally { setSaving(false); }
   };
 
   const today = dateKey(now);
@@ -735,7 +771,7 @@ export default function Island() {
       : { type: 'setDone', id: item.id, date, done: !done }, snapshot?.generation);
   };
   const handoffToWorkbench = async (open: () => Promise<void>) => {
-    if (openingWorkbench.current || saving || savingCategory || composing.current) return;
+    if (openingWorkbench.current || captureLocked || savingCategory || composing.current) return;
     openingWorkbench.current = true;
     clearTimeout(hover.current);
     clearTimeout(leave.current);
@@ -752,7 +788,8 @@ export default function Island() {
     finally { openingWorkbench.current = false; }
   };
   const openWorkbench = (id: string) => { void handoffToWorkbench(() => api.openWorkbench(id)); };
-  const showFeedback = snapshot?.saveError || error || status;
+  const showFeedback = captureSavePending ? pendingCaptureMessage : snapshot?.saveError || error || status;
+  const feedbackRole = captureSavePending || error || snapshot?.saveError ? 'alert' : 'status';
   const peekOccurrence = peekSubject ? subjectOccurrence : null;
   const peekDate = peekOccurrence?.originalDate;
   const peekDone = peekOccurrence?.done ?? peekSubject?.done ?? false;
@@ -804,7 +841,7 @@ export default function Island() {
   };
 
   const focusTools = <div className="island-tools" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setToolsOpen(false); }}>
-    <button type="button" className="island-focus-status" aria-label="事务岛工具" aria-expanded={toolsOpen} title="事务岛工具" onClick={() => setToolsOpen(!toolsOpen)}>
+    <button type="button" className="island-focus-status" aria-label="事务岛工具" aria-expanded={toolsOpen} title="事务岛工具" disabled={captureLocked} onClick={() => setToolsOpen(!toolsOpen)}>
       <i className="island-status-dot" aria-hidden="true" />
       事务岛 <small>{feedCount} 项</small></button>
     {toolsOpen && <div className="island-tool-menu">{focusActive ? <>
@@ -824,7 +861,7 @@ export default function Island() {
   const pinAction = <button type="button" className="icon-button small island-pin" aria-pressed={pinned} title={pinned ? '恢复自动收起' : '固定展开'} aria-label={pinned ? '恢复自动收起' : '固定展开'} onClick={() => { clearTimeout(leave.current); setPinned(!pinned); }}>
     {sidePeek ? <StitchIcon name="pin" size={16} /> : <Icon name="pin" size={16} />}
   </button>;
-  const foldAction = <button className="icon-button island-fold" type="button" aria-label="收起事务岛" title="收起事务岛" data-direction={sidePeek ? dock : undefined} onClick={() => switchMode('compact')}>
+  const foldAction = <button className="icon-button island-fold" type="button" aria-label="收起事务岛" title="收起事务岛" data-direction={sidePeek ? dock : undefined} disabled={captureLocked} onClick={() => switchMode('compact')}>
     {sidePeek ? <StitchIcon name="down" size={16} /> : <Icon name="down" size={16} />}
   </button>;
   const showBodyPreview = (anchor: HTMLElement, item: Entry, originalDate?: string, context = '') => {
@@ -930,16 +967,7 @@ export default function Island() {
     data-compact-translucent={compactTranslucent || undefined} data-panel-translucent={panelTranslucent || undefined}
     data-theme={islandTheme} data-tone={islandThemeTone(islandTheme, islandPalette)} data-compact-content={compactContent} data-motion={islandMotion} data-expand-trigger={expandTrigger}
     aria-label="悬笺事务岛" data-testid="app" data-expanded={mode !== 'compact'} data-mode={mode} data-material={acrylic ? 'acrylic' : 'paper'} data-material-reason={material}
-    onMouseEnter={() => {
-      clearTimeout(leave.current);
-      if (dock !== 'float' && modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current && expandTrigger === 'hover') {
-        clearTimeout(hover.current);
-        hover.current = setTimeout(() => {
-          if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current &&
-            currentState.current?.data.settings.islandExpandTrigger !== 'click') switchRef.current('peek');
-        }, expandDelay);
-      }
-    }}
+    onMouseEnter={() => clearTimeout(leave.current)}
     onMouseLeave={() => {
       clearTimeout(hover.current);
       // 展开请求等待原生窗口变更时，鼠标也可能已经移出了胶囊。
@@ -948,6 +976,7 @@ export default function Island() {
     onKeyDown={event => {
       if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
         event.preventDefault();
+        if (captureSavePending) { report(pendingCaptureMessage); return; }
         if (eventDrag.active) { eventDrag.end(); return; }
         if (toolsOpen) { setToolsOpen(false); return; }
         if (bodyPreview) { closeBodyPreview(); return; }
@@ -971,6 +1000,15 @@ export default function Island() {
       }} /> : <div className="island-compact-surface">
       <button className="island-capsule" type="button" data-testid="capsule" aria-expanded={false}
         aria-label={`${capsuleLabel}，展开事务岛`}
+        onMouseEnter={() => {
+          if (requestedMode.current !== 'compact' || openingWorkbench.current || expandTrigger !== 'hover') return;
+          clearTimeout(hover.current);
+          hover.current = setTimeout(() => {
+            if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current &&
+              currentState.current?.data.settings.islandExpandTrigger !== 'click') switchRef.current('peek');
+          }, expandDelay);
+        }}
+        onMouseLeave={() => clearTimeout(hover.current)}
         onClick={() => switchMode('peek', true)}>
         {dock === 'top' ? <span className="island-focus-ring" aria-hidden="true" data-island-motion-part
           data-activity={glanceActivity?.kind} data-urgent={glanceActivity?.urgent || undefined} data-overdue={compactOverdue || undefined}>
@@ -996,7 +1034,6 @@ export default function Island() {
       </button>
       {dock === 'top' && !summaryCompact && compactSubject && canComplete && <button type="button" className="island-compact-done" data-island-motion-part
         aria-label={compactDone ? '撤销本次完成' : '完成本次'} title={compactDone ? '撤销本次完成' : '完成本次'} aria-pressed={compactDone}
-        onMouseEnter={() => clearTimeout(hover.current)}
         onClick={() => { void toggleRowDone(compactSubject, compactOccurrence); }}>
         <Icon name="check" size={13} /><span>{compactDone ? '已完成' : '完成'}</span>
       </button>}
@@ -1005,11 +1042,11 @@ export default function Island() {
         <header className="island-feed-head" data-island-motion-part>
           {focusTools}
           <button className="icon-button small" type="button" aria-label={captureInPanel ? '返回事项' : '快记'} title={captureInPanel ? '返回事项' : '快记'}
-            data-capture-toggle aria-expanded={captureInPanel}
+            data-capture-toggle aria-expanded={captureInPanel} disabled={captureLocked}
             onClick={() => { if (captureInPanel) void closeInlineCapture(); else openInlineCapture(); }}><Icon name={captureInPanel ? 'back' : 'plus'} size={16} /></button>
           {pinAction}
           <button className="icon-button small" type="button" aria-label="设置" title="偏好设置"
-            onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
+            disabled={captureLocked} onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
           {foldAction}
         </header>}
       {mode === 'peek' && dock === 'float' && floatActions && !captureInPanel && <div className="island-float-shortcuts" role="group" aria-label="悬浮球快捷操作">
@@ -1034,11 +1071,11 @@ export default function Island() {
           }}>
           {feedTabs.map(({ id, name }, index) => <button key={id ?? ''} type="button" role="tab" id={`island-feed-tab-${index}`}
             aria-controls="island-feed-panel" aria-selected={activeCategory === id} aria-label={name} tabIndex={activeCategory === id ? 0 : -1}
-            disabled={captureInPanel && (saving || savingCategory)} onClick={() => selectFeed(id)}>
+            disabled={captureInPanel && (captureLocked || savingCategory)} onClick={() => selectFeed(id)}>
             <Icon name={!id ? 'board' : id === defaults?.note ? 'note' : id === defaults?.task ? 'list' : 'folder'} size={13} />
             <span className="island-category-name">{name}</span><small aria-hidden="true">{id ? categoryCounts.get(id) ?? 0 : totalRows}</small>
           </button>)}
-        </div><button type="button" className="island-feed-add-category" aria-label="新建分类" disabled={!snapshot || saving || savingCategory}
+        </div><button type="button" className="island-feed-add-category" aria-label="新建分类" disabled={!snapshot || captureLocked || savingCategory}
           onClick={() => openInlineCapture(true)}><Icon name="plus" size={13} /><span>新分类</span></button></div>}
       <div className={mode === 'peek' ? 'island-feed-content' : 'island-capture-content'}
         {...(mode === 'peek' ? { role: 'tabpanel', id: 'island-feed-panel', 'aria-labelledby': `island-feed-tab-${activeCategoryIndex}` } : {})}
@@ -1050,18 +1087,20 @@ export default function Island() {
         <div className="island-capture-line" data-island-motion-part>
           {!captureInPanel && <span className="island-standalone-caption">快速记录</span>}
           <FormattedTextarea className="island-capture" ref={editor} aria-label="快记内容" placeholder="记下一件事，或粘贴链接"
-          value={draft.text} text={draft.text} textStyles={draft.textStyles} maxLength={20000} disabled={saving} showToolbar={formatOpen}
+          value={draft.text} text={draft.text} textStyles={draft.textStyles} maxLength={20000} disabled={saving} readOnly={captureSavePending} showToolbar={formatOpen}
           onEdit={(text, textStyles) => {
+            if (captureSavePending) return;
             if (text !== draftRef.current.text) clearReview();
             changeDraft({ ...draftRef.current, text, textStyles });
           }}
           onPaste={event => {
+            if (captureSavePending) return;
             const reference = pastedReference(event.clipboardData.getData('text/plain'));
             if (reference) { event.preventDefault(); appendReferences([reference]); }
           }} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) { event.preventDefault(); void save(); }
-          }} />{!captureInPanel && <button className="icon-button island-fold" type="button" aria-label="收起事务岛" title="收起事务岛" onClick={() => switchMode('compact')}><Icon name="down" size={16} /></button>}</div>
+          }} />{!captureInPanel && <button className="icon-button island-fold" type="button" aria-label="收起事务岛" title="收起事务岛" disabled={captureLocked} onClick={() => switchMode('compact')}><Icon name="down" size={16} /></button>}</div>
         {references.length > 0 && <div className="island-reference-chips" aria-label="已收录引用">
           {references.map((reference, index) => {
             const { name, detail } = referenceLabels[index];
@@ -1069,7 +1108,7 @@ export default function Island() {
             return <div className="island-reference-chip" key={reference.kind + reference.target} title={reference.target} data-kind={reference.kind}>
               <Icon name={reference.kind === 'url' ? 'link' : 'note'} size={14} />
               <span>{label}</span>
-              <button type="button" className="icon-button" disabled={saving} aria-label={`移除引用 ${label}`}
+              <button type="button" className="icon-button" disabled={captureLocked} aria-label={`移除引用 ${label}`}
                 onClick={() => changeDraft({ ...draftRef.current, references: references.filter((_, i) => i !== index) })}><Icon name="close" size={12} /></button>
             </div>;
           })}
@@ -1168,25 +1207,26 @@ export default function Island() {
             }}><Icon name="close" size={14} /></button>
           </>}
         </div>}
-        {captureInPanel && showFeedback && <p className="island-message" role={error || snapshot?.saveError ? 'alert' : 'status'}>{showFeedback}</p>}
+        {captureInPanel && showFeedback && <p className="island-message" role={feedbackRole} title={snapshot?.saveError ?? undefined}>{showFeedback}</p>}
         <div className="island-actions" data-island-motion-part>
-          {!review && <button className="plain-button island-secondary capture-reminder" type="button" aria-label="快记截止"
+          {!review && <button className="plain-button island-secondary capture-reminder" type="button" aria-label="快记截止" disabled={captureLocked}
             title={scheduleCaption ? `${scheduleCaption}${repeats ? ' · 重复事项' : ''}` : '设置截止、提醒和重复'}
             aria-expanded={scheduleOpen} onClick={() => openSchedule(!scheduleOpen)}>
             <Icon name="clock" size={14} /><span>{scheduleCaption || '截止/重复'}</span>{repeats && <small>重复</small>}
           </button>}
           <button type="button" className="plain-button island-category" aria-label="快记分类" aria-expanded={Boolean(categoryPanel)}
-            aria-controls={categoryPanel ? 'capture-category' : undefined} data-selected={Boolean(selectedCategory)} disabled={!snapshot || saving || savingCategory}
+            aria-controls={categoryPanel ? 'capture-category' : undefined} data-selected={Boolean(selectedCategory)} disabled={!snapshot || captureLocked || savingCategory}
             title={selectedCategory?.name} onClick={openCategory}><Icon name="folder" size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
-          <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，')} aria-label="设置快记标签"
+          <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，')} aria-label="设置快记标签" disabled={captureLocked}
             onClick={openTags}><Icon name="tag" size={14} /><span>标签</span>{draftTags.length > 0 && <small>{draftTags.length}</small>}</button>
           <button type="button" className="plain-button island-secondary" aria-label="快记格式" aria-expanded={formatOpen}
-            title="给选中文字设置格式" disabled={saving} onMouseDown={event => event.preventDefault()}
+            title="给选中文字设置格式" disabled={captureLocked} onMouseDown={event => event.preventDefault()}
             onClick={toggleFormat}>格式</button>
-          <button type="button" className="plain-button island-secondary" disabled={!snapshot || saving} onClick={() => { void chooseFile(); }}><Icon name="paperclip" size={14} />添加文件</button>
+          <button type="button" className="plain-button island-secondary" disabled={!snapshot || captureLocked} onClick={() => { void chooseFile(); }}><Icon name="paperclip" size={14} />添加文件</button>
           <div className="island-save-actions">
-            {captureInPanel && <button type="button" className="plain-button island-save-only" disabled={saving || savingCategory} onClick={() => { void closeInlineCapture(); }}>取消</button>}
-            {review ? <>
+            {captureInPanel && <button type="button" className="plain-button island-save-only" disabled={captureLocked || savingCategory} onClick={() => { void closeInlineCapture(); }}>取消</button>}
+            {captureSavePending ? <button type="button" ref={retryCaptureButton} className="primary-button" disabled={saving}
+              onClick={() => { void retryCaptureSave(); }}>重试保存</button> : review ? <>
               <button type="button" className="plain-button island-save-only" disabled={!snapshot || saving || savingCategory} onClick={() => { void save('entry'); }}>不设提醒</button>
               <button type="button" className="primary-button" disabled={!snapshot || !candidateTime || saving || savingCategory} onClick={() => { void save('reminder'); }}>保存并设提醒</button>
             </> : <button type="button" className="primary-button" title="存入纸笺（回车）" disabled={!snapshot || !draft.text.trim() || saving || savingCategory} onClick={() => { void save(); }}>存入纸笺</button>}
@@ -1210,7 +1250,7 @@ export default function Island() {
             </section>
           )}</>}
         </section>}
-      {mode === 'capture' && showFeedback && <p role={error || snapshot?.saveError ? 'alert' : 'status'} className="island-message">{showFeedback}</p>}
+      {mode === 'capture' && showFeedback && <p role={feedbackRole} title={snapshot?.saveError ?? undefined} className="island-message">{showFeedback}</p>}
       </div>
       </div>
         {mode === 'peek' && !captureInPanel && <footer className="island-feed-footer">

@@ -1205,10 +1205,10 @@ export default function Workbench() {
               <option value="date">按时间排序</option><option value="new">按更新</option><option value="title">按标题</option>
             </select>
           </div> : <div className="workbench-view-tools">
-            <div className="workbench-view-switch" role="group" aria-label="显示方式">
+            {filter === 'all' && <div className="workbench-view-switch" role="group" aria-label="显示方式">
               <button className="plain-button" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" size={15} />列表</button>
-              <button className="plain-button" aria-pressed={view === 'canvas'} onClick={() => { setFilter('all'); setView('canvas'); }}><Icon name="board" size={15} />画布</button>
-            </div>
+              <button className="plain-button" aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}><Icon name="board" size={15} />画布</button>
+            </div>}
             {view === 'list' && <select aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="date">截止时间</option><option value="new">按更新</option><option value="title">按标题</option></select>}
             {view === 'list' && filter !== 'trash' && filter !== 'archive' &&
             <details className="workbench-filter-menu" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}

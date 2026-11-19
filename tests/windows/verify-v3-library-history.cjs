@@ -126,13 +126,45 @@ module.exports = async function verifyLibraryHistory({
     encoding: 'utf8', windowsHide: true, timeout: 10000,
   });
   assert.equal(verification.status, 0, verification.error?.message || verification.stderr);
-  await shot(bench, 'share-trial-package');
+  await exportPackage('--cancel');
+  await button('导出一键部署包', share).waitFor();
+  assert.equal(normalized((await exported.textContent()).split(' · ')[1]), normalized(trialZip));
+  // 隔离窗口仍与用户共用系统剪贴板，只替换该 WebView 的调用并核对内容与反馈。
+  const clipboardWrites = [];
+  await bench.exposeFunction('auditClipboardWrite', value => { clipboardWrites.push(value); });
+  const copyPackagePath = button('复制部署包路径', share);
+  await bench.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {
+    configurable: true, value: text => window.auditClipboardWrite(text),
+  }));
+  try {
+    await copyPackagePath.click();
+    await share.getByRole('status').filter({ hasText: '已复制部署包路径。' }).waitFor();
+    assert.deepEqual(clipboardWrites.map(normalized), [normalized(trialZip)]);
+    await share.evaluate(region => region.scrollIntoView({ block: 'end' }));
+    await shot(bench, 'share-trial-package');
+    await bench.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true, value: () => Promise.reject(new Error('clipboard unavailable')),
+    }));
+    await copyPackagePath.click();
+    await share.getByRole('alert').filter({ hasText: '可选中路径' }).waitFor();
+  } finally {
+    await bench.evaluate(() => { delete navigator.clipboard.writeText; });
+  }
+  assert.equal(await exported.evaluate(node => getComputedStyle(node).userSelect), 'text');
   const packageHash = digest(trialZip);
   await exportPackage(trialZip);
   await share.getByRole('alert').filter({ hasText: '已有同名文件' }).waitFor();
   assert.equal(digest(trialZip), packageHash);
   assert.equal(digest(snapshotFile(dataDir)), dataHash);
-  pass('部署包可从设置导出，原生保存取消无副作用，同名文件不覆盖，包内仅当前程序、部署、说明与许可');
+  assert.equal(normalized((await exported.textContent()).split(' · ')[1]), normalized(trialZip));
+  pass('部署包可从设置导出，取消或重名失败保留上次结果，路径可复制，包内仅当前程序、部署、说明与许可');
+  const savedSettings = (await state()).data.settings;
+  await change(bench, { type: 'setSettings', settings: { ...savedSettings, islandTheme: 'aurora' } });
+  await wait(() => bench.locator('.workbench').getAttribute('data-tone').then(tone => tone === 'dark'), '数据与备份应用深色主题');
+  assert.equal(await exported.evaluate(node => getComputedStyle(node).color === getComputedStyle(node.parentElement).color), true);
+  await share.evaluate(region => region.scrollIntoView({ block: 'end' }));
+  await shot(bench, 'share-trial-package-dark');
+  await change(bench, { type: 'setSettings', settings: savedSettings });
   await checkDirectory(dataDir);
   await shot(bench, 'library-01-current');
   await select('--cancel');

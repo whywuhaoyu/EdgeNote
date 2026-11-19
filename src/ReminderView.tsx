@@ -17,7 +17,7 @@ export default function ReminderView() {
   const [items, setItems] = useState<DueReminder[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const { snapshot, error: storeError, mutate } = useSnapshot();
+  const { snapshot, error: storeError, dispatch } = useSnapshot();
   const categories = snapshot?.data.categories ?? [];
   const settings = snapshot?.data.settings;
   const theme = settings?.islandTheme ?? settings?.paperPreset ?? 'warm';
@@ -37,13 +37,22 @@ export default function ReminderView() {
     }).catch(reason => { if (active) setError(`更新监听失败：${String(reason)}`); });
     return () => { active = false; ++revision.current; cleanup(); };
   }, []);
+  const hide = (onlyIfEmpty = false) => {
+    if (isDesktop) return invoke('hide_reminders', { onlyIfEmpty }).catch(reason => setError(String(reason)));
+    if (!onlyIfEmpty) window.close();
+  };
   const handle = async (key: string, action: 'complete' | 'dismiss' | 'snooze', minutes?: number) => {
     if (!snapshot || busy) return;
     setBusy(key); setError('');
-    try { if (await mutate({ type: 'reminderAction', key, action, minutes }, snapshot.generation)) await reload(); }
+    try {
+      const result = await dispatch({ type: 'reminderAction', key, action, minutes }, snapshot.generation);
+      await reload();
+      if (!result.saveError && result.savedRevision === result.revision) await hide(true);
+    } catch {
+      // 数据操作错误由快照钩子呈现，保留提醒窗口。
+    }
     finally { setBusy(null); }
   };
-  const hide = () => { if (isDesktop) void invoke('hide_reminders').catch(reason => setError(String(reason))); else window.close(); };
   const issue = error || storeError || snapshot?.saveError;
   const actionDisabled = busy !== null || !snapshot;
   return <main className="reminder-app" data-testid="reminder-app" data-tone={islandThemeTone(theme, palette)}
@@ -53,7 +62,7 @@ export default function ReminderView() {
         <span className="reminder-window-icon"><Icon name="bell" size={16} /></span>
         <h1 data-tauri-drag-region={isDesktop ? '' : undefined}>悬笺 · 提醒</h1>
       </div>
-      <button type="button" aria-label="隐藏提醒" title="隐藏提醒" data-testid="hide-reminders" onClick={hide}><Icon name="close" size={17} /></button>
+      <button type="button" aria-label="隐藏提醒" title="隐藏提醒" data-testid="hide-reminders" onClick={() => { void hide(); }}><Icon name="close" size={17} /></button>
     </header>
     <div className="reminder-list" tabIndex={0} role="region" aria-label="待处理提醒">
       {items?.length ? items.map((reminder, index) => {
@@ -113,7 +122,7 @@ export default function ReminderView() {
       }) : <div className="reminder-empty">
         <span className="reminder-window-icon"><Icon name="bell" size={20} /></span>
         <span>{items ? '暂时没有提醒' : issue ? '提醒暂未读取' : '正在读取提醒'}</span>
-        {(items || issue) && <button type="button" className="reminder-action" onClick={hide}>关闭</button>}
+        {(items || issue) && <button type="button" className="reminder-action" onClick={() => { void hide(); }}>关闭</button>}
       </div>}
     </div>
     {issue && <p className="reminder-error" role="alert">{issue}</p>}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { FocusEvent, KeyboardEvent, PointerEvent } from 'react';
 import { StitchIcon as Icon } from './icons';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import { canvasBlocks, CanvasNoteBody } from './CanvasNoteBody';
@@ -224,6 +224,27 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     stage.current?.focus({ preventScroll: true });
     requestAnimationFrame(() => fit(next));
   };
+  const revealKeyboardFocus = (event: FocusEvent<HTMLElement>) => {
+    const area = stage.current?.getBoundingClientRect();
+    if (!area || gesture.current || !event.target.matches(':focus-visible')) return;
+
+    const target = event.target.getBoundingClientRect();
+    const card = event.currentTarget.getBoundingClientRect();
+    const toolbarBottom = (selectionTools.current ?? tools.current)?.getBoundingClientRect().bottom ?? area.top;
+    const top = area.top + Math.min(area.height * .45, Math.max(12, toolbarBottom - area.top + 8));
+    const bottom = area.bottom - 12;
+    const left = area.left + 12;
+    const right = area.right - 12;
+    if (target.left >= left && target.right <= right && target.top >= top && target.bottom <= bottom) return;
+
+    // 键盘浏览画布时只移动相机位置，让工具栏读数和定位入口使用同一视口。
+    const horizontal = card.width <= right - left ? card : target;
+    const vertical = card.height <= bottom - top ? card : target;
+    const offsetX = horizontal.left < left ? left - horizontal.left : Math.min(0, right - horizontal.right);
+    const offsetY = vertical.top < top ? top - vertical.top : Math.min(0, bottom - vertical.bottom);
+    const camera = latestCamera.current;
+    changedCamera({ ...camera, x: camera.x + offsetX, y: camera.y + offsetY }, true);
+  };
   const begin = (event: PointerEvent, mode: Gesture['mode'], keys: string[] = []) => {
     if (gesture.current || (event.button !== 0 && event.button !== 1)) return;
     event.preventDefault();
@@ -408,6 +429,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           return <article key={item.id} data-paper-type={style} data-editing={beingEdited || undefined}
             className={`canvas-note ${item.schedule ? 'task-paper' : 'paper'} ${activeSelection.includes(item.id) ? 'selected' : ''}`}
             style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
+            onFocus={revealKeyboardFocus}
             onPointerDown={event => {
               if (gesture.current) return;
               if (panMode || event.button === 1 || event.altKey) { begin(event, 'pan'); return; }

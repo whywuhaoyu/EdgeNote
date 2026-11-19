@@ -705,3 +705,6 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     if (note && !note.isClosed()) await invoke(note, 'close_aux_window').catch(() => {});
   }
 };
+
+module.exports.isolatedSnapshotPath = isolatedSnapshotPath;
+module.exports.withSnapshotSharingFailure = withSnapshotSharingFailure;

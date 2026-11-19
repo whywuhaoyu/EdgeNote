@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { isolatedSnapshotPath, withSnapshotSharingFailure } = require('./verify-v3-paper.cjs');
 
 function testPdf() {
   const objects = [
@@ -195,6 +196,14 @@ module.exports = async function verifyQuickCapture({
 
   await tab('停靠').waitFor();
   assert.equal((await state()).data.settings.islandExpandTrigger ?? 'hover','hover');
+  const compactDone = main.locator('.island-compact-done');
+  await compactDone.hover();
+  await sleep(400);
+  assert.equal(await app.getAttribute('data-mode'),'compact','仅停在完成按钮时保持收起');
+  await capsule.hover();
+  await waitMode('peek');
+  await collapse();
+  pass('从完成按钮移到同一胶囊的标题，不必移出窗口即可悬停展开');
   const onlyClick = bench.getByRole('radio', { name: '仅点击展开', exact: true });
   await onlyClick.evaluate(node => node.click());
   await wait(async () => (await state()).data.settings.islandExpandTrigger === 'click'
@@ -548,5 +557,54 @@ module.exports = async function verifyQuickCapture({
     await collapse();
     pass((surface === 'inline' ? '事务面板内快记' : '独立快记') + '可逐个添加和移除标签，直接设置每周四，编辑区原地显示选中文字颜色');
   }
+  const diskFile = isolatedSnapshotPath();
+  const retry = button('重试保存');
+  for (const surface of ['inline','standalone']) {
+    if (surface === 'inline') await openCapture();
+    else {
+      await invoke(main,'plugin:event|emit',{event:'request-open',payload:null});
+      await waitMode('capture');
+    }
+    const mode = surface === 'inline' ? 'peek' : 'capture';
+    const title = surface === 'inline' ? '隔离验收面板快记写盘重试' : '隔离验收独立快记写盘重试';
+    const onDisk = () => JSON.parse(fs.readFileSync(diskFile,'utf8'));
+    let pendingId;
+    await field.fill(title);
+    await wait(() => onDisk().data.drafts?.['island-capture']?.text === title,'草稿先成功写盘');
+    await withSnapshotSharingFailure(diskFile,wait,async () => {
+      await button('存入纸笺').click();
+      await retry.waitFor();
+      const pending = await state();
+      const pendingItems = pending.data.items.filter(item => item.text === title);
+      assert.equal(pendingItems.length,1);
+      [pendingId] = pendingItems.map(item => item.id);
+      assert(pending.saveError && pending.savedRevision < pending.revision);
+      assert.equal(onDisk().data.items.some(item => item.id === pendingId),false);
+      assert.equal(onDisk().data.drafts['island-capture'].text,title);
+      assert.equal(await field.inputValue(),title);
+      assert.equal(await field.getAttribute('readonly'),'');
+      assert.equal(await button('收起事务岛').isDisabled(),true);
+      await field.press('Control+a');
+      await field.press('Control+b');
+      await sleep(350);
+      assert.equal((await state()).data.drafts?.['island-capture'],undefined,'待保存快记的格式键不能重新产生草稿');
+      await retry.press('Escape');
+      await waitMode(mode);
+      assert.ok(await field.isVisible(),'Esc 保留尚未写盘的快记');
+      await assert.rejects(() => invoke(main,'exit_app'),/未能保存草稿|仍有内容未保存/);
+      await retry.press('Enter');
+      await wait(() => retry.isEnabled(),'磁盘占用时仍可再次重试');
+      assert.deepEqual((await state()).data.items.filter(item => item.text === title).map(item => item.id),[pendingId]);
+      await shot(main,'quick-' + surface + '-save-retry');
+    });
+    await retry.click();
+    assert.equal((await findSaved(title,'解除占用后写盘')).id,pendingId);
+    assert.deepEqual(onDisk().data.items.filter(item => item.text === title).map(item => item.id),[pendingId]);
+    assert.equal(onDisk().data.drafts?.['island-capture'],undefined);
+    await field.waitFor({state:'hidden'});
+    await waitMode('peek');
+    await collapse();
+  }
+  pass('独立与面板快记写盘受阻时保留文字、守住 Esc 与退出，重试写入同一事项且不重复');
   pass('本轮快记实拍四角均在原生窗口区域外，四条直边中点和窗口中心均命中');
 };
