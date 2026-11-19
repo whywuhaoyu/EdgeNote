@@ -1,6 +1,7 @@
 mod aux_windows;
 mod auxiliary;
 mod calendar_window;
+mod edit_claims;
 mod native_io;
 mod reminders;
 mod repository;
@@ -68,6 +69,7 @@ struct Runtime {
     workbench_request: Mutex<Option<aux_windows::WorkbenchRequest>>,
     note_geometry: Mutex<BTreeMap<String, Instant>>,
     calendar_change: Mutex<()>,
+    entry_edit_claims: Mutex<edit_claims::EntryEditClaims>,
     draft_editors: Mutex<BTreeSet<String>>,
     flush: Mutex<Option<FlushRequest>>,
     flush_received: Condvar,
@@ -152,6 +154,7 @@ fn entry_history(
 async fn apply_operation(
     generation: u64,
     operation: Operation,
+    source: tauri::WebviewWindow,
     runtime: State<'_, Runtime>,
     app: tauri::AppHandle,
 ) -> Result<Mutation, String> {
@@ -164,7 +167,7 @@ async fn apply_operation(
         Operation::SetSettings { .. } | Operation::SetFloatingIslandPosition { .. }
             | Operation::ResizeFloatingIsland { .. }
     );
-    let mut mutation = runtime.store.apply(generation, operation)?;
+    let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
     if mutation.applied && apply_note_visibility {
         // 归档或恢复后，独立窗根据当前状态显示，窗口布局仍保留。
         let app = app.clone();
@@ -785,11 +788,19 @@ fn replace_data(
         .workbench_request
         .lock()
         .map_err(|_| "工作台请求暂不可用")?;
-    let mut snapshot = change(&runtime)?;
+    let (mut snapshot, entry_edits) = {
+        let mut claims = runtime.entry_edit_claims.lock().map_err(|_| "编辑状态暂不可用")?;
+        let snapshot = change(&runtime)?;
+        let entry_edits = claims.sync_generation(snapshot.generation).then(|| claims.snapshot());
+        (snapshot, entry_edits)
+    };
     dirty_positions.clear();
     *workbench_request = None;
     drop(workbench_request);
     drop(dirty_positions);
+    if let Some(entry_edits) = entry_edits {
+        edit_claims::emit_owners(app, entry_edits);
+    }
     refresh_window_settings(app, &snapshot, true);
     if let Some(window) = app.get_webview_window("calendar") {
         if let Err(message) = runtime
@@ -1089,6 +1100,7 @@ pub fn run() {
             workbench_request: Mutex::new(None),
             note_geometry: Mutex::new(BTreeMap::new()),
             calendar_change: Mutex::new(()),
+            entry_edit_claims: Mutex::default(),
             draft_editors: Mutex::new(BTreeSet::new()),
             flush: Mutex::new(None),
             flush_received: Condvar::new(),
@@ -1113,6 +1125,9 @@ pub fn run() {
             load_state,
             load_snapshot,
             apply_operation,
+            edit_claims::claim_entry_edit,
+            edit_claims::release_entry_edit,
+            edit_claims::get_entry_edit_owners,
             entry_history,
             set_island_mode,
             drag_floating_island,
@@ -1344,6 +1359,12 @@ pub fn run() {
             tauri::WindowEvent::Focused(false) if window.label() == "calendar" => {
                 if let Ok(hwnd) = window.hwnd() {
                     window.state::<Runtime>().calendar.release_front(hwnd.0);
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
+                let app = window.app_handle();
+                if let Some(owners) = edit_claims::release_window_edits(app, window.label()) {
+                    edit_claims::emit_owners(app, owners);
                 }
             }
             tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => aux_windows::note_geometry_changed(window),

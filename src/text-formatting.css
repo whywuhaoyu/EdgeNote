@@ -14,8 +14,23 @@
   --text-format-violet: #dfbcea;
 }
 
-.formatted-editor { display: grid; min-width: 0; gap: 5px; }
+.formatted-editor { position: relative; display: grid; min-width: 0; gap: 5px; }
 .formatted-editor > textarea { width: 100%; }
+.formatted-editor > textarea[data-text-format-live=true] {
+  -webkit-text-fill-color: transparent; caret-color: currentColor;
+}
+.formatted-editor > textarea[data-text-format-live=true]::selection {
+  background: color-mix(in srgb, var(--accent) 28%, var(--paper)); color: transparent;
+}
+.text-format-ink {
+  position: absolute; z-index: 1; overflow: hidden; pointer-events: none; user-select: none;
+}
+/* The stroke adds weight without moving the native caret or changing line breaks. */
+.text-format-ink [data-text-bold=true] { font-weight: inherit; -webkit-text-stroke: .024em currentColor; }
+@media (forced-colors: active) {
+  .formatted-editor > textarea[data-text-format-live=true] { -webkit-text-fill-color: currentColor; }
+  .text-format-ink { display: none; }
+}
 .text-format-controls {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
   padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
@@ -30,13 +45,5 @@
 .text-format-swatches .text-format-color { width: 20px; min-height: 22px; padding: 0; border: 1px solid transparent; border-radius: 50%; }
 .text-format-swatches .text-format-color[aria-pressed=true] { border-color: var(--accent); }
 .text-format-color i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: currentColor; vertical-align: middle; }
-.text-format-preview-toggle { margin-inline-start: auto; font-size: 11px; }
-.text-format-preview {
-  max-height: 112px; overflow: auto; padding: 6px 8px; border-left: 2px solid var(--line);
-  background: var(--surface); color: var(--ink); font-size: 13px; line-height: 1.6;
-  white-space: pre-wrap; overflow-wrap: anywhere;
-}
-.text-format-preview > header { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
-.text-format-preview > header > button { padding: 0 4px; min-height: 20px; }
 .note-content .formatted-editor { flex: none; margin-top: 8px; }
 .note-content .formatted-editor > .note-text { margin-top: 0; }

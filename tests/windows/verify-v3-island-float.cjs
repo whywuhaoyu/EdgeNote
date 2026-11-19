@@ -111,6 +111,8 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   pass('列出系统识别的屏幕及分辨率、缩放，所选屏不可用时回到主屏并保留原选项');
 
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
+  const floatAppearance = bench.locator('.island-surface-picker').getByRole('button', { name: '悬浮球', exact: true });
+  assert.equal(await floatAppearance.getAttribute('aria-pressed'), 'true', '桌面悬浮球停靠时默认进入球面配置');
   await bench.getByRole('button', { name: '预览收起', exact: true }).click();
   const preview = bench.locator('.island-preview[data-dock=float]');
   assert(await preview.locator('.island-preview-ball').isVisible());

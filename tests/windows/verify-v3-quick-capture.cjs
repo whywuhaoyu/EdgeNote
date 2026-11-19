@@ -469,5 +469,84 @@ module.exports = async function verifyQuickCapture({
   }
   await shot(bench,'quick-today-board');
   pass('顶部和左侧事务岛列表可滚动查到今日第五期，看板入口清除旧筛选后也能打开它');
+
+  await collapse();
+  const current = await state();
+  const moved = await invoke(main,'apply_operation',{
+    generation:current.generation, operation:{ type:'setSettings', settings:{ ...current.data.settings, dock:'top' } },
+  });
+  assert.ok(moved.applied);
+  await wait(async () => (await app.getAttribute('class')).includes('dock-top'), '回到顶部 · 快记编辑回归');
+  for (const surface of ['inline','standalone']) {
+    if (surface === 'inline') await openCapture();
+    else {
+      await invoke(main,'plugin:event|emit',{event:'request-open',payload:null});
+      await waitMode('capture');
+    }
+    const title = surface === 'inline' ? '每周四提交上线单' : '每周四复核上线计划';
+    await field.fill(title);
+    await button('设置快记标签').click();
+    const tags = main.getByRole('textbox',{name:'快记标签',exact:true});
+    await tags.fill('迭代发版');
+    await tags.press('Enter');
+    assert.ok(await tags.isVisible(),'确认一个标签后还能连续录入');
+    await tags.fill('本周检查');
+    await tags.press('Enter');
+    await button('移除标签：本周检查').click();
+    await tags.fill('周期任务');
+    await tags.press('Enter');
+    await button('移除标签：迭代发版').waitFor();
+    await button('移除标签：周期任务').waitFor();
+    assert.equal(await button('移除标签：本周检查').count(),0);
+    await shot(main,'quick-' + surface + '-tag-chips');
+
+    await button('快记截止').click();
+    const date = main.getByRole('textbox',{name:'快记截止日期',exact:true});
+    const time = main.getByRole('textbox',{name:'快记截止时间',exact:true});
+    await date.fill(day(1));
+    await time.fill('16:30');
+    const repeat = main.getByRole('switch',{name:'重复事项',exact:true});
+    await repeat.check();
+    const thursday = button('周四');
+    await thursday.click();
+    await wait(async () => await thursday.getAttribute('aria-pressed') === 'true','快记选择周四');
+    await date.fill(day(2));
+    await time.fill('16:45');
+    await main.getByRole('checkbox',{name:'到时提醒',exact:true}).check();
+    assert.equal(await thursday.getAttribute('aria-pressed'),'true','修改起始时间和日期保留显式周四');
+    await thursday.scrollIntoViewIfNeeded();
+    assert.ok(await button('存入纸笺').evaluate(save => {
+      const rect = save.getBoundingClientRect();
+      const editor = save.closest('.island-capture-editor').getBoundingClientRect();
+      return rect.top >= editor.top && rect.bottom <= Math.min(editor.bottom,innerHeight) + 1;
+    }),'编辑重复规则时仍能直接点击保存');
+    await shot(main,'quick-' + surface + '-weekly');
+
+    await button('快记截止').click();
+    await button('快记格式').click();
+    await field.press('Home');
+    for (let i = 0; i < 3; i++) await field.press('Shift+ArrowRight');
+    assert.equal(await field.evaluate(input => input.value.slice(input.selectionStart,input.selectionEnd)),'每周四');
+    await button('朱红').click();
+    const painted = main.locator('.text-format-ink [data-text-color=red]');
+    await painted.waitFor();
+    assert.equal(await painted.textContent(),'每周四');
+    assert.equal(await main.locator('.text-format-preview').count(),0);
+    assert.equal(await field.inputValue(),title);
+    await shot(main,'quick-' + surface + '-inline-color');
+    await button('设置快记标签').click();
+    await tags.fill('需复核');
+    await button('存入纸笺').click();
+    const saved = await findSaved(title,'快记保存重复任务、标签及文字颜色');
+    assert.equal(saved.kind,'task');
+    assert.deepEqual(saved.tags,['迭代发版','周期任务','需复核']);
+    assert.deepEqual([saved.schedule.date,saved.schedule.time,saved.schedule.repeat,saved.schedule.weekdays,saved.schedule.remind],
+      [day(2),'16:45','weekly',[4],true]);
+    assert.equal(saved.textStyles.length,1);
+    assert.deepEqual([saved.textStyles[0].start,saved.textStyles[0].end,saved.textStyles[0].color],[0,3,'red']);
+    await waitMode('peek');
+    await collapse();
+    pass((surface === 'inline' ? '事务面板内快记' : '独立快记') + '可逐个添加和移除标签，直接设置每周四，编辑区原地显示选中文字颜色');
+  }
   pass('本轮快记实拍四角均在原生窗口区域外，四条直边中点和窗口中心均命中');
 };

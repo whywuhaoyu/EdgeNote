@@ -7,7 +7,8 @@ import { FloatingBallFace } from './FloatingIslandButton';
 import './island-settings.css';
 
 type PreviewMode = 'compact' | 'peek' | 'capture';
-const locations = { top: '顶部', left: '左侧', right: '右侧', float: '悬浮球' } as const;
+type IslandDock = Exclude<Dock, 'float'>;
+const locations = { top: '顶部', left: '左侧', right: '右侧' } as const;
 const previewModes = { compact: '收起', peek: '展开', capture: '快记' } as const;
 const exampleTitle = '周五技术方案评审';
 const exampleAgenda = [
@@ -117,10 +118,15 @@ export default function IslandAppearanceSettings({ settings, categories, default
   systemReduced: boolean;
   update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
 }) {
-  const [chosenPreview, setChosenPreview] = useState<Dock | null>(null);
-  const [mode, setMode] = useState<PreviewMode>('peek');
+  const [surface, setSurface] = useState<'island' | 'ball'>(settings.dock === 'float' ? 'ball' : 'island');
+  const [chosenPreview, setChosenPreview] = useState<IslandDock | null>(null);
+  const [islandMode, setIslandMode] = useState<PreviewMode>('peek');
+  const [ballMode, setBallMode] = useState<PreviewMode>('compact');
   const [backdrop, setBackdrop] = useState<'light' | 'dark'>('dark');
   const [playback, setPlayback] = useState(0);
+  const isBall = surface === 'ball';
+  const mode = isBall ? ballMode : islandMode;
+  const setMode = isBall ? setBallMode : setIslandMode;
   const savedWidth = settings.islandWidth ?? islandWidthRange.default;
   const savedSideLength = settings.islandSideLength ?? islandSideLengthRange.default;
   const savedPanelHeight = settings.islandPanelHeight ?? islandPanelHeightRange.default;
@@ -138,12 +144,13 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const preview = useRef<HTMLDivElement>(null);
   const previousPreviewMode = useRef(mode);
   const previewSpeed = (mode === 'compact' ? settings.islandCollapseSpeed : settings.islandExpandSpeed) ?? 'standard';
-  const dock = chosenPreview ?? settings.dock;
+  const dock = isBall ? 'float' : chosenPreview ?? (settings.dock === 'float' ? 'top' : settings.dock);
   const sidePreviewDock = dock === 'left' || (dock === 'top' && settings.dock === 'left') ? 'left' : 'right';
   const theme = settings.islandTheme ?? 'warm';
   const placement = settings.islandCategoryPlacement ?? 'left';
   const base = islandThemes[theme];
   const themeColors = settings.islandPalette?.[theme];
+  const themeTone = islandThemeTone(theme, themeColors);
   const colorFields: [keyof IslandPalette, string, string][] = [
     ['button', '主按钮背景', base.accent], ['buttonText', '主按钮文字', base.onAccent],
   ];
@@ -161,6 +168,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const focusedPreview = content === 'auto';
   const previewSummary = selectedCategory?.name ?? `今日 ${exampleAgenda.length} 件待办`;
   const previewRows = categoryIsNotes ? exampleNotes : exampleAgenda;
+  const panelRows = isBall ? previewRows.slice(0, 2) : previewRows;
   const compactCaption = summary ? (focusedPreview ? '专注中' : previewSummary) : previewRows[0].title;
   const compactTimer = (summary ? focusedPreview : Boolean(previewRows[0].time)) ? '24:15' : undefined;
   const ballPreviewActivity = !compactTimer ? undefined : summary ? 'focus' : 'deadline';
@@ -211,7 +219,59 @@ export default function IslandAppearanceSettings({ settings, categories, default
       (current.categoryNameLimit ?? categoryNameLengthRange.default) + step)),
   }));
 
-  return <div className="island-appearance-pane">
+  const previewStates = <div className="island-settings-segments" aria-label="预览状态" role="group">
+    {(Object.keys(previewModes) as PreviewMode[]).map(state => <button type="button" key={state} aria-label={`预览${previewModes[state]}`}
+      aria-pressed={mode === state} onClick={() => setMode(state)}>{previewModes[state]}</button>)}
+  </div>;
+  const previewBackdrop = <div className="island-settings-segments" role="group" aria-label="预览桌面">
+    <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>浅色桌面</button>
+    <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>深色桌面</button>
+  </div>;
+
+  const visualPreview = <div className="island-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={themeTone}
+    data-category-placement={placement} data-dock={dock} data-state={mode}
+    data-compact-translucent={customOpacity || undefined} data-panel-translucent={panelOpacity < islandOpacityRange.default || undefined}
+    data-backdrop={backdrop} data-material={solid || fixedSolid || customOpacity ? 'solid' : 'auto'} aria-hidden="true">
+    {mode === 'compact' && dock === 'float' ? <div className="island-preview-ball island-ball-surface" data-island-motion-part
+      data-ball-style={ballStyle} data-activity={ballPreviewActivity}>
+      <FloatingBallFace kind={ballPreviewActivity} value={ballPreviewActivity === 'deadline' ? '3时08分' : compactTimer ?? previewRows.length} />
+    </div> : mode === 'compact' ? <div className="island-preview-capsule" data-island-motion-part>
+      <i />
+      {dock !== 'top' ? <>
+        <Icon name="down" size={12} />
+        <div className="island-preview-side-readout"><span>{compactCaption}</span>{compactTimer && <time>{compactTimer}</time>}</div>
+      </> : <>
+        <span>{compactCaption}</span>
+        {compactTimer && <time>{summary ? compactTimer : `还有 ${compactTimer}`}</time>}
+        {!summary && !categoryIsNotes && <b>完成</b>}
+      </>}
+    </div> : <div className="island-preview-expanded" data-island-motion-surface>
+      <header data-island-motion-part><i /><span>{mode === 'capture' ? '快记' : focusedPreview ? '专注中 · 番茄钟' : '悬笺 · 事务岛'}</span><Icon name="pin" size={12} /><Icon name="down" size={12} /></header>
+      <div className="island-preview-workspace">
+        {mode === 'peek' && <div className="island-preview-tabs" data-island-motion-part>
+          <span data-selected={!selectedCategory || undefined}>全部</span>
+          {categories.map(category => <span key={category.id} data-selected={category === selectedCategory || undefined}>{category.name}</span>)}
+        </div>}
+        <div className="island-preview-list">
+          {mode === 'capture' ? <div className="island-preview-inline-capture" data-island-motion-part>
+            <div className="island-preview-entry">明早九点提醒我提交报价</div>
+            <div className="island-preview-capture-actions"><span>明天 09:00</span><b>存入纸笺</b></div>
+          </div> : focusedPreview && <div className="island-preview-current" data-island-motion-part>
+            <div><strong>{exampleTitle}</strong><time>24:15</time></div><i />
+          </div>}
+          {mode === 'peek' && <div className="island-preview-agenda" data-island-motion-part>
+            {panelRows.map(({ time, title, status }) => <div key={title}>
+              {time ? <time className="island-preview-row-meta">{time}</time> : <Icon name="note" size={11} />}
+              <span>{title}</span>{status && <small data-urgent={status === '紧急' || undefined}>{status}</small>}
+            </div>)}
+          </div>}
+        </div>
+      </div>
+      {focusedPreview && mode === 'peek' && <footer className="island-preview-actions" data-island-motion-part><b>完成本次</b><span>推迟 15 分钟</span></footer>}
+    </div>}
+  </div>;
+
+  const islandSettings = <div className="island-appearance-pane">
     <div className="island-appearance-form">
       <fieldset className="island-appearance-row">
         <legend>事务岛主题<small>{base.label} · {customOpacity ? '可调纸面' : solid || fixedSolid ? '实底' : '自动材质'}</small></legend>
@@ -303,58 +363,16 @@ export default function IslandAppearanceSettings({ settings, categories, default
           <strong>事务岛预览</strong>
           <div className="island-preview-controls">
             <div className="island-settings-segments" aria-label="预览位置" role="group">
-              {(Object.keys(locations) as Dock[]).map(position => <button type="button" key={position} aria-label={`预览${locations[position]}`}
+              {(Object.keys(locations) as IslandDock[]).map(position => <button type="button" key={position} aria-label={`预览${locations[position]}`}
                 aria-pressed={dock === position} onClick={() => setChosenPreview(position)}>{locations[position]}</button>)}
             </div>
-            <div className="island-settings-segments" aria-label="预览状态" role="group">
-              {(Object.keys(previewModes) as PreviewMode[]).map(state => <button type="button" key={state} aria-label={`预览${previewModes[state]}`}
-                aria-pressed={mode === state} onClick={() => setMode(state)}>{previewModes[state]}</button>)}
-            </div>
+            {previewStates}
           </div>
         </div>
-        <div className="island-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={islandThemeTone(theme, themeColors)}
-          data-category-placement={placement} data-dock={dock} data-state={mode}
-          data-compact-translucent={customOpacity || undefined} data-panel-translucent={panelOpacity < islandOpacityRange.default || undefined}
-          data-backdrop={backdrop} data-material={solid || fixedSolid || customOpacity ? 'solid' : 'auto'} aria-hidden="true">
-          {mode === 'compact' && dock === 'float' ? <div className="island-preview-ball island-ball-surface" data-island-motion-part
-            data-ball-style={ballStyle} data-activity={ballPreviewActivity}>
-            <FloatingBallFace kind={ballPreviewActivity} value={ballPreviewActivity === 'deadline' ? '3时08分' : compactTimer ?? previewRows.length} />
-          </div> : mode === 'compact' ? <div className="island-preview-capsule" data-island-motion-part>
-            <i />
-            {dock !== 'top' ? <>
-              <Icon name="down" size={12} />
-              <div className="island-preview-side-readout"><span>{compactCaption}</span>{compactTimer && <time>{compactTimer}</time>}</div>
-            </> : <>
-              <span>{compactCaption}</span>
-              {compactTimer && <time>{summary ? compactTimer : `还有 ${compactTimer}`}</time>}
-              {!summary && !categoryIsNotes && <b>完成</b>}
-            </>}
-          </div> : <div className="island-preview-expanded" data-island-motion-surface>
-            <header data-island-motion-part><i /><span>{mode === 'capture' ? '快记' : focusedPreview ? '专注中 · 番茄钟' : '悬笺 · 事务岛'}</span><Icon name="pin" size={12} /><Icon name="down" size={12} /></header>
-            <div className="island-preview-workspace">
-              <div className="island-preview-tabs" data-island-motion-part>
-                <span data-selected={!selectedCategory || undefined}>全部</span>
-                {categories.map(category => <span key={category.id} data-selected={category === selectedCategory || undefined}>{category.name}</span>)}
-              </div>
-              <div className="island-preview-list">
-                {mode === 'capture' ? <div className="island-preview-inline-capture" data-island-motion-part>
-                  <div className="island-preview-entry">明早九点提醒我提交报价</div>
-                  <div className="island-preview-capture-actions"><span>明天 09:00</span><b>存入纸笺</b></div>
-                </div> : focusedPreview && <div className="island-preview-current" data-island-motion-part>
-                  <div><strong>{exampleTitle}</strong><time>24:15</time></div><i />
-                </div>}
-                {mode === 'peek' && <div className="island-preview-agenda" data-island-motion-part>
-                  {previewRows.map(({ time, title, status }) => <div key={title}>
-                    {time ? <time className="island-preview-row-meta">{time}</time> : <Icon name="note" size={11} />}
-                    <span>{title}</span>{status && <small data-urgent={status === '紧急' || undefined}>{status}</small>}
-                  </div>)}
-                </div>}
-              </div>
-            </div>
-            {focusedPreview && mode === 'peek' && <footer className="island-preview-actions" data-island-motion-part><b>完成本次</b><span>推迟 15 分钟</span></footer>}
-          </div>}
-        </div>
-        <section className="island-appearance-options island-motion-settings" aria-labelledby="island-motion-heading">
+        {visualPreview}
+        <div className="island-preview-footer">{previewBackdrop}<small>位置与状态仅供预览</small></div>
+      </section>
+      <section className="island-appearance-options island-motion-settings" aria-labelledby="island-motion-heading">
           <div className="island-motion-heading">
             <h2 id="island-motion-heading">展开动效</h2>
             <button type="button" className="plain-button island-preview-replay" disabled={effectiveMotion === 'off'}
@@ -364,14 +382,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
             onChange={islandMotion => update({ islandMotion })} />
           {motion !== 'off' && (settings.reducedMotion || systemReduced) &&
             <p className="island-setting-hint">{systemReduced ? '系统已关闭动画' : '减少动效已开启'}</p>}
-        </section>
-        <div className="island-preview-footer">
-          <div className="island-settings-segments" role="group" aria-label="预览桌面">
-            <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>浅色桌面</button>
-            <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>深色桌面</button>
-          </div>
-          <small>位置与状态仅供预览</small>
-        </div>
       </section>
       <section className="island-appearance-options island-dimension-settings" aria-labelledby="island-dimension-title">
         <h2 id="island-dimension-title">尺寸调节</h2>
@@ -385,15 +395,44 @@ export default function IslandAppearanceSettings({ settings, categories, default
           onPreview={value => { setSideLength(value); setChosenPreview(sidePreviewDock); setMode('compact'); }}
           onSave={islandSideLength => update({ islandSideLength })} />
       </section>
-      <section className="island-appearance-options island-dimension-settings" aria-labelledby="island-ball-title">
-        <h2 id="island-ball-title">桌面悬浮球</h2>
-        <AppearanceOptions inline legend="球面样式" options={floatingIslandStyles} value={ballStyle}
-          onChange={floatingIslandStyle => { setChosenPreview('float'); setMode('compact'); update({ floatingIslandStyle }); }} />
-        <IslandSizeSetting id="floating-island-size" label="悬浮球大小" resetLabel="恢复默认球大小" range={floatingIslandSizeRange}
-          value={ballSize} onPreview={value => { setBallSize(value); setChosenPreview('float'); setMode('compact'); }}
-          onSave={floatingIslandSize => update({ floatingIslandSize })} />
-        <p className="island-setting-hint">在球面滚动鼠标可调整大小，右键打开快捷操作。</p>
-      </section>
     </div>
+  </div>;
+
+  return <div className="island-appearance-page">
+    <div className="island-surface-picker" role="group" aria-label="外观对象">
+      <button type="button" aria-pressed={!isBall} onClick={() => setSurface('island')}><i aria-hidden="true" />事务岛</button>
+      <button type="button" aria-pressed={isBall} onClick={() => setSurface('ball')}><i aria-hidden="true" />悬浮球</button>
+    </div>
+    {isBall ? <div className="island-appearance-pane island-ball-appearance">
+      <section className="island-appearance-options island-preview-settings island-ball-preview-settings" aria-label="悬浮球预览">
+        <div className="island-preview-header">
+          <strong>悬浮球预览</strong>
+          <div className="island-preview-controls">{previewStates}</div>
+        </div>
+        {visualPreview}
+        <div className="island-preview-footer">{previewBackdrop}<small>位置与状态仅供预览</small></div>
+      </section>
+      <section className="island-appearance-options island-ball-controls" aria-labelledby="island-ball-title">
+        <h2 id="island-ball-title">桌面悬浮球</h2>
+        <fieldset className="island-appearance-row">
+          <legend>球面样式</legend>
+          <div className="island-ball-style-options" data-tone={themeTone} style={previewStyle}>
+            {floatingIslandStyles.map(([key, label]) => <label className="island-ball-style-choice" key={key}>
+              <input type="radio" className="sr-only" name="球面样式" value={key} checked={ballStyle === key}
+                onClick={ballStyle === key ? () => setBallMode('compact') : undefined}
+                onChange={() => { setBallMode('compact'); update({ floatingIslandStyle: key }); }} />
+              <span className="island-ball-style-sample island-ball-surface" data-ball-style={key} data-activity="deadline" aria-hidden="true">
+                <FloatingBallFace kind="deadline" value="24:15" />
+              </span>
+              <span>{label}</span>
+            </label>)}
+          </div>
+        </fieldset>
+        <IslandSizeSetting id="floating-island-size" label="悬浮球大小" resetLabel="恢复默认球大小" range={floatingIslandSizeRange}
+          value={ballSize} onPreview={value => { setBallSize(value); setBallMode('compact'); }}
+          onSave={floatingIslandSize => update({ floatingIslandSize })} />
+        <p className="island-setting-hint">桌面球面支持滚轮缩放，右键打开快捷操作。</p>
+      </section>
+    </div> : islandSettings}
   </div>;
 }

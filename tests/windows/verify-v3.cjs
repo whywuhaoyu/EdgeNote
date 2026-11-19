@@ -57,7 +57,7 @@ async function shot(page, name) {
   if (islandFloat || islandTiming || islandContent || quickCapture || libraryHistory || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
     const expectedHeight = {
-      '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':104, '06-capture-schedule':146,
+      '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':104, '06-capture-schedule':230,
       '06-capture-date-focus':146,
     }[name];
     if (name === '06-compact') await page.mouse.move(-8,-8);

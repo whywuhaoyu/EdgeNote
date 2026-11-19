@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { CSSProperties } from 'react';
 import { categoryNameLengthRange, entryPriority, islandOpacityRange, priorityLabels, priorityLevels } from './types';
-import type { CaptureReference, Draft, Entry } from './types';
+import type { CaptureReference, Draft, Entry, Schedule } from './types';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrencesOn, parseDay, upcomingOccurrence } from './calendar-utils';
 import type { Occurrence } from './calendar-utils';
 import { effectiveReminderAt, nextReminderAfter, occurrenceTime } from './reminder-display';
@@ -14,10 +14,12 @@ import { Icon, StitchIcon } from './icons';
 import { islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } from './island-appearance';
 import { parseQuickReminder } from './quick-reminder';
 import { captureReferenceLabels } from './capture-references';
-import { StyledText } from './TextFormatting';
+import { FormattedTextarea, StyledText } from './TextFormatting';
+import { remapTextStyles } from './text-styles';
 import { OrderGrip, useOrderDrag } from './OrderControls';
 import { fillOrderSlots, moveInOrder, prioritizeOrder } from './order-model';
 import { DateField, TimeField } from './ScheduleFields';
+import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
 import './island.css';
 import './island-activity.css';
@@ -27,6 +29,8 @@ const deadlineLabels = { overdue: '已逾期', soon: '即将到期', today: '今
 type DeadlineStatus = keyof typeof deadlineLabels;
 type FeedRow = { item: Entry; occurrence: Occurrence | null; deadline?: DeadlineStatus };
 const draftId = 'island-capture';
+const emptyCaptureSchedule: Schedule = { date: '', time: null, repeat: 'none', remind: false };
+const tagSeparator = /[,，、;；\s]+/u;
 type DueReminder = { key: string; item: Entry; occurrence: string; occurrenceDate: string };
 type ReminderReview = NonNullable<ReturnType<typeof parseQuickReminder>>;
 type ReminderTime = ReminderReview['choices'][number];
@@ -41,6 +45,14 @@ function byDeadline(a: FeedRow, b: FeedRow) {
 
 function hasCaptureContent(draft: Draft) {
   return Boolean(draft.text.trim() || draft.schedule || draft.tags?.length || draft.references?.length);
+}
+
+function reminderTitleStyles(draft: Draft, title: string) {
+  const start = draft.text.trimEnd().endsWith(title) ? draft.text.lastIndexOf(title) : draft.text.indexOf(title);
+  if (start < 0) return remapTextStyles(draft.text, title, draft.textStyles);
+  const suffix = draft.text.slice(start);
+  const styles = remapTextStyles(draft.text, suffix, draft.textStyles, { start: 0, end: start });
+  return remapTextStyles(suffix, title, styles, { start: title.length, end: suffix.length });
 }
 
 function deadlineStatus(occurrence: Occurrence | null, today: string, now: Date): DeadlineStatus | undefined {
@@ -110,6 +122,7 @@ export default function Island() {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [schedulePickerOpen, setSchedulePickerOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(false);
   const [categoryPanel, setCategoryPanel] = useState<'select' | 'new' | null>(null);
   const [categoryName, setCategoryName] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
@@ -118,6 +131,7 @@ export default function Island() {
   const [reviewEditing, setReviewEditing] = useState(false);
   const [dropActive, setDropActive] = useState(false);
   const [tagText, setTagText] = useState('');
+  const pendingTag = useRef('');
   const [pinned, setPinned] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [floatActions, setFloatActions] = useState(false);
@@ -201,10 +215,11 @@ export default function Island() {
   const customTime = candidateTime && !review?.choices.some(choice => choice.date === candidateTime.date && choice.time === candidateTime.time);
   const unresolvedTime = review?.choices.length === 0 && !candidateTime;
   const scheduleCaption = draft.schedule && timeCaption({ date: draft.schedule.date, time: draft.schedule.time ?? '' });
-  const captureLayout = schedulePickerOpen ? 'capturePicker' : review
-    ? (references.length || reviewEditing || tagsOpen || categoryPanel ? 'captureDetails' : 'captureReview')
-    : ((scheduleOpen || tagsOpen || categoryPanel) && references.length ? 'captureDetails'
-      : scheduleOpen || tagsOpen || categoryPanel ? 'captureSchedule' : references.length ? 'captureReferences' : 'capture');
+  const repeats = Boolean(draft.schedule && draft.schedule.repeat !== 'none');
+  const captureLayout = schedulePickerOpen || scheduleOpen && repeats || tagsOpen && Boolean(review || references.length)
+    ? 'capturePicker' : scheduleOpen || tagsOpen || formatOpen ? 'captureDetails' : review
+      ? (references.length || reviewEditing || categoryPanel ? 'captureDetails' : 'captureReview')
+      : categoryPanel ? (references.length ? 'captureDetails' : 'captureSchedule') : references.length ? 'captureReferences' : 'capture';
   const captureLayoutRef = useRef<api.IslandMode>(captureLayout);
   captureLayoutRef.current = captureLayout;
   const appliedCaptureLayout = useRef<api.IslandMode>('capture');
@@ -226,7 +241,7 @@ export default function Island() {
   const report = (reason: unknown) => setStatus(String(reason));
   useNativeDraftFlush(async () => {
     if (composing.current || saving || savingCategory) throw new Error('请先结束快记输入。');
-    const result = await flush();
+    const result = await flushCapture();
     const saveError = result ? result.saveError : currentState.current?.saveError;
     if (saveError) throw new Error(saveError);
   }, reload, report);
@@ -237,7 +252,7 @@ export default function Island() {
     transition.current = transition.current.then(async () => {
       if (next === 'compact' && (modeRef.current === 'capture' || captureInPanel)) {
         if (saving || savingCategory || composing.current) throw new Error('请先结束快记输入。');
-        const result = await flush();
+        const result = await flushCapture();
         const failure = result?.saveError || currentState.current?.saveError;
         if (failure) throw new Error(failure);
       }
@@ -303,7 +318,10 @@ export default function Island() {
     if (!currentState.current) return;
     const stored = currentState.current.data.drafts?.[draftId];
     setDraft(stored || { text: '', kind: 'note', categoryId: currentState.current.data.defaultCategories?.note ?? null });
-    setTagText(stored?.tags?.join('，') ?? '');
+    updatePendingTag('');
+    setTagsOpen(false);
+    setScheduleOpen(false);
+    setFormatOpen(false);
     setReview(null);
     setCandidate(null);
     setReviewEditing(false);
@@ -343,6 +361,31 @@ export default function Island() {
     }
     draftRef.current = next; setDraft(next); stage(next);
   };
+  const updatePendingTag = (value: string) => {
+    pendingTag.current = value;
+    setTagText(value);
+  };
+  const appendTags = (parts: readonly string[]) => {
+    const current = draftRef.current;
+    const previous = current.tags ?? [];
+    const next = [...new Set([...previous, ...parts.map(tag => tag.replace(/^#+/u, '')).filter(Boolean)])];
+    if (next.length !== previous.length) changeDraft({ ...current, tags: next });
+  };
+  const commitPendingTags = () => {
+    if (!pendingTag.current) return;
+    appendTags(pendingTag.current.split(tagSeparator));
+    updatePendingTag('');
+  };
+  const flushCapture = () => {
+    commitPendingTags();
+    return flush();
+  };
+  const editPendingTag = (value: string) => {
+    if (composing.current) { updatePendingTag(value); return; }
+    const parts = value.split(tagSeparator);
+    updatePendingTag(parts.pop() ?? '');
+    appendTags(parts);
+  };
   const clearReview = () => { setReview(null); setCandidate(null); setReviewEditing(false); };
   const closeBodyPreview = () => { clearTimeout(previewTimer.current); setBodyPreview(null); };
   const selectFeed = (id: string | null) => {
@@ -364,8 +407,10 @@ export default function Island() {
     setCaptureInPanel(true);
     if (createCategory) {
       clearReview();
+      commitPendingTags();
       setTagsOpen(false);
       setScheduleOpen(false);
+      setFormatOpen(false);
       setCategoryName('');
       setCategoryPanel('new');
     }
@@ -375,13 +420,14 @@ export default function Island() {
   const closeInlineCapture = async () => {
     if (saving || savingCategory || composing.current) return;
     try {
-      const result = await flush();
+      const result = await flushCapture();
       const failure = result?.saveError || currentState.current?.saveError;
       if (failure) throw new Error(failure);
       setCaptureInPanel(false);
       clearReview();
       setScheduleOpen(false);
       setTagsOpen(false);
+      setFormatOpen(false);
       setCategoryPanel(null);
       setCategoryName('');
       islandSurface.current?.querySelector<HTMLButtonElement>('[data-capture-toggle]')?.focus();
@@ -399,6 +445,7 @@ export default function Island() {
     }
     if (!refs.length || refs.length === current.references?.length) return;
     changeDraft({ ...current, references: refs, text: current.text.trim() ? current.text : referenceName(refs[0]),
+      textStyles: current.text.trim() ? current.textStyles : undefined,
       kind: current.text.trim() ? current.kind : 'task' });
   };
   const drag = useRef({ appendReferences, saving, captureInPanel });
@@ -433,8 +480,10 @@ export default function Island() {
   };
   const openCategory = () => {
     if (categoryPanel) { closeCategory(); return; }
+    commitPendingTags();
     setScheduleOpen(false);
     setTagsOpen(false);
+    setFormatOpen(false);
     setReviewEditing(false);
     setCategoryPanel(categories.length ? 'select' : 'new');
   };
@@ -458,8 +507,9 @@ export default function Island() {
   };
 
   const save = async (confirmed?: 'reminder' | 'entry') => {
+    if (!draftRef.current.text.trim() || saving || savingCategory || composing.current) return;
+    commitPendingTags();
     const current = draftRef.current;
-    if (!current.text.trim() || saving || savingCategory || composing.current) return;
     if (!confirmed && review) return;
     const invalidSchedule = islandSurface.current?.querySelector<HTMLInputElement>('.schedule-field input[aria-invalid=true]');
     if (confirmed !== 'entry' && invalidSchedule) {
@@ -467,7 +517,8 @@ export default function Island() {
       invalidSchedule.focus();
       return;
     }
-    let title = current.text.trim();
+    let title = current.text;
+    let textStyles = current.textStyles;
     let schedule = current.schedule ?? null;
     if (confirmed === 'reminder') {
       const when = candidate && parseDay(candidate.date);
@@ -480,6 +531,7 @@ export default function Island() {
         return;
       }
       title = review.title;
+      textStyles = reminderTitleStyles(current, title);
       schedule = { ...candidate, repeat: 'none', remind: true };
     } else if (!confirmed && !schedule) {
       const proposal = parseQuickReminder(title);
@@ -490,15 +542,17 @@ export default function Island() {
         setReviewEditing(false);
         setScheduleOpen(false);
         setTagsOpen(false);
+        setFormatOpen(false);
         setCategoryPanel(null);
         return;
       }
     }
     setSaving(true);
     try {
-      await flush().catch(() => null);
-      const okay = await mutate({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null, kind: current.kind,
-        text: title, categoryId: draftCategory, tags: current.tags, references: current.references,
+      await flushCapture().catch(() => null);
+      const okay = await mutate({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null,
+        kind: schedule && schedule.repeat !== 'none' ? 'task' : current.kind,
+        text: title, textStyles, categoryId: draftCategory, tags: current.tags, references: current.references,
         schedule, draftId }, snapshot?.generation);
       if (okay) {
         const next = { text: '', kind: 'note' as const, categoryId: draftCategory };
@@ -508,7 +562,8 @@ export default function Island() {
         setCaptureInPanel(false);
         clearReview();
         setScheduleOpen(false);
-        setTagsOpen(false); setTagText('');
+        setTagsOpen(false); updatePendingTag('');
+        setFormatOpen(false);
         setCategoryPanel(null);
         setCategoryName('');
         setStatus('已记下');
@@ -686,7 +741,7 @@ export default function Island() {
     closeBodyPreview();
     try {
       if (captureInPanel) {
-        const result = await flush();
+        const result = await flushCapture();
         const failure = result?.saveError || currentState.current?.saveError;
         if (failure) throw new Error(failure);
       }
@@ -719,18 +774,31 @@ export default function Island() {
     void api.focusControl(action, action === 'start' ? focusTarget?.id : peekSubject?.id,
       action === 'start' ? 1500 : undefined, snapshot?.generation).catch(report);
   };
-  const quickSchedule = (date: string, clock: string | null) => {
-    changeDraft({ ...draft, schedule: date ? { date, time: clock, repeat: 'none', remind: Boolean(clock && draft.schedule?.remind) } : null });
+  const quickSchedule = (patch: Partial<Schedule>) => {
+    const current = draftRef.current;
+    const next = { ...emptyCaptureSchedule, date: today, ...current.schedule, ...patch };
+    next.remind = Boolean(next.time && next.remind);
+    changeDraft({ ...current, schedule: next.date ? next : null });
   };
   const openSchedule = (open: boolean) => {
     clearReview();
+    commitPendingTags();
     setScheduleOpen(open);
     setTagsOpen(false);
+    setFormatOpen(false);
     setCategoryPanel(null);
   };
   const openTags = () => {
-    setTagsOpen(!tagsOpen); setScheduleOpen(false);
+    commitPendingTags();
+    setTagsOpen(!tagsOpen); setScheduleOpen(false); setFormatOpen(false);
     setReviewEditing(false);
+    setCategoryPanel(null);
+  };
+  const toggleFormat = () => {
+    commitPendingTags();
+    setFormatOpen(!formatOpen);
+    setScheduleOpen(false);
+    setTagsOpen(false);
     setCategoryPanel(null);
   };
 
@@ -975,14 +1043,18 @@ export default function Island() {
         </header>}
         <div className="island-capture-line" data-island-motion-part>
           {!captureInPanel && <span className="island-standalone-caption">快速记录</span>}
-          <textarea className="island-capture" ref={editor} aria-label="快记内容" placeholder="记下一件事，或粘贴链接" value={draft.text} maxLength={20000} disabled={saving}
-          onChange={event => { clearReview(); changeDraft({ ...draftRef.current, text: event.target.value }); }}
+          <FormattedTextarea className="island-capture" ref={editor} aria-label="快记内容" placeholder="记下一件事，或粘贴链接"
+          value={draft.text} text={draft.text} textStyles={draft.textStyles} maxLength={20000} disabled={saving} showToolbar={formatOpen}
+          onEdit={(text, textStyles) => {
+            if (text !== draftRef.current.text) clearReview();
+            changeDraft({ ...draftRef.current, text, textStyles });
+          }}
           onPaste={event => {
             const reference = pastedReference(event.clipboardData.getData('text/plain'));
             if (reference) { event.preventDefault(); appendReferences([reference]); }
           }} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current) { event.preventDefault(); void save(); }
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) { event.preventDefault(); void save(); }
           }} />{!captureInPanel && <button className="icon-button island-fold" type="button" aria-label="收起事务岛" title="收起事务岛" onClick={() => switchMode('compact')}><Icon name="down" size={16} /></button>}</div>
         {references.length > 0 && <div className="island-reference-chips" aria-label="已收录引用">
           {references.map((reference, index) => {
@@ -1014,27 +1086,49 @@ export default function Island() {
             </div>}
             <p title={review.title}><span>事项</span>{review.title}</p>
           </div>
-          {!reviewEditing && <button type="button" className="text-button" onClick={() => { setTagsOpen(false); setCategoryPanel(null); setReviewEditing(true); }}>{unresolvedTime ? '选时间' : '改时间'}</button>}
+          {!reviewEditing && <button type="button" className="text-button" onClick={() => {
+            commitPendingTags(); setTagsOpen(false); setFormatOpen(false); setCategoryPanel(null); setReviewEditing(true);
+          }}>{unresolvedTime ? '选时间' : '改时间'}</button>}
         </section>}
-        {scheduleOpen && !review && <div className="island-inline-schedule island-deadline-field">
-          <DateField label="快记截止日期" value={draft.schedule?.date ?? ''} onPickerOpenChange={setSchedulePickerOpen}
-            onChange={date => quickSchedule(date, draft.schedule?.time ?? null)} />
-          <TimeField label="快记截止时间" value={draft.schedule?.time ?? ''} onPickerOpenChange={setSchedulePickerOpen}
-            onChange={time => quickSchedule(draft.schedule?.date ?? today, time || null)} />
-          <label className="island-remind-toggle"><input type="checkbox" checked={Boolean(draft.schedule?.remind)} disabled={!draft.schedule?.time}
-            onChange={event => { if (draft.schedule) changeDraft({ ...draft, schedule: { ...draft.schedule, remind: event.target.checked } }); }} />到时提醒</label>
-          {draft.schedule && <button className="text-button" type="button" onClick={() => { quickSchedule('', null); openSchedule(false); }}>清除</button>}
+        {scheduleOpen && !review && <section className="island-capture-schedule" aria-label="快记安排">
+          <div className="island-inline-schedule island-deadline-field">
+            <DateField label="快记截止日期" value={draft.schedule?.date ?? ''} allowClear={!repeats} disabled={saving}
+              onPickerOpenChange={setSchedulePickerOpen} onChange={date => quickSchedule({ date })} />
+            <TimeField label="快记截止时间" value={draft.schedule?.time ?? ''} disabled={saving}
+              onPickerOpenChange={setSchedulePickerOpen} onChange={time => quickSchedule({ time: time || null })} />
+            <label className="island-remind-toggle"><input type="checkbox" checked={Boolean(draft.schedule?.remind)} disabled={saving || !draft.schedule?.time}
+              onChange={event => quickSchedule({ remind: event.target.checked })} />到时提醒</label>
+            {draft.schedule && <button className="text-button" type="button" disabled={saving}
+              onClick={() => { changeDraft({ ...draftRef.current, schedule: null }); openSchedule(false); }}>清除</button>}
+          </div>
+          <AdvancedSchedule schedule={draft.schedule ?? emptyCaptureSchedule} onChange={quickSchedule} readOnly={saving} />
+        </section>}
+        {tagsOpen && <div className="island-tag-field">
+          {draftTags.length > 0 && <ul className="island-tag-chips" aria-label="已添加标签">
+            {draftTags.map(tag => <li className="island-tag-chip" key={tag} title={tag}>
+              <span>#{tag}</span>
+              <button type="button" className="icon-button" disabled={saving} aria-label={`移除标签：${tag}`}
+                onClick={() => {
+                  const current = draftRef.current;
+                  changeDraft({ ...current, tags: current.tags?.filter(value => value !== tag) });
+                }}><Icon name="close" size={12} /></button>
+            </li>)}
+          </ul>}
+          <div className="island-tag-entry">
+            <input autoFocus aria-label="快记标签" placeholder="输入标签，回车添加" value={tagText} disabled={saving}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={event => { composing.current = false; editPendingTag(event.currentTarget.value); }}
+              onBlur={() => { if (!composing.current) commitPendingTags(); }}
+              onChange={event => editPendingTag(event.currentTarget.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) {
+                  event.preventDefault(); commitPendingTags();
+                }
+              }} />
+            <button type="button" className="plain-button" disabled={saving || !tagText.trim()}
+              onPointerDown={event => event.preventDefault()} onClick={commitPendingTags}>添加标签</button>
+          </div>
         </div>}
-        {tagsOpen && <div className="island-tag-field"><input autoFocus aria-label="快记标签" placeholder="输入标签，用逗号分隔" value={tagText}
-          onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-          onChange={event => {
-            const value = event.target.value; setTagText(value);
-            changeDraft({ ...draft, tags: [...new Set(value.split(/[,，、\s]+/u).map(tag => tag.replace(/^#+/, '')).filter(Boolean))] });
-          }} onKeyDown={event => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && !composing.current) {
-              event.preventDefault(); openTags(); editor.current?.focus();
-            }
-          }} /></div>}
         {categoryPanel && <div className="island-category-field" id="capture-category" data-testid="capture-category">
           <Icon name="folderOpen" size={15} />
           {categoryPanel === 'select' ? <>
@@ -1070,12 +1164,19 @@ export default function Island() {
         </div>}
         {captureInPanel && showFeedback && <p className="island-message" role={error || snapshot?.saveError ? 'alert' : 'status'}>{showFeedback}</p>}
         <div className="island-actions" data-island-motion-part>
-          {!review && <button className="plain-button island-secondary capture-reminder" type="button" aria-label="快记截止" title={scheduleCaption || undefined} aria-expanded={scheduleOpen} onClick={() => openSchedule(!scheduleOpen)}><Icon name="clock" size={14} /><span>{scheduleCaption || '截止'}</span></button>}
+          {!review && <button className="plain-button island-secondary capture-reminder" type="button" aria-label="快记截止"
+            title={scheduleCaption ? `${scheduleCaption}${repeats ? ' · 重复事项' : ''}` : '设置截止、提醒和重复'}
+            aria-expanded={scheduleOpen} onClick={() => openSchedule(!scheduleOpen)}>
+            <Icon name="clock" size={14} /><span>{scheduleCaption || '截止/重复'}</span>{repeats && <small>重复</small>}
+          </button>}
           <button type="button" className="plain-button island-category" aria-label="快记分类" aria-expanded={Boolean(categoryPanel)}
             aria-controls={categoryPanel ? 'capture-category' : undefined} data-selected={Boolean(selectedCategory)} disabled={!snapshot || saving || savingCategory}
             title={selectedCategory?.name} onClick={openCategory}><Icon name="folder" size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
           <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，')} aria-label="设置快记标签"
-            onClick={openTags}><Icon name="tag" size={14} /><span className="island-capture-tag">{draftTags[0] ?? '标签'}</span>{draftTags.length > 1 && <small>+{draftTags.length - 1}</small>}</button>
+            onClick={openTags}><Icon name="tag" size={14} /><span>标签</span>{draftTags.length > 0 && <small>{draftTags.length}</small>}</button>
+          <button type="button" className="plain-button island-secondary" aria-label="快记格式" aria-expanded={formatOpen}
+            title="给选中文字设置格式" disabled={saving} onMouseDown={event => event.preventDefault()}
+            onClick={toggleFormat}>格式</button>
           <button type="button" className="plain-button island-secondary" disabled={!snapshot || saving} onClick={() => { void chooseFile(); }}><Icon name="paperclip" size={14} />添加文件</button>
           <div className="island-save-actions">
             {captureInPanel && <button type="button" className="plain-button island-save-only" disabled={saving || savingCategory} onClick={() => { void closeInlineCapture(); }}>取消</button>}

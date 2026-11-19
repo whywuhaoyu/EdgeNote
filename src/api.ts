@@ -80,6 +80,15 @@ export function takeWorkbenchRequest(): Promise<WorkbenchRequest | null> {
 }
 
 export function openNoteWindow(id: string, generation?: number): Promise<void> { return invoke('open_note_window', { id, generation }); }
+export type EntryEditOwner = 'workbench' | 'note';
+export interface EntryEditOwners { generation: number; revision: number; owners: Record<string, EntryEditOwner>; }
+export function claimEntryEdit(id: string, generation: number): Promise<void> {
+  return isDesktop ? invoke('claim_entry_edit', { id, generation }) : Promise.resolve();
+}
+export function releaseEntryEdit(id: string, generation: number): Promise<void> {
+  return isDesktop ? invoke('release_entry_edit', { id, generation }) : Promise.resolve();
+}
+export function getEntryEditOwners(): Promise<EntryEditOwners> { return invoke('get_entry_edit_owners'); }
 export function closeAuxWindow(generation?: number): Promise<void> { return invoke('close_aux_window', { generation }); }
 export function setNoteWindow(topmost?: boolean, collapsed?: boolean, generation?: number): Promise<void> { return invoke('set_note_window', { topmost, collapsed, generation }); }
 export function startAuxDrag(): Promise<void> { return invoke('start_aux_drag'); }

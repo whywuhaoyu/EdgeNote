@@ -193,7 +193,7 @@ module.exports = async function verifyIslandAppearance({
     return { sameColumn: preview.left === dimensions.left, belowPreview: dimensions.top >= preview.bottom };
   });
   assert(aside.sameColumn && aside.belowPreview);
-  pass('主题步进控件能显示两位数并遵守边界，尺寸设置和悬浮球放在预览下方');
+  pass('主题步进控件能显示两位数并遵守边界，事务岛尺寸位于预览下方');
 
   for (const theme of ['rice','mist','warm']) {
     await select(palette[theme].label,'islandTheme',theme);
@@ -225,6 +225,148 @@ module.exports = async function verifyIslandAppearance({
   assert.equal((await getSettings()).dock,'top');
   assert.match(await app.getAttribute('class'),/dock-top/);
   pass('预览位置和收起展开可分别切换，不改变真实停靠');
+
+  const surfacePicker = bench.locator('.island-surface-picker');
+  const ball = bench.locator('.island-preview-ball');
+  const ballSize = bench.getByRole('slider', { name:'悬浮球大小', exact:true });
+  const ballStyle = label => bench.getByRole('radio', { name:label, exact:true });
+  const firstBallSettings = await getSettings();
+  const sphereMode = surfacePicker.getByRole('button', { name:'悬浮球', exact:true });
+  await sphereMode.click();
+  assert.equal(await sphereMode.getAttribute('aria-pressed'),'true');
+  await ball.waitFor();
+  assert.equal(await ballSize.isVisible(),true,'悬浮球预览旁能直接调尺寸');
+  assert.equal(await radio('暖白').isVisible(),false,'悬浮球与长事务岛表单分开显示');
+  assert.deepEqual(await getSettings(),firstBallSettings,'仅进入悬浮球外观不更改设置');
+  const styleSamples = await bench.locator('.island-ball-style-sample').evaluateAll(samples => samples.map(sample => {
+    const { backgroundColor,borderTopStyle,borderTopWidth } = getComputedStyle(sample);
+    return { style:sample.dataset.ballStyle, backgroundColor,borderTopStyle,borderTopWidth,
+      ring:getComputedStyle(sample,'::before').backgroundImage };
+  }));
+  assert.deepEqual(styleSamples.map(sample => sample.style),['paper','glow','outline']);
+  for (const sample of styleSamples) {
+    assert.ok(sample.backgroundColor !== 'rgba(0, 0, 0, 0)' && sample.borderTopStyle === 'solid' &&
+      parseFloat(sample.borderTopWidth) > 0 && sample.ring !== 'none',sample.style + ' 有实际球面、描边和进度环');
+  }
+  assert.notEqual(styleSamples[0].backgroundColor,styleSamples[1].backgroundColor,'纸签和微光样品可区分');
+  const measureBallLayout = () => ball.evaluate(node => {
+    const preview = node.closest('.island-preview');
+    const scroller = preview.closest('.workbench-settings');
+    const range = scroller.querySelector('input[type=range][id=floating-island-size]');
+    const stage = preview.getBoundingClientRect();
+    const slider = range.getBoundingClientRect();
+    const surface = node.getBoundingClientRect();
+    return { x:stage.x, y:stage.y, width:stage.width, height:stage.height, viewportHeight:innerHeight,
+      scroll:scroller.scrollTop, scrollHeight:scroller.scrollHeight, visibleHeight:scroller.clientHeight,
+      scrollbarWidth:scroller.offsetWidth-scroller.clientWidth,
+      sliderY:slider.y, sliderBottom:slider.bottom, sphereWidth:surface.width };
+  });
+  await shot(bench,'03-floating-ball-default-dark');
+  await wait(async () => (await measureBallLayout()).scrollbarWidth === 0, '进入悬浮球页后旧滚动条收回');
+  const layoutBefore = await measureBallLayout();
+  assert.ok(Math.abs(layoutBefore.sphereWidth-firstBallSettings.floatingIslandSize) <= 1,'预览以保存的球面尺寸显示');
+  assert.ok(layoutBefore.height <= 380,'悬浮球预览采用紧凑的画板');
+  assert.ok(layoutBefore.y >= 0 && layoutBefore.y + layoutBefore.height <= layoutBefore.viewportHeight &&
+    layoutBefore.sliderY >= 0 && layoutBefore.sliderBottom <= layoutBefore.viewportHeight,'常用窗口尺寸下预览和尺寸滑杆完整可见');
+  const assertBallLayout = layout => {
+    for (const key of ['x','y','width','height','scroll','scrollHeight','scrollbarWidth','sliderY','sliderBottom']) {
+      assert.ok(Math.abs(layout[key]-layoutBefore[key]) <= 1,
+        `调整悬浮球时 ${key} 不应移动：${layoutBefore[key]} → ${layout[key]}`);
+    }
+  };
+  for (const [label,style] of [['微光','glow'],['轮廓','outline'],['纸签','paper']]) {
+    const option = ballStyle(label);
+    await bench.locator('label').filter({ has:option }).click();
+    await wait(async () => await ball.getAttribute('data-ball-style') === style &&
+      (await getSettings()).floatingIslandStyle === style, label + ' 即时预览并保存');
+    assert.equal(await option.isChecked(),true);
+    assertBallLayout(await measureBallLayout());
+  }
+  const slider = await ballSize.boundingBox();
+  assert(slider && slider.width > 80);
+  const sliderCenter = slider.y + slider.height / 2;
+  await bench.mouse.move(slider.x + slider.width * .2,sliderCenter);
+  await bench.mouse.down();
+  let largestBall;
+  try {
+    await bench.mouse.move(slider.x + slider.width - 1,sliderCenter, {steps:8});
+    await wait(async () => Number(await ballSize.inputValue()) === 96 &&
+      Math.abs((await measureBallLayout()).sphereWidth-96) <= 1, '拖动中即时预览 96 像素');
+    assert.equal((await getSettings()).floatingIslandSize,firstBallSettings.floatingIslandSize,'滑杆松手前只预览');
+    largestBall = await measureBallLayout();
+    assertBallLayout(largestBall);
+  } finally {
+    await bench.mouse.up();
+  }
+  await wait(async () => (await getSettings()).floatingIslandSize === 96, '滑杆松手后保存');
+  await shot(bench,'03-floating-ball-appearance');
+  const beforePreviewOnly = await getSettings();
+  const previewSize = () => preview.evaluate(el => [el.clientWidth,el.clientHeight]);
+  const expandedRowsFit = () => preview.locator('.island-preview-list').evaluate(list => {
+    const rows = [...list.querySelectorAll('.island-preview-agenda > div')];
+    const bounds = list.getBoundingClientRect();
+    return {
+      listBottom: bounds.bottom,
+      rowBottoms: rows.map(row => row.getBoundingClientRect().bottom),
+      fit: rows.length === 2 && rows.every(row => row.getBoundingClientRect().bottom <= bounds.bottom + 1),
+    };
+  });
+  const fixedPreviewSize = await previewSize();
+  await button('浅色桌面').click();
+  assert.equal(await preview.getAttribute('data-backdrop'),'light');
+  await button('预览展开').click();
+  assert.equal(await preview.getAttribute('data-state'),'peek');
+  assert.deepEqual(await previewSize(),fixedPreviewSize,'预览展开时不撑高画板');
+  await shot(bench,'03-floating-ball-expanded');
+  const normalExpandedRows = await expandedRowsFit();
+  assert.ok(normalExpandedRows.fit,`展开预览的两条示例事项完整可见：${JSON.stringify(normalExpandedRows)}`);
+  await button('预览快记').click();
+  assert.equal(await preview.getAttribute('data-state'),'capture');
+  assert.deepEqual(await previewSize(),fixedPreviewSize,'预览快记时不撑高画板');
+  assert.equal(await preview.locator('.island-preview-tabs').count(),0,'独立快记预览保留正文空间');
+  assert.ok(await preview.locator('.island-preview-capture-actions > b').evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const list = button.closest('.island-preview-list').getBoundingClientRect();
+    return bounds.top >= list.top && bounds.bottom <= list.bottom + 1;
+  }),'快记预览的保存按钮完整可见');
+  await shot(bench,'03-floating-ball-capture-light');
+  await button('预览收起').click();
+  await shot(bench,'03-floating-ball-compact-light');
+  await button('深色桌面').click();
+  assert.equal(await preview.getAttribute('data-backdrop'),'dark');
+  assert.deepEqual(await previewSize(),fixedPreviewSize,'再次收起时保持画板尺寸');
+  assert.deepEqual(await getSettings(),beforePreviewOnly,'悬浮球预览状态与桌面底色不属于设置');
+  await button('恢复默认球大小').click();
+  await wait(async () => isDeepStrictEqual(await getSettings(),firstBallSettings), '恢复悬浮球默认大小');
+  const browserWindow = await bench.context().newCDPSession(bench);
+  let narrowBall;
+  try {
+    await browserWindow.send('Emulation.setDeviceMetricsOverride',{width:700,height:520,deviceScaleFactor:0,mobile:false});
+    await wait(() => bench.evaluate(() => innerWidth === 700), '检查最小工作台宽度');
+    assert.ok(await bench.locator('.island-appearance-pane').evaluate(pane => pane.scrollWidth <= pane.clientWidth + 1),
+      '最小窗口宽度下设置不产生横向溢出');
+    narrowBall = await measureBallLayout();
+    assert.ok(narrowBall.y >= 0 && narrowBall.y + narrowBall.height <= narrowBall.viewportHeight &&
+      narrowBall.sliderY >= 0 && narrowBall.sliderBottom <= narrowBall.viewportHeight,
+    '最小工作台下预览和滑杆完整可见');
+    assert.ok(narrowBall.scrollHeight <= narrowBall.visibleHeight + 1,'最小工作台下悬浮球设置无需滚动');
+    await bench.screenshot({path:path.join(path.dirname(dataDir),'03-floating-ball-narrow.png'), animations:'disabled'});
+    await button('预览展开').click();
+    await bench.screenshot({path:path.join(path.dirname(dataDir),'03-floating-ball-narrow-expanded.png'), animations:'disabled'});
+    const narrowExpandedRows = await expandedRowsFit();
+    assert.ok(narrowExpandedRows.fit,`窄窗口的展开预览也完整显示两条示例事项：${JSON.stringify(narrowExpandedRows)}`);
+    await button('预览收起').click();
+  } finally {
+    await browserWindow.send('Emulation.clearDeviceMetricsOverride');
+    await browserWindow.detach();
+  }
+  await surfacePicker.getByRole('button', { name:'事务岛', exact:true }).click();
+  assert.equal(await preview.getAttribute('data-dock'),'right');
+  assert.equal(await preview.getAttribute('data-state'),'compact');
+  assert.equal(await radio('暖白').isVisible(),true);
+  assert.equal((await getSettings()).dock,'top');
+  report.appearance.floatingBallLayout = { initial:layoutBefore, largest:largestBall, narrow:narrowBall };
+  pass('悬浮球样式、尺寸和预览可就地调整，切换时画板与滚动位置稳定，切回事务岛保留预览');
 
   await wait(async () => (await capsule.locator('.island-capsule-text').textContent()) === '评审纪要', '详情显示截止倒序的首项');
   assert.equal(await capsule.getAttribute('title'),null);

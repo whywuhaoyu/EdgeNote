@@ -29,6 +29,7 @@ type Props = {
   editingId?: string | null;
   onSnapGrid: (enabled: boolean) => void;
   onChecklist: (item: Entry, rows: PaperRows) => void;
+  checklistLocked: (id: string) => boolean;
   onCreate: () => void;
   onEdit: (item: Entry) => void;
   onOpenDesktop: (item: Entry) => void;
@@ -37,7 +38,7 @@ type Props = {
   onViewport: (viewport: CanvasViewport) => void;
 };
 
-export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, onChecklist, onCreate, onEdit, onOpenDesktop, onNodes, onGroups, onViewport }: Props) {
+export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, checklistLocked, onChecklist, onCreate, onEdit, onOpenDesktop, onNodes, onGroups, onViewport }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [groupName, setGroupName] = useState('');
   const [moving, setMoving] = useState<Record<string, CanvasNode>>({});
@@ -353,7 +354,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       {activeSelection.length > 0 && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中便签操作">
         <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
         {desktopSelection && <button type="button" className="plain-button" onClick={() => onOpenDesktop(desktopSelection)}>
-          <Icon name="launch" size={14} />独立窗口
+          <Icon name="launch" size={14} />桌面便签
         </button>}
         {groupable && <><input value={groupName} aria-label="分组名称" placeholder="分组名称" maxLength={24} onChange={event => setGroupName(event.target.value)} />
           <button className="plain-button" onClick={createGroup}>分组</button></>}
@@ -368,7 +369,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           <div><dt>摆放与编辑</dt><dd>拖卡片移动，拖右下角调大小。点右上角的笔形按钮编辑。</dd></div>
           <div><dt>多选与整理</dt><dd>拖空白框选，按住 <kbd>Shift</kbd> 点选增减卡片。选中后可分组或左对齐。</dd></div>
           <div><dt>移动与找回</dt><dd>打开「平移画布」，也可按住 <kbd>Alt</kbd> 或鼠标中键拖动。<kbd>Ctrl</kbd> 加滚轮缩放，「适应全部」查看当前范围。</dd></div>
-          <div><dt>键盘操作</dt><dd>画布聚焦时用 <kbd>Ctrl</kbd> + <kbd>A</kbd> 全选，方向键移动选中项，<kbd>+</kbd> / <kbd>−</kbd> 缩放。选中一张后按 <kbd>F4</kbd> 打开独立窗口，<kbd>Esc</kbd> 取消拖动或清除选择。</dd></div>
+          <div><dt>键盘操作</dt><dd>画布聚焦时用 <kbd>Ctrl</kbd> + <kbd>A</kbd> 全选，方向键移动选中项，<kbd>+</kbd> / <kbd>−</kbd> 缩放。选中一张后按 <kbd>F4</kbd> 打开桌面便签，<kbd>Esc</kbd> 取消拖动或清除选择。</dd></div>
         </dl>
       </section>}
     </div>
@@ -430,7 +431,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
                 <Icon name="edit" size={15} />
               </button></header>
             <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} />
-            <PaperChecklist rows={item.checklist ?? []} onChange={rows => onChecklist(item, rows)} />
+            <PaperChecklist rows={item.checklist ?? []} disabled={checklistLocked(item.id)} onChange={rows => onChecklist(item, rows)} />
             {Boolean(item.tags?.length) && <div className="canvas-tags">{item.tags?.map(tag => <span key={tag}>#{tag}</span>)}</div>}
             <button className="canvas-resize" type="button" aria-label="调整便签大小，方向键调整宽高" onPointerDown={event => begin(event, 'resize', [item.id])} onKeyDown={event => {
               const step = snapGrid ? (event.shiftKey ? gridSize * 5 : gridSize) : event.shiftKey ? 20 : 4;

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useRef, useState, type TextareaHTMLAttributes } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react';
 import { remapTextStyles, sameTextStyles, selectionHasStyle, styleSelection, textareaDocument, textColors,
   type TextColor, type TextSelection, type TextStyle, type TextStyleSpan } from './text-styles';
 import './text-formatting.css';
@@ -29,26 +29,66 @@ type FormatterProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' 
   text: string;
   textStyles?: TextStyleSpan[];
   start?: number;
+  showToolbar?: boolean;
   writeText?: (value: string) => string;
   onEdit: (text: string, styles: TextStyleSpan[]) => void;
 };
 
+const inkLayoutProperties = [
+  'color', 'direction', 'fontFamily', 'fontFeatureSettings', 'fontKerning', 'fontSize', 'fontStretch',
+  'fontStyle', 'fontSynthesis', 'fontVariant', 'fontVariationSettings', 'fontWeight', 'letterSpacing', 'lineHeight',
+  'overflowWrap', 'paddingBottom', 'paddingLeft', 'paddingRight', 'paddingTop', 'tabSize', 'textAlign',
+  'textIndent', 'textTransform', 'unicodeBidi', 'whiteSpace', 'wordBreak', 'wordSpacing',
+] as const;
+
+function alignInk(input: HTMLTextAreaElement, ink: HTMLDivElement) {
+  const computed = getComputedStyle(input);
+  for (const property of inkLayoutProperties) ink.style[property] = computed[property];
+  ink.style.top = `${input.offsetTop + input.clientTop}px`;
+  ink.style.left = `${input.offsetLeft + input.clientLeft}px`;
+  ink.style.width = `${input.clientWidth}px`;
+  ink.style.height = `${input.clientHeight}px`;
+  if (input.wrap === 'off') ink.style.whiteSpace = 'pre';
+  ink.scrollTop = input.scrollTop;
+  ink.scrollLeft = input.scrollLeft;
+}
+
 export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>(function FormattedTextarea({
-  value: rawValue, text: rawText, textStyles: rawStyles = [], start: rawStart = 0, writeText, onEdit, onCompositionStart, onCompositionEnd, disabled, ...textareaProps
+  value: rawValue, text: rawText, textStyles: rawStyles = [], start: rawStart = 0, showToolbar = true, writeText, onEdit,
+  onCompositionStart, onCompositionEnd, disabled, ...textareaProps
 }, externalRef) {
   const { text, styles: textStyles, start } = textareaDocument(rawText, rawStyles, rawStart);
   const value = rawValue.replace(/\r\n?/g, '\n');
   const input = useRef<HTMLTextAreaElement | null>(null);
+  const ink = useRef<HTMLDivElement | null>(null);
   const beforeInput = useRef<{ selection: TextSelection; inputType: string }>();
   const composition = useRef<{ state: DocumentState; selection: TextSelection }>();
   const history = useRef<{ undo: Step[]; redo: Step[] }>({ undo: [], redo: [] });
   const [selected, setSelected] = useState<TextSelection>({ start: 0, end: 0 });
-  const [expanded, setExpanded] = useState(true);
-  const previewId = useId();
+  const [composing, setComposing] = useState(false);
   const selectedWord = selected.start < selected.end;
   const canFormat = !disabled && selectedWord;
   const visibleStyles = textStyles.filter(span => span.end > start && span.start < start + value.length);
-  const preview = expanded && visibleStyles.length > 0;
+  const showInk = visibleStyles.length > 0 && !composing;
+
+  // Keep the actual textarea for selection, keyboard editing and Windows IME. The ink layer
+  // paints formatting over the same text area and stays outside interaction and accessibility.
+  useLayoutEffect(() => {
+    if (input.current && ink.current) alignInk(input.current, ink.current);
+  });
+  useLayoutEffect(() => {
+    if (!showInk || !input.current || !ink.current) return;
+    const node = input.current;
+    const layer = ink.current;
+    const sync = () => alignInk(node, layer);
+    const resize = new ResizeObserver(sync);
+    resize.observe(node);
+    document.fonts?.addEventListener('loadingdone', sync);
+    return () => {
+      resize.disconnect();
+      document.fonts?.removeEventListener('loadingdone', sync);
+    };
+  }, [showInk]);
 
   function selection(node: HTMLTextAreaElement): TextSelection {
     return { start: start + node.selectionStart, end: start + node.selectionEnd };
@@ -102,7 +142,6 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
     remember({ text, styles: textStyles }, { text, styles: next }, range);
     onEdit(text, next);
     setSelected(range);
-    setExpanded(true);
     node.focus({ preventScroll: true });
     node.setSelectionRange(range.start - start, range.end - start);
   }
@@ -111,8 +150,8 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
     if (input.current) applyStyle({ [field]: !selectionHasStyle(textStyles, selection(input.current), field, true) });
   }
 
-  return <div className="formatted-editor">
-    <div className="text-format-controls" role="group" aria-label="正文格式" title={selectedWord ? undefined : '先选中文字，再设置格式'}>
+  return <div className="formatted-editor" data-format-toolbar={showToolbar}>
+    {showToolbar && <div className="text-format-controls" role="group" aria-label="正文格式" title={selectedWord ? undefined : '先选中文字，再设置格式'}>
       <button type="button" className="plain-button text-format-bold" title="加粗（Ctrl+B）" aria-label="加粗" disabled={!canFormat}
         aria-pressed={selectionHasStyle(textStyles, selected, 'bold', true)} onMouseDown={event => event.preventDefault()} onClick={() => setStyle('bold')}>B</button>
       <button type="button" className="plain-button text-format-italic" title="斜体（Ctrl+I）" aria-label="斜体" disabled={!canFormat}
@@ -129,21 +168,31 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
       </div>
       <button type="button" className="plain-button" title="清除格式" aria-label="清除格式" disabled={!canFormat}
         onMouseDown={event => event.preventDefault()} onClick={() => applyStyle({ bold: false, italic: false, color: undefined })}>Tx</button>
-      {visibleStyles.length > 0 && !preview && <button type="button" className="plain-button text-format-preview-toggle" aria-expanded={false}
-        onClick={() => setExpanded(true)}>预览格式</button>}
-    </div>
-    <textarea {...textareaProps} ref={node => {
+    </div>}
+    <textarea {...textareaProps} data-text-format-live={showInk || undefined} ref={node => {
       input.current = node;
       if (typeof externalRef === 'function') externalRef(node);
       else if (externalRef) externalRef.current = node;
     }} value={value} disabled={disabled}
-      onSelect={event => setSelected(selection(event.currentTarget))}
+      onSelect={event => {
+        setSelected(selection(event.currentTarget));
+        textareaProps.onSelect?.(event);
+      }}
+      onScroll={event => {
+        if (ink.current) {
+          ink.current.scrollTop = event.currentTarget.scrollTop;
+          ink.current.scrollLeft = event.currentTarget.scrollLeft;
+        }
+        textareaProps.onScroll?.(event);
+      }}
       onCompositionStart={event => {
+        setComposing(true);
         composition.current = { state: { text, styles: textStyles }, selection: selection(event.currentTarget) };
         onCompositionStart?.(event);
       }} onCompositionEnd={event => {
         const saved = composition.current;
         composition.current = undefined;
+        setComposing(false);
         if (saved) remember(saved.state, { text, styles: textStyles }, saved.selection);
         onCompositionEnd?.(event);
       }} onChange={event => {
@@ -162,10 +211,9 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
         if (key === 'b' || key === 'i') { event.preventDefault(); setStyle(key === 'b' ? 'bold' : 'italic'); }
         if ((key === 'z' || key === 'y') && undo(key === 'y' || event.shiftKey)) event.preventDefault();
       }} />
-    {preview && <div className="text-format-preview" id={previewId} aria-label="格式预览">
-      <header><span>格式预览</span><button type="button" className="plain-button text-format-preview-toggle" aria-expanded={true}
-        aria-controls={previewId} onClick={() => setExpanded(false)}>收起</button></header>
-      <StyledText text={text} textStyles={visibleStyles} start={start} end={start + value.length} />
+    {showInk && <div className="text-format-ink" ref={ink} aria-hidden="true">
+      <StyledText text={value} textStyles={visibleStyles.map(span => ({ ...span, start: span.start - start, end: span.end - start }))} />
+      {value.endsWith('\n') ? '\u200b' : null}
     </div>}
   </div>;
 });

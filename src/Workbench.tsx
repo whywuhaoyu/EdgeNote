@@ -7,6 +7,7 @@ import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFo
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
+import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
 import IslandAppearanceSettings from './IslandAppearanceSettings';
 import { islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone } from './island-appearance';
@@ -62,6 +63,7 @@ const islandSpeedLabels: Record<IslandSpeed, string> = { fast: '快', standard: 
 type WorkbenchFilter = 'all' | 'today' | 'agenda' | 'overdue' | 'done' | 'archive' | 'trash';
 const settingsSections = [['dock', '停靠'], ['appearance', '外观'], ['runtime', '运行'], ['data', '数据与备份']] as const;
 const draftId = 'main';
+type EditorClaim = { id: string; generation: number };
 const updatedDate = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
 function displayLabel(monitor: Monitor) {
@@ -128,6 +130,9 @@ export default function Workbench() {
   const [sort, setSort] = useState<'date' | 'new' | 'title'>('date');
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [editorClaim, setEditorClaim] = useState<EditorClaim | null>(null);
+  const editorClaimRef = useRef<EditorClaim | null>(null);
+  const openingEditor = useRef(false);
   const [draggingReferenceEntry, setDraggingReferenceEntry] = useState<string | null>(null);
   const [focusMinutes, setFocusMinutes] = useState('25');
   const [categoryForm, setCategoryForm] = useState<{ id: string; name: string } | null>(null);
@@ -137,6 +142,7 @@ export default function Workbench() {
   const [operationFailure, setOperationFailure] = useState<{ message: string }>();
   const setNotice = (message: string) => { setOperationFailure(undefined); writeNotice(message); };
   const [busy, setBusy] = useState(false);
+  const [editorSavePending, setEditorSavePending] = useState(false);
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [history, setHistory] = useState<{ entry: Entry; generation: number }>();
   const [autostart, setAutostart] = useState<api.AutostartStatus>();
@@ -160,6 +166,9 @@ export default function Workbench() {
   const draftBaseline = useRef<Draft | null>(null);
   const priorGeneration = useRef<number>();
   const { stage, flush } = useDraftPersistence(dispatch, draftId, snapshot?.generation);
+  const entryEditOwners = useEntryEditOwners(snapshot?.generation);
+  const checklistLocked = (id: string) => entryEditOwners[id] === 'workbench' || entryEditOwners[id] === 'note';
+  const ownsDraft = !draft?.editingId || (editorClaim?.id === draft.editingId && editorClaim.generation === snapshot?.generation);
   const today = dateKey(clock);
   const localTime = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`;
   const items = snapshot?.data.items ?? [];
@@ -199,6 +208,15 @@ export default function Workbench() {
     writeNotice('');
     setOperationFailure({ message: reason instanceof Error ? reason.message : String(reason) });
   };
+  const setClaim = (claim: EditorClaim | null) => {
+    editorClaimRef.current = claim;
+    setEditorClaim(claim);
+  };
+  const releaseClaim = async (claim = editorClaimRef.current) => {
+    if (!claim) return;
+    if (editorClaimRef.current === claim) setClaim(null);
+    await api.releaseEntryEdit(claim.id, claim.generation).catch(announce);
+  };
   useNativeDraftFlush(async () => {
     if (composing.current) throw new Error('请先完成当前输入。');
     dismissConfirmation();
@@ -208,10 +226,17 @@ export default function Workbench() {
     if (saveError) throw new Error(saveError);
   }, reload, reason => setNotice(reason instanceof Error ? reason.message : String(reason)));
   const close = async () => {
-    if (composing.current || busy) { setNotice('请先完成当前操作。'); return; }
+    if (composing.current || busy || openingEditor.current) { setNotice('请先完成当前操作。'); return; }
     dismissConfirmation();
     const generation = snapshot?.generation;
-    try { await settingsQueue.current; await flush(); await api.closeAuxWindow(generation); }
+    try {
+      await settingsQueue.current;
+      const result = await flush();
+      const saveError = result?.saveError || snapshotRef.current?.saveError;
+      if (saveError) throw new Error(saveError);
+      await api.closeAuxWindow(generation);
+      setClaim(null);
+    }
     catch (reason) { announce(reason); }
   };
   const closeRef = useRef(close); closeRef.current = close;
@@ -245,22 +270,43 @@ export default function Workbench() {
       rule.time !== originalRule?.time || rule.effectiveFrom !== originalRule?.effectiveFrom));
   };
 
-  const openEditor = (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null;
+  const openEditor = async (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null;
     categoryId?: string | null; adjustOccurrence?: boolean } = {}) => {
-    if (busy || composing.current) return;
+    if (busy || composing.current || openingEditor.current) return;
+    if (editorSavePending) { setNotice('请先重试保存当前事项。'); return; }
     const originalDate = options.occurrenceDate ?? (item ? displayOccurrence(item, today)?.originalDate : null) ?? null;
     const rule = options.adjustOccurrence && canAdjustOccurrence(item, originalDate) ? initialOccurrence(item, originalDate) : undefined;
     const previous = draftRef.current;
-    if (previous?.editingId && previous.editingId === item?.id && Boolean(previous.occurrenceEdit) === Boolean(rule) &&
-      previous.occurrenceDate === originalDate) {
-      textarea.current?.focus();
-      return;
-    }
-    if (previous && draftIsDirty(previous)) {
+    const sameView = previous?.editingId && previous.editingId === item?.id && Boolean(previous.occurrenceEdit) === Boolean(rule) &&
+      previous.occurrenceDate === originalDate;
+    if (!sameView && previous && draftIsDirty(previous)) {
       showAlert({ title: '请先处理当前编辑', message: '请保存或取消当前编辑后，再新建或打开其他事项。',
         tone: 'warning', action: '继续编辑', onDismiss: () => {
           if (draftRef.current === previous) textarea.current?.focus({ preventScroll: true });
         } });
+      return;
+    }
+    const generation = snapshotRef.current?.generation;
+    if (generation === undefined) return;
+    const previousClaim = editorClaimRef.current;
+    const needed = item && (previousClaim?.id !== item.id || previousClaim.generation !== generation)
+      ? { id: item.id, generation } : null;
+    if (needed) {
+      openingEditor.current = true;
+      try {
+        await api.claimEntryEdit(needed.id, needed.generation);
+        if (draftRef.current !== previous || snapshotRef.current?.generation !== generation) {
+          await releaseClaim(needed);
+          return;
+        }
+        setClaim(needed);
+      } catch (reason) {
+        showAlert({ title: '暂时无法编辑事项', message: String(reason), tone: 'warning', action: '知道了' });
+        return;
+      } finally { openingEditor.current = false; }
+    }
+    if (sameView) {
+      requestAnimationFrame(() => textarea.current?.focus());
       return;
     }
     const defaults = snapshotRef.current?.data.defaultCategories;
@@ -277,6 +323,28 @@ export default function Workbench() {
     requestAnimationFrame(() => {
       if (document.activeElement === previousFocus || document.activeElement === document.body) textarea.current?.focus();
     });
+    if (previousClaim && previousClaim.id !== item?.id) {
+      openingEditor.current = true;
+      try { await releaseClaim(previousClaim); }
+      finally { openingEditor.current = false; }
+    }
+  };
+
+  const resumeEditorClaim = async (showBusyMessage = true) => {
+    const active = draftRef.current;
+    const generation = snapshotRef.current?.generation;
+    const savedId = active?.editingId;
+    if (openingEditor.current || busy || !savedId || generation === undefined ||
+      (editorClaimRef.current?.id === savedId && editorClaimRef.current.generation === generation)) return;
+    const claim = { id: savedId, generation };
+    openingEditor.current = true;
+    try {
+      await api.claimEntryEdit(savedId, generation);
+      if (draftRef.current === active && snapshotRef.current?.generation === generation) setClaim(claim);
+      else await releaseClaim(claim);
+    } catch (reason) {
+      if (showBusyMessage) showAlert({ title: '暂时无法编辑事项', message: String(reason), tone: 'warning', action: '知道了' });
+    } finally { openingEditor.current = false; }
   };
 
   const openListScope = (nextFilter: WorkbenchFilter, categoryId?: string | null) => {
@@ -287,7 +355,7 @@ export default function Workbench() {
   };
 
   const showRequest = (request: WorkbenchRequest | null) => {
-    if (!request) return;
+    if (!request) { void resumeEditorClaim(false); return; }
     if (request.section === 'settings') {
       dismissConfirmation();
       setView('settings');
@@ -340,6 +408,8 @@ export default function Workbench() {
     if (value && priorGeneration.current !== value.generation) {
       dismissConfirmation();
       priorGeneration.current = value.generation;
+      setClaim(null);
+      setEditorSavePending(false);
       setCategoryOrdering(false);
       const persisted = value.data.drafts?.[draftId];
       const original = persisted && value.data.items.find(item => item.id === persisted.editingId);
@@ -401,6 +471,10 @@ export default function Workbench() {
   const editEntryReferences = (item: Entry, references: CaptureReference[], generation: number) => {
     const activeDraft = draftRef.current;
     if (activeDraft?.editingId === item.id) {
+      if (editorSavePending || editorClaimRef.current?.id !== item.id || editorClaimRef.current.generation !== generation) {
+        announce('请先完成当前事项的保存，或取得编辑权后再修改附件。');
+        return;
+      }
       fillDraft({ ...activeDraft, references });
       return;
     }
@@ -444,7 +518,7 @@ export default function Workbench() {
 
   const discardDraft = async () => {
     const active = draftRef.current;
-    if (!active || busy || composing.current) return;
+    if (!active || busy || composing.current || openingEditor.current || editorSavePending) return;
     const generation = snapshot?.generation;
     if (draftIsDirty(active) &&
       !await confirm({ title: '放弃当前草稿', message: '放弃后，本次编辑的内容将丢失。', action: '放弃草稿' })) return;
@@ -462,6 +536,7 @@ export default function Workbench() {
       if (sameDraft) {
         draftRef.current = null;
         setDraft(null);
+        await releaseClaim();
       }
     } catch (reason) { announce(reason); }
     finally { setBusy(false); }
@@ -474,21 +549,41 @@ export default function Workbench() {
     if (!next.time) next.remind = false;
     fillDraft({ ...active, schedule: next.date ? next : null });
   };
+  const finishEditorSave = async () => {
+    draftRef.current = null;
+    setDraft(null);
+    setEditorSavePending(false);
+    await releaseClaim();
+    setNotice('已记下');
+  };
+  const retryEditorSave = async () => {
+    if (busy || !snapshot) return;
+    setBusy(true);
+    try {
+      const result = snapshot.saveError || snapshot.savedRevision < snapshot.revision
+        ? await dispatch({ type: 'retrySave' }, snapshot.generation) : snapshot;
+      if (!result.saveError) await finishEditorSave();
+    } catch (reason) { announce(reason); }
+    finally { setBusy(false); }
+  };
   const saveEditor = async (event: FormEvent) => {
     event.preventDefault();
-    if (!draft || composing.current || !draft.text.trim() || busy) return;
+    if (!draft || !ownsDraft || composing.current || !draft.text.trim() || busy || openingEditor.current) return;
     setBusy(true); setNotice('');
     try {
-      await flush().catch(() => null);
-      const okay = await mutate({ type: 'saveEntry', id: draft.editingId || crypto.randomUUID(), expectedRevision: draft.baseRevision ?? null,
+      const flushed = await flush();
+      if (flushed?.saveError) throw new Error(flushed.saveError);
+      const result = await dispatch({ type: 'saveEntry', id: draft.editingId || crypto.randomUUID(), expectedRevision: draft.baseRevision ?? null,
         kind: draft.kind, text: draft.text, textStyles: draft.textStyles ?? [], categoryId: draft.categoryId, schedule: draft.schedule ?? null,
         tags: draft.tags, priority: entryPriority(draft), checklist: draft.checklist, references: draft.references,
         effectiveFrom: editing?.schedule?.repeat && editing.schedule.repeat !== 'none' ? effectiveFrom || today : undefined, draftId }, snapshot?.generation);
-      if (okay) { draftRef.current = null; setDraft(null); setNotice('已记下'); }
-    } finally { setBusy(false); }
+      if (result.saveError) setEditorSavePending(true);
+      else await finishEditorSave();
+    } catch (reason) { announce(reason); }
+    finally { setBusy(false); }
   };
   const saveOccurrence = async (action: 'update' | 'skip' | 'reset') => {
-    if (!editing || !draft?.occurrenceDate || busy || occurrenceConflict) return;
+    if (!editing || !draft?.occurrenceDate || !ownsDraft || busy || occurrenceConflict || openingEditor.current) return;
     setBusy(true); setNotice('');
     try {
       await flush();
@@ -498,6 +593,7 @@ export default function Workbench() {
       const seriesUnchanged = sameEditorContent(draft, editing);
       if (seriesUnchanged) {
         stage(null); await flush(); draftRef.current = null; setDraft(null);
+        await releaseClaim();
       } else {
         const updated = next.data.items.find(item => item.id === editing.id)!;
         fillDraft({ ...draft, baseRevision: draft.baseRevision === editing.revision ? updated.revision : draft.baseRevision,
@@ -750,7 +846,10 @@ export default function Workbench() {
     showAlert({ title: failureTitle, message: saveFailed ? `${failure}\n\n关闭提示后，可重试保存或救出内容。` : failure });
   }, [failure, failureTitle, failureAttempt, saveFailed, showAlert]);
   const storageRecoveryActions = snapshot?.saveError && <>
-    <button type="button" className="plain-button" onClick={() => { void mutate({ type: 'retrySave' }); }}>重试保存</button>
+    {(!editorSavePending || view === 'settings') && <button type="button" className="plain-button" onClick={() => {
+      if (editorSavePending) void retryEditorSave();
+      else void mutate({ type: 'retrySave' });
+    }}>重试保存</button>}
     <button type="button" className="plain-button" onClick={() => { void backup(true); }}>救出内容</button>
   </>;
   const editorStorageFeedback = editorModal && snapshot?.saveError && <div className="editor-storage-feedback">
@@ -1124,6 +1223,7 @@ export default function Workbench() {
         </div>
         {view === 'canvas' ? <Canvas generation={snapshot.generation} items={items} visible={visible.map(record => record.item)} workspace={snapshot.workspace}
           snapGrid={settings?.snapGrid ?? true} onSnapGrid={snapGrid => updateSettings({ snapGrid })}
+          checklistLocked={checklistLocked}
           onChecklist={(item, checklist) => { void mutate({ type: 'setChecklist', id: item.id, checklist, expectedRevision: item.revision ?? 0 }, snapshot.generation); }}
           editingId={draft?.editingId} onEdit={item => openEditor(item)}
           onCreate={() => openEditor(undefined, { categoryId: selectedCategory?.id })}
@@ -1165,6 +1265,7 @@ export default function Workbench() {
                 (draft.occurrenceDate ?? null) === (occurrence?.originalDate ?? null);
               const metadata = <div className="entry-metadata">
                 {beingEdited && <span className="entry-editing-mark" id="workbench-entry-editing"><Icon name="edit" size={12} />编辑中</span>}
+                {entryEditOwners[item.id] === 'note' && <span className="entry-editing-mark"><Icon name="edit" size={12} />桌面便签编辑中</span>}
                 {overdue && due && <span className={featured ? 'entry-overdue-tag' : 'entry-overdue-text'}>逾期 {overdueAge(due.date, due.time, clock)}</span>}
                 {done && deadline && <time className="entry-due" title="原截止时间" dateTime={`${deadline.date}${deadline.time ? `T${deadline.time}` : ''}`}>
                   原截止 {deadline.date}{deadline.time ? ` ${deadline.time}` : ''}
@@ -1229,12 +1330,12 @@ export default function Workbench() {
                   onOpen={item.trashed ? undefined : (reference, index) => { void api.openEntryReference(item.id, index, reference.target, snapshot.generation).catch(announce); }}
                   onRemove={item.trashed || draft?.editingId === item.id ? undefined : index =>
                     editEntryReferences(item, (item.references ?? []).filter((_reference, at) => at !== index), snapshot.generation)} />
-                <PaperChecklist rows={item.checklist ?? []} disabled={!canOperate}
+                <PaperChecklist rows={item.checklist ?? []} disabled={!canOperate || checklistLocked(item.id)}
                   onChange={checklist => { void mutate({ type: 'setChecklist', id: item.id, expectedRevision: item.revision ?? 0, checklist }, snapshot.generation); }} />
                 {!featured && <footer className="entry-footer">
                   {metadata}
                   <span className="entry-updated"><Icon name="clock" size={15} />更新 <time dateTime={item.updatedAt}>{Number.isNaN(modified.getTime()) ? item.updatedAt : updatedDate.format(modified)}</time><span className="entry-word-count">{[...item.text].length} 字</span></span>
-                  {canOperate && <button className="text-button entry-desktop" aria-keyshortcuts="F4" aria-label={`贴到桌面：${title}`} title="在独立窗口打开事项（F4）" onClick={() => { void api.openNoteWindow(item.id, snapshot.generation).catch(announce); }}><kbd>F4</kbd> 独立窗口</button>}
+                  {canOperate && <button className="text-button entry-desktop" aria-keyshortcuts="F4" aria-label={`贴到桌面：${title}`} title="打开桌面便签（F4）" onClick={() => { void api.openNoteWindow(item.id, snapshot.generation).catch(announce); }}>桌面便签</button>}
                 </footer>}
                 </div>
               </article></Fragment>;
@@ -1243,6 +1344,15 @@ export default function Workbench() {
       </section>}
 
       {draft && snapshot && view !== 'settings' && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
+      {editorSavePending ? <section className="workbench-editor" aria-labelledby="workbench-editor-title">
+        <header><h2 id="workbench-editor-title">事项待保存</h2></header>
+        <div className="editor-scroll">
+          <p role="status">{snapshot.saveError || '事项正在等待确认保存。'}</p>
+        </div>
+        <div className="editor-buttons entry-editor-actions">
+          <button type="button" className="primary-button" disabled={busy} onClick={() => { void retryEditorSave(); }}>重试保存</button>
+        </div>
+      </section> : ownsDraft ? (
       <form ref={editorForm} className="workbench-editor" data-entry-editor={editorModal ?? 'edit'} aria-labelledby="workbench-editor-title"
         onInvalidCapture={event => {
           event.preventDefault();
@@ -1355,7 +1465,17 @@ export default function Workbench() {
             <button type="submit" className="primary-button" disabled={busy || !draft.text.trim() || Boolean(conflict)}>{editorModal === 'create' ? '创建事项' : '保存'}</button></div>
         </>}
         {showOccurrenceEditor && toast && !editorStorageFeedback && <p className="editor-modal-feedback" role="status">{toast}</p>}
-      </form></EditorSurface>}
+      </form>) : <section className="workbench-editor" aria-labelledby="workbench-editor-title">
+        <header><h2 id="workbench-editor-title">待续草稿</h2></header>
+        <div className="editor-scroll">
+          <p role="status">{draft.editingId && entryEditOwners[draft.editingId] === 'note'
+            ? '此事项正在桌面便签编辑。工作台草稿已保留。' : '草稿已保留，可以继续编辑。'}</p>
+        </div>
+        <div className="editor-buttons entry-editor-actions">
+          <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
+          <button type="button" className="primary-button" onClick={() => { void resumeEditorClaim(); }}>继续草稿</button>
+        </div>
+      </section>}</EditorSurface>}
     </div>
     {(!settingsOpen || !snapshot) && <footer className="workbench-status">
       <span role="status" data-error={Boolean(failure) || undefined} aria-live={failure ? 'off' : 'polite'} title={toast}>{toast || (snapshot ? '已保存在本机' : '')}</span>

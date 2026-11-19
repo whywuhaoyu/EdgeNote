@@ -1,5 +1,5 @@
 use crate::repository::{NoteWindow, NoteWindowPatch, Snapshot};
-use crate::{windowing, Runtime};
+use crate::{edit_claims, windowing, Runtime};
 use serde::Serialize;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -201,7 +201,7 @@ fn label_for_note(id: &str) -> String {
     label
 }
 
-fn note_for_label(label: &str) -> Option<String> {
+pub(crate) fn note_for_label(label: &str) -> Option<String> {
     let text = label.strip_prefix("note-")?.as_bytes();
     if text.len() % 2 != 0 {
         return None;
@@ -397,7 +397,24 @@ pub fn hide_aux_window(
 ) -> Result<(), String> {
     let label = source.label();
     let Some(id) = note_for_label(label) else {
-        if matches!(label, "workbench" | "calendar" | "reminders") {
+        if label == "workbench" {
+            let runtime = app.state::<Runtime>();
+            let owners = {
+                let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
+                if let Some(generation) = generation {
+                    if runtime.store.load_snapshot()?.generation != generation {
+                        return Err("数据已恢复，请重新确认工作台状态。".into());
+                    }
+                }
+                windowing::set_visible(source, false)?;
+                edit_claims::release_window_edits(app, label)
+            };
+            if let Some(owners) = owners {
+                edit_claims::emit_owners(app, owners);
+            }
+            return Ok(());
+        }
+        if matches!(label, "calendar" | "reminders") {
             return windowing::set_visible(source, false);
         }
         return Err("此窗口只能收起。".into());
@@ -420,9 +437,14 @@ pub fn hide_aux_window(
     )?;
     patch.visible = Some(false);
     windowing::set_visible(source, false)?;
+    let owners = edit_claims::release_window_edits(app, label);
     let mutation = runtime
         .store
         .patch_note_window(snapshot.generation, &id, patch);
+    drop(_creation);
+    if let Some(owners) = owners {
+        edit_claims::emit_owners(app, owners);
+    }
     crate::publish_mutation(app, mutation)
 }
 
@@ -447,33 +469,43 @@ pub fn start_aux_drag(source: WebviewWindow) -> Result<(), String> {
 
 pub fn restore_notes(app: &AppHandle, reposition: bool) -> Result<(), String> {
     let runtime = app.state::<Runtime>();
-    let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
-    let snapshot = runtime.store.load_snapshot()?;
-    for window in app.webview_windows().values() {
-        if let Some(id) = note_for_label(window.label()) {
-            let wanted = active_note(&snapshot, &id)
-                && snapshot
-                    .workspace
-                    .windows
-                    .get(&id)
-                    .is_some_and(|layout| layout.visible);
-            if !wanted && windowing::window_visible(window) {
-                windowing::set_visible(window, false)?;
+    let mut owners = None;
+    let result = (|| {
+        let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
+        let snapshot = runtime.store.load_snapshot()?;
+        for window in app.webview_windows().values() {
+            if let Some(id) = note_for_label(window.label()) {
+                let wanted = active_note(&snapshot, &id)
+                    && snapshot
+                        .workspace
+                        .windows
+                        .get(&id)
+                        .is_some_and(|layout| layout.visible);
+                if !wanted && windowing::window_visible(window) {
+                    windowing::set_visible(window, false)?;
+                    if let Some(next) = edit_claims::release_window_edits(app, window.label()) {
+                        owners = Some(next);
+                    }
+                }
             }
         }
-    }
-    for (id, layout) in &snapshot.workspace.windows {
-        if layout.visible
-            && active_note(&snapshot, id)
-            && (reposition
-                || app
-                    .get_webview_window(&label_for_note(id))
-                    .is_none_or(|window| !windowing::window_visible(&window)))
-        {
-            note_window(app, id, Some(layout), false)?;
+        for (id, layout) in &snapshot.workspace.windows {
+            if layout.visible
+                && active_note(&snapshot, id)
+                && (reposition
+                    || app
+                        .get_webview_window(&label_for_note(id))
+                        .is_none_or(|window| !windowing::window_visible(&window)))
+            {
+                note_window(app, id, Some(layout), false)?;
+            }
         }
+        Ok(())
+    })();
+    if let Some(owners) = owners {
+        edit_claims::emit_owners(app, owners);
     }
-    Ok(())
+    result
 }
 
 pub fn note_geometry_changed(window: &tauri::Window) {
