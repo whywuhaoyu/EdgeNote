@@ -1,0 +1,42 @@
+[data-text-color=red] { color: var(--text-format-red, #9b3f35); }
+[data-text-color=amber] { color: var(--text-format-amber, #79551f); }
+[data-text-color=green] { color: var(--text-format-green, #2f6252); }
+[data-text-color=blue] { color: var(--text-format-blue, #2d5885); }
+[data-text-color=violet] { color: var(--text-format-violet, #735079); }
+[data-text-bold=true] { font-weight: 700; }
+[data-text-italic=true] { font-style: italic; font-synthesis: style; }
+
+[data-tone=dark], [data-theme=graphite], [data-theme=aurora] {
+  --text-format-red: #ffa99d;
+  --text-format-amber: #f2cd86;
+  --text-format-green: #a2d9c1;
+  --text-format-blue: #a2cef8;
+  --text-format-violet: #dfbcea;
+}
+
+.formatted-editor { display: grid; min-width: 0; gap: 5px; }
+.formatted-editor > textarea { width: 100%; }
+.text-format-controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
+  padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
+}
+.text-format-controls > .plain-button { min-height: 24px; min-width: 24px; padding: 2px 5px; }
+.text-format-controls .text-format-bold { font-weight: 700; }
+.text-format-controls .text-format-italic { font-family: var(--stitch-serif); font-style: italic; }
+.text-format-swatches {
+  display: flex; align-items: center; gap: 1px;
+  border-inline: 1px solid var(--line); padding-inline: 4px;
+}
+.text-format-swatches .text-format-color { width: 20px; min-height: 22px; padding: 0; border: 1px solid transparent; border-radius: 50%; }
+.text-format-swatches .text-format-color[aria-pressed=true] { border-color: var(--accent); }
+.text-format-color i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.text-format-preview-toggle { margin-inline-start: auto; font-size: 11px; }
+.text-format-preview {
+  max-height: 112px; overflow: auto; padding: 6px 8px; border-left: 2px solid var(--line);
+  background: var(--surface); color: var(--ink); font-size: 13px; line-height: 1.6;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.text-format-preview > header { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
+.text-format-preview > header > button { padding: 0 4px; min-height: 20px; }
+.note-content .formatted-editor { flex: none; margin-top: 8px; }
+.note-content .formatted-editor > .note-text { margin-top: 0; }

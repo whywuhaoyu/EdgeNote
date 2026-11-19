@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Dock, IslandMotion, IslandTheme } from './types';
+import type { Dock, IslandMotion, IslandPalette, IslandTheme } from './types';
 
 export const islandThemes = {
   warm: { label: '暖白', paper: '#F8F5EB', ink: '#252A25', accent: '#765424', muted: '#666458', onAccent: '#FFFFFF', solid: false },
@@ -8,15 +8,51 @@ export const islandThemes = {
   graphite: { label: '石墨', paper: '#242A34', ink: '#F0F4FA', accent: '#A8C1DE', muted: '#B5C3D2', onAccent: '#172332', solid: true },
   aurora: { label: '极光', paper: '#2D2944', ink: '#F4F0FE', accent: '#83DDCB', muted: '#C2B8DA', onAccent: '#172D30', solid: true },
   ice: { label: '冰蓝', paper: '#EAF3FC', ink: '#1A3046', accent: '#245C93', muted: '#425E79', onAccent: '#FFFFFF', solid: true },
+  amber: { label: '琥珀夜', paper: '#2C211A', ink: '#FCF0E3', accent: '#E0A96D', muted: '#D6BCA6', onAccent: '#302018', solid: true },
+  berry: { label: '莓紫', paper: '#2C1B29', ink: '#FFF0F8', accent: '#E59CBD', muted: '#DEC0D1', onAccent: '#321C2C', solid: true },
+  blueprint: { label: '蓝图', paper: '#162B47', ink: '#F0F5FF', accent: '#83BBFF', muted: '#BDCCE3', onAccent: '#16263C', solid: true },
+  custom: { label: '自定义', paper: '#F8F5EB', ink: '#252A25', accent: '#765424', muted: '#666458', onAccent: '#FFFFFF', solid: true },
 } satisfies Record<IslandTheme, { label: string; paper: string; ink: string; accent: string; muted: string; onAccent: string; solid: boolean }>;
 
-export function islandThemeStyle(theme: IslandTheme): CSSProperties {
-  const { paper, ink, accent, muted, onAccent } = islandThemes[theme];
+function luminance(hex: string): number {
+  const linear = (offset: number) => {
+    const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+  };
+  return linear(1) * .2126 + linear(3) * .7152 + linear(5) * .0722;
+}
+
+function contrast(color: string, background: string): number {
+  const light = luminance(color) + .05;
+  const surface = luminance(background) + .05;
+  return Math.max(light, surface) / Math.min(light, surface);
+}
+
+function readable(color: string, background: string, fallback: string): string {
+  if (contrast(color, background) >= 4.5) return color;
+  if (contrast(fallback, background) >= 4.5) return fallback;
+  return contrast('#FFFFFF', background) > contrast('#000000', background) ? '#FFFFFF' : '#000000';
+}
+
+export function islandThemeTone(theme: IslandTheme, palette?: IslandPalette): 'light' | 'dark' {
+  const paper = palette?.paper ?? islandThemes[theme].paper;
+  return luminance(paper) < .179 ? 'dark' : 'light';
+}
+
+export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette): CSSProperties {
+  const base = islandThemes[theme];
+  const paper = palette?.paper ?? base.paper;
+  const button = palette?.button ?? base.accent;
+  const ink = readable(palette?.ink ?? base.ink, paper, base.ink);
+  const accent = readable(button, paper, base.accent);
+  const muted = readable(base.muted, paper, ink);
+  const onAccent = readable(palette?.buttonText ?? base.onAccent, button, base.onAccent);
   return {
     '--island-paper': paper,
     '--island-ink': ink,
     '--island-brass': accent,
     '--island-muted': muted,
+    '--island-button': button,
     '--island-on-accent': onAccent,
   } as CSSProperties;
 }
@@ -26,17 +62,22 @@ export function playIslandMotion(root: HTMLElement, motion: IslandMotion, dock: 
   if (motion === 'off' || reduced.matches) return () => {};
 
   const shift = (pixels: number) => dock === 'left' ? `${-pixels}px 0` : dock === 'right' ? `${pixels}px 0` : `0 ${-pixels}px`;
+  const clippedEdge = dock === 'left' ? 'inset(0 100% 0 0)' : dock === 'right' ? 'inset(0 0 0 100%)' : 'inset(0 0 100% 0)';
   const settle = { opacity: 1, translate: '0' };
-  const motions = {
+  const motions: Record<Exclude<IslandMotion, 'off'>, { duration: number; easing: string; frames: Keyframe[]; stagger?: number }> = {
     system: { duration: 110, easing: 'ease-out', frames: [{ opacity: .84 }, { opacity: 1 }] },
     soft: { duration: 160, easing: 'cubic-bezier(.2,.75,.3,1)', frames: [{ opacity: .72, translate: shift(3) }, settle] },
     swift: { duration: 90, easing: 'ease-out', frames: [{ opacity: .85, translate: shift(2) }, settle] },
     spring: { duration: 220, easing: 'cubic-bezier(.2,.68,.3,1)',
       frames: [{ opacity: .77, translate: shift(5) }, { opacity: 1, translate: shift(-1.5), offset: .67 }, settle] },
+    reveal: { duration: 185, easing: 'cubic-bezier(.16,.75,.25,1)',
+      frames: [{ opacity: .86, clipPath: clippedEdge }, { opacity: 1, clipPath: 'inset(0)' }] },
+    cascade: { duration: 170, stagger: 18, easing: 'cubic-bezier(.16,.7,.3,1)',
+      frames: [{ opacity: 0, translate: shift(7) }, settle] },
   };
-  const { frames, duration, easing } = motions[motion];
-  const animations = Array.from(root.querySelectorAll<HTMLElement>('[data-island-motion-part]'), part => {
-    const animation = part.animate(frames, { duration, easing });
+  const { frames, duration, easing, stagger = 0 } = motions[motion];
+  const animations = Array.from(root.querySelectorAll<HTMLElement>('[data-island-motion-part]'), (part, index) => {
+    const animation = part.animate(frames, { duration, easing, delay: Math.min(index, 4) * stagger, fill: 'backwards' });
     animation.id = `island-motion-${motion}`;
     return animation;
   });

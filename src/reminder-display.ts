@@ -2,13 +2,10 @@ import { dateKey, occurrenceFor, parseDay, scheduleForOccurrence, upcomingOccurr
 import type { Occurrence } from './calendar-utils';
 import type { Entry, OccurrenceOverride, ReminderReceipt } from './types';
 
-function scheduledReminderAt(item: Entry, occurrence: Occurrence): Date | null {
-  if (item.archived || item.trashed || occurrence.done || !occurrence.time) return null;
-  const rule = scheduleForOccurrence(item, occurrence.originalDate);
-  const exception: (OccurrenceOverride & { originalRemind?: boolean | null }) | undefined = item.overrides?.[occurrence.originalDate];
-  const enabled = rule?.remind ?? (exception ? exception.originalRemind ?? item.schedule?.remind : false);
+export function occurrenceTime(occurrence: Pick<Occurrence, 'date' | 'time'>): Date | null {
+  if (!occurrence.time) return null;
   const day = parseDay(occurrence.date);
-  if (!enabled || !day) return null;
+  if (!day) return null;
   const [hours, minutes] = occurrence.time.split(':').map(Number);
   const date = day.getDate();
   day.setHours(hours, minutes, 0, 0);
@@ -29,6 +26,14 @@ function scheduledReminderAt(item: Entry, occurrence: Occurrence): Date | null {
       && day.getHours() === hour && day.getMinutes() === minute) return day;
   }
   return null;
+}
+
+function scheduledReminderAt(item: Entry, occurrence: Occurrence): Date | null {
+  if (item.archived || item.trashed || occurrence.done || !occurrence.time) return null;
+  const rule = scheduleForOccurrence(item, occurrence.originalDate);
+  const exception: (OccurrenceOverride & { originalRemind?: boolean | null }) | undefined = item.overrides?.[occurrence.originalDate];
+  const enabled = rule?.remind ?? (exception ? exception.originalRemind ?? item.schedule?.remind : false);
+  return enabled ? occurrenceTime(occurrence) : null;
 }
 
 function receiptTime(scheduled: Date | null, receipt?: ReminderReceipt): Date | null {

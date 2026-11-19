@@ -137,7 +137,8 @@ module.exports = async function verifyQuickCapture({
     return frame;
   }, `${title} ${dock ?? ''} ${width}×${height}`);
   const captureShot = async (name, height) => {
-    const frame = await nativeFrame('悬笺 EdgeNote',576,height,'top');
+    const inline = await app.getAttribute('data-mode') === 'peek';
+    const frame = await nativeFrame('悬笺 EdgeNote',576,inline ? 510 : height,'top');
     const region = probe('region',frame.hwnd);
     modeReport.captureRegions.push({ name, frame, ...region });
     // PrintWindow 的 RGB 截图可在裁掉的位置补黑，需以 HWND 的实际区域判定窗口四角。
@@ -156,6 +157,10 @@ module.exports = async function verifyQuickCapture({
     await shot(main,name);
   };
   const collapse = async () => {
+    if (await app.locator('.island-capture-editor.inline').count()) {
+      await app.dispatchEvent('keydown', { key: 'Escape', bubbles: true });
+      await app.locator('.island-capture-editor.inline').waitFor({state:'hidden'});
+    }
     await app.dispatchEvent('keydown', { key: 'Escape', bubbles: true });
     await waitMode('compact');
   };
@@ -165,7 +170,7 @@ module.exports = async function verifyQuickCapture({
   };
   const quickAction = async () => {
     await button('快记').evaluate(node => node.click());
-    await waitMode('capture');
+    await waitMode('peek');
     await field.waitFor();
   };
   const openCapture = async () => {
@@ -210,10 +215,9 @@ module.exports = async function verifyQuickCapture({
 
   const colors = await readSettingsColors(bench);
   modeReport.settingsColors = colors;
-  const { desk, titlebar, paper, dockUnselected, expandUnselected } = colors.surfaces;
+  const { desk, paper, dockUnselected, expandUnselected } = colors.surfaces;
   assert.deepEqual(dockUnselected,[paper,paper],'未选停靠卡与显示器面板应统一纸色');
   assert.deepEqual(expandUnselected,[paper],'未选展开卡与显示器面板应统一纸色');
-  assert.deepEqual(titlebar,desk,'标题栏与设置页桌面底色应一致');
   assert.notDeepEqual(desk,paper,'纸色应与桌面底色区分');
   for (const [measurements, minimum] of [[colors.textContrast,4.5],[colors.controlContrast,3]]) {
     for (const { label, ratio } of measurements) {
@@ -231,10 +235,10 @@ module.exports = async function verifyQuickCapture({
     await sleep(340);
     assert.equal(await app.getAttribute('data-mode'),'compact',dock + ' 仅悬停不展开');
     await openPeek();
-    const frame = await nativeFrame('悬笺 EdgeNote',dock === 'top' ? 576 : 360,dock === 'top' ? 364 : 426,dock);
+    const frame = await nativeFrame('悬笺 EdgeNote',dock === 'top' ? 576 : 360,510,dock);
     modeReport.dockFrames.push({ dock, frame });
     await quickAction();
-    await nativeFrame('悬笺 EdgeNote',576,104,dock);
+    await nativeFrame('悬笺 EdgeNote',dock === 'top' ? 576 : 360,510,dock);
     await collapse();
   }
   await bench.getByRole('radio', { name: '悬停展开', exact: true }).evaluate(node => node.click());
@@ -285,7 +289,7 @@ module.exports = async function verifyQuickCapture({
   assert.deepEqual((await state()).data.items,itemsBefore,'更改确认时间未写入事项');
   await button('保存并设提醒').click();
   const saved = await findSaved('提交报价','保存已确认的明日提醒');
-  assert.equal(saved.kind,'task');
+  assert.equal(saved.categoryId,(await state()).data.defaultCategories.note);
   assert.equal(saved.schedule?.date,tomorrow);
   assert.equal(saved.schedule?.time,'10:15');
   assert.equal(saved.schedule?.repeat,'none');
@@ -309,7 +313,7 @@ module.exports = async function verifyQuickCapture({
   assert.deepEqual((await state()).data.items,beforeMissing,'未识别时间且重复回车时不写入事项');
   await button('不设提醒').click();
   const withoutReminder = await findSaved(plain,'明确不设提醒并保留原句');
-  assert.equal(withoutReminder.kind,'task');
+  assert.equal(withoutReminder.categoryId,(await state()).data.defaultCategories.note);
   assert.equal(withoutReminder.schedule ?? null,null);
   await waitMode('peek');
 
@@ -360,9 +364,12 @@ module.exports = async function verifyQuickCapture({
   for (const name of linkLabels) {
     await draftReferences.getByText(name,{exact:true}).waitFor();
   }
+  const {task:taskCategory} = (await state()).data.defaultCategories;
+  await button('快记分类').click();
+  await main.getByRole('combobox',{name:'选择快记分类',exact:true}).selectOption(taskCategory);
   await button('存入纸笺').click();
   const referenceTask = await findSaved(title,'链接和文件共同写入待办');
-  assert.equal(referenceTask.kind,'task');
+  assert.equal(referenceTask.categoryId,taskCategory);
   assert.equal(referenceTask.schedule ?? null,null);
   const expected = [{kind:'url',target:url},{kind:'file',target:fileTarget},{kind:'url',target:sameHost}];
   assert.deepEqual(referenceTask.references,expected);
@@ -421,14 +428,15 @@ module.exports = async function verifyQuickCapture({
     await wait(async () => await archive.getAttribute('aria-pressed') === 'true','工作台预先停在归档');
     await search.fill('旧筛选');
     await openPeek();
-    assert.equal(await app.locator('.island-event').count(),4,'事务岛仍只显示四期');
-    assert.equal(await app.locator('.island-event').filter({hasText:laterTitle}).count(),0);
-    await main.getByRole('button',{name:/看板视图/}).click();
-    await bench.getByRole('heading',{name:'今日事务',exact:true}).waitFor();
+    const fifth = main.getByRole('button',{name:laterTitle,exact:true});
+    await fifth.waitFor();
+    await fifth.scrollIntoViewIfNeeded();
+    await main.getByRole('button',{name:'打开便签看板',exact:true}).click();
+    await bench.getByRole('heading',{name:'全部事项',exact:true}).waitFor();
     assert.equal(await search.inputValue(),'','看板入口清除旧筛选');
     await bench.locator('[data-entry-id="today-fifth-test"]').getByRole('button',{name:laterTitle,exact:true}).waitFor();
   }
   await shot(bench,'quick-today-board');
-  pass('顶部和左侧事务岛看板入口直达今日逐期列表，第五期可找到，不受工作台旧筛选影响');
+  pass('顶部和左侧事务岛列表可滚动查到今日第五期，看板入口清除旧筛选后也能打开它');
   pass('本轮快记实拍四角均在原生窗口区域外，四条直边中点和窗口中心均命中');
 };

@@ -1,25 +1,32 @@
 use crate::storage::{reference_path, reference_url, CaptureReference};
 use serde::Serialize;
+use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HWND};
+use windows_sys::Win32::Foundation::{
+    LocalFree, ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, ERROR_UNSUPPORTED_TYPE, HWND,
+};
 use windows_sys::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
-use windows_sys::Win32::UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW};
+use windows_sys::Win32::UI::Shell::{
+    CommandLineToArgvW, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_NAME: &str = "EdgeNote";
+const RUN_COMMAND_LIMIT: usize = 260;
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AutostartStatus {
     enabled: bool,
     stale: bool,
+    other_installation: bool,
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -43,11 +50,60 @@ fn command_line(directory: &Path) -> Result<Vec<u16>, String> {
     quote(&mut line, &exe)?;
     line.extend(" --data-dir ".encode_utf16());
     quote(&mut line, directory)?;
-    if line.len() > 260 {
+    if line.len() > RUN_COMMAND_LIMIT {
         return Err("应用与数据目录路径过长，无法登记开机启动。".into());
     }
     line.push(0);
     Ok(line)
+}
+
+fn startup_target(command: &[u16]) -> Option<(PathBuf, PathBuf)> {
+    // 只有带结束符且符合 Run 长度限制的 Windows 命令才交给系统解析器。
+    let end = command.iter().position(|&value| value == 0)?;
+    if end == 0 || end > RUN_COMMAND_LIMIT {
+        return None;
+    }
+    let mut count = 0;
+    let values = unsafe { CommandLineToArgvW(command.as_ptr(), &mut count) };
+    if values.is_null() {
+        return None;
+    }
+    let args: Vec<OsString> = unsafe {
+        let args = std::slice::from_raw_parts(values, count as usize)
+            .iter()
+            .map(|&value| {
+                let length = (0..).take_while(|&index| *value.add(index) != 0).count();
+                OsString::from_wide(std::slice::from_raw_parts(value, length))
+            })
+            .collect();
+        LocalFree(values.cast());
+        args
+    };
+    let (exe, directory) = match args.as_slice() {
+        [exe] => {
+            let exe = PathBuf::from(exe);
+            let directory = exe.parent()?.join("data");
+            (exe, directory)
+        }
+        [exe, flag, directory] if flag == "--data-dir" => (PathBuf::from(exe), PathBuf::from(directory)),
+        _ => return None,
+    };
+    (exe.is_absolute() && directory.is_absolute()).then_some((exe, directory))
+}
+
+fn same_location(left: &Path, right: &Path) -> bool {
+    // 用系统解析后的路径比较，接受不同大小写、盘符路径写法和同一目标的联接。
+    left == right
+        || std::fs::canonicalize(left)
+            .ok()
+            .is_some_and(|path| std::fs::canonicalize(right).ok().as_ref() == Some(&path))
+}
+
+fn stale_autostart() -> AutostartStatus {
+    AutostartStatus {
+        stale: true,
+        ..Default::default()
+    }
 }
 
 pub fn autostart_status(directory: &Path) -> Result<AutostartStatus, String> {
@@ -66,19 +122,16 @@ pub fn autostart_status(directory: &Path) -> Result<AutostartStatus, String> {
         )
     };
     if result == ERROR_FILE_NOT_FOUND {
-        return Ok(AutostartStatus {
-            enabled: false,
-            stale: false,
-        });
+        return Ok(AutostartStatus::default());
+    }
+    if result == ERROR_UNSUPPORTED_TYPE {
+        return Ok(stale_autostart());
     }
     if result != ERROR_SUCCESS {
         return Err(format!("无法读取当前用户的开机启动设置（{result}）。"));
     }
     if bytes == 0 || bytes > 4096 || bytes % 2 != 0 {
-        return Ok(AutostartStatus {
-            enabled: false,
-            stale: true,
-        });
+        return Ok(stale_autostart());
     }
     let mut value = vec![0u16; bytes as usize / 2];
     let result = unsafe {
@@ -92,13 +145,29 @@ pub fn autostart_status(directory: &Path) -> Result<AutostartStatus, String> {
             &mut bytes,
         )
     };
+    if result == ERROR_FILE_NOT_FOUND {
+        return Ok(AutostartStatus::default());
+    }
+    if result == ERROR_UNSUPPORTED_TYPE {
+        return Ok(stale_autostart());
+    }
     if result != ERROR_SUCCESS {
         return Err(format!("无法读取当前用户的开机启动设置（{result}）。"));
     }
-    let enabled = command_line(directory).is_ok_and(|line| line == value);
+    let Some((registered_exe, registered_dir)) = startup_target(&value) else {
+        return Ok(stale_autostart());
+    };
+    if !registered_exe.is_file() || !registered_dir.is_dir() {
+        return Ok(stale_autostart());
+    }
+    let current_exe =
+        std::env::current_exe().map_err(|error| format!("无法读取应用位置：{error}"))?;
+    let enabled =
+        same_location(&registered_exe, &current_exe) && same_location(&registered_dir, directory);
     Ok(AutostartStatus {
         enabled,
-        stale: !enabled,
+        stale: false,
+        other_installation: !enabled,
     })
 }
 
@@ -106,10 +175,21 @@ pub fn set_autostart(directory: &Path, enabled: bool) -> Result<AutostartStatus,
     let path = wide(RUN_KEY);
     let name = wide(RUN_NAME);
     // 仅由明确的设置操作进入；启动、迁移和恢复都不会写系统启动项。
+    if enabled && !directory.is_dir() {
+        return Err("当前启动数据目录无法访问，请恢复目录后再启用开机启动。".into());
+    }
     let command = enabled.then(|| command_line(directory)).transpose()?;
     let mut key = null_mut();
-    let opened =
-        unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_SET_VALUE, &mut key) };
+    let opened = unsafe {
+        if enabled {
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER, path.as_ptr(), 0, null(), REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE, null(), &mut key, null_mut(),
+            )
+        } else {
+            RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_SET_VALUE, &mut key)
+        }
+    };
     if opened == ERROR_FILE_NOT_FOUND && !enabled {
         return autostart_status(directory);
     }
@@ -287,4 +367,22 @@ fn locate_reference_file(target: &str) -> Result<(), String> {
         return Err("无法在资源管理器中定位该文件。".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_target_parses_spaces_and_windows_quoting() {
+        let command = wide(r#""D:\应用 工具\EdgeNote.exe"   --data-dir   "F:\我的资料\\"  "#);
+        let (exe, directory) = startup_target(&command).unwrap();
+        assert_eq!(exe, Path::new(r"D:\应用 工具\EdgeNote.exe"));
+        assert_eq!(directory, Path::new(r"F:\我的资料"));
+
+        let legacy = wide(r#""D:\应用 工具\EdgeNote.exe""#);
+        assert_eq!(startup_target(&legacy).unwrap().1, Path::new(r"D:\应用 工具\data"));
+        assert!(startup_target(&wide(r#""EdgeNote.exe" --data-dir "F:\资料""#)).is_none());
+        assert!(startup_target(&wide(r#""D:\EdgeNote.exe" --unsupported"#)).is_none());
+    }
 }

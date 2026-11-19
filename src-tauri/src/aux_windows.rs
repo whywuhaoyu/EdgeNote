@@ -14,6 +14,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub enum WorkbenchSection {
     Today,
     All,
+    Tasks,
+    Notes,
     Archive,
     Settings,
 }
@@ -25,6 +27,7 @@ pub struct WorkbenchRequest {
     date: Option<String>,
     occurrence_date: Option<String>,
     section: Option<WorkbenchSection>,
+    category_id: Option<String>,
 }
 
 #[tauri::command]
@@ -34,12 +37,14 @@ pub async fn open_workbench(
     date: Option<String>,
     occurrence_date: Option<String>,
     section: Option<WorkbenchSection>,
+    category_id: Option<String>,
 ) -> Result<(), String> {
     let request = WorkbenchRequest {
         entry_id,
         date,
         occurrence_date,
         section,
+        category_id,
     };
     tauri::async_runtime::spawn_blocking(move || open_workbench_inner(&app, request))
         .await
@@ -50,7 +55,7 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
     let runtime = app.state::<Runtime>();
     let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
     crate::ensure_not_restoring(&runtime)?;
-    if request.entry_id.is_some() || request.date.is_some() || request.section.is_some() {
+    if request.entry_id.is_some() || request.date.is_some() || request.section.is_some() || request.category_id.is_some() {
         *runtime
             .workbench_request
             .lock()
@@ -176,6 +181,7 @@ pub fn request_workbench(
         date,
         occurrence_date,
         section: None,
+        category_id: None,
     };
     let app = app.clone();
     std::thread::spawn(move || {
@@ -212,7 +218,7 @@ fn active_note(snapshot: &Snapshot, id: &str) -> bool {
         .data
         .items
         .iter()
-        .any(|item| item.id == id && !item.archived && !item.trashed && item.kind == "note")
+        .any(|item| item.id == id && !item.archived && !item.trashed)
 }
 
 fn note_window(

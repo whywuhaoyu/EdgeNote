@@ -116,7 +116,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
         <dl className="library-target">
           <div><dt>当前目录</dt><dd><PathLines path={preview.currentPath} /></dd></div>
           <div><dt>目标目录</dt><dd><strong><PathLines path={preview.targetPath} /></strong>
-            <small><Icon name="book" size={14} />{preview.noteCount} 条便签 · {preview.taskCount} 项待办 · {preview.categoryCount} 个分类</small>
+            <small><Icon name="book" size={14} />{preview.itemCount} 条事项 · {preview.categoryCount} 个分类</small>
           </dd></div>
         </dl>
         <p className="library-safety"><OutlineIcon name="shield" size={15} /><span>{preview.rollback ? '回退' : '切换'}前会备份当前库，两套数据各自保留。

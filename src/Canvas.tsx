@@ -3,6 +3,7 @@ import type { KeyboardEvent, PointerEvent } from 'react';
 import { StitchIcon as Icon } from './icons';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import { canvasBlocks, CanvasNoteBody } from './CanvasNoteBody';
+import { StyledText } from './TextFormatting';
 import type { CanvasGroup, CanvasNode, CanvasViewport, Entry, Workspace } from './types';
 
 type Point = { x: number; y: number };
@@ -48,7 +49,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     const nodes: Record<string, CanvasNode> = { ...workspace.nodes };
     const sorted = items.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     sorted.forEach((item, index) => {
-      const longNote = item.kind === 'note' && item.text.length > 120;
+      const longNote = item.text.length > 120;
       nodes[item.id] ??= { x: 26 + (index % 4) * 276, y: 102 + Math.floor(index / 4) * 214,
         width: longNote ? 252 : 226, height: longNote ? 183 : 148, groupId: null };
     });
@@ -252,12 +253,12 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
         {visible.map(item => {
           const node = drawn[item.id];
           const [title, ...lines] = item.text.split('\n');
-          const blocks = canvasBlocks(lines);
+          const blocks = canvasBlocks(lines, title.length + 1);
           const featuredBlock = blocks.find(block => block.kind !== 'text');
           const style = item.checklist?.length ? 'checklist' : featuredBlock?.kind ?? 'text';
           const headerCode = style === 'code' ? featuredBlock : undefined;
           const desktopPinned = workspace.windows[item.id]?.visible && workspace.windows[item.id]?.topmost;
-          return <article key={item.id} data-paper-type={style} className={`canvas-note ${item.kind === 'note' ? 'paper' : 'task-paper'} ${activeSelection.includes(item.id) ? 'selected' : ''}`}
+          return <article key={item.id} data-paper-type={style} className={`canvas-note ${item.schedule ? 'task-paper' : 'paper'} ${activeSelection.includes(item.id) ? 'selected' : ''}`}
             style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
             onPointerDown={event => {
               if (event.button === 1 || event.altKey) { begin(event, 'pan'); return; }
@@ -270,11 +271,11 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
             <header><button className="canvas-title" title="选中便签" aria-pressed={activeSelection.includes(item.id)}
               onPointerDown={event => event.stopPropagation()} onClick={() => { setSelected([item.id]); stage.current?.focus(); }}>
               {style === 'code' || style === 'quote' ? <Icon name={style === 'code' ? 'code' : 'book'} size={15} /> : style !== 'checklist' && <i aria-hidden="true" />}
-              <strong>{title}</strong></button>
+              <strong><StyledText text={item.text} textStyles={item.textStyles} end={title.length} /></strong></button>
               {headerCode?.language && <small className="canvas-code-label" title={headerCode.language}>{headerCode.language}</small>}
               <button className="icon-button small" aria-label={`编辑：${title}`} title="编辑" onPointerDown={event => event.stopPropagation()} onClick={() => onEdit(item)}><Icon name="launch" size={15} /></button></header>
-            <CanvasNoteBody blocks={blocks} headerCode={headerCode} />
-            {item.kind === 'note' && <PaperChecklist rows={item.checklist ?? []} onChange={rows => onChecklist(item, rows)} />}
+            <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} />
+            <PaperChecklist rows={item.checklist ?? []} onChange={rows => onChecklist(item, rows)} />
             {Boolean(item.tags?.length) && <div className="canvas-tags">{item.tags?.map(tag => <span key={tag}>#{tag}</span>)}</div>}
             <button className="canvas-resize" type="button" aria-label="调整便签大小，方向键调整宽高" onPointerDown={event => begin(event, 'resize', [item.id])} onKeyDown={event => {
               const step = snapGrid ? (event.shiftKey ? gridSize * 5 : gridSize) : event.shiftKey ? 20 : 4;

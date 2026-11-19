@@ -5,6 +5,7 @@ import Calendar from './Calendar';
 import ReminderView from './ReminderView';
 import NoteWindow from './NoteWindow';
 import Workbench from './Workbench';
+import { AppConfirmation } from './AppConfirmation';
 import { isDesktop } from './api';
 import './styles.css';
 
@@ -24,7 +25,7 @@ async function start() {
   }
   const content = view === 'calendar' ? <Calendar /> : view === 'reminders' ? <ReminderView />
     : view === 'workbench' ? <Workbench /> : view === 'note' ? <NoteWindow id={query.get('id') ?? ''} /> : <App />;
-  root.render(content);
+  root.render(<AppConfirmation>{content}</AppConfirmation>);
   if (migrationError) console.warn(migrationError);
 }
 

@@ -64,7 +64,7 @@ export default function ReminderView() {
             {body && <p>{body}</p>}
           </details>}
           <div className="reminder-card-actions">
-            {reminder.item.kind === 'task' && <button className={featured ? 'reminder-confirm' : 'reminder-action'} disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'complete'); }}>完成本次</button>}
+            <button className={featured ? 'reminder-confirm' : 'reminder-action'} disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'complete'); }}>完成本次</button>
             <button className="reminder-delay" disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'snooze', 5); }}>5 分钟后</button>
             {featured && <button className="reminder-delay" disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'snooze', 15); }}>15 分钟后</button>}
             <button className="reminder-action reminder-open" onClick={() => { void openWorkbench(reminder.item.id, undefined, reminder.occurrenceDate).catch(reason => setError(`无法打开事项：${String(reason)}`)); }}>打开事项</button>

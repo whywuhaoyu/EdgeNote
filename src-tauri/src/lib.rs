@@ -11,6 +11,7 @@ use calendar_window::{CalendarPreferences, CalendarState, WeekStart};
 use reminders::DueReminder;
 use repository::{BackupPreview, HistoryRecord, LibraryInfo, LibraryPreview, Mutation, Operation, Repository, Snapshot};
 use serde::Serialize;
+use storage::{DEFAULT_ISLAND_PANEL_HEIGHT, DEFAULT_ISLAND_SIDE_LENGTH, DEFAULT_ISLAND_WIDTH};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,9 +28,27 @@ struct WindowState {
     material: windowing::CheckedMaterial,
     dock: String,
     monitor: Option<String>,
+    island_width: u16,
+    island_side_length: u16,
+    island_panel_height: u16,
     hide_fullscreen: bool,
     suppressed: bool,
     manual_until: Instant,
+}
+
+impl WindowState {
+    fn arrange(&self, window: &tauri::WebviewWindow, activate: bool) -> Result<(), String> {
+        windowing::arrange(
+            window,
+            self.mode,
+            activate,
+            &self.dock,
+            self.monitor.as_deref(),
+            self.island_width,
+            self.island_side_length,
+            self.island_panel_height,
+        )
+    }
 }
 
 struct Runtime {
@@ -155,21 +174,26 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
         return;
     };
     let settings = &snapshot.data.settings;
-    let changed = window.dock != settings.dock || window.monitor != settings.monitor;
+    let size_changed = match window.mode {
+        IslandMode::Compact if settings.dock == "top" => window.island_width != settings.island_width,
+        IslandMode::Compact => window.island_side_length != settings.island_side_length,
+        IslandMode::Peek => window.island_panel_height != settings.island_panel_height,
+        _ => false,
+    };
+    let changed = window.dock != settings.dock
+        || window.monitor != settings.monitor
+        || size_changed;
     window.dock = settings.dock.clone();
     window.monitor = settings.monitor.clone();
+    window.island_width = settings.island_width;
+    window.island_side_length = settings.island_side_length;
+    window.island_panel_height = settings.island_panel_height;
     window.hide_fullscreen = settings.hide_fullscreen;
     let current = window.clone();
     drop(window);
     if (changed || reposition) && !current.suppressed {
         if let Some(window) = app.get_webview_window("main") {
-            if let Err(message) = windowing::arrange(
-                &window,
-                current.mode,
-                false,
-                &current.dock,
-                current.monitor.as_deref(),
-            ) {
+            if let Err(message) = current.arrange(&window, false) {
                 emit_native_error(app, message);
             }
         }
@@ -218,28 +242,36 @@ fn get_runtime_status(runtime: State<'_, Runtime>) -> Result<RuntimeStatus, Stri
 }
 
 #[tauri::command]
-async fn open_calendar(app: tauri::AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || open_calendar_inner(&app))
-        .await
-        .map_err(|e| e.to_string())?
+async fn open_calendar(app: tauri::AppHandle, show_preferences: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        open_calendar_inner(&app, show_preferences.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-fn open_calendar_inner(app: &tauri::AppHandle) -> Result<(), String> {
+fn open_calendar_inner(app: &tauri::AppHandle, show_preferences: bool) -> Result<(), String> {
     let runtime = app.state::<Runtime>();
     let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
-    let window = if let Some(window) = app.get_webview_window("calendar") {
-        window
+    let (window, already_open) = if let Some(window) = app.get_webview_window("calendar") {
+        (window, true)
     } else {
+        let page = if show_preferences {
+            "index.html?view=calendar&preferences=1"
+        } else {
+            "index.html?view=calendar"
+        };
         let window = tauri::WebviewWindowBuilder::new(
             app,
             "calendar",
-            tauri::WebviewUrl::App("index.html?view=calendar".into()),
+            tauri::WebviewUrl::App(page.into()),
         )
         .title("悬笺 · 月历")
         .inner_size(960.0, 700.0)
         .min_inner_size(780.0, 620.0)
         .decorations(false)
         .shadow(false)
+        .transparent(true)
         .resizable(true)
         .center()
         .focused(false)
@@ -247,23 +279,31 @@ fn open_calendar_inner(app: &tauri::AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
         windowing::configure_app_frame(&window)?;
-        window
+        (window, false)
     };
     let preferences = runtime.store.load_snapshot()?.calendar_preferences;
     // 若解开屏幕后找不到可用的桌面宿主，仍然可见普通日历。
-    if let Err(error) = runtime.calendar.apply(&window, preferences.clone()) {
-        runtime.calendar.apply(
-            &window,
-            CalendarPreferences {
-                embedded: false,
-                ..preferences.clone()
-            },
-        )?;
-        emit_native_error(app, error);
-    }
+    let actual = match runtime.calendar.apply(&window, preferences.clone()) {
+        Ok(actual) => actual,
+        Err(message) => {
+            let actual = runtime.calendar.apply(
+                &window,
+                CalendarPreferences {
+                    embedded: false,
+                    ..preferences
+                },
+            )?;
+            let _ = app.emit_to("calendar", "calendar-preferences-error", message);
+            actual
+        }
+    };
     windowing::set_visible(&window, true)?;
-    if !preferences.embedded {
+    if !actual.embedded {
         windowing::activate_window(&window)?;
+    }
+    if show_preferences && already_open {
+        app.emit_to("calendar", "show-calendar-preferences", ())
+            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -293,7 +333,7 @@ async fn calendar_request_edit(
     {
         return Err("此事项已不存在，请刷新日历。".into());
     }
-    aux_windows::open_workbench(app, Some(id), None, occurrence_date, None).await
+    aux_windows::open_workbench(app, Some(id), None, occurrence_date, None, None).await
 }
 
 #[tauri::command]
@@ -303,7 +343,7 @@ async fn calendar_request_new(date: String, app: tauri::AppHandle) -> Result<(),
     if parsed.format("%Y-%m-%d").to_string() != date {
         return Err("日期格式不正确。".into());
     }
-    aux_windows::open_workbench(app, None, Some(date), None, None).await
+    aux_windows::open_workbench(app, None, Some(date), None, None, None).await
 }
 
 #[tauri::command]
@@ -473,13 +513,7 @@ fn set_island_mode(
         }
         return Ok(());
     }
-    windowing::arrange(
-        &window,
-        mode,
-        activate,
-        &current.dock,
-        current.monitor.as_deref(),
-    )
+    current.arrange(&window, activate)
 }
 
 #[tauri::command]
@@ -528,13 +562,7 @@ fn set_monitor(
     if current.suppressed {
         return Ok(());
     }
-    windowing::arrange(
-        &window,
-        current.mode,
-        false,
-        &current.dock,
-        current.monitor.as_deref(),
-    )
+    current.arrange(&window, false)
 }
 
 #[tauri::command]
@@ -950,13 +978,7 @@ fn request_open(app: &tauri::AppHandle) {
         return;
     };
     if let Some(window) = app.get_webview_window("main") {
-        let _ = windowing::arrange(
-            &window,
-            IslandMode::Capture,
-            true,
-            &current.dock,
-            current.monitor.as_deref(),
-        );
+        let _ = current.arrange(&window, true);
         let _ = window.emit("request-open", ());
     }
 }
@@ -1068,6 +1090,9 @@ pub fn run() {
                 material: Default::default(),
                 dock: "top".into(),
                 monitor: None,
+                island_width: DEFAULT_ISLAND_WIDTH,
+                island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
+                island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
                 hide_fullscreen: true,
                 suppressed: false,
                 manual_until: Instant::now(),
@@ -1124,6 +1149,9 @@ pub fn run() {
                     let settings = snapshot.data.settings;
                     window.dock = settings.dock;
                     window.monitor = settings.monitor;
+                    window.island_width = settings.island_width;
+                    window.island_side_length = settings.island_side_length;
+                    window.island_panel_height = settings.island_panel_height;
                     window.hide_fullscreen = settings.hide_fullscreen;
                 };
             }
@@ -1143,7 +1171,7 @@ pub fn run() {
                     "workbench" => aux_windows::request_workbench(app, None, None, None),
                     "calendar" => {
                         let app = app.clone();
-                        std::thread::spawn(move || { if let Err(message) = open_calendar_inner(&app) { let _ = app.emit("native-error", serde_json::json!({"message":message})); } });
+                        std::thread::spawn(move || { if let Err(message) = open_calendar_inner(&app, false) { let _ = app.emit("native-error", serde_json::json!({"message":message})); } });
                     },
                     "reminders" => {
                         let app = app.clone();
@@ -1182,14 +1210,7 @@ pub fn run() {
                 .lock()
                 .map_err(|_| "窗口状态暂不可用")?
                 .clone();
-            windowing::arrange(
-                &window,
-                IslandMode::Compact,
-                false,
-                &current.dock,
-                current.monitor.as_deref(),
-            )
-            .map_err(std::io::Error::other)?;
+            current.arrange(&window, false).map_err(std::io::Error::other)?;
             start_shortcut_thread(app.handle().clone());
             let reminder_app = app.handle().clone();
             std::thread::spawn(move || {
@@ -1267,26 +1288,14 @@ pub fn run() {
                         if should_hide {
                             let _ = windowing::set_visible(&window, false);
                         } else {
-                            let _ = windowing::arrange(
-                                &window,
-                                current.mode,
-                                false,
-                                &current.dock,
-                                current.monitor.as_deref(),
-                            );
+                            let _ = current.arrange(&window, false);
                         }
                     }
                     let new_fingerprint = windowing::screen_fingerprint(&window);
                     if fingerprint != new_fingerprint {
                         fingerprint = new_fingerprint;
                         if !should_hide {
-                            let _ = windowing::arrange(
-                                &window,
-                                current.mode,
-                                false,
-                                &current.dock,
-                                current.monitor.as_deref(),
-                            );
+                            let _ = current.arrange(&window, false);
                         }
                         let _ = window.emit("monitors-changed", ());
                         if let Err(message) = aux_windows::restore_notes(&app_handle, true) {

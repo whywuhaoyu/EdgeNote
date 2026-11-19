@@ -17,7 +17,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await wait(() => (probe('info', windowFor('悬笺 · 工作台').hwnd).exStyle & 8) !== 0, '工作台原生窗口置顶');
     await pin.click();
     await wait(() => (probe('info', windowFor('悬笺 · 工作台').hwnd).exStyle & 8) === 0, '取消原生工作台置顶');
-    await bench.getByRole('button', { name: '全部', exact: true }).first().click();
+    await bench.getByRole('button', { name: '全部事项', exact: true }).click();
     for (const date of [day(-1), day()]) await change(bench, { type: 'setDone', id: 'repeat-two', date, done: false });
     await bench.getByRole('button', { name: '今日与逾期', exact: true }).click();
     await bench.getByRole('heading', { name: '今日与逾期', exact: true }).waitFor();
@@ -54,13 +54,35 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.equal(await tags.inputValue(),'讨论');
     await tags.press('Enter');
     await editor.getByRole('button', { name: '移除标签：讨论', exact: true }).waitFor();
+    const closeEditor = editor.getByRole('button', { name: '关闭编辑', exact: true });
+    await closeEditor.click();
+    const confirmation = bench.getByRole('dialog', { name: '放弃当前草稿', exact: true });
+    await confirmation.waitFor();
+    assert.equal(await confirmation.getByRole('button', { name: '取消', exact: true }).evaluate(node => node === document.activeElement), true);
+    await shot(bench, '08-workbench-confirmation');
+    await bench.keyboard.press('Escape');
+    await confirmation.waitFor({ state: 'hidden' });
+    assert.equal(await closeEditor.evaluate(node => node === document.activeElement), true);
+    await editor.getByRole('button', { name: '移除标签：讨论', exact: true }).waitFor();
     await editor.getByRole('textbox', { name: '新清单项' }).fill(checkText);
     await editor.getByRole('button', { name: '添加清单项' }).click();
-    await editor.getByRole('checkbox', { name: '优先事项' }).check();
+    await editor.getByRole('combobox', { name: '优先级', exact: true }).selectOption('important');
+    const richDraft = editor.getByRole('textbox', { name: '事项内容', exact: true });
+    await richDraft.evaluate(input => { input.focus(); const start = input.value.indexOf('\n') + 1; input.setSelectionRange(start, start + 4); });
+    await richDraft.press('Control+b');
+    await richDraft.press('Control+i');
+    await editor.getByRole('button', { name: '朱红', exact: true }).click();
+    await editor.locator('.text-format-preview [data-text-color=red][data-text-bold=true][data-text-italic=true]').waitFor();
     if (visual) await shot(bench, '08-workbench-editor');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await wait(async () => (await entry('paper-a')).tags?.includes('讨论'), '保存标签');
+    assert.equal((await entry('paper-a')).priorityLevel, 'important');
     assert.equal((await entry('paper-a')).text, originalText, '录入标签不应改写便签正文');
+    const textStyles = (await entry('paper-a')).textStyles;
+    assert.equal(textStyles.length,1);
+    assert.equal(textStyles[0].color,'red');
+    assert.ok(textStyles[0].bold && textStyles[0].italic);
+    assert.equal(originalText.slice(textStyles[0].start,textStyles[0].end),'讨论交付');
     await search.fill('#讨论');
     assert.equal(await card(title).count(), 1);
     assert.equal(await card(other).count(), 0);
@@ -76,7 +98,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await card(title).getByLabel('已置顶', { exact: true }).waitFor();
     assert.equal(await card(title).locator('.entry-word-count').innerText(), [...(await entry('paper-a')).text].length + ' 字');
     await shot(bench, '08-workbench');
-    pass('工作台录入自由标签与优先级，按标签找到纸笺，清单勾选入库，首屏至多一条紧急区');
+    pass('应用内草稿确认的 Esc 取消后保留编辑与焦点，工作台正确保存标签、清单和重要等级');
 
     const preset = bench.getByRole('button', { name: /纸墨预设/ });
     const before = (await state()).data.settings.paperPreset || 'warm';
@@ -86,12 +108,19 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await preset.click();
     await wait(async () => (await state()).data.settings.paperPreset === before, '恢复纸墨预设');
     await search.fill('#讨论');
+    const canvasCategory = 'visual-canvas';
+    await change(bench, { type: 'saveCategory', id: canvasCategory, name: '画布走查' });
+    for (const id of ['paper-a', 'paper-b']) {
+      const item = await entry(id);
+      await change(bench, { type: 'saveEntry', id, expectedRevision: item.revision, kind: item.kind, text: item.text,
+        categoryId: canvasCategory, schedule: item.schedule });
+    }
     const fence = String.fromCharCode(96).repeat(3);
     for (const [id, text] of [
       ['paper-points', '评审要点\n- 对齐发布范围\n- 确认下周交付时间'],
       ['paper-quote', '阅读摘录\n> 每次记录一个清楚的问题，给下一次讨论留下入口。'],
       ['paper-code', ['提醒示例', fence + 'ts', 'const minutes = 15;', 'const delay = minutes * 60_000;', fence].join('\n')],
-    ]) await change(bench, { type: 'saveEntry', id, expectedRevision: null, kind: 'note', text, categoryId: 'work', schedule: null });
+    ]) await change(bench, { type: 'saveEntry', id, expectedRevision: null, kind: 'note', text, categoryId: canvasCategory, schedule: null });
     const snapshot = await state();
     const output = await invoke(bench, 'apply_operation', { generation: snapshot.generation, operation: { type: 'setGroups', groups: { ...snapshot.workspace.groups, review: { name: '评审工作区' } }, nodes: {
       'paper-a': { x: 36, y: 126, width: 284, height: 224, groupId: 'review' },
@@ -102,7 +131,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     } } });
     assert.ok(output.applied, output.error);
     await bench.getByRole('button', { name: '画布', exact: true }).click();
-    await bench.getByRole('combobox', { name: '事项类型' }).selectOption('note');
+    await bench.getByRole('button', { name: '画布走查', exact: true }).click();
     await search.clear();
     const canvas = bench.locator('.canvas');
     const snap = canvas.getByRole('button', { name: '网格吸附' });
@@ -190,7 +219,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     const body = note.getByRole('textbox', { name: '编辑便签', exact: true });
     assert.equal(await body.inputValue(), '已记录讨论要点');
     await body.fill('已记录讨论要点，并补充最终结论');
-    await note.getByRole('button', { name: /^(保存|保存便签)$/ }).click();
+    await note.getByRole('button', { name: '保存内容', exact: true }).click();
     await wait(async () => (await entry('paper-a')).text.includes('并补充最终结论'), '展开继续编辑并保存');
     assert.equal((await entry('paper-a')).schedule.date, day(2), '编辑桌面便签保留其月历日期');
     const addLine = note.getByRole('textbox', { name: '新清单项' });
@@ -233,9 +262,24 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       '独立便签读取存量草稿');
     await note.getByRole('checkbox',{name:checkText}).waitFor();
     if (visual) await shot(note, '09-note-legacy-checklist');
-    await note.getByRole('button',{name:'保存便签',exact:true}).click();
+    await note.getByRole('button',{name:'保存内容',exact:true}).click();
     await wait(async () => (await entry('paper-a')).text === legacyText,'正常保存旧正文草稿');
     assert.deepEqual((await entry('paper-a')).checklist,savedEntry.checklist,'旧正文草稿不会覆盖原清单');
+    await note.getByRole('textbox',{name:'编辑便签',exact:true}).fill('独立窗口待确认的正文');
+    await change(bench, {type:'setPriority', id:'paper-a', priority:false});
+    const discard = note.getByRole('button', {name:'放弃此稿',exact:true});
+    await discard.click();
+    const noteConfirmation = note.getByRole('dialog', {name:'放弃当前草稿',exact:true});
+    await noteConfirmation.waitFor();
+    await shot(note, '09-note-confirmation');
+    await noteConfirmation.getByRole('button', {name:'取消',exact:true}).click();
+    assert.equal(await note.getByRole('textbox',{name:'编辑便签',exact:true}).inputValue(), '独立窗口待确认的正文');
+    await discard.click();
+    await noteConfirmation.getByRole('button', {name:'放弃草稿',exact:true}).click();
+    await wait(async () => !(await state()).data.drafts?.['note-paper-a'] &&
+      !(await note.getByRole('textbox',{name:'编辑便签',exact:true}).inputValue()).includes('独立窗口待确认的正文'), '独立窗口确认后才清除草稿');
+    assert.equal((await entry('paper-a')).text, legacyText);
+    pass('独立窗口使用应用内确认框，取消保留草稿，确认只清除草稿');
     await note.getByRole('button',{name:'关闭便签'}).click();
     note = undefined;
     pass('旧版独立便签的纯正文草稿重开、保存后保留原有清单');

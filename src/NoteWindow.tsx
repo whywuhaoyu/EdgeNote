@@ -4,6 +4,9 @@ import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { StitchIcon as Icon } from './icons';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
+import { FormattedTextarea, StyledText } from './TextFormatting';
+import { remapTextStyles, sameTextStyles } from './text-styles';
+import { useAppConfirmation } from './AppConfirmation';
 import type { Draft } from './types';
 import './main-panel.css';
 import './note-edge.css';
@@ -13,7 +16,8 @@ const noteTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-
 function noteText(title: string, body: string) { return body ? `${title}\n${body}` : title; }
 
 function matchesNoteDraft(saved: Draft, current: Draft) {
-  if (saved.editingId !== current.editingId || saved.baseRevision !== current.baseRevision || saved.text !== current.text) return false;
+  if (saved.editingId !== current.editingId || saved.baseRevision !== current.baseRevision || saved.text !== current.text ||
+      !sameTextStyles(saved.textStyles, current.textStyles)) return false;
   const stored = saved.checklist ?? [];
   const checklist = current.checklist ?? [];
   return stored.length === checklist.length && checklist.every((row, index) => {
@@ -24,13 +28,15 @@ function matchesNoteDraft(saved: Draft, current: Draft) {
 
 export default function NoteWindow({ id }: { id: string }) {
   const { snapshot, error, mutate, dispatch, reload } = useSnapshot();
+  const { confirm, dismissConfirmation } = useAppConfirmation();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const composing = useRef(false);
   const sinceGeneration = useRef<number>();
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
-  const entry = snapshot?.data.items.find(item => item.id === id && item.kind === 'note');
+  const draftRef = useRef(draft); draftRef.current = draft;
+  const entry = snapshot?.data.items.find(item => item.id === id);
   const category = snapshot?.data.categories.find(item => item.id === entry?.categoryId);
   const layout = snapshot?.workspace.windows[id];
   const collapsed = layout?.collapsed ?? false;
@@ -40,13 +46,15 @@ export default function NoteWindow({ id }: { id: string }) {
 
   useNativeDraftFlush(async () => {
     if (composing.current || busy) throw new Error('请先完成当前便签输入。');
+    dismissConfirmation();
     const result = await flush();
     const saveError = result ? result.saveError : snapshotRef.current?.saveError;
     if (saveError) throw new Error(saveError);
   }, reload, announce);
 
   const close = async () => {
-    if (composing.current) { setNotice('请先完成当前输入。'); return; }
+    if (composing.current || busy) { setNotice('请先完成当前操作。'); return; }
+    dismissConfirmation();
     const generation = snapshot?.generation;
     try { await flush(); await api.closeAuxWindow(generation); }
     catch (reason) { announce(reason); }
@@ -55,10 +63,11 @@ export default function NoteWindow({ id }: { id: string }) {
 
   useEffect(() => {
     if (!snapshot || sinceGeneration.current === snapshot.generation) return;
+    dismissConfirmation();
     sinceGeneration.current = snapshot.generation;
     setDraft(snapshot.data.drafts?.[draftId] ?? null);
     setNotice('');
-  }, [snapshot?.generation, draftId]);
+  }, [snapshot?.generation, draftId, dismissConfirmation]);
 
   useEffect(() => {
     let active = true;
@@ -71,13 +80,14 @@ export default function NoteWindow({ id }: { id: string }) {
   const currentDraft = draft?.editingId === id ? draft : null;
   const conflict = Boolean(currentDraft && entry && currentDraft.baseRevision !== (entry.revision ?? 0));
   const text = currentDraft?.text ?? entry?.text ?? '';
+  const textStyles = currentDraft ? currentDraft.textStyles : entry?.textStyles;
   // 旧独立便签的纯正文草稿会将缺失清单序列化为空数组。
   const draftRows = currentDraft?.checklist?.length ? currentDraft.checklist : undefined;
   const rows = draftRows ?? entry?.checklist ?? [];
-  const change = (value: string, baseRevision?: number, checklist = rows) => {
+  const change = (value: string, baseRevision?: number, checklist = rows, formatting = remapTextStyles(text, value, textStyles)) => {
     if (!entry) return;
-    const next: Draft = { text: value, kind: 'note', categoryId: entry.categoryId, schedule: entry.schedule ?? null, editingId: id,
-      baseRevision: baseRevision ?? currentDraft?.baseRevision ?? entry.revision ?? 0, checklist };
+    const next: Draft = { text: value, kind: entry.kind, categoryId: entry.categoryId, schedule: entry.schedule ?? null, editingId: id,
+      baseRevision: baseRevision ?? currentDraft?.baseRevision ?? entry.revision ?? 0, checklist, textStyles: formatting };
     setDraft(next); stage(next);
   };
   const updateChecklist = (checklist: PaperRows) => {
@@ -90,18 +100,46 @@ export default function NoteWindow({ id }: { id: string }) {
     setBusy(true);
     try {
       await flush().catch(() => null);
-      if (await mutate({ type: 'saveEntry', id, expectedRevision: currentDraft.baseRevision ?? 0, kind: 'note',
-        text, categoryId: currentDraft.categoryId, checklist: draftRows, schedule: entry.schedule ?? null, draftId }, snapshot?.generation)) setDraft(null);
+      if (await mutate({ type: 'saveEntry', id, expectedRevision: currentDraft.baseRevision ?? 0, kind: entry.kind,
+        text, textStyles: currentDraft.textStyles ?? [], categoryId: currentDraft.categoryId, checklist: draftRows, schedule: entry.schedule ?? null, draftId }, snapshot?.generation)) setDraft(null);
     } finally { setBusy(false); }
   };
   const useLatest = async () => {
-    if (!window.confirm('放弃这份草稿，使用已保存的便签？')) return;
-    stage(null);
-    try { await flush(); setDraft(null); }
-    catch (reason) { announce(reason); }
+    if (!currentDraft || busy || composing.current) return;
+    const generation = snapshot?.generation;
+    if (!await confirm({ title: '放弃当前草稿', message: '放弃后将显示已保存的内容。', action: '放弃草稿' })) return;
+    if (draftRef.current !== currentDraft || snapshotRef.current?.generation !== generation) return;
+    setBusy(true);
+    try {
+      stage(null);
+      const result = await flush();
+      const sameDraft = draftRef.current === currentDraft && snapshotRef.current?.generation === generation;
+      if (result?.saveError) {
+        // 写盘失败时，内存快照可能已清除草稿。
+        if (sameDraft) stage(currentDraft);
+        throw new Error(result.saveError);
+      }
+      if (sameDraft) setDraft(null);
+    } catch (reason) { announce(reason); }
+    finally { setBusy(false); }
+  };
+  const keepDraft = async () => {
+    if (!entry || !currentDraft || busy || composing.current) return;
+    const generation = snapshot?.generation;
+    const revision = entry.revision ?? 0;
+    if (!await confirm({ title: '保留当前草稿', message: '下次保存时，草稿会覆盖当前已保存的内容。', action: '保留此稿' })) return;
+    const latest = snapshotRef.current;
+    if (draftRef.current !== currentDraft || latest?.generation !== generation) return;
+    const saved = latest?.data.items.find(item => item.id === id);
+    if (!saved || saved.archived || saved.trashed || (saved.revision ?? 0) !== revision) {
+      setNotice('事项已再次更新，请查看已保存的内容后重新确认。');
+      return;
+    }
+    change(text, revision);
   };
   const setLayout = async (topmost?: boolean, folded?: boolean) => {
     if (busy || composing.current) { setNotice('请先结束当前便签输入。'); return; }
+    dismissConfirmation();
     try {
       const result = await flush();
       const failure = result?.saveError || snapshotRef.current?.saveError;
@@ -168,22 +206,22 @@ export default function NoteWindow({ id }: { id: string }) {
         {failure && <aside className="note-save-error" role="alert"><Icon name="info" size={16} /><span>{failure}</span>
           {snapshot?.saveError && <button className="text-button" type="button" onClick={() => { void mutate({ type: 'retrySave' }, snapshot.generation); }}>重试</button>}
         </aside>}
-        <textarea className="note-text" aria-label="编辑便签" placeholder="写下正文…" value={body} maxLength={Math.max(0, 19999 - title.length)} disabled={busy}
-          onChange={event => change(noteText(title, event.target.value))} />
+        <FormattedTextarea key={snapshot?.generation} className="note-text" aria-label="编辑便签" placeholder="写下正文…"
+          value={body} text={text} textStyles={textStyles} start={title.length + 1}
+          maxLength={Math.max(0, 19999 - title.length)} disabled={busy} writeText={value => noteText(title, value)}
+          onEdit={(value, formatting) => change(value, undefined, rows, formatting)} />
         <div className="note-check-heading"><span>待办核验项</span><span>{rows.filter(row => row.done).length} / {rows.length} 完成</span></div>
         <PaperChecklist rows={rows} allowAdd onChange={updateChecklist} disabled={conflict || busy} />
       </div>
       {conflict && <section className="note-conflict" aria-label="编辑冲突" role="alert">另一窗口已修改便签，当前草稿已保留。
-        <details className="conflict-preview"><summary>查看已保存内容</summary><p>{entry.text}</p></details>
-        <div><button type="button" className="plain-button" onClick={() => { void useLatest(); }}>放弃此稿</button>
-          <button type="button" className="plain-button" onClick={() => {
-            if (window.confirm('保留这份草稿，并允许下一次保存覆盖当前便签？')) change(text, entry.revision ?? 0);
-          }}>保留此稿</button></div></section>}
+        <details className="conflict-preview"><summary>查看已保存内容</summary><p><StyledText text={entry.text} textStyles={entry.textStyles} /></p></details>
+        <div><button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatest(); }}>放弃此稿</button>
+          <button type="button" className="plain-button" disabled={busy} onClick={() => { void keepDraft(); }}>保留此稿</button></div></section>}
       <footer className="note-footer">
         <small className="note-count">{[...text].length} 字</small>
         {rows.length > 0 && <small className="note-count">{rows.length} 项检查</small>}
         <span className="note-save-status" data-notice={Boolean(failure || notice)} role="status" title={failure || notice}>{failure ? '待保存' : notice || (currentDraft ? draftStatus : savedStatus)}</span>
-        {currentDraft && <button className="primary-button" disabled={busy || conflict || !text.trim()} onClick={() => { void save(); }}>保存便签</button>}
+        {currentDraft && <button className="primary-button" disabled={busy || conflict || !text.trim()} onClick={() => { void save(); }}>保存内容</button>}
         {!currentDraft && <button className="icon-button small" title="在工作台打开" aria-label="在工作台打开" onClick={() => { void api.openWorkbench(id).catch(announce); }}><Icon name="launch" size={15} /></button>}
       </footer>
     </>}</>}

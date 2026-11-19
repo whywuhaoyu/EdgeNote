@@ -3,8 +3,9 @@ use crate::{
     calendar_window::CalendarPreferences,
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
-        create_unique, parse_date, parse_time, read_legacy, validate, AppData, Category,
-        CaptureReference, ChecklistItem, Draft, Item, OccurrenceOverride, Schedule, SchedulePeriod, Settings,
+        create_unique, parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
+        CaptureReference, ChecklistItem, Draft, Item, OccurrenceOverride, PriorityLevel, Schedule,
+        SchedulePeriod, Settings, TextStyleSpan,
     },
 };
 use chrono::{DateTime, Local};
@@ -205,6 +206,8 @@ pub struct HistoryRecord {
     kind: HistoryKind,
     changed_fields: Vec<HistoryField>,
     text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    text_styles: Vec<TextStyleSpan>,
     tags: Vec<String>,
     checklist: Vec<ChecklistItem>,
 }
@@ -213,13 +216,14 @@ impl HistoryRecord {
     fn before_change(
         item: &Item,
         text: &str,
+        text_styles: &[TextStyleSpan],
         tags: &[String],
         checklist: &[ChecklistItem],
         now: &DateTime<Local>,
         kind: HistoryKind,
     ) -> Option<Self> {
         let mut changed_fields = Vec::new();
-        if item.text != text {
+        if item.text != text || item.text_styles != text_styles {
             changed_fields.push(HistoryField::Text);
         }
         if item.tags != tags {
@@ -254,6 +258,7 @@ impl HistoryRecord {
             kind,
             changed_fields,
             text: item.text.clone(),
+            text_styles: item.text_styles.clone(),
             tags: item.tags.clone(),
             checklist: item.checklist.clone(),
         })
@@ -290,6 +295,13 @@ pub struct BackupPreview {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+pub enum PriorityUpdate {
+    Level(PriorityLevel),
+    Legacy(bool),
+}
+
+#[derive(Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -301,12 +313,13 @@ pub enum Operation {
         expected_revision: Option<u64>,
         kind: String,
         text: String,
+        text_styles: Option<Vec<TextStyleSpan>>,
         category_id: Option<String>,
         schedule: Option<Schedule>,
         effective_from: Option<String>,
         draft_id: Option<String>,
         tags: Option<Vec<String>>,
-        priority: Option<bool>,
+        priority: Option<PriorityUpdate>,
         checklist: Option<Vec<ChecklistItem>>,
         references: Option<Vec<CaptureReference>>,
     },
@@ -831,7 +844,7 @@ fn from_legacy(
     }
     data.draft = AppData::default().draft;
     reminders.migrate(&data)?;
-    let snapshot = Snapshot {
+    let mut snapshot = Snapshot {
         version: 3,
         generation: 1,
         revision: 1,
@@ -846,6 +859,7 @@ fn from_legacy(
         lunar_imported: false,
     };
     validate_snapshot(&snapshot)?;
+    snapshot.data.ensure_default_categories();
     Ok(snapshot)
 }
 
@@ -859,6 +873,7 @@ fn decode(bytes: &[u8], allow_legacy: bool) -> Result<(Snapshot, u32), String> {
             snapshot.version = 3;
             validate_snapshot(&snapshot)?;
             validate_entry_history(&snapshot)?;
+            snapshot.data.ensure_default_categories();
             Ok((snapshot, version as u32))
         }
         Some(1) if allow_legacy => {
@@ -956,9 +971,10 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
         }
     }
     for (id, window) in &workspace.windows {
-        if entries.get(id.as_str()).is_none_or(|entry| {
-            entry.kind != "note" || ((entry.archived || entry.trashed) && window.visible)
-        }) || !(100..=32_768).contains(&window.width)
+        if entries
+            .get(id.as_str())
+            .is_none_or(|entry| (entry.archived || entry.trashed) && window.visible)
+            || !(100..=32_768).contains(&window.width)
             || !(64..=32_768).contains(&window.height)
         {
             return Err("独立便签窗口的尺寸或关联事项无效。".into());
@@ -999,6 +1015,7 @@ fn validate_entry_history(snapshot: &Snapshot) -> Result<(), String> {
                 version.changed_fields.is_empty()
                     || version.text.trim().is_empty()
                     || version.text.chars().count() > 20_000
+                    || validate_text_styles(&version.text, &version.text_styles).is_err()
                     || DateTime::parse_from_rfc3339(&version.saved_at).is_err()
                     || version.tags.iter().any(|tag| tag.trim().is_empty())
                     || version.checklist.iter().any(|row| {
@@ -1053,6 +1070,7 @@ fn change(
             expected_revision,
             kind,
             text,
+            text_styles,
             category_id,
             schedule,
             effective_from,
@@ -1062,7 +1080,27 @@ fn change(
             checklist,
             references,
         } => {
-            let text = text.trim().to_owned();
+            let trimmed = text.trim();
+            let text_styles = text_styles.map(|mut styles| {
+                validate_text_styles(&text, &styles)?;
+                // 保持保存前去首尾空白的行为，同时移动格式位置。
+                let from = text[..text.len() - text.trim_start().len()].encode_utf16().count();
+                let to = from + trimmed.encode_utf16().count();
+                styles.retain_mut(|span| {
+                    let start = span.start.max(from);
+                    let end = span.end.min(to);
+                    if start >= end { return false; }
+                    span.start = start - from;
+                    span.end = end - from;
+                    true
+                });
+                Ok::<_, String>(styles)
+            }).transpose()?;
+            let text = trimmed.to_owned();
+            let priority_level = priority.map(|value| match value {
+                PriorityUpdate::Legacy(urgent) => urgent.into(),
+                PriorityUpdate::Level(level) => level,
+            });
             let tags = tags.map(|raw| {
                 let mut result = Vec::new();
                 for tag in raw {
@@ -1080,12 +1118,17 @@ fn change(
                 if item.trashed {
                     return Err("这条纸笺已移入废纸篓，请先还原。".into());
                 }
+                let category_id = category_id.or_else(|| item.category_id.clone());
+                let text_styles = text_styles.unwrap_or_else(|| {
+                    if text == item.text { item.text_styles.clone() } else { Vec::new() }
+                });
                 let changed = tags.as_ref().is_some_and(|v| v != &item.tags)
-                    || priority.is_some_and(|v| v != item.priority)
+                    || priority_level.is_some_and(|level| level != item.priority_level())
                     || checklist.as_ref().is_some_and(|v| v != &item.checklist)
                     || references.as_ref().is_some_and(|v| v != &item.references)
                     || item.kind != kind
                     || item.text != text
+                    || item.text_styles != text_styles
                     || item.category_id != category_id
                     || item.schedule != schedule;
                 if changed && expected_revision != Some(item.revision) {
@@ -1100,6 +1143,7 @@ fn change(
                     let previous = HistoryRecord::before_change(
                         item,
                         &text,
+                        &text_styles,
                         tags.as_deref().unwrap_or(&item.tags),
                         checklist.as_deref().unwrap_or(&item.checklist),
                         &now,
@@ -1109,8 +1153,8 @@ fn change(
                     if let Some(tags) = tags {
                         item.tags = tags;
                     }
-                    if let Some(priority) = priority {
-                        item.priority = priority;
+                    if let Some(level) = priority_level {
+                        item.set_priority_level(level);
                     }
                     if let Some(checklist) = checklist {
                         item.checklist = checklist;
@@ -1119,6 +1163,7 @@ fn change(
                         item.references = references;
                     }
                     item.text = text;
+                    item.text_styles = text_styles;
                     item.category_id = category_id;
                     touch(item, &now)?;
                     snapshot.remember_entry(id, previous);
@@ -1129,6 +1174,9 @@ fn change(
             if expected_revision.is_some() {
                 return Err("这条事项已不存在，请另存当前草稿。".into());
             }
+            let category_id = category_id.or_else(|| {
+                snapshot.data.default_categories.as_ref().map(|defaults| defaults.note.clone())
+            });
             let time = now.to_rfc3339();
             snapshot.data.items.insert(
                 0,
@@ -1136,6 +1184,7 @@ fn change(
                     id,
                     kind,
                     text,
+                    text_styles: text_styles.unwrap_or_default(),
                     done: false,
                     archived: false,
                     created_at: time.clone(),
@@ -1146,7 +1195,8 @@ fn change(
                     revision: 1,
                     pinned: false,
                     tags: tags.unwrap_or_default(),
-                    priority: priority.unwrap_or(false),
+                    priority: priority_level == Some(PriorityLevel::Urgent),
+                    priority_level: priority_level.filter(|&level| level == PriorityLevel::Important),
                     checklist: checklist.unwrap_or_default(),
                     references: references.unwrap_or_default(),
                     trashed: false,
@@ -1201,7 +1251,7 @@ fn change(
                 return Err("清单已在另一窗口更改，请核对后重试。".into());
             }
             let previous = HistoryRecord::before_change(
-                item, &item.text, &item.tags, &checklist, &now, HistoryKind::Edited,
+                item, &item.text, &item.text_styles, &item.tags, &checklist, &now, HistoryKind::Edited,
             );
             item.checklist = checklist;
             touch(item, &now)?;
@@ -1220,12 +1270,13 @@ fn change(
                 return Err("这条事项已在另一个窗口修改，请重新打开修改历史。".into());
             }
             let previous = HistoryRecord::before_change(
-                item, &version.text, &version.tags, &version.checklist, &now, HistoryKind::Restored,
+                item, &version.text, &version.text_styles, &version.tags, &version.checklist, &now, HistoryKind::Restored,
             );
             if previous.is_none() {
                 return Ok(false);
             }
             item.text = version.text;
+            item.text_styles = version.text_styles;
             item.tags = version.tags;
             item.checklist = version.checklist;
             touch(item, &now)?;
@@ -1236,10 +1287,11 @@ fn change(
             if item.trashed {
                 return Err("请先还原这条纸笺。".into());
             }
-            if item.priority == priority {
+            let level = PriorityLevel::from(priority);
+            if item.priority_level() == level {
                 return Ok(false);
             }
-            item.priority = priority;
+            item.set_priority_level(level);
             touch(item, &now)?;
         }
         Operation::SetPinned { id, pinned } => {
@@ -1306,7 +1358,6 @@ fn change(
             let original = parse_date(&date)?;
             if item.archived
                 || item.trashed
-                || item.kind != "task"
                 || (rule_for_date(item, original).is_none() && !item.overrides.contains_key(&date))
             {
                 return Err("这一次事项已不存在或已归档。".into());
@@ -1450,8 +1501,8 @@ fn set_done(
     done: bool,
     now: &DateTime<Local>,
 ) -> Result<bool, String> {
-    if item.kind != "task" || item.archived || item.trashed {
-        return Err("只能完成尚未归档的待办。".into());
+    if item.archived || item.trashed {
+        return Err("只能完成未归档且未删除的事项。".into());
     }
     let changed = match date {
         Some(date) => {
@@ -1666,6 +1717,7 @@ mod tests {
             expected_revision,
             kind: "note".into(),
             text: text.into(),
+            text_styles: None,
             category_id: None,
             schedule: None,
             effective_from: None,
@@ -1675,6 +1727,112 @@ mod tests {
             checklist: None,
             references: None,
         }
+    }
+
+    #[test]
+    fn legacy_uncategorized_records_and_drafts_keep_stable_defaults_across_restore() {
+        use serde_json::json;
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("categories-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        fs::create_dir_all(&directory).unwrap();
+        let initial = from_legacy(AppData::default(), CalendarPreferences::default(), ReminderLedger::default()).unwrap();
+        let mut legacy = serde_json::to_value(initial).unwrap();
+        legacy["data"].as_object_mut().unwrap().remove("defaultCategories");
+        legacy["data"]["categories"] = json!([
+            {"id":"default-task", "name":"项目分类"},
+            {"id":"existing-note", "name":"便签"}
+        ]);
+        let item = |id: &str, kind: &str, category_id: Option<&str>| json!({
+            "id":id, "kind":kind, "text":id, "categoryId":category_id, "done":false, "archived":false,
+            "createdAt":"2026-11-18T08:00:00+08:00", "updatedAt":"2026-11-18T08:00:00+08:00"
+        });
+        legacy["data"]["items"] = json!([
+            item("plain", "note", None),
+            item("todo", "task", None),
+            item("assigned", "note", Some("default-task"))
+        ]);
+        legacy["data"]["drafts"] = json!({
+            "main":{"text":"修改已分类","kind":"note","editingId":"assigned"},
+            "island-capture":{"text":"旧快记","kind":"task"},
+            "copy":{"text":"其他分类","kind":"task","categoryId":"default-task"}
+        });
+        let original = serde_json::to_vec(&legacy).unwrap();
+        let store = Repository::new(directory.clone());
+        fs::write(store.file(), &original).unwrap();
+        let restored_backup = directory.join("legacy-backup.json");
+        fs::write(&restored_backup, &original).unwrap();
+        let loaded = store.load_snapshot().unwrap();
+        let defaults = loaded.data.default_categories.as_ref().unwrap();
+        assert_eq!(defaults.note, "existing-note");
+        assert_eq!(defaults.task, "default-task-2");
+        assert_eq!(loaded.data.categories.iter().map(|category| category.name.as_str()).collect::<Vec<_>>(),
+            ["便签", "待办", "项目分类"]);
+        let categories = |data: &AppData| data.items.iter().map(|item| item.category_id.clone().unwrap()).collect::<Vec<_>>();
+        assert_eq!(categories(&loaded.data), ["existing-note", "default-task-2", "default-task"]);
+        assert_eq!(loaded.data.drafts["main"].category_id.as_deref(), Some("default-task"));
+        assert_eq!(loaded.data.drafts["island-capture"].category_id.as_deref(), Some("default-task-2"));
+        assert_eq!(loaded.data.drafts["copy"].category_id.as_deref(), Some("default-task"));
+        assert_eq!(fs::read(store.file()).unwrap(), original, "读取旧 v3 库不覆盖原文件");
+        let saved = store.apply(loaded.generation, create_entry("new", "默认便签", None)).unwrap();
+        assert!(saved.applied && saved.error.is_none());
+        assert_eq!(saved.snapshot.data.items[0].category_id.as_deref(), Some("existing-note"));
+        assert_eq!(fs::read(store.file().with_extension("json.bak")).unwrap(), original);
+        let preview = store.preview_backup(&restored_backup).unwrap();
+        assert_eq!(preview.category_count, 3);
+        assert_eq!(fs::read(&restored_backup).unwrap(), original);
+        let restored = store.restore_backup(&restored_backup, preview.generation, preview.revision).unwrap();
+        assert_eq!(categories(&restored.data), categories(&loaded.data));
+        assert_eq!(restored.data.categories.len(), 3);
+        drop(store);
+        let reopened = Repository::new(directory).load_snapshot().unwrap();
+        assert_eq!(categories(&reopened.data), categories(&restored.data));
+        assert_eq!(reopened.data.categories.len(), 3);
+    }
+
+    #[test]
+    fn legacy_note_can_complete_and_move_its_own_reminder_occurrences() {
+        use chrono::{Duration, TimeZone};
+        let first = Local::now().date_naive() - Duration::days(3);
+        let second = first + Duration::days(1);
+        let first_date = first.format("%Y-%m-%d").to_string();
+        let second_date = second.format("%Y-%m-%d").to_string();
+        let at = |day: chrono::NaiveDate, hour| {
+            Local.from_local_datetime(&day.and_hms_opt(hour, 0, 0).unwrap()).earliest().unwrap()
+        };
+        let now = at(first, 9);
+        let mut snapshot = from_legacy(AppData::default(), CalendarPreferences::default(), ReminderLedger::default()).unwrap();
+        let mut operation = create_entry("repeat", "按期处理纸笺", None);
+        if let Operation::SaveEntry { schedule, .. } = &mut operation {
+            *schedule = Some(Schedule {
+                date: first_date.clone(), time: Some("09:00".into()), repeat: "daily".into(),
+                remind: true, interval: 1, weekdays: vec![], shift_holidays: false,
+            });
+        }
+        assert!(change(&mut snapshot, operation, now).unwrap());
+        assert!(snapshot.reminders.tick(&snapshot.data, now).1);
+        let due = snapshot.reminders.due(&snapshot.data);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].item.kind, "note");
+        assert!(change(&mut snapshot, Operation::ReminderAction {
+            key: due[0].key.clone(), action: "complete".into(), minutes: None,
+        }, now).unwrap());
+        assert_eq!(snapshot.data.items[0].completed_dates, [first_date]);
+        assert!(!snapshot.data.items[0].done);
+        assert!(snapshot.reminders.due(&snapshot.data).is_empty());
+        let shifted = OccurrenceOverride {
+            date: second_date.clone(), time: Some("11:00".into()), skipped: false,
+            original_remind: None,
+        };
+        assert!(change(&mut snapshot, Operation::SetOccurrence {
+            id: "repeat".into(), date: second_date.clone(), override_value: Some(shifted),
+            expected_occurrence_revision: Some(0),
+        }, now).unwrap());
+        assert!(snapshot.reminders.tick(&snapshot.data, at(second, 11)).1);
+        assert_eq!(snapshot.reminders.due(&snapshot.data)[0].occurrence_date, second_date);
+        assert!(change(&mut snapshot, create_entry("plain", "无排期纸笺", None), now).unwrap());
+        assert!(change(&mut snapshot, Operation::SetDone {id:"plain".into(), date:None, done:true}, now).unwrap());
+        assert!(snapshot.data.items[0].done);
     }
 
     #[test]
@@ -1688,8 +1846,11 @@ mod tests {
         let apply = |operation| repository.apply(generation, serde_json::from_value(operation).unwrap()).unwrap();
         let schedule = json!({"date":"2026-11-18", "time":"14:30", "repeat":"daily", "remind":true});
         let checklist = json!([{"id":"a", "text":"确认议程", "done":false}]);
+        let old_style = json!([{"start":0, "end":2, "bold":true, "color":"blue"}]);
+        let new_style = json!([{"start":2, "end":4, "italic":true}]);
         let created = apply(json!({
-            "type":"saveEntry", "id":"review", "kind":"task", "text":"评审旧稿",
+            "type":"saveEntry", "id":"review", "kind":"task", "text":"  评审旧稿  ",
+            "textStyles":[{"start":2, "end":4, "bold":true, "color":"blue"}],
             "schedule":schedule, "tags":["工作"], "checklist":checklist
         }));
         assert!(created.applied && created.error.is_none());
@@ -1697,6 +1858,7 @@ mod tests {
         assert!(repository.apply(generation, create_entry("other", "另一条纸笺", None)).unwrap().applied);
         let edit = json!({
             "type":"saveEntry", "id":"review", "kind":"task", "text":"评审新稿", "expectedRevision":1,
+            "textStyles":new_style,
             "schedule":schedule, "tags":["纪要"], "checklist":checklist
         });
         assert!(apply(edit.clone()).applied);
@@ -1717,6 +1879,7 @@ mod tests {
         assert!(restore.applied && restore.error.is_none(), "{:?}", restore.error);
         let reviewed = restore.snapshot.data.items.iter().find(|item| item.id == "review").unwrap();
         assert_eq!(reviewed.text, "评审旧稿");
+        assert_eq!(serde_json::to_value(&reviewed.text_styles).unwrap(), old_style);
         assert_eq!(reviewed.tags, vec!["工作"]);
         assert!(!reviewed.checklist[0].done);
         assert_eq!(reviewed.completed_dates, vec!["2026-11-19"]);
@@ -1742,6 +1905,7 @@ mod tests {
         assert!(prior.applied && prior.error.is_none());
         let reviewed = prior.snapshot.data.items.iter().find(|item| item.id == "review").unwrap();
         assert_eq!(reviewed.text, "评审新稿");
+        assert_eq!(serde_json::to_value(&reviewed.text_styles).unwrap(), new_style);
         assert!(reviewed.checklist[0].done);
     }
 

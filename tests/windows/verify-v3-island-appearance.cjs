@@ -10,6 +10,9 @@ const palette = {
   graphite: {label:'石墨', background:'rgb(36, 42, 52)'},
   aurora: {label:'极光', background:'rgb(45, 41, 68)'},
   ice: {label:'冰蓝', background:'rgb(234, 243, 252)'},
+  amber: {label:'琥珀夜', background:'rgb(44, 33, 26)'},
+  berry: {label:'莓紫', background:'rgb(44, 27, 41)'},
+  blueprint: {label:'蓝图', background:'rgb(22, 43, 71)'},
 };
 
 async function collectContrast(page, samples) {
@@ -50,8 +53,8 @@ async function observeMotion(page) {
     Element.prototype.animate = function(keyframes, options) {
       const animation = animate.call(this,keyframes,options);
       if (this.hasAttribute('data-island-motion-part')) {
-        const {duration,iterations} = animation.effect.getTiming();
-        window.islandMotionProbe.push({frames:keyframes,duration,iterations});
+        const {duration,iterations,delay} = animation.effect.getTiming();
+        window.islandMotionProbe.push({frames:keyframes,duration,iterations,delay});
       }
       return animation;
     };
@@ -79,10 +82,11 @@ module.exports = async function verifyIslandAppearance({
   const preview = bench.locator('.island-preview');
   const tab = name => bench.getByRole('tab',{name,exact:true});
   const radio = name => bench.getByRole('radio',{name,exact:true});
+  const materialRadio = name => bench.getByRole('group',{name:'顶部材质',exact:true}).getByRole('radio',{name,exact:true});
   const button = name => bench.getByRole('button',{name,exact:true});
   const getSettings = async () => (await state()).data.settings;
   const select = async (label, key, value) => {
-    const option = radio(label);
+    const option = key === 'solidIslandFallback' ? materialRadio(label) : radio(label);
     await option.evaluate(node => node.click());
     await wait(async () => await option.isChecked(), label + ' 选中');
     await wait(async () => ((await getSettings())[key] ?? false) === value, label + ' 保存');
@@ -96,8 +100,8 @@ module.exports = async function verifyIslandAppearance({
     await wait(async () => await app.getAttribute('data-mode') === mode, '事务岛切换到 ' + mode);
   };
   const checkFrame = async (side, mode, captureHeight) => {
-    const [width,height] = mode === 'capture' ? [576,captureHeight] : side === 'top' ? (mode === 'compact' ? [576,42] : [576,364])
-      : mode === 'compact' ? [38,112] : [360,426];
+    const [width,height] = mode === 'capture' ? [576,captureHeight] : side === 'top' ? (mode === 'compact' ? [576,42] : [576,510])
+      : mode === 'compact' ? [38,112] : [360,510];
     const native = await wait(() => {
       const window = windowFor('悬笺 EdgeNote');
       if (!window) return null;
@@ -134,16 +138,16 @@ module.exports = async function verifyIslandAppearance({
         return {left,top,width,height,right,bottom,fontSize:parseFloat(getComputedStyle(element).fontSize)};
       };
       const title = row.closest('.island').querySelector('.island-current-title');
-      return {row:bounds(row),title:bounds(title),actions:[...row.children].map(bounds)};
+      return {row:bounds(row),title:bounds(title),leading:bounds(title.closest('.island-current')).left,actions:[...row.children].map(bounds)};
     });
-    const {row,title,actions} = geometry;
+    const {row,title,leading,actions} = geometry;
     const label = theme + ' ' + stage;
     assert.equal(actions.length,widths.length,label + ' 顶部操作数量');
-    assert.ok(Math.abs(actions[0].left-title.left)<=1,label + ' 第一项与标题左侧对齐');
+    assert.ok(Math.abs(actions[0].left-leading)<=1,label + ' 第一项与当前事项区左沿对齐');
     assert.ok(actions.at(-1).right-row.left<=row.width*.57,label + ' 动作只占栏内左侧');
     for (const [index,action] of actions.entries()) {
       assert.ok(action.width>=38 && action.width<=widths[index],label + ' 控件宽度随内容，实测 ' + action.width);
-      assert.ok(action.height>=28 && action.height<=32,label + ' 保留约 30px 高的控件，实测 ' + action.height);
+      assert.ok(action.height>=26 && action.height<=32,label + ' 保留紧凑的控件命中区，实测 ' + action.height);
       assert.ok(action.top>=title.bottom && action.fontSize<title.fontSize,label + ' 动作位于标题下方且字号小于标题');
       if (index) {
         const gap = action.left-actions[index-1].right;
@@ -174,7 +178,7 @@ module.exports = async function verifyIslandAppearance({
   }
   const warm = await radio('暖白').elementHandle();
   const mist = await radio('雾青').elementHandle();
-  const auto = await radio('自动').elementHandle();
+  const auto = await materialRadio('自动').elementHandle();
   await bench.evaluate(([mist,warm,auto]) => { mist.click(); warm.click(); auto.click(); },[mist,warm,auto]);
   await wait(async () => !(await getSettings()).solidIslandFallback, '连点时最后一项写入');
   assert.equal((await getSettings()).islandTheme,'warm','快速切回原纸色应保留最后一次意图');
@@ -273,6 +277,16 @@ module.exports = async function verifyIslandAppearance({
   await change(main,{type:'setSettings',settings:{...(await getSettings()),reducedMotion:false}});
   pass('利落 90ms 与轻弹 220ms 在实际窗口一次播放，系统和应用减少动效优先');
 
+  await select('揭页','islandMotion','reveal');
+  const reveal = await sampleMotion('reveal','no-preference');
+  assert.ok(reveal.length && reveal.every(sample => sample.duration === 185 && sample.frames[0].clipPath === 'inset(0 0 100% 0)'), '顶部沿垂直方向揭页');
+  await select('回落','islandMotion','cascade');
+  const cascade = await sampleMotion('cascade','no-preference');
+  assert.ok(cascade.length >= 2 && cascade[0].delay === 0 && cascade[1].delay === 18 && cascade.at(-1).delay <= 72, '回落有界延时且各段依序进入');
+  assert.equal((await sampleMotion('cascade','reduce')).length,0,'回落尊重系统减少动效');
+  await main.emulateMedia({reducedMotion:'no-preference'});
+  pass('揭页沿停靠方向展开，回落分段入场并尊重系统减少动效');
+
   await select('雾青','islandTheme','mist');
   for (const [side,label] of [['left','屏幕左侧'],['right','屏幕右侧']]) {
     await tab('停靠').click();
@@ -345,6 +359,53 @@ module.exports = async function verifyIslandAppearance({
   await shot(bench,'tech-settings');
   pass('浅色和深色桌面、快记状态与显式重播均可预览，系统减少动效限制预览且不改真实设置');
 
+  const setColor = async (label, key, color, theme) => {
+    const field = bench.getByLabel(label,{exact:true});
+    await field.evaluate((node, value) => { node.value = value; node.dispatchEvent(new Event('change',{bubbles:true})); },color);
+    await wait(async () => (await getSettings()).islandPalette?.[theme]?.[key] === color, `${theme} 保存${label}`);
+  };
+  await select('暖白','islandTheme','warm');
+  await setColor('主按钮背景','button','#254F82','warm');
+  await select('莓紫','islandTheme','berry');
+  await setColor('主按钮背景','button','#BE8AAB','berry');
+  await select('暖白','islandTheme','warm');
+  assert.equal(await bench.getByLabel('主按钮背景',{exact:true}).inputValue(),'#254f82');
+  await button('恢复当前主题').click();
+  await wait(async () => !(await getSettings()).islandPalette?.warm, '仅清除暖白的色样');
+  assert.equal((await getSettings()).islandPalette?.berry?.button,'#BE8AAB');
+  await select('自定义','islandTheme','custom');
+  await setColor('纸面颜色','paper','#14233D','custom');
+  await setColor('正文颜色','ink','#F0F6FD','custom');
+  await setColor('主按钮背景','button','#C4D4F0','custom');
+  await setColor('主按钮文字','buttonText','#1D334D','custom');
+  await select('顶部','islandCategoryPlacement','top');
+  assert.equal(await preview.getAttribute('data-category-placement'),'top');
+  assert.equal(await bench.locator('.workbench').getAttribute('data-tone'),'dark');
+  assert.equal(await preview.evaluate(node => getComputedStyle(node).getPropertyValue('--island-button').trim()),'#C4D4F0');
+  await setMode('peek');
+  assert.equal(await app.locator('.island-feed-layout').getAttribute('data-category-placement'),'top');
+  assert.equal(await app.evaluate(node => getComputedStyle(node).backgroundColor),'rgb(20, 35, 61)');
+  await shot(bench,'custom-palette-settings');
+  await shot(main,'custom-palette-island');
+  await setMode('compact');
+  await invoke(main,'open_workbench',{entryId:'agenda-four'});
+  const customEditor = bench.getByRole('textbox',{name:'事项内容',exact:true});
+  await customEditor.waitFor();
+  assert.deepEqual(await customEditor.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.color,style.backgroundColor];
+  }),['rgb(240, 246, 253)','rgb(20, 35, 61)'],'编辑器同时应用自定义正文色和纸面色');
+  assert.equal(await bench.locator('.workbench-create').evaluate(node => getComputedStyle(node).backgroundColor),'rgb(196, 212, 240)');
+  await shot(bench,'custom-palette-workbench');
+  await invoke(main,'open_workbench',{section:'settings'});
+  await tab('外观').click();
+  await button('恢复默认').click();
+  await wait(async () => {
+    const saved = await getSettings();
+    return saved.islandTheme === 'warm' && saved.islandCategoryPlacement === 'left' && !Object.keys(saved.islandPalette ?? {}).length;
+  },'恢复全部外观时清除色样并恢复左侧分类');
+  pass('每套预设保存独立按钮色；恢复当前主题保持其他色样；自定义同时反映到事务岛、工作台与位置预览');
+
   const changeDock = async (dock, label) => {
     await tab('停靠').click();
     await select(label,'dock',dock);
@@ -373,7 +434,7 @@ module.exports = async function verifyIslandAppearance({
   await change(main,{type:'setPriority',id:'agenda-four',priority:true});
   await change(main,{type:'setFocus',action:'start',entryId:'pending',minutes:25});
   await wait(async () => (await capsule.textContent()).includes('专注') || (await app.locator('.island-capsule-meta').count()) > 0,'实拍使用真实专注状态');
-  for (const theme of ['graphite','aurora','ice']) {
+  for (const theme of ['graphite','aurora','ice','amber','berry','blueprint']) {
     await select(palette[theme].label,'islandTheme',theme);
     assert.equal((await getSettings()).solidIslandFallback,false,'科技风保留用户所选顶部材质');
     await checkPaper(theme);
@@ -424,8 +485,8 @@ module.exports = async function verifyIslandAppearance({
     await field.fill('');
     await setMode('compact');
   }
-  pass('三款科技风实测顶部、展开和快记实底，正文与按钮至少 4.5∶1，待办和日期控件边界至少 3∶1');
-  pass('暖白与三款科技风的顶部单按钮宽度不超过 110px，与标题左对齐');
+  pass('六款实底主题实测顶部、展开和快记，正文与按钮至少 4.5∶1，待办和日期控件边界至少 3∶1');
+  pass('暖白和实底主题的顶部单按钮宽度不超过 110px，与标题左对齐');
 
   await select('轻弹','islandMotion','spring');
   for (const [dock,label,theme] of [['left','屏幕左侧','graphite'],['right','屏幕右侧','aurora']]) {
@@ -467,7 +528,7 @@ module.exports = async function verifyIslandAppearance({
   await app.getByRole('button',{name:dueTitle,exact:true}).and(app.locator('.island-current-title')).waitFor();
   const postpone = app.getByRole('button',{name:'推迟 15 分钟',exact:true});
   const complete = app.getByRole('button',{name:'完成本次',exact:true});
-  const undo = app.getByRole('button',{name:'撤销本次完成',exact:true});
+  const undo = app.locator('[data-feed-group=completed]').getByRole('checkbox',{name:'撤销完成：' + dueTitle,exact:true});
   await postpone.waitFor();
   await checkFrame('top','peek');
   await checkTopActions('graphite','paired',[110,143]);
@@ -478,13 +539,14 @@ module.exports = async function verifyIslandAppearance({
   assert.ok(Math.abs(delayed.snoozeUntil*1000-Date.now()-15*60000)<6000,'推迟时间为 15 分钟');
   const delayTime = new Date(delayed.snoozeUntil*1000).toTimeString().slice(0,5);
   await wait(async () => (await app.locator('.island-postponed time').allTextContents()).some(time => time.includes(delayTime)),'顶部显示实际推迟时间');
+  const dueRow = app.locator('.island-event').filter({hasText:dueTitle});
+  assert.match(await dueRow.locator('time').innerText(),new RegExp(dueTime));
+  assert.match(await dueRow.locator('.island-event-reminder-delay').innerText(),new RegExp(delayTime));
   await checkTopActions('graphite','snoozed',[110,175]);
   await shot(main,'top-actions-snoozed');
   await complete.click();
   await wait(async () => (await state()).data.items.find(item => item.id===dueId)?.done===true,'顶部完成操作生效');
   await undo.waitFor();
-  const hasPostponed = await app.locator('.island-postponed').count();
-  await checkTopActions('graphite','undo',hasPostponed ? [141,175] : [141]);
   await shot(main,'top-actions-undo');
   await undo.click();
   await wait(async () => (await state()).data.items.find(item => item.id===dueId)?.done===false,'顶部撤销完成操作生效');

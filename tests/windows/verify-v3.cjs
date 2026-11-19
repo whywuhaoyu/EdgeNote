@@ -7,19 +7,21 @@ const { chromium } = require(process.env.EDGENOTE_PLAYWRIGHT || 'playwright');
 const run = process.env.EDGENOTE_QA_DIR;
 if (!run || !process.env.EDGENOTE_QA_DESKTOP) throw Error('请通过 isolated-v3.py 运行');
 const islandAppearance = process.argv.includes('--island-appearance');
+const islandContent = process.argv.includes('--island-content');
 const quickCapture = process.argv.includes('--quick-capture');
 const libraryHistory = process.argv.includes('--library-history');
 const visual = process.argv.includes('--visual');
 const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const releaseFolder = visual ? 'EdgeNote-Windows-0.3.0-视觉复验' : 'EdgeNote-Windows-0.3.0';
-if ((islandAppearance || quickCapture || libraryHistory) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if ((islandAppearance || islandContent || quickCapture || libraryHistory) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('事务岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.resolve(__dirname, '../../dist-native', releaseFolder, 'EdgeNote.exe'));
 const port = 19000 + process.pid % 10000;
 const endpoint = 'http://127.0.0.1:' + port;
 const dataDir = path.join(run, 'data');
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const report = { exe, sha256: digest(exe), ...(libraryHistory ? {scope:'windows-library-history'} : quickCapture ? {scope:'windows-quick-capture'} : islandAppearance ? {scope:'windows-island-appearance'} : visual ? {scope:'windows-stitch-visual'} : {}), checks: [], captures: [], errors: [] };
+const report = { exe, sha256: digest(exe), ...(libraryHistory ? {scope:'windows-library-history'} : quickCapture ? {scope:'windows-quick-capture'} : islandContent ? {scope:'windows-island-content'} : islandAppearance ? {scope:'windows-island-appearance'} : visual ? {scope:'windows-stitch-visual'} : {}), checks: [], captures: [], errors: [] };
 let main, child, browser;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const log = value => fs.appendFileSync(path.join(run, 'progress.log'), new Date().toISOString() + ' ' + value + '\n');
@@ -48,10 +50,10 @@ async function shot(page, name) {
   const view = new URL(page.url()).searchParams.get('view');
   const title = {workbench:'悬笺 · 工作台',calendar:'悬笺 · 月历',note:'悬笺 · 桌面便签',reminders:'悬笺 · 提醒'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
-  if (quickCapture || libraryHistory || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
+  if (islandContent || quickCapture || libraryHistory || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
     const expectedHeight = {
-      '06-compact':42, '06-expanded':364, '06-expanded-active':364, '06-capture':104, '06-capture-schedule':146,
+      '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':104, '06-capture-schedule':146,
       '06-capture-date-focus':146,
     }[name];
     if (name === '06-compact') await page.mouse.move(-8,-8);
@@ -70,7 +72,7 @@ async function shot(page, name) {
     }, name + ' 独立便签 HWND 与 WebView 尺寸同步');
   }
   await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations:'disabled' });
-  if (visual || islandAppearance || quickCapture || libraryHistory) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
+  if (visual || islandAppearance || islandContent || quickCapture || libraryHistory) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
   if (native) {
     const result = spawnSync('python',[path.join(__dirname,'print-owned.py'),String(native.hwnd),String(child.pid),path.join(run,name+'-hwnd.png')],{encoding:'utf8',windowsHide:true});
     if (result.status !== 0) throw Error(result.stderr);
@@ -104,9 +106,10 @@ async function shot(page, name) {
       assert.equal(islandStyle.action.backgroundColor, 'rgb(239, 236, 224)');
     }
     if (name === '06-expanded-active') {
-      assert.equal(islandStyle.title.fontSize, '16px');
+      // “事务岛-动态分类与完成”将原来的大标题与 26px 倒计时压成一行专注信息。
+      assert.equal(islandStyle.title.fontSize, '14px');
       assert.equal(islandStyle.title.fontWeight, '600');
-      assert.equal(islandStyle.timer.fontSize, '26px');
+      assert.equal(islandStyle.timer.fontSize, '18px');
       assert.equal(islandStyle.task.fontSize, '13px');
       assert.equal(islandStyle.checkbox.width, '12px');
       assert.equal(islandStyle.action.fontSize, '12px');
@@ -125,7 +128,7 @@ async function shot(page, name) {
     '09-note-folded': ['.note-edge-title', '.note-edge-slip', '.note-edge-chevron'],
     '10-calendar': ['.calendar-navigation h1', '.day-number', '.agenda-date h2', '.agenda-item-title', '.agenda-time', '.agenda-quick-input', '.agenda-complete', '.calendar-legend'],
     '10-calendar-ganzhi': ['.day-number'],
-    '12-settings': ['.workbench-settings h1', '.settings-dock legend', '.settings-row', '.settings-dock-option',
+    '12-settings': ['.workbench-brand', '.island-settings-return', '.settings-dock legend', '.settings-row', '.settings-dock-option',
       '.settings-row input[role=switch]', '.settings-row select'],
     '12-settings-data': ['.settings-section button'],
   };
@@ -152,8 +155,9 @@ async function shot(page, name) {
       '09-note': {'.note-heading-text':{fontSize:'16px',fontWeight:'600'},'.note-text':{fontSize:'14px'}},
       '10-calendar': {'.calendar-navigation h1':{fontSize:'20px',fontWeight:'700'},'.agenda-item-title':{fontSize:'14px'}},
       '12-settings': {
-        '.workbench-settings h1':{fontSize:'16px',fontWeight:'600'},
-        '.settings-dock legend':{fontSize:'11px',fontWeight:'500'},
+        '.workbench-brand':{fontSize:'16px'},
+        '.island-settings-return':{fontSize:'14px'},
+        '.settings-dock legend':{fontSize:'16px',fontWeight:'600'},
         '.settings-row input[role=switch]':{width:'36px',height:'20px'},
       },
     }[name] ?? {};
@@ -163,7 +167,7 @@ async function shot(page, name) {
       }
     }
   }
-  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(visual || islandAppearance || quickCapture || libraryHistory ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
+  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(visual || islandAppearance || islandContent || quickCapture || libraryHistory ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
 }
 function seed() {
   fs.mkdirSync(dataDir);
@@ -174,15 +178,17 @@ function seed() {
     item('repeat-two','校对设计样张','task',rule(-1,'14:30','daily'),{overrides:{[day(-1)]:{date:day(),time:'13:00',skipped:false}}}),
     item('pending','准备周五需求评审\n核对本周里程碑。','task',rule(0,'00:00','none',!islandAppearance && !quickCapture && !libraryHistory)),
     item('agenda-four','寄出样品','task',rule(0,'15:00'))];
-  if (islandAppearance) {
+  if (islandContent) {
+    items.length = 0;
+  } else if (islandAppearance) {
     items.push(item('appearance-reminder','仅用于验收的后续提醒','task',rule(1,'08:30','none',true)));
   } else if (!quickCapture && !libraryHistory) {
     if (visual) items.push(item('pending-secondary','整理样张交付记录\n供团队核对交付日期与印刷数量。','note',rule(0,'00:01','none',true)));
     for(let i=0;i<897;i++) items.push(item('backlog-'+i,'待排期 '+i,'task'));
   }
   const seed = {version:2,generation:1,revision:1,data:{version:1,items,
-    settings:{dock:'top',monitor:null,hideFullscreen:true,...(islandAppearance ? {paperPreset:'rice',reducedMotion:true,solidIslandFallback:true} : quickCapture ? {solidIslandFallback:true} : {})},draft:{text:'',kind:'task',categoryId:null},categories:[{id:'work',name:'工作台账'}]},
-    workspace:{currentEntryId:'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
+    settings:{dock:'top',monitor:null,hideFullscreen:true,...(islandAppearance ? {paperPreset:'rice',reducedMotion:true,solidIslandFallback:true} : islandContent || quickCapture ? {solidIslandFallback:true} : {})},draft:{text:'',kind:'task',categoryId:null},categories:islandContent ? [] : [{id:'work',name:'工作台账'}]},
+    workspace:{currentEntryId:islandContent ? null : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
     calendarPreferences:{opacity:1,embedded:false,topmost:false,showLunar:true,weekStart:'sunday'},reminders:{receipts:[]},focus:null};
   const oldFile = path.join(dataDir,'edgenote-v2.json');
   fs.writeFileSync(oldFile,JSON.stringify(seed));
@@ -196,10 +202,11 @@ async function islandFlow() {
   await app.dispatchEvent('mouseout',{relatedTarget:null});
   await sleep(900);
   assert.equal(await app.getAttribute('data-mode'),'peek');
-  assert.match(await main.locator('.island-agenda-heading').innerText(),/4 项/);
-  assert.equal(await main.locator('.island-event').count(),4);
+  const todayRows = main.locator('.island-event[data-deadline]');
+  assert.equal(await todayRows.count(),visual ? 5 : 4);
+  assert.equal(await todayRows.filter({hasText:'准备周五需求评审'}).getByText('已逾期',{exact:true}).count(),1);
   await shot(main,'06-expanded');
-  const boxes = main.getByRole('checkbox',{name:'完成本次：校对设计样张',exact:true});
+  const boxes = main.getByRole('checkbox',{name:'完成事项：校对设计样张',exact:true});
   assert.equal(await boxes.count(),2);
   await boxes.first().click();
   await wait(async()=>await boxes.count()===1,'同日第二期仍可单独勾选');
@@ -224,18 +231,18 @@ async function islandFlow() {
   const pixels=JSON.parse(sampled.stdout);
   assert(pixels.webviewCornerAlpha.every(v=>v===0));
   fs.writeFileSync(path.join(run,'compact-region.json'),JSON.stringify({...pixels,regionCorners:region.corners,regionEdges:region.edges,regionCenter:region.center},null,2));
-  pass('897 条无日期待办未计入今天；今天四期，同日两期分别完成；固定及自动收起');
+  pass('897 条无日期事项未计入今天；有日期的旧便签参与排期，同日两期分别完成；固定及自动收起');
   await main.getByTestId('capsule').click();
   await main.getByLabel('快记内容').fill('周五提交设计反馈');
-  await main.getByLabel('快记类型',{exact:true}).selectOption('task');
   await main.getByLabel('设置快记标签').click();
   await main.getByLabel('快记标签',{exact:true}).fill('设计，回访');
   await main.getByLabel('快记标签',{exact:true}).press('Enter');
-  await main.getByRole('button',{name:'设定提醒',exact:true}).click();
-  const quickDate=main.getByLabel('快记日期');
-  const quickTime=main.getByLabel('快记提醒时间');
+  await main.getByRole('button',{name:'快记截止',exact:true}).click();
+  const quickDate=main.getByLabel('快记截止日期');
+  const quickTime=main.getByLabel('快记截止时间');
   await quickDate.fill(day(1));
   await quickTime.fill('09:45');
+  await main.getByRole('checkbox',{name:'到时提醒',exact:true}).check();
   if (pageStitch) {
     report.quickScheduleFocus=[];
     for (const field of [quickDate, quickTime]) {
@@ -255,7 +262,7 @@ async function islandFlow() {
     pass('快记日期和时间分别聚焦，仅保留一圈 1px 黄铜边线');
   }
   await shot(main,'06-capture-schedule');
-  await main.getByRole('button',{name:'09:45',exact:true}).click();
+  await main.getByRole('button',{name:'快记截止',exact:true}).click();
   await shot(main,'06-capture');
   await main.getByRole('button',{name:'存入纸笺'}).click();
   const entry = await wait(async()=>(await state()).data.items.find(i=>i.text==='周五提交设计反馈'),'快记保存');
@@ -278,7 +285,7 @@ async function visualDock(bench) {
   const settingsTab = name => bench.getByRole('tab', {name,exact:true});
   const chooseDock = name => bench.getByRole('radio', {name,exact:true}).evaluate(input => input.click());
   await bench.getByRole('button', {name:'设置',exact:true}).click();
-  await bench.getByRole('heading', {name:'偏好设置',exact:true}).waitFor();
+  await bench.locator('.workbench-settings').waitFor();
   const activeCategories = await bench.locator('.category-choice[aria-pressed=true]').count();
   assert.equal(activeCategories, 0, '打开偏好设置后分类栏无重复选中');
   assert.equal(await settingsTab('停靠').getAttribute('aria-selected'), 'true');
@@ -294,7 +301,7 @@ async function visualDock(bench) {
       if (!current) return null;
       const scale = current.dpi / 96;
       const width = Math.round((expanded ? 360 : compactWidth) * scale);
-      const height = Math.round((expanded ? 426 : 112) * scale);
+      const height = Math.round((expanded ? 510 : 112) * scale);
       if (current.width !== width || current.height !== height) return null;
       const screen = probe('monitor-work',current.hwnd);
       const isDocked = side === 'left' ? current.left === screen.left : current.left + current.width === screen.right;
@@ -326,6 +333,22 @@ async function visualDock(bench) {
 }
 
 async function launch(tested, env, debugEndpoint = endpoint) {
+  if (env.EDGENOTE_QA_DESKTOP) {
+    // 单实例插件找到同桌面的接收窗口时会向其转发，先在隔离桌面只读确认。
+    const check = spawnSync('python', ['-c', [
+      'import ctypes as c, ctypes.wintypes as w, sys',
+      'user, kernel = c.windll.user32, c.windll.kernel32',
+      'user.GetThreadDesktop.argtypes, user.GetThreadDesktop.restype = [w.DWORD], w.HANDLE',
+      'user.GetUserObjectInformationW.argtypes = [w.HANDLE, c.c_int, c.c_void_p, w.DWORD, c.c_void_p]',
+      'user.FindWindowW.argtypes, user.FindWindowW.restype = [w.LPCWSTR, w.LPCWSTR], w.HWND',
+      'desktop = user.GetThreadDesktop(kernel.GetCurrentThreadId())',
+      'name = c.create_unicode_buffer(256)',
+      'assert user.GetUserObjectInformationW(desktop, 2, name, c.sizeof(name), None)',
+      'assert name.value == sys.argv[1], f"Unexpected desktop: {name.value}"',
+      'assert not user.FindWindowW(sys.argv[2] + "-sic", sys.argv[2] + "-siw"), "An EdgeNote instance is on the test desktop"',
+    ].join('\n'),env.EDGENOTE_QA_DESKTOP,require('../../src-tauri/tauri.conf.json').identifier], {encoding:'utf8',windowsHide:true});
+    assert.equal(check.status,0,check.stderr || String(check.error || '无法确认测试桌面'));
+  }
   child=spawn(tested,['--data-dir',dataDir],{cwd:run,env,windowsHide:true,stdio:'ignore'});
   await wait(async()=>{if(child.exitCode!==null) throw Error('启动退出 '+child.exitCode);try{return (await fetch(debugEndpoint+'/json/version')).ok;}catch{return false;}},'WebView2',35000);
   browser=await chromium.connectOverCDP(debugEndpoint);
@@ -351,7 +374,7 @@ async function verify() {
     });
     return;
   }
-  if (islandAppearance || libraryHistory) {
+  if (islandAppearance || islandContent || libraryHistory) {
     assert.equal((await state()).version,3);
     assert.equal(digest(path.join(dataDir,'edgenote-v2.json')),original);
     assert(windowFor('悬笺 EdgeNote'));
@@ -371,6 +394,12 @@ async function verify() {
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+restartPort,
       },'http://127.0.0.1:'+restartPort);
     };
+    if (islandContent) {
+      await require('./verify-v3-island-content.cjs')({
+        main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report, day,
+      });
+      return;
+    }
     if (libraryHistory) {
       const openSettings = async () => {
         await invoke(main, 'open_workbench', { section: 'settings' });
@@ -482,7 +511,7 @@ async function verify() {
   const time=new Date(again.snoozeUntil*1000).toTimeString().slice(0,5);
   await wait(async()=>(await main.locator('.island-postponed').innerText()).includes(time),'当前事项显示新的延迟时间');
   const agenda=main.locator('.island-event').filter({hasText:'准备周五需求评审'});
-  await wait(async()=>(await agenda.locator('time').innerText()).includes(time),'今日清单跟随实际提醒时间');
+  await wait(async()=>(await agenda.locator('.island-event-reminder-delay').innerText()).includes(time),'今日清单同时展示截止时间和实际延期时间');
   await shot(main,'06-snoozed-15');
   pass('在岛上直接推迟15分钟，当前事项、今日清单和真实回执同为 '+time);
 }

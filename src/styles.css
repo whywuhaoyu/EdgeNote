@@ -76,6 +76,12 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
+:is(input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset]), select, textarea):focus-visible {
+  outline-offset: -1px;
+}
+@media (forced-colors: active) {
+  :is(input, select, textarea):focus-visible { outline-color: Highlight; }
+}
 button { touch-action: manipulation; }
 svg, .glyph { flex: none; vertical-align: middle; }
 .stitch-symbol {

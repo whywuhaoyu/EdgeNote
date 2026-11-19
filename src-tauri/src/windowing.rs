@@ -351,6 +351,9 @@ pub fn arrange(
     activate: bool,
     dock: &str,
     selected: Option<&str>,
+    island_width: u16,
+    island_side_length: u16,
+    island_panel_height: u16,
 ) -> Result<(), String> {
     let monitor = selected_monitor(window, selected)?;
     let scale = monitor.scale_factor();
@@ -362,15 +365,15 @@ pub fn arrange(
     };
     let area = work_area(center)?;
     let (width, height) = match mode {
-        IslandMode::Peek if dock == "top" => (576.0, 364.0),
-        IslandMode::Peek => (360.0, 426.0),
+        IslandMode::Peek if dock == "top" => (576.0, f64::from(island_panel_height)),
+        IslandMode::Peek => (360.0, f64::from(island_panel_height)),
         IslandMode::Capture => (576.0, 104.0),
         IslandMode::CaptureSchedule => (576.0, 146.0),
         IslandMode::CaptureReferences => (576.0, 150.0),
         IslandMode::CaptureReview => (576.0, 188.0),
         IslandMode::CaptureDetails => (576.0, 230.0),
-        IslandMode::Compact if dock == "top" => (576.0, 42.0),
-        IslandMode::Compact => (38.0, 112.0),
+        IslandMode::Compact if dock == "top" => (f64::from(island_width), 42.0),
+        IslandMode::Compact => (38.0, f64::from(island_side_length)),
     };
     let w = ((width * scale).round() as i32)
         .min(area.right - area.left)

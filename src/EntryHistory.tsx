@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from './api';
 import { StitchIcon as Icon } from './icons';
+import { StyledText } from './TextFormatting';
 import type { Entry, EntryHistoryRecord } from './types';
 import './library-history.css';
 
@@ -72,7 +73,7 @@ export default function EntryHistory({ entry, generation, onRestore, onClose }: 
       </nav>
       <section aria-label="所选版本快照" className="history-preview">
         <h3>所选版本快照（{historyTime(selected.savedAt)}）</h3>
-        <p>{selected.text}</p>
+        <p><StyledText text={selected.text} textStyles={selected.textStyles} /></p>
         {selected.tags.length > 0 && <ul className="history-tags" aria-label="标签">{selected.tags.map(tag => <li key={tag}>#{tag}</li>)}</ul>}
         {selected.checklist.length > 0 && <>
           <h3>待办清单（{complete}/{selected.checklist.length} 完成）</h3>

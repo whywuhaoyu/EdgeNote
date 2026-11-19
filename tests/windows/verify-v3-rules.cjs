@@ -10,8 +10,33 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   await apply({ type: 'saveEntry', id, expectedRevision: null, kind: 'task',
     text: name + '\n核对桌面窗口的显示与后台提醒记录。', categoryId: null,
     schedule: { date: today, time: '14:00', repeat: 'weekly', remind: false } });
-  await invoke(main, 'open_calendar');
+  await invoke(main, 'open_calendar', { showPreferences: true });
   const calendar = await getPage('calendar');
+  const opacity = calendar.getByTestId('calendar-opacity');
+  const calendarSurface = calendar.getByTestId('calendar-app');
+  const opacitySaved = async value => {
+    const snapshot = await state();
+    return snapshot.calendarPreferences.opacity === value && snapshot.savedRevision === snapshot.revision &&
+      await calendarSurface.evaluate(node => getComputedStyle(node).opacity) === String(value);
+  };
+  await opacity.waitFor();
+  await wait(() => opacity.isEnabled(), '月历偏好设置已载入');
+  assert.equal(await calendar.locator('html').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
+  await opacity.press('Home');
+  await wait(() => opacitySaved(0.35), '月历不透明度立即反映并保存');
+  await shot(calendar, '10-calendar-opacity');
+  await calendar.keyboard.press('Escape');
+  await opacity.waitFor({ state: 'hidden' });
+  await calendar.getByTestId('calendar-today').click();
+  await calendar.getByTestId('calendar-close').click();
+  await invoke(main, 'open_calendar', { showPreferences: true });
+  await opacity.waitFor();
+  assert.equal(await opacity.inputValue(), '35');
+  await opacity.press('End');
+  await wait(() => opacitySaved(1), '月历还原全不透明');
+  await calendar.keyboard.press('Escape');
+  await opacity.waitFor({ state: 'hidden' });
+  pass('月历透明度入口、窗口透明背景、滑杆持久化、半透明交互及重新打开均可用');
   await calendar.getByTestId('calendar-today').click();
   const search = calendar.getByRole('searchbox', { name: '搜索日历事项' });
   const open = () => calendar.getByTestId('agenda-entry-' + id + '-' + today).click();

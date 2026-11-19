@@ -1,6 +1,16 @@
+import { validTextStyles, type TextStyleSpan } from './text-styles';
+export type { TextColor, TextStyleSpan } from './text-styles';
+
 export type EntryKind = 'task' | 'note';
 export type Dock = 'top' | 'left' | 'right';
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'workday';
+export const priorityLevels = ['normal', 'important', 'urgent'] as const;
+export type PriorityLevel = typeof priorityLevels[number];
+export const priorityLabels: Record<PriorityLevel, string> = { normal: '普通', important: '重要', urgent: '紧急' };
+
+export function entryPriority(value?: { priority?: boolean; priorityLevel?: PriorityLevel }): PriorityLevel {
+  return value?.priorityLevel ?? (value?.priority ? 'urgent' : 'normal');
+}
 
 export interface Schedule {
   date: string;
@@ -13,6 +23,7 @@ export interface Schedule {
 }
 
 export interface Category { id: string; name: string }
+export interface DefaultCategories { note: string; task: string }
 export interface OccurrenceOverride { date: string; time: string | null; skipped: boolean }
 export interface SeriesSchedule { schedule: Schedule; from: string; until: string }
 
@@ -25,11 +36,13 @@ export interface Entry {
   checklist?: ChecklistItem[];
   references?: CaptureReference[];
   priority?: boolean;
+  priorityLevel?: PriorityLevel;
   trashed?: boolean;
   occurrenceRevisions?: Record<string, number>;
   id: string;
   kind: EntryKind;
   text: string;
+  textStyles?: TextStyleSpan[];
   done: boolean;
   archived: boolean;
   createdAt: string;
@@ -44,10 +57,18 @@ export interface Entry {
   previousSchedules?: SeriesSchedule[];
 }
 
-export const islandThemeIds = ['warm', 'rice', 'mist', 'graphite', 'aurora', 'ice'] as const;
+export const islandThemeIds = ['warm', 'rice', 'mist', 'graphite', 'aurora', 'ice', 'amber', 'berry', 'blueprint', 'custom'] as const;
 export type IslandTheme = typeof islandThemeIds[number];
+export const islandCategoryPlacements = ['left', 'top', 'right'] as const;
+export type IslandCategoryPlacement = typeof islandCategoryPlacements[number];
+export interface IslandPalette { paper?: string; ink?: string; button?: string; buttonText?: string }
 export type IslandCompactContent = 'detail' | 'summary';
-export const islandMotionIds = ['system', 'soft', 'swift', 'spring', 'off'] as const;
+export const islandContentIds = ['auto', 'today', 'tasks', 'notes', 'category'] as const;
+export type IslandContent = typeof islandContentIds[number];
+export const islandWidthRange = { min: 320, max: 1000, default: 576 } as const;
+export const islandSideLengthRange = { min: 88, max: 360, default: 112 } as const;
+export const islandPanelHeightRange = { min: 320, max: 900, default: 510 } as const;
+export const islandMotionIds = ['system', 'soft', 'swift', 'spring', 'reveal', 'cascade', 'off'] as const;
 export type IslandMotion = typeof islandMotionIds[number];
 export type IslandExpandTrigger = 'hover' | 'click';
 
@@ -60,16 +81,24 @@ export interface Settings {
   paperPreset?: 'warm' | 'rice';
   snapGrid?: boolean;
   islandTheme?: IslandTheme;
+  islandPalette?: Partial<Record<IslandTheme, IslandPalette>>;
+  islandCategoryPlacement?: IslandCategoryPlacement;
   islandCompactContent?: IslandCompactContent;
+  islandContent?: IslandContent;
+  islandWidth?: number;
+  islandSideLength?: number;
+  islandPanelHeight?: number;
+  islandCategoryId?: string | null;
   islandMotion?: IslandMotion;
   islandExpandTrigger?: IslandExpandTrigger;
 }
-export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; occurrenceEdit?: OccurrenceEdit; text: string; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; baseRevision?: number | null; occurrenceDate?: string | null }
+export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; priorityLevel?: PriorityLevel; occurrenceEdit?: OccurrenceEdit; text: string; textStyles?: TextStyleSpan[]; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; baseRevision?: number | null; occurrenceDate?: string | null }
 
 export interface AppData {
   version: number;
   items: Entry[];
   categories: Category[];
+  defaultCategories?: DefaultCategories;
   settings: Settings;
   draft: Draft;
   drafts?: Record<string, Draft>;
@@ -104,20 +133,21 @@ export interface Snapshot {
 export interface Mutation { snapshot: Snapshot; error?: string | null; applied: boolean }
 export interface BackupPreview { path: string; version: number; itemCount: number; categoryCount: number; draftCount: number; noteWindowCount: number; hasFocus: boolean; generation: number; revision: number }
 export interface LibraryInfo { activePath: string; previousPath: string | null; backupPath: string | null; error: string | null }
-export interface LibraryPreview { token: number; currentPath: string; targetPath: string; noteCount: number; taskCount: number; categoryCount: number; rollback: boolean }
+export interface LibraryPreview { token: number; currentPath: string; targetPath: string; itemCount: number; categoryCount: number; rollback: boolean }
 export interface EntryHistoryRecord {
   revision: number;
   savedAt: string;
   kind: 'created' | 'edited' | 'restored';
   changedFields: ('text' | 'tags' | 'checklist')[];
   text: string;
+  textStyles?: TextStyleSpan[];
   tags: string[];
   checklist: ChecklistItem[];
 }
-export interface WorkbenchRequest { section?: 'today' | 'all' | 'archive' | 'settings' | null; entryId?: string | null; date?: string | null; occurrenceDate?: string | null }
+export interface WorkbenchRequest { section?: 'today' | 'all' | 'tasks' | 'notes' | 'archive' | 'settings' | null; entryId?: string | null; date?: string | null; occurrenceDate?: string | null; categoryId?: string | null }
 
 export type V2Operation =
-  | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; id: string; expectedRevision: number | null; kind: EntryKind; text: string; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }
+  | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: PriorityLevel; id: string; expectedRevision: number | null; kind: EntryKind; text: string; textStyles?: TextStyleSpan[]; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }
   | { type: 'setDone'; id: string; date?: string | null; done: boolean }
   | { type: 'setArchived'; id: string; archived: boolean }
   | { type: 'setChecklist'; id: string; expectedRevision: number; checklist: ChecklistItem[] }
@@ -142,13 +172,44 @@ export type V2Operation =
 export interface Monitor { id: string; name: string; primary: boolean }
 
 export function emptyData(): AppData {
-  return {
+  const data: AppData = {
     version: 1,
     items: [],
     categories: [],
-    settings: { dock: 'top', monitor: null, hideFullscreen: true, islandTheme: 'warm', islandCompactContent: 'detail', islandMotion: 'system', islandExpandTrigger: 'hover' },
-    draft: { text: '', kind: 'task', editingId: null, categoryId: null, schedule: null }
+    settings: { dock: 'top', monitor: null, hideFullscreen: true, islandTheme: 'warm', islandCompactContent: 'detail', islandContent: 'auto',
+      islandWidth: islandWidthRange.default, islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default,
+      islandMotion: 'system', islandExpandTrigger: 'hover' },
+    draft: { text: '', kind: 'note', editingId: null, categoryId: null, schedule: null }
   };
+  initializeDefaultCategories(data);
+  return data;
+}
+function initializeDefaultCategories(data: AppData) {
+  if (data.defaultCategories) return;
+  const ensureCategory = (name: string, preferredId: string): Category => {
+    const existing = data.categories.find(category => category.name.trim() === name);
+    if (existing) return existing;
+    let id = preferredId;
+    for (let suffix = 2; data.categories.some(category => category.id === id); suffix++) {
+      id = `${preferredId}-${suffix}`;
+    }
+    const category = {id, name};
+    data.categories.push(category);
+    return category;
+  };
+  const note = ensureCategory('便签', 'default-note');
+  const task = ensureCategory('待办', 'default-task');
+  data.categories = [note, task, ...data.categories.filter(category => category.id !== note.id && category.id !== task.id)];
+  data.defaultCategories = {note: note.id, task: task.id};
+  for (const item of data.items) item.categoryId ??= data.defaultCategories[item.kind];
+  for (const draft of [data.draft, ...Object.values(data.drafts ?? {})]) {
+    if (draft.categoryId != null) continue;
+    const entry = data.items.find(item => item.id === draft.editingId);
+    if (entry) draft.categoryId = entry.categoryId;
+    else if (draft.text || draft.schedule || draft.tags?.length || draft.checklist?.length || draft.references?.length) {
+      draft.categoryId = data.defaultCategories[draft.kind];
+    }
+  }
 }
 
 export function validateData(value: unknown): AppData {
@@ -163,7 +224,16 @@ export function validateData(value: unknown): AppData {
     typeof data.settings.hideFullscreen !== 'boolean' ||
     (data.settings.monitor !== null && typeof data.settings.monitor !== 'string') ||
     (data.settings.islandTheme !== undefined && !islandThemeIds.includes(data.settings.islandTheme)) ||
+    (data.settings.islandCategoryPlacement !== undefined && !islandCategoryPlacements.includes(data.settings.islandCategoryPlacement)) ||
+    !validIslandPalette(data.settings.islandPalette) ||
     (data.settings.islandCompactContent !== undefined && !['detail', 'summary'].includes(data.settings.islandCompactContent)) ||
+    (data.settings.islandContent !== undefined && !islandContentIds.includes(data.settings.islandContent)) ||
+    (data.settings.islandWidth !== undefined && (!Number.isInteger(data.settings.islandWidth) ||
+      data.settings.islandWidth < islandWidthRange.min || data.settings.islandWidth > islandWidthRange.max)) ||
+    (data.settings.islandSideLength !== undefined && (!Number.isInteger(data.settings.islandSideLength) ||
+      data.settings.islandSideLength < islandSideLengthRange.min || data.settings.islandSideLength > islandSideLengthRange.max)) ||
+    (data.settings.islandPanelHeight !== undefined && (!Number.isInteger(data.settings.islandPanelHeight) ||
+      data.settings.islandPanelHeight < islandPanelHeightRange.min || data.settings.islandPanelHeight > islandPanelHeightRange.max)) ||
     (data.settings.islandMotion != null && !islandMotionIds.includes(data.settings.islandMotion)) ||
     (data.settings.islandExpandTrigger !== undefined && !['hover', 'click'].includes(data.settings.islandExpandTrigger)) ||
     !data.draft || typeof data.draft.text !== 'string' ||
@@ -181,6 +251,10 @@ export function validateData(value: unknown): AppData {
     data.categories.some(category => !category || typeof category.id !== 'string' || !category.id ||
       typeof category.name !== 'string' || !category.name.trim()) ||
     new Set(data.categories.map(category => category.id)).size !== data.categories.length ||
+    (data.defaultCategories != null && (data.defaultCategories.note === data.defaultCategories.task ||
+      !data.categories.some(category => category.id === data.defaultCategories?.note) ||
+      !data.categories.some(category => category.id === data.defaultCategories?.task))) ||
+    (data.settings.islandCategoryId != null && !data.categories.some(category => category.id === data.settings.islandCategoryId)) ||
     data.items.some(item => item.categoryId !== null && typeof item.categoryId !== 'string') ||
     (data.draft.categoryId !== null && typeof data.draft.categoryId !== 'string') ||
     data.items.some(item => !Array.isArray(item.completedDates) || item.completedDates.some(date => !validDate(date))) ||
@@ -188,11 +262,30 @@ export function validateData(value: unknown): AppData {
     (data.draft.schedule && !validSchedule(data.draft.schedule))) {
     throw new Error('分类或日期数据格式无法识别，原文件已保留。');
   }
+  if (!validTextStyles(data.draft.text, data.draft.textStyles) ||
+      data.items.some(item => !validTextStyles(item.text, item.textStyles)) ||
+      Object.values(data.drafts ?? {}).some(draft => typeof draft?.text !== 'string' || !validTextStyles(draft.text, draft.textStyles))) {
+    throw new Error('正文格式的范围无效，原文件已保留。');
+  }
   data.settings.islandTheme ??= 'warm';
+  data.settings.islandCategoryPlacement ??= 'left';
   data.settings.islandCompactContent ??= 'detail';
+  data.settings.islandContent ??= 'auto';
+  data.settings.islandWidth ??= islandWidthRange.default;
+  data.settings.islandSideLength ??= islandSideLengthRange.default;
+  data.settings.islandPanelHeight ??= islandPanelHeightRange.default;
   data.settings.islandMotion ??= data.settings.reducedMotion ? 'off' : 'system';
   data.settings.islandExpandTrigger ??= 'hover';
+  initializeDefaultCategories(data);
   return data;
+}
+
+function validIslandPalette(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([theme, palette]) => islandThemeIds.some(id => id === theme) &&
+    palette && typeof palette === 'object' && !Array.isArray(palette) && Object.entries(palette).every(([part, color]) =>
+      ['paper', 'ink', 'button', 'buttonText'].includes(part) && typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)));
 }
 
 export function validSchedule(schedule: Schedule): boolean {

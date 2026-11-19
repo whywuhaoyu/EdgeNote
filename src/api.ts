@@ -26,9 +26,9 @@ export async function onNative<T = unknown>(event: string, callback: (payload: T
   return isDesktop ? listen<T>(event, event => callback(event.payload)) : () => undefined;
 }
 
-export async function openCalendar(): Promise<void> {
-  if (isDesktop) await invoke('open_calendar');
-  else window.open(`${location.origin}${location.pathname}?view=calendar`, 'edgenote-calendar', 'width=1000,height=760');
+export async function openCalendar(showPreferences = false): Promise<void> {
+  if (isDesktop) await invoke('open_calendar', { showPreferences });
+  else window.open(`${location.origin}${location.pathname}?view=calendar${showPreferences ? '&preferences=1' : ''}`, 'edgenote-calendar', 'width=1000,height=760');
 }
 
 export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; reminderError: string | null }> {
@@ -60,9 +60,13 @@ export async function openWorkbench(entryId?: string, date?: string, occurrenceD
   else window.open(`${location.pathname}?view=workbench`, 'edgenote-workbench');
 }
 
-export async function openWorkbenchSection(section: 'all' | 'today' | 'settings'): Promise<void> {
-  if (isDesktop) await invoke('open_workbench', { section });
-  else window.open(`${location.pathname}?view=workbench&section=${section}`, 'edgenote-workbench');
+export async function openWorkbenchSection(section: 'all' | 'today' | 'tasks' | 'notes' | 'settings', categoryId?: string): Promise<void> {
+  if (isDesktop) await invoke('open_workbench', { section, categoryId });
+  else {
+    const params = new URLSearchParams({ view: 'workbench', section });
+    if (categoryId) params.set('categoryId', categoryId);
+    window.open(`${location.pathname}?${params}`, 'edgenote-workbench');
+  }
 }
 
 export function takeWorkbenchRequest(): Promise<WorkbenchRequest | null> {
@@ -76,7 +80,7 @@ export function startAuxDrag(): Promise<void> { return invoke('start_aux_drag');
 export function auxWindowControl(action: 'minimize' | 'toggleMaximize' | 'toggleTopmost'): Promise<boolean> {
   return invoke('aux_window_control', { action });
 }
-export interface AutostartStatus { enabled: boolean; stale: boolean }
+export interface AutostartStatus { enabled: boolean; stale: boolean; otherInstallation: boolean }
 export function getAutostart(): Promise<AutostartStatus> { return invoke('get_autostart'); }
 export function setAutostart(enabled: boolean): Promise<AutostartStatus> { return invoke('set_autostart', { enabled }); }
 export async function focusControl(action: 'start' | 'pause' | 'resume' | 'finish', entryId?: string, durationSeconds?: number, generation?: number): Promise<void> {

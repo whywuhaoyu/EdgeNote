@@ -10,7 +10,7 @@ function seedLegacy(run, dataDir, day) {
   const { data } = JSON.parse(fs.readFileSync(path.join(dataDir, 'edgenote-v2.json'), 'utf8'));
   const seedItem = data.items[0];
   data.items = [{
-    ...seedItem, id: 'legacy-review', text: '准备周五需求评审\n核对评审范围和交付时间。',
+    ...seedItem, id: 'legacy-review', categoryId: 'work', text: '准备周五需求评审\n核对评审范围和交付时间。',
     schedule: { date: day(7), time: '14:30', repeat: 'none', remind: true },
     tags: ['讨论', '项目'],
     checklist: [
@@ -19,7 +19,11 @@ function seedLegacy(run, dataDir, day) {
     ],
     references: [{ kind: 'url', target: 'https://example.com/review' }],
   }, {
-    ...seedItem, id: 'legacy-other', text: '旧库的发布记录\n这条纸笺没有修改历史。', schedule: null,
+    ...seedItem, id: 'legacy-other', kind: 'note', categoryId: null,
+    text: '旧库的发布记录\n这条纸笺没有修改历史。', schedule: null,
+  }, {
+    ...seedItem, id: 'legacy-uncategorized-task', kind: 'task', categoryId: null,
+    text: '旧库未分类任务', schedule: null,
   }];
   fs.writeFileSync(file, JSON.stringify(data));
   return { directory, file };
@@ -131,8 +135,13 @@ module.exports = async function verifyLibraryHistory({
   const switched = await state();
   assert(switched.generation > original.generation);
   assert.equal(switched.version, 3);
-  assert.equal(switched.data.items.length, 2);
-  assert(itemIn(switched, 'legacy-review'));
+  assert.equal(switched.data.items.length, 3);
+  assert.equal(itemIn(switched, 'legacy-review').categoryId, 'work');
+  const defaults = switched.data.defaultCategories;
+  assert.equal(switched.data.categories.find(category => category.id === defaults.note)?.name, '便签');
+  assert.equal(switched.data.categories.find(category => category.id === defaults.task)?.name, '待办');
+  assert.equal(itemIn(switched, 'legacy-other').categoryId, defaults.note);
+  assert.equal(itemIn(switched, 'legacy-uncategorized-task').categoryId, defaults.task);
   assert.equal(digest(legacy.file), oldHash);
   const switchBackup = findRecovery(dataDir, sourceBefore, 'paper-a', originalItems.find(item => item.id === 'paper-a').text);
   assert(switchBackup, '切换前必须留下可读取且含有原事项的快照');
@@ -146,11 +155,14 @@ module.exports = async function verifyLibraryHistory({
   assert.equal(stale.applied, false, '切换前的旧窗口不能把事项写进新库');
   assert.equal(await entry('stale-window'), undefined);
   await shot(bench, 'library-03-switched');
-  pass('只读预览后备份原库并切换到实际旧库目录，旧版文件原样保留');
+  pass('只读预览后备份并切入旧库，已分类事项保留归属，未分类便签和待办各自接入默认分类，旧版文件原样保留');
 
   await restart();
   await showData();
   await checkDirectory(legacy.directory);
+  assert.deepEqual((await state()).data.defaultCategories, defaults);
+  assert.equal((await entry('legacy-other')).categoryId, defaults.note);
+  assert.equal((await entry('legacy-uncategorized-task')).categoryId, defaults.task);
   await button('返回工作台').click();
   await openHistory('legacy-other');
   await historyDialog().getByText('暂无修改历史', { exact: true }).waitFor();

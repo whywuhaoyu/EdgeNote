@@ -7,6 +7,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+pub const DEFAULT_ISLAND_WIDTH: u16 = 576;
+pub const DEFAULT_ISLAND_SIDE_LENGTH: u16 = 112;
+pub const DEFAULT_ISLAND_PANEL_HEIGHT: u16 = 510;
+const ISLAND_WIDTH_RANGE: std::ops::RangeInclusive<u16> = 320..=1000;
+const ISLAND_SIDE_LENGTH_RANGE: std::ops::RangeInclusive<u16> = 88..=360;
+const ISLAND_PANEL_HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 320..=900;
+const DEFAULT_NOTE_CATEGORY_ID: &str = "default-note";
+const DEFAULT_TASK_CATEGORY_ID: &str = "default-task";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +22,8 @@ pub struct Item {
     pub id: String,
     pub kind: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_styles: Vec<TextStyleSpan>,
     pub done: bool,
     pub archived: bool,
     pub created_at: String,
@@ -46,6 +56,86 @@ pub struct Item {
     pub trashed: bool,
     #[serde(default)]
     pub priority: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority_level: Option<PriorityLevel>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PriorityLevel {
+    Normal,
+    Important,
+    Urgent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextColor {
+    Red,
+    Amber,
+    Green,
+    Blue,
+    Violet,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextStyleSpan {
+    pub start: usize,
+    pub end: usize,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<TextColor>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+pub fn validate_text_styles(text: &str, spans: &[TextStyleSpan]) -> Result<(), String> {
+    if spans.is_empty() {
+        return Ok(());
+    }
+    // 编辑器选区使用 UTF-16，下标不可落在代理对中间。
+    let mut boundaries = vec![true];
+    for value in text.chars() {
+        if value.len_utf16() == 2 {
+            boundaries.push(false);
+        }
+        boundaries.push(true);
+    }
+    let mut previous_end = 0;
+    for span in spans {
+        if span.start < previous_end || span.start >= span.end || span.end >= boundaries.len()
+            || !boundaries[span.start] || !boundaries[span.end]
+            || !(span.bold || span.italic || span.color.is_some())
+        {
+            return Err("正文格式的范围无效。".into());
+        }
+        previous_end = span.end;
+    }
+    Ok(())
+}
+
+impl From<bool> for PriorityLevel {
+    fn from(urgent: bool) -> Self {
+        if urgent { Self::Urgent } else { Self::Normal }
+    }
+}
+
+impl Item {
+    pub fn priority_level(&self) -> PriorityLevel {
+        self.priority_level.unwrap_or_else(|| self.priority.into())
+    }
+
+    pub fn set_priority_level(&mut self, level: PriorityLevel) {
+        // 沿用原布尔值表达普通与紧急，只用新增字段保存重要级。
+        self.priority = level == PriorityLevel::Urgent;
+        self.priority_level = (level == PriorityLevel::Important).then_some(level);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,6 +225,13 @@ pub struct Category {
     pub name: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultCategories {
+    pub note: String,
+    pub task: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Schedule {
@@ -154,7 +251,7 @@ fn one() -> u32 { 1 }
 fn is_one(value: &u32) -> bool { *value == 1 }
 fn warm_paper() -> String { "warm".into() }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IslandTheme {
     #[default]
@@ -164,6 +261,32 @@ pub enum IslandTheme {
     Graphite,
     Aurora,
     Ice,
+    Amber,
+    Berry,
+    Blueprint,
+    Custom,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandCategoryPlacement {
+    #[default]
+    Left,
+    Top,
+    Right,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IslandPalette {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paper: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ink: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    button: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    button_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -174,6 +297,21 @@ pub enum IslandCompactContent {
     Summary,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandContent {
+    #[default]
+    Auto,
+    Today,
+    Tasks,
+    Notes,
+    Category,
+}
+
+fn default_island_width() -> u16 { DEFAULT_ISLAND_WIDTH }
+fn default_island_side_length() -> u16 { DEFAULT_ISLAND_SIDE_LENGTH }
+fn default_island_panel_height() -> u16 { DEFAULT_ISLAND_PANEL_HEIGHT }
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IslandMotion {
@@ -181,6 +319,8 @@ pub enum IslandMotion {
     Soft,
     Swift,
     Spring,
+    Reveal,
+    Cascade,
     Off,
 }
 
@@ -208,8 +348,22 @@ pub struct Settings {
     pub snap_grid: bool,
     #[serde(default)]
     pub island_theme: IslandTheme,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub island_palette: BTreeMap<IslandTheme, IslandPalette>,
+    #[serde(default)]
+    pub island_category_placement: IslandCategoryPlacement,
     #[serde(default)]
     pub island_compact_content: IslandCompactContent,
+    #[serde(default)]
+    pub island_content: IslandContent,
+    #[serde(default = "default_island_width")]
+    pub island_width: u16,
+    #[serde(default = "default_island_side_length")]
+    pub island_side_length: u16,
+    #[serde(default = "default_island_panel_height")]
+    pub island_panel_height: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_category_id: Option<String>,
     // 旧数据缺少事务岛动效时，继续沿用全局减少动效设置。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub island_motion: Option<IslandMotion>,
@@ -221,6 +375,8 @@ pub struct Settings {
 #[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_styles: Vec<TextStyleSpan>,
     pub kind: String,
     #[serde(default)]
     pub editing_id: Option<String>,
@@ -236,6 +392,8 @@ pub struct Draft {
     pub tags: Vec<String>,
     #[serde(default)]
     pub priority: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority_level: Option<PriorityLevel>,
     #[serde(default)]
     pub occurrence_edit: Option<OccurrenceEdit>,
     #[serde(default)]
@@ -263,16 +421,19 @@ pub struct AppData {
     pub draft: Draft,
     #[serde(default)]
     pub categories: Vec<Category>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_categories: Option<DefaultCategories>,
     #[serde(default)]
     pub drafts: BTreeMap<String, Draft>,
 }
 
 impl Default for AppData {
     fn default() -> Self {
-        Self {
+        let mut data = Self {
             version: 1,
             items: Vec::new(),
             categories: Vec::new(),
+            default_categories: None,
             drafts: BTreeMap::new(),
             settings: Settings {
                 dock: "top".into(),
@@ -283,13 +444,21 @@ impl Default for AppData {
                 paper_preset: warm_paper(),
                 snap_grid: false,
                 island_theme: IslandTheme::Warm,
+                island_palette: BTreeMap::new(),
+                island_category_placement: IslandCategoryPlacement::Left,
                 island_compact_content: IslandCompactContent::Detail,
+                island_content: IslandContent::Auto,
+                island_width: DEFAULT_ISLAND_WIDTH,
+                island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
+                island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
+                island_category_id: None,
                 island_motion: Some(IslandMotion::System),
                 island_expand_trigger: IslandExpandTrigger::Hover,
             },
             draft: Draft {
                 text: String::new(),
-                kind: "task".into(),
+                text_styles: Vec::new(),
+                kind: "note".into(),
                 editing_id: None,
                 category_id: None,
                 schedule: None,
@@ -297,12 +466,59 @@ impl Default for AppData {
                 occurrence_date: None,
                 tags: Vec::new(),
                 priority: false,
+                priority_level: None,
                 occurrence_edit: None,
                 checklist: Vec::new(),
                 references: Vec::new(),
             },
-        }
+        };
+        data.ensure_default_categories();
+        data
     }
+}
+
+impl AppData {
+    pub(crate) fn ensure_default_categories(&mut self) {
+        if self.default_categories.is_some() {
+            return;
+        }
+        let note = find_or_add_default(&mut self.categories, "便签", DEFAULT_NOTE_CATEGORY_ID);
+        let task = find_or_add_default(&mut self.categories, "待办", DEFAULT_TASK_CATEGORY_ID);
+        self.categories.sort_by_key(|category| {
+            if category.id == note { 0 } else if category.id == task { 1 } else { 2 }
+        });
+        let default_for_kind = |kind: &str| if kind == "task" { task.clone() } else { note.clone() };
+        for item in &mut self.items {
+            item.category_id.get_or_insert_with(|| default_for_kind(&item.kind));
+        }
+        for draft in std::iter::once(&mut self.draft).chain(self.drafts.values_mut()) {
+            if draft.category_id.is_some() {
+                continue;
+            }
+            if let Some(entry) = self.items.iter().find(|item| Some(item.id.as_str()) == draft.editing_id.as_deref()) {
+                draft.category_id = entry.category_id.clone();
+            } else if !draft.text.is_empty() || draft.schedule.is_some()
+                || !draft.tags.is_empty() || !draft.checklist.is_empty() || !draft.references.is_empty()
+            {
+                draft.category_id = Some(default_for_kind(&draft.kind));
+            }
+        }
+        self.default_categories = Some(DefaultCategories { note, task });
+    }
+}
+
+fn find_or_add_default(categories: &mut Vec<Category>, name: &str, preferred_id: &str) -> String {
+    if let Some(category) = categories.iter().find(|category| category.name.trim() == name) {
+        return category.id.clone();
+    }
+    let mut id = preferred_id.to_owned();
+    let mut suffix = 2;
+    while categories.iter().any(|category| category.id == id) {
+        id = format!("{preferred_id}-{suffix}");
+        suffix += 1;
+    }
+    categories.push(Category { id: id.clone(), name: name.into() });
+    id
 }
 
 pub(crate) fn read_legacy(directory: &Path) -> Result<AppData, String> {
@@ -335,6 +551,23 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if !matches!(data.settings.dock.as_str(), "top" | "left" | "right") {
         return Err("停靠位置数据无效。".into());
     }
+    if !ISLAND_WIDTH_RANGE.contains(&data.settings.island_width) {
+        return Err("顶部胶囊宽度应为 320 至 1000 像素。".into());
+    }
+    if !ISLAND_SIDE_LENGTH_RANGE.contains(&data.settings.island_side_length) {
+        return Err("侧边收起条长度应为 88 至 360 像素。".into());
+    }
+    if !ISLAND_PANEL_HEIGHT_RANGE.contains(&data.settings.island_panel_height) {
+        return Err("展开面板高度应为 320 至 900 像素。".into());
+    }
+    for palette in data.settings.island_palette.values() {
+        for color in [&palette.paper, &palette.ink, &palette.button, &palette.button_text].into_iter().flatten() {
+            let bytes = color.as_bytes();
+            if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
+                return Err("主题颜色需要使用六位十六进制色值。".into());
+            }
+        }
+    }
     if data
         .settings
         .monitor
@@ -360,8 +593,19 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         id.as_ref()
             .is_none_or(|id| category_ids.contains(id.as_str()))
     };
+    if data.default_categories.as_ref().is_some_and(|defaults| {
+        defaults.note == defaults.task
+            || !category_ids.contains(defaults.note.as_str())
+            || !category_ids.contains(defaults.task.as_str())
+    }) {
+        return Err("默认分类的引用无效。".into());
+    }
+    if !valid_category(&data.settings.island_category_id) {
+        return Err("事务岛所选的分类不存在。".into());
+    }
     for item in &data.items {
         validate_references(&item.references)?;
+        validate_text_styles(&item.text, &item.text_styles)?;
         let mut check_ids = HashSet::new();
         if item.tags.iter().any(|tag| tag.trim().is_empty())
             || item.checklist.iter().any(|entry| entry.id.trim().is_empty() || entry.text.trim().is_empty() || !check_ids.insert(&entry.id)) {
@@ -417,6 +661,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     }
     for draft in std::iter::once(&data.draft).chain(data.drafts.values()) {
         validate_references(&draft.references)?;
+        validate_text_styles(&draft.text, &draft.text_styles)?;
         if !matches!(draft.kind.as_str(), "task" | "note") || draft.text.chars().count() > 20_000 {
             return Err("草稿类型或长度无效。".into());
         }
@@ -453,6 +698,9 @@ mod tests {
         let saved = serde_json::to_value(&data).unwrap();
         assert_eq!(saved["settings"]["islandTheme"], "warm");
         assert_eq!(saved["settings"]["islandCompactContent"], "detail");
+        assert_eq!(saved["settings"]["islandContent"], "auto");
+        assert_eq!(saved["settings"]["islandWidth"], DEFAULT_ISLAND_WIDTH);
+        assert!(saved["settings"].get("islandCategoryId").is_none());
         assert_eq!(saved["settings"]["islandExpandTrigger"], "hover");
         assert!(saved["settings"].get("islandMotion").is_none());
         assert!(validate(&data).is_ok());
@@ -468,26 +716,65 @@ mod tests {
         data.settings.island_compact_content = IslandCompactContent::Summary;
         data.settings.island_expand_trigger = IslandExpandTrigger::Click;
         data.settings.solid_island_fallback = true;
+        data.settings.island_category_placement = IslandCategoryPlacement::Right;
+        data.settings.island_palette.insert(IslandTheme::Custom, IslandPalette {
+            paper: Some("#2C1B29".into()),
+            button: Some("#E59CBD".into()),
+            ..Default::default()
+        });
 
-        for (theme, motion, theme_id, motion_id) in [
-            (IslandTheme::Mist, IslandMotion::Off, "mist", "off"),
-            (IslandTheme::Graphite, IslandMotion::Swift, "graphite", "swift"),
-            (IslandTheme::Aurora, IslandMotion::Spring, "aurora", "spring"),
-            (IslandTheme::Ice, IslandMotion::System, "ice", "system"),
+        for (theme, motion, content, theme_id, motion_id, content_id) in [
+            (IslandTheme::Mist, IslandMotion::Off, IslandContent::Auto, "mist", "off", "auto"),
+            (IslandTheme::Graphite, IslandMotion::Swift, IslandContent::Today, "graphite", "swift", "today"),
+            (IslandTheme::Aurora, IslandMotion::Spring, IslandContent::Tasks, "aurora", "spring", "tasks"),
+            (IslandTheme::Ice, IslandMotion::System, IslandContent::Notes, "ice", "system", "notes"),
+            (IslandTheme::Amber, IslandMotion::Reveal, IslandContent::Auto, "amber", "reveal", "auto"),
+            (IslandTheme::Berry, IslandMotion::Cascade, IslandContent::Auto, "berry", "cascade", "auto"),
+            (IslandTheme::Blueprint, IslandMotion::System, IslandContent::Auto, "blueprint", "system", "auto"),
+            (IslandTheme::Custom, IslandMotion::Soft, IslandContent::Auto, "custom", "soft", "auto"),
         ] {
             data.settings.island_theme = theme;
             data.settings.island_motion = Some(motion);
+            data.settings.island_content = content;
             let saved = serde_json::to_value(&data).unwrap();
             assert_eq!(saved["settings"]["islandTheme"], theme_id);
             assert_eq!(saved["settings"]["islandCompactContent"], "summary");
+            assert_eq!(saved["settings"]["islandContent"], content_id);
             assert_eq!(saved["settings"]["islandMotion"], motion_id);
             assert_eq!(saved["settings"]["islandExpandTrigger"], "click");
             assert_eq!(saved["settings"]["solidIslandFallback"], true);
+            assert_eq!(saved["settings"]["islandCategoryPlacement"], "right");
+            assert_eq!(saved["settings"]["islandPalette"]["custom"]["button"], "#E59CBD");
 
             let restored: AppData = serde_json::from_value(saved.clone()).unwrap();
             assert!(validate(&restored).is_ok());
             assert_eq!(serde_json::to_value(&restored).unwrap(), saved);
         }
+        data.settings.island_palette.get_mut(&IslandTheme::Custom).unwrap().ink = Some("rgb(0, 0, 0)".into());
+        assert!(validate(&data).is_err());
+    }
+
+    #[test]
+    fn island_category_and_width_round_trip_without_changing_defaults() {
+        let mut data = AppData::default();
+        let note_id = data.default_categories.as_ref().unwrap().note.clone();
+        assert_eq!(data.categories[0].name, "便签");
+        assert_eq!(data.categories[1].name, "待办");
+        data.settings.island_content = IslandContent::Category;
+        data.settings.island_category_id = Some(note_id.clone());
+        data.settings.island_width = 760;
+        let saved = serde_json::to_value(&data).unwrap();
+        assert_eq!(saved["settings"]["islandContent"], "category");
+        assert_eq!(saved["settings"]["islandCategoryId"], note_id);
+        assert_eq!(saved["settings"]["islandWidth"], 760);
+        let mut restored: AppData = serde_json::from_value(saved).unwrap();
+        assert!(validate(&restored).is_ok());
+        restored.settings.island_width = 1001;
+        assert!(validate(&restored).is_err());
+        restored.settings.island_width = 320;
+        assert!(validate(&restored).is_ok());
+        restored.settings.island_category_id = Some("missing".into());
+        assert!(validate(&restored).is_err());
     }
 
     #[test]

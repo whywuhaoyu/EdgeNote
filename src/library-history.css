@@ -9,17 +9,7 @@
 }
 
 .library-settings { display: grid; gap: 16px; }
-.workbench[data-view=settings][data-settings-section=data] .workbench-titlebar { background: #faf6ec; padding-left: 30px; }
-.workbench[data-settings-section=data] .workbench-brand { font-size: 16px; letter-spacing: 0; }
-.workbench[data-settings-section=data] .workbench-brand .paper-mark,
 .workbench[data-settings-section=data] .settings-save-state[data-state=ready] { display: none; }
-.workbench[data-settings-section=data] .island-settings-return { font-size: 14px; }
-.workbench[data-settings-section=data] .workbench-settings { padding: 20px 24px 24px; }
-.workbench[data-settings-section=data] .settings-panel { gap: 20px; }
-.workbench[data-settings-section=data] .island-settings-tabs { gap: 28px; padding-inline: 4px; }
-.workbench[data-settings-section=data] .island-settings-tabs button { min-height: 36px; padding: 0 4px; }
-.workbench[data-settings-section=data] .island-settings-tabs button[aria-selected=true] { color: #252a25; font-weight: 600; }
-.workbench[data-settings-section=data] .island-settings-tabs button[aria-selected=true]::after { background: #765424; }
 .library-section {
   min-width: 0; padding: 16px; border: 1px solid var(--data-rule); border-radius: 8px;
   background: var(--data-paper); box-shadow: 0 1px 3px rgba(37,42,37,.03);
@@ -83,6 +73,16 @@
 .library-section .primary-button { font-size: 13px; border-radius: 6px; }
 .data-dialog :is(.plain-button,.primary-button):disabled, .library-section :is(.plain-button,.primary-button):disabled { opacity: .55; cursor: not-allowed; }
 :is(.data-dialog, .library-section) .primary-button:hover:not(:disabled) { background: #60431b; }
+
+.confirmation-dialog { width: 360px; }
+.confirmation-dialog > header { height: 46px; }
+.confirmation-dialog > p {
+  margin: 0;
+  padding: 16px 20px;
+  font: 400 13px/20px var(--stitch-sans);
+  overflow-wrap: anywhere;
+}
+.confirmation-dialog > footer { justify-content: flex-end; }
 
 .library-dialog { width: 500px; }
 .library-dialog > header { height: 48px; padding-left: 32px; border-bottom-color: #ded8ca; }

@@ -180,15 +180,8 @@ impl CalendarState {
                     *original = None;
                 }
             }
-            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
-            if SetLayeredWindowAttributes(hwnd, 0, (value.opacity * 255.0).round() as u8, LWA_ALPHA)
-                == 0
-            {
-                *self.preferences.lock().map_err(|_| "日历设置暂不可用")? =
-                    Some(observed_preferences(hwnd, &previous));
-                return Err("透明度暂时无法调整，请恢复到普通窗口后重试。".into());
-            }
+            // Tao 窗口类使用 CS_OWNDC，Windows 不允许再设置 WS_EX_LAYERED。
+            // 月历使用原生透明背景，不透明度由 WebView 对整张月历内容合成。
             if !value.embedded {
                 SetWindowPos(
                     hwnd,
@@ -207,10 +200,7 @@ impl CalendarState {
         }
         let actual = unsafe { observed_preferences(hwnd, &value) };
         *self.preferences.lock().map_err(|_| "日历设置暂不可用")? = Some(actual.clone());
-        if actual.embedded != value.embedded
-            || actual.topmost != value.topmost
-            || (actual.opacity - value.opacity).abs() > 1.0 / 255.0
-        {
+        if actual.embedded != value.embedded || actual.topmost != value.topmost {
             return Err("部分设置未能生效，已显示当前窗口状态。".into());
         }
         Ok(actual)
@@ -222,25 +212,10 @@ unsafe fn observed_preferences(
     fallback: &CalendarPreferences,
 ) -> CalendarPreferences {
     let extended = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    let mut alpha = 255u8;
-    let mut color = 0;
-    let mut flags = 0;
-    let opacity = if extended & WS_EX_LAYERED as isize == 0 {
-        1.0
-    } else if GetLayeredWindowAttributes(hwnd, &mut color, &mut alpha, &mut flags) != 0
-        && flags & LWA_ALPHA != 0
-    {
-        opacity_from_alpha(alpha)
-    } else {
-        fallback.opacity
-    };
     CalendarPreferences {
-        opacity,
         embedded: has_embedded_parent(hwnd),
         topmost: extended & WS_EX_TOPMOST as isize != 0,
-        show_lunar: fallback.show_lunar,
-        week_start: fallback.week_start,
-        gan_zhi: fallback.gan_zhi,
+        ..fallback.clone()
     }
 }
 
@@ -248,11 +223,6 @@ pub(crate) unsafe fn has_embedded_parent(hwnd: *mut std::ffi::c_void) -> bool {
     // GA_PARENT 只取父窗口，不将普通弹出窗口的 owner 误当作桌面宿主。
     let parent = GetAncestor(hwnd, GA_PARENT);
     !parent.is_null() && parent != GetDesktopWindow()
-}
-
-fn opacity_from_alpha(alpha: u8) -> f64 {
-    // Windows 使用 8 位 alpha，35% 会量化成 89/255；保存时保持产品合法范围。
-    (f64::from(alpha) / 255.0).clamp(0.35, 1.0)
 }
 
 pub(crate) fn validate(preferences: &CalendarPreferences) -> Result<(), String> {
@@ -309,18 +279,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn minimum_opacity_remains_readable_after_windows_quantization() {
-        let alpha = (0.35_f64 * 255.0).round() as u8;
-        assert_eq!(alpha, 89);
+    fn minimum_opacity_round_trips_without_quantization() {
         let preferences = CalendarPreferences {
-            opacity: opacity_from_alpha(alpha),
+            opacity: 0.35,
             ..CalendarPreferences::default()
         };
         let encoded = serde_json::to_vec(&preferences).unwrap();
         let reopened: CalendarPreferences = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(reopened.opacity, 0.35);
         validate(&reopened).unwrap();
-        assert_eq!(opacity_from_alpha(255), 1.0);
     }
 
     #[test]
