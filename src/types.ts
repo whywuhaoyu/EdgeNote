@@ -116,6 +116,7 @@ export interface Workspace {
   groups: Record<string, CanvasGroup>;
   viewport: CanvasViewport;
   windows: Record<string, NoteLayout>;
+  islandOrder?: string[];
 }
 export interface Focus { entryId: string; minutes: number; elapsedSeconds: number; status: 'running' | 'paused' | 'finished' }
 export interface Snapshot {
@@ -157,6 +158,8 @@ export type V2Operation =
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'saveDraft'; id: string; draft: Draft | null }
   | { type: 'saveCategory'; id: string; name: string }
+  | { type: 'moveCategory'; id: string; targetId: string; after: boolean }
+  | { type: 'setIslandOrder'; ids: string[]; expectedIds: string[] }
   | { type: 'setSettings'; settings: Settings }
   | { type: 'setOccurrence'; expectedOccurrenceRevision?: number; id: string; date: string; override: OccurrenceOverride | null }
   | { type: 'setCurrent'; id: string | null }

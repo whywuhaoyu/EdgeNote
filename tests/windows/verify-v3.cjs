@@ -10,18 +10,20 @@ const islandAppearance = process.argv.includes('--island-appearance');
 const islandContent = process.argv.includes('--island-content');
 const quickCapture = process.argv.includes('--quick-capture');
 const libraryHistory = process.argv.includes('--library-history');
+const canvasCalendar = process.argv.includes('--canvas-calendar');
+const rules = process.argv.includes('--rules');
 const visual = process.argv.includes('--visual');
 const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const releaseFolder = visual ? 'EdgeNote-Windows-0.3.0-视觉复验' : 'EdgeNote-Windows-0.3.0';
-if ((islandAppearance || islandContent || quickCapture || libraryHistory) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if ((islandAppearance || islandContent || quickCapture || libraryHistory || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('事务岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.resolve(__dirname, '../../dist-native', releaseFolder, 'EdgeNote.exe'));
 const port = 19000 + process.pid % 10000;
 const endpoint = 'http://127.0.0.1:' + port;
 const dataDir = path.join(run, 'data');
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const report = { exe, sha256: digest(exe), ...(libraryHistory ? {scope:'windows-library-history'} : quickCapture ? {scope:'windows-quick-capture'} : islandContent ? {scope:'windows-island-content'} : islandAppearance ? {scope:'windows-island-appearance'} : visual ? {scope:'windows-stitch-visual'} : {}), checks: [], captures: [], errors: [] };
+const report = { exe, sha256: digest(exe), ...(rules ? {scope:'windows-schedule-rules'} : canvasCalendar ? {scope:'windows-canvas-calendar'} : libraryHistory ? {scope:'windows-library-history'} : quickCapture ? {scope:'windows-quick-capture'} : islandContent ? {scope:'windows-island-content'} : islandAppearance ? {scope:'windows-island-appearance'} : visual ? {scope:'windows-stitch-visual'} : {}), checks: [], captures: [], errors: [] };
 let main, child, browser;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const log = value => fs.appendFileSync(path.join(run, 'progress.log'), new Date().toISOString() + ' ' + value + '\n');
@@ -50,7 +52,7 @@ async function shot(page, name) {
   const view = new URL(page.url()).searchParams.get('view');
   const title = {workbench:'悬笺 · 工作台',calendar:'悬笺 · 月历',note:'悬笺 · 桌面便签',reminders:'悬笺 · 提醒'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
-  if (islandContent || quickCapture || libraryHistory || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
+  if (islandContent || quickCapture || libraryHistory || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
     const expectedHeight = {
       '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':104, '06-capture-schedule':146,
@@ -72,7 +74,7 @@ async function shot(page, name) {
     }, name + ' 独立便签 HWND 与 WebView 尺寸同步');
   }
   await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations:'disabled' });
-  if (visual || islandAppearance || islandContent || quickCapture || libraryHistory) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
+  if (visual || islandAppearance || islandContent || quickCapture || libraryHistory || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
   if (native) {
     const result = spawnSync('python',[path.join(__dirname,'print-owned.py'),String(native.hwnd),String(child.pid),path.join(run,name+'-hwnd.png')],{encoding:'utf8',windowsHide:true});
     if (result.status !== 0) throw Error(result.stderr);
@@ -167,7 +169,7 @@ async function shot(page, name) {
       }
     }
   }
-  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(visual || islandAppearance || islandContent || quickCapture || libraryHistory ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
+  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(visual || islandAppearance || islandContent || quickCapture || libraryHistory || canvasCalendar ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
 }
 function seed() {
   fs.mkdirSync(dataDir);
@@ -176,7 +178,7 @@ function seed() {
   const rule = (n,time,repeat='none',remind=false) => ({date:day(n),time,repeat,remind});
   const items = [item('paper-a','评审纪要\n讨论交付日期与回访事项。','note',rule(2,null)),item('paper-b','书单\n下周的三本书。','note'),
     item('repeat-two','校对设计样张','task',rule(-1,'14:30','daily'),{overrides:{[day(-1)]:{date:day(),time:'13:00',skipped:false}}}),
-    item('pending','准备周五需求评审\n核对本周里程碑。','task',rule(0,'00:00','none',!islandAppearance && !quickCapture && !libraryHistory)),
+    item('pending','准备周五需求评审\n核对本周里程碑。','task',rule(0,'00:00','none',!islandAppearance && !quickCapture && !libraryHistory && !canvasCalendar)),
     item('agenda-four','寄出样品','task',rule(0,'15:00'))];
   if (islandContent) {
     items.length = 0;
@@ -238,10 +240,34 @@ async function islandFlow() {
   await main.getByLabel('快记标签',{exact:true}).fill('设计，回访');
   await main.getByLabel('快记标签',{exact:true}).press('Enter');
   await main.getByRole('button',{name:'快记截止',exact:true}).click();
-  const quickDate=main.getByLabel('快记截止日期');
-  const quickTime=main.getByLabel('快记截止时间');
-  await quickDate.fill(day(1));
+  const quickDate=main.getByRole('textbox',{name:'快记截止日期',exact:true});
+  const quickTime=main.getByRole('textbox',{name:'快记截止时间',exact:true});
+  const dateTrigger=main.getByRole('button',{name:'选择快记截止日期',exact:true});
+  const timeTrigger=main.getByRole('button',{name:'选择快记截止时间',exact:true});
+  await dateTrigger.click();
+  const datePicker=main.getByRole('dialog',{name:'选择快记截止日期',exact:true});
+  await wait(async () => await datePicker.evaluate(dialog => dialog.clientHeight >= dialog.scrollHeight - 1), '日期面板完整显示在快记窗口');
+  await shot(main,'06-capture-date-picker');
+  await datePicker.getByRole('button',{name:day(0),exact:true}).press('ArrowRight');
+  assert.equal(await datePicker.getByRole('button',{name:day(1),exact:true}).evaluate(button => button === document.activeElement),true);
+  await datePicker.getByRole('button',{name:'明天',exact:true}).click();
+  assert.equal(await quickDate.inputValue(),day(1));
+  await timeTrigger.click();
+  const timePicker=main.getByRole('dialog',{name:'选择快记截止时间',exact:true});
+  await timePicker.getByRole('button',{name:'确定',exact:true}).press('Escape');
+  await timePicker.waitFor({state:'hidden'});
+  assert.equal(await quickTime.inputValue(),'');
+  assert.equal(await timeTrigger.evaluate(button => button === document.activeElement),true);
+  await timeTrigger.click();
+  await timePicker.getByRole('button',{name:'45分',exact:true}).click();
+  await shot(main,'06-capture-time-picker');
+  await timePicker.getByRole('button',{name:'确定',exact:true}).click();
+  assert.equal(await quickTime.inputValue(),'09:45');
+  await quickTime.fill('25:14');
+  await main.getByRole('button',{name:'存入纸笺'}).click();
+  await main.getByText('请输入有效时间，格式为 HH:MM（24 小时制）。',{exact:true}).waitFor();
   await quickTime.fill('09:45');
+  pass('快记日期和时间面板在原生窗口内显示并可选值，Esc 返回控件并保留草稿');
   await main.getByRole('checkbox',{name:'到时提醒',exact:true}).check();
   if (pageStitch) {
     report.quickScheduleFocus=[];
@@ -249,7 +275,7 @@ async function islandFlow() {
       await field.focus();
       const focus = await field.evaluate(element => {
         const {borderWidth,borderColor,outlineStyle,boxShadow}=getComputedStyle(element);
-        return {type:element.type,focusVisible:element.matches(':focus-visible'),borderWidth,borderColor,outlineStyle,boxShadow};
+        return {type:element.closest('.schedule-field').dataset.kind,focusVisible:element.matches(':focus-visible'),borderWidth,borderColor,outlineStyle,boxShadow};
       });
       assert.equal(focus.focusVisible,true);
       assert.equal(focus.borderWidth,'1px');
@@ -363,6 +389,22 @@ async function verify() {
   const env = {...process.env, WEBVIEW2_USER_DATA_FOLDER:path.join(run,'webview'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+port};
   const tested=path.join(run,'EdgeNote.exe'); fs.copyFileSync(exe,tested); assert.equal(digest(tested),report.sha256);
   await launch(tested, env);
+  if (rules) {
+    assert.equal((await state()).version,3);
+    assert.equal(digest(path.join(dataDir,'edgenote-v2.json')),original);
+    await invoke(main,'open_workbench',{});
+    const bench=await getPage('workbench');
+    await require('./verify-v3-rules.cjs')({ main, bench, invoke, state, wait, shot, pass, getPage, day });
+    return;
+  }
+  if (canvasCalendar) {
+    await invoke(main,'open_workbench',{section:'archive'});
+    const bench=await getPage('workbench');
+    await require('./verify-v3-canvas-calendar.cjs')({
+      main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, report,
+    });
+    return;
+  }
   if (quickCapture) {
     assert.equal((await state()).version,3);
     assert.equal(digest(path.join(dataDir,'edgenote-v2.json')),original);

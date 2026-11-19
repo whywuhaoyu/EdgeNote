@@ -48,6 +48,7 @@ export default function Calendar() {
   const [category, setCategory] = useState('all');
   const [preferences, setPreferences] = useState<Preferences>(initialPreferences);
   const [preferencesGeneration, setPreferencesGeneration] = useState<number>();
+  const [presentation, setPresentation] = useState(0);
   const [preferenceBusy, setPreferenceBusy] = useState(false);
   const preferencesRef = useRef(initialPreferences);
   const savedPreferences = useRef(initialPreferences);
@@ -73,6 +74,7 @@ export default function Calendar() {
     const retain = (off: () => void) => { if (active) cleanups.push(off); else off(); };
     const report = (reason: unknown) => { if (active) setError(String(reason)); };
     void onNative('show-calendar-preferences', () => { if (active) setSettingsOpen(true); }).then(retain).catch(report);
+    void onNative('calendar-presented', () => { if (active) setPresentation(value => value + 1); }).then(retain).catch(report);
     void onNative<string>('calendar-preferences-error', report).then(retain).catch(report);
     return () => { active = false; cleanups.forEach(cleanup => cleanup()); };
   }, []);
@@ -90,7 +92,7 @@ export default function Calendar() {
       setPreferencesGeneration(currentGeneration);
     }).catch(reason => { if (active) setError(String(reason)); });
     return () => { active = false; };
-  }, [snapshot?.calendarPreferences, snapshot?.generation, preferenceBusy]);
+  }, [snapshot?.calendarPreferences, snapshot?.generation, preferenceBusy, presentation]);
 
   const cancelPendingOpacity = () => {
     clearTimeout(opacityTimer.current);
@@ -106,14 +108,14 @@ export default function Calendar() {
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [settingsOpen]);
 
-  const applyPreferences = (next: Preferences) => {
+  const applyPreferences = (next: Preferences, windowModeChange = false) => {
     const version = ++preferenceVersion.current;
     const expectedGeneration = generation.current;
     preferencesRef.current = next; setPreferences(next); setPreferenceBusy(true);
     preferenceQueue.current = preferenceQueue.current.then(async () => {
       try {
         if (generation.current !== expectedGeneration) return;
-        if (isDesktop) await invoke('calendar_preferences', { ...next, generation: expectedGeneration });
+        if (isDesktop) await invoke('calendar_preferences', { ...next, windowModeChange, generation: expectedGeneration });
         savedPreferences.current = next;
       } catch (reason) {
         let message = `设置更新失败：${String(reason)}`;
@@ -137,7 +139,10 @@ export default function Calendar() {
       applyPreferences(next);
     }, 150);
   };
-  const setting = (update: Partial<Preferences>) => { cancelPendingOpacity(); applyPreferences({ ...preferencesRef.current, ...update }); };
+  const setting = (update: Partial<Preferences>) => {
+    cancelPendingOpacity();
+    applyPreferences({ ...preferencesRef.current, ...update }, update.embedded !== undefined || update.topmost !== undefined);
+  };
   const close = async () => {
     cancelPendingOpacity();
     if (preferencesRef.current.opacity !== savedPreferences.current.opacity) applyPreferences(preferencesRef.current);
@@ -269,6 +274,9 @@ export default function Calendar() {
       <div className="calendar-drag" data-tauri-drag-region={dragRegion} />
       <label className="calendar-search"><Icon name="search" size={15} /><input type="search" aria-label="搜索日历事项" placeholder="搜索日历事项…"
         value={query} onChange={event => setQuery(event.target.value)} /></label>
+      {preferencesReady && snapshot?.calendarPreferences.embedded && !preferences.embedded
+        && <button type="button" className="text-button calendar-pin" disabled={preferenceBusy}
+          onClick={() => setting({ embedded: true, topmost: false })}>返回桌面</button>}
       <button className="text-button calendar-pin" type="button" disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded}
         aria-pressed={preferences.topmost} onClick={() => setting({ topmost: !preferences.topmost })}><Icon name="pin" size={16} />置顶钉住</button>
       <button className="primary-button calendar-create" type="button" aria-label="为选中日期添加事项" data-testid="calendar-add"
@@ -314,7 +322,8 @@ export default function Calendar() {
             </select></label>
             <label className="calendar-option"><span>显示农历</span><input type="checkbox" data-testid="calendar-lunar" checked={showLunar} disabled={!preferencesReady}
               onChange={event => setting({ showLunar: event.target.checked, ganZhi: false })} /></label>
-            <label className="calendar-option"><span>嵌入桌面</span><input type="checkbox" data-testid="calendar-embedded" checked={preferences.embedded}
+            <label className="calendar-option"><span>嵌入桌面</span><input type="checkbox" data-testid="calendar-embedded"
+              checked={snapshot?.calendarPreferences.embedded ?? preferences.embedded}
               disabled={!isDesktop || !preferencesReady || preferenceBusy} onChange={event => setting({ embedded: event.target.checked, topmost: event.target.checked ? false : preferencesRef.current.topmost })} /></label>
             <label className="calendar-option"><span>置顶</span><input type="checkbox" data-testid="calendar-topmost" checked={preferences.topmost}
               disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded} onChange={event => setting({ topmost: event.target.checked })} /></label>

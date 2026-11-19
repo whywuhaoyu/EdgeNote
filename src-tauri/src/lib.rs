@@ -213,7 +213,7 @@ fn editor_is_foreground(app: &tauri::AppHandle, mode: IslandMode) -> bool {
         (label == "workbench"
             || label.starts_with("note-")
             || (label == "main" && matches!(mode, IslandMode::Capture | IslandMode::CaptureSchedule
-                | IslandMode::CaptureReferences | IslandMode::CaptureReview | IslandMode::CaptureDetails)))
+                | IslandMode::CaptureReferences | IslandMode::CaptureReview | IslandMode::CaptureDetails | IslandMode::CapturePicker)))
             && window.hwnd().is_ok_and(|handle| handle.0 as isize == owner)
     })
 }
@@ -252,6 +252,10 @@ async fn open_calendar(app: tauri::AppHandle, show_preferences: Option<bool>) ->
 
 fn open_calendar_inner(app: &tauri::AppHandle, show_preferences: bool) -> Result<(), String> {
     let runtime = app.state::<Runtime>();
+    let _calendar = runtime
+        .calendar_change
+        .lock()
+        .map_err(|_| "日历设置暂不可用")?;
     let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
     let (window, already_open) = if let Some(window) = app.get_webview_window("calendar") {
         (window, true)
@@ -282,25 +286,14 @@ fn open_calendar_inner(app: &tauri::AppHandle, show_preferences: bool) -> Result
         (window, false)
     };
     let preferences = runtime.store.load_snapshot()?.calendar_preferences;
-    // 若解开屏幕后找不到可用的桌面宿主，仍然可见普通日历。
-    let actual = match runtime.calendar.apply(&window, preferences.clone()) {
-        Ok(actual) => actual,
-        Err(message) => {
-            let actual = runtime.calendar.apply(
-                &window,
-                CalendarPreferences {
-                    embedded: false,
-                    ..preferences
-                },
-            )?;
-            let _ = app.emit_to("calendar", "calendar-preferences-error", message);
-            actual
-        }
-    };
-    windowing::set_visible(&window, true)?;
-    if !actual.embedded {
-        windowing::activate_window(&window)?;
-    }
+    // 显式打开时先浮出桌面嵌入窗口，保留数据中原来的嵌入偏好。
+    let actual = runtime.calendar.apply(&window, CalendarPreferences {
+        embedded: false,
+        ..preferences
+    })?;
+    let workbench = app.get_webview_window("workbench").filter(windowing::window_visible);
+    runtime.calendar.present(&window, workbench.as_ref(), actual.topmost)?;
+    window.emit("calendar-presented", ()).map_err(|error| error.to_string())?;
     if show_preferences && already_open {
         app.emit_to("calendar", "show-calendar-preferences", ())
             .map_err(|error| error.to_string())?;
@@ -311,6 +304,8 @@ fn open_calendar_inner(app: &tauri::AppHandle, show_preferences: bool) -> Result
 #[tauri::command]
 fn close_calendar(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("calendar") {
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+        app.state::<Runtime>().calendar.release_front(hwnd);
         windowing::set_visible(&window, false)?;
     }
     Ok(())
@@ -365,6 +360,7 @@ async fn calendar_preferences(
     opacity: f64,
     embedded: bool,
     topmost: bool,
+    window_mode_change: Option<bool>,
     show_lunar: Option<bool>,
     week_start: Option<WeekStart>,
     gan_zhi: Option<bool>,
@@ -398,7 +394,17 @@ async fn calendar_preferences(
             &app,
             runtime.store.apply(
                 snapshot.generation,
-                Operation::SetCalendarPreferences { preferences },
+                Operation::SetCalendarPreferences {
+                    preferences: CalendarPreferences {
+                        // 浮出的月历调整其他偏好时，仍记住用户选择的桌面模式。
+                        embedded: if window_mode_change.unwrap_or(true) {
+                            preferences.embedded
+                        } else {
+                            snapshot.calendar_preferences.embedded
+                        },
+                        ..preferences
+                    },
+                },
             ),
         )
     })
@@ -1325,6 +1331,11 @@ pub fn run() {
                             }
                         });
                     }
+                }
+            }
+            tauri::WindowEvent::Focused(false) if window.label() == "calendar" => {
+                if let Ok(hwnd) = window.hwnd() {
+                    window.state::<Runtime>().calendar.release_front(hwnd.0);
                 }
             }
             tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => aux_windows::note_geometry_changed(window),

@@ -1,23 +1,22 @@
 .schedule-editor-dialog {
-  --schedule-paper: #f8f5eb;
-  --schedule-chrome: #f0ebdf;
-  --schedule-rule: #e2dccf;
+  --schedule-paper: var(--paper);
+  --schedule-chrome: var(--surface);
+  --schedule-rule: var(--line);
   --schedule-heading: "Noto Serif SC", "Songti SC", SimSun, Georgia, serif;
   width: min(486px, calc(100% - 28px));
   max-height: calc(100% - 24px);
   padding: 0;
-  border: 1px solid #d5cdbc;
+  border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--schedule-paper);
-  color: #252a25;
+  color: var(--ink);
   box-shadow: 0 2px 8px #30271a18;
 }
-:root[data-paper=rice] .schedule-editor-dialog { --schedule-paper: var(--paper); --schedule-chrome: var(--surface); --schedule-rule: var(--line); }
 .schedule-editor-dialog::backdrop { background: #62574429; }
 .schedule-editor-dialog .workbench-editor { position: static; width: 100%; max-height: calc(100dvh - 26px); padding: 0; border: 0; background: transparent; box-shadow: none; }
-.schedule-editor-dialog header { flex: none; min-height: 42px; padding: 5px 15px; background: var(--schedule-chrome); border-bottom: 1px solid var(--schedule-rule); }
-.schedule-editor-dialog header h2, .editor-repeat-context small, .editor-scope-label { display: flex; align-items: center; gap: 6px; }
-.schedule-editor-dialog header h2 { flex-wrap: wrap; font: 700 16px/1.3 var(--schedule-heading); }
+.schedule-editor-dialog .workbench-editor > header { flex: none; min-height: 42px; padding: 5px 15px; background: var(--schedule-chrome); border-bottom: 1px solid var(--schedule-rule); }
+.schedule-editor-dialog .workbench-editor > header h2, .editor-repeat-context small, .editor-scope-label { display: flex; align-items: center; gap: 6px; }
+.schedule-editor-dialog .workbench-editor > header h2 { flex-wrap: wrap; font: 700 16px/1.3 var(--schedule-heading); }
 .schedule-bookmark { display: inline-block; width: 6px; height: 14px; flex: none; background: var(--accent); }
 .editor-stamp { padding: 1px 5px; border: 1px solid var(--schedule-rule); background: var(--schedule-paper); font: 400 10px/1.45 "Microsoft YaHei UI", sans-serif; color: var(--muted); }
 .schedule-editor-dialog .rule-dialog-content { padding: 12px 15px; gap: 10px; overflow: auto; }
@@ -44,11 +43,32 @@
 .editor-presets button[aria-pressed=true] { border-color: var(--accent); color: var(--accent-strong); background: var(--schedule-chrome); }
 .editor-presets time { font-variant-numeric: tabular-nums; }
 .rule-date-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-.rule-date-pair label { min-width: 0; }
-.rule-dialog-content .rule-date-pair label > input { width: auto; min-width: 0; flex: 1; min-height: 25px; font-size: 12px; }
-.rule-secondary { display: flex; justify-content: space-between; align-items: start; }
-.rule-secondary > label { cursor: pointer; }
-.rule-secondary > details { flex: 1; min-width: 0; }
+.schedule-editor-field { display: grid; min-width: 0; gap: 4px; align-content: start; }
+.schedule-editor-field > span { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.schedule-editor-field .schedule-field { width: 100%; }
+.schedule-editor-series-alert { display: grid; align-items: end; }
+.schedule-editor-series-alert .schedule-switch { gap: 6px; font-size: 12px; }
+.workbench-entry-schedule > .schedule-switch { border-top: 1px solid var(--line); padding-top: 4px; }
+.workbench-priority > span { display: grid; gap: 1px; min-width: 0; }
+.workbench-priority small, .workbench-checklist small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.editor-scroll .workbench-priority > select { flex: none; width: 94px; }
+.workbench-checklist { min-width: 0; padding: 0 0 6px; border-bottom: 1px solid var(--line); }
+.workbench-checklist summary { display: flex; align-items: center; justify-content: space-between; min-height: 27px; gap: 8px; cursor: pointer; }
+.workbench-checklist summary > span::before {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 9px 2px 2px;
+  transform: rotate(45deg);
+  border-block-start: 1px solid var(--muted);
+  border-inline-end: 1px solid var(--muted);
+  content: '';
+}
+.workbench-checklist[open] summary > span::before { transform: translateY(-1px) rotate(135deg); }
+.workbench-checklist-hint { display: block; padding-top: 2px; }
+.workbench-checklist > .paper-checklist > small { display: none; }
+.workbench-checklist > .paper-checklist { margin-top: 3px; }
+.workbench-checklist summary::marker, .workbench-checklist summary::-webkit-details-marker { display: none; content: ''; }
 .rule-entry-fields summary, .rule-more-actions summary { cursor: pointer; font-size: 12px; color: var(--accent); padding: 5px; }
 .rule-entry-fields summary { text-align: right; }
 .rule-entry-fields[open] { padding: 6px; margin-left: 8px; border: 1px solid var(--schedule-rule); border-radius: 2px; }
@@ -56,7 +76,7 @@
 .rule-actions-spacer { flex: 1; }
 .rule-dialog-actions button { min-height: 31px; border-radius: 1px; }
 .rule-dialog-actions > .plain-button { border: 1px solid var(--schedule-rule); }
-.rule-dialog-content [role=alert] { padding: 6px 9px; border-inline-start: 2px solid var(--error); background: #f7eee6; }
+.rule-dialog-content [role=alert] { padding: 6px 9px; border-inline-start: 2px solid var(--error); background: color-mix(in srgb, var(--error) 8%, var(--paper)); }
 .rule-more-actions { position: relative; }
 .rule-more-actions > div { position: absolute; left: 0; bottom: 100%; display: grid; width: max-content; padding: 4px; border-radius: 2px; border: 1px solid var(--schedule-rule); background: var(--schedule-paper); }
 .rule-more-actions button { padding: 4px 9px; font-size: 12px; }

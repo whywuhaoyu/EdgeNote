@@ -19,6 +19,10 @@ u.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_
 u.GetParent.argtypes = [w.HWND]
 u.GetParent.restype = w.HWND
 u.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
+u.GetTopWindow.argtypes = [w.HWND]
+u.GetTopWindow.restype = w.HWND
+u.GetWindow.argtypes = [w.HWND, w.UINT]
+u.GetWindow.restype = w.HWND
 
 def windows(pid):
     found = []
@@ -48,8 +52,20 @@ elif cmd == 'window-state':
     title = ctypes.create_unicode_buffer(256)
     u.GetWindowTextW(hwnd,title,256)
     u.GetWindowRect(hwnd,ctypes.byref(rect))
-    print(json.dumps(dict(hwnd=hwnd.value,title=title.value,visible=bool(u.IsWindowVisible(hwnd)),left=rect.left,top=rect.top,
+    print(json.dumps(dict(hwnd=hwnd.value,title=title.value,visible=bool(u.IsWindowVisible(hwnd)),minimized=bool(u.IsIconic(hwnd)),
+                          topmost=bool(u.GetWindowLongW(hwnd,-20) & 8),left=rect.left,top=rect.top,
                           width=rect.right-rect.left,height=rect.bottom-rect.top,style=u.GetWindowLongW(hwnd,-16)),ensure_ascii=False))
+elif cmd == 'z-order':
+    targets = {int(value) for value in sys.argv[2:]}
+    hwnd = u.GetTopWindow(None)
+    found = []
+    seen = set()
+    while hwnd and hwnd not in seen:
+        seen.add(hwnd)
+        if hwnd in targets:
+            found.append(hwnd)
+        hwnd = u.GetWindow(hwnd, 2)
+    print(json.dumps(found))
 elif cmd == 'monitor-work':
     class MonitorInfo(ctypes.Structure):
         _fields_ = [('size', w.DWORD), ('monitor', w.RECT), ('work', w.RECT), ('flags', w.DWORD)]

@@ -10,7 +10,7 @@ use crate::{
 };
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 #[cfg(test)]
 use std::fs;
 use std::fs::{File, OpenOptions};
@@ -128,6 +128,8 @@ pub struct Workspace {
     pub groups: BTreeMap<String, CanvasGroup>,
     pub viewport: Viewport,
     pub windows: BTreeMap<String, NoteWindow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub island_order: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -361,6 +363,15 @@ pub enum Operation {
     SaveCategory {
         id: String,
         name: String,
+    },
+    MoveCategory {
+        id: String,
+        target_id: String,
+        after: bool,
+    },
+    SetIslandOrder {
+        ids: Vec<String>,
+        expected_ids: Vec<String>,
     },
     SetSettings {
         settings: Settings,
@@ -947,6 +958,12 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
     }) {
         return Err("当前事项不存在或已归档。".into());
     }
+    let mut ranked = HashSet::new();
+    if workspace.island_order.iter().any(|id| {
+        !entries.contains_key(id.as_str()) || !ranked.insert(id.as_str())
+    }) {
+        return Err("事务岛顺序包含无效或重复的事项。".into());
+    }
     if !(0.25..=3.0).contains(&workspace.viewport.zoom)
         || !valid_coord(workspace.viewport.x)
         || !valid_coord(workspace.viewport.y)
@@ -1343,6 +1360,29 @@ fn change(
                 snapshot.data.categories.push(Category { id, name });
             }
         }
+        Operation::MoveCategory { id, target_id, after } => {
+            let categories = &mut snapshot.data.categories;
+            let from = categories.iter().position(|category| category.id == id);
+            let target = categories.iter().position(|category| category.id == target_id);
+            let (Some(from), Some(target)) = (from, target) else {
+                return Err("分类已变更，请重新调整顺序。".into());
+            };
+            let to = target + usize::from(after) - usize::from(from < target);
+            if from == target || from == to {
+                return Ok(false);
+            }
+            let category = categories.remove(from);
+            categories.insert(to, category);
+        }
+        Operation::SetIslandOrder { ids, expected_ids } => {
+            if snapshot.workspace.island_order != expected_ids {
+                return Err("事务岛顺序已变化，请重新调整。".into());
+            }
+            if ids == expected_ids {
+                return Ok(false);
+            }
+            snapshot.workspace.island_order = ids;
+        }
         Operation::SetSettings { settings } => snapshot.data.settings = settings,
         Operation::SetOccurrence {
             id,
@@ -1727,6 +1767,73 @@ mod tests {
             checklist: None,
             references: None,
         }
+    }
+
+    #[test]
+    fn manual_orders_survive_reopen_and_backup_without_stale_overwrites() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!(
+                "order-{}-{}",
+                std::process::id(),
+                Local::now().timestamp_nanos_opt().unwrap()
+            ));
+        let store = Repository::new(directory.clone());
+        let initial = store.load_snapshot().unwrap();
+        assert!(initial.workspace.island_order.is_empty());
+        let generation = initial.generation;
+        let defaults = initial.data.default_categories.unwrap();
+        let moved = store.apply(generation, Operation::MoveCategory {
+            id: defaults.task.clone(),
+            target_id: defaults.note.clone(),
+            after: false,
+        }).unwrap();
+        assert!(moved.applied);
+        assert_eq!(moved.snapshot.data.categories[0].id, defaults.task);
+        for id in ["a", "b"] {
+            assert!(store.apply(generation, create_entry(id, id, None)).unwrap().applied);
+        }
+        let expected_ids = vec!["b".to_owned(), "a".to_owned()];
+        let sorted = store.apply(generation, Operation::SetIslandOrder {
+            ids: expected_ids.clone(),
+            expected_ids: Vec::new(),
+        }).unwrap();
+        assert!(sorted.applied);
+        let stale = store.apply(generation, Operation::SetIslandOrder {
+            ids: Vec::new(),
+            expected_ids: Vec::new(),
+        }).unwrap();
+        assert!(!stale.applied);
+        let invalid = store.apply(generation, Operation::SetIslandOrder {
+            ids: vec!["missing".into()],
+            expected_ids: expected_ids.clone(),
+        }).unwrap();
+        assert!(!invalid.applied);
+        let duplicate = store.apply(generation, Operation::SetIslandOrder {
+            ids: vec!["a".into(), "a".into()],
+            expected_ids: expected_ids.clone(),
+        }).unwrap();
+        assert!(!duplicate.applied);
+        for trashed in [true, false] {
+            let result = store.apply(generation, Operation::SetTrashed { id: "b".into(), trashed }).unwrap();
+            assert!(result.applied);
+            assert_eq!(result.snapshot.workspace.island_order, expected_ids);
+        }
+        let backup = directory.join("order-backup.json");
+        store.export_snapshot(&backup, false).unwrap();
+        drop(store);
+        let reopened = Repository::new(directory);
+        let saved = reopened.load_snapshot().unwrap();
+        assert_eq!(saved.data.categories[0].id, defaults.task);
+        assert_eq!(saved.workspace.island_order, expected_ids);
+        let cleared = reopened.apply(saved.generation, Operation::SetIslandOrder {
+            ids: Vec::new(), expected_ids: expected_ids.clone(),
+        }).unwrap();
+        assert!(cleared.applied && cleared.snapshot.workspace.island_order.is_empty());
+        let preview = reopened.preview_backup(&backup).unwrap();
+        let restored = reopened.restore_backup(&backup, preview.generation, preview.revision).unwrap();
+        assert_eq!(restored.data.categories[0].id, defaults.task);
+        assert_eq!(restored.workspace.island_order, expected_ids);
     }
 
     #[test]

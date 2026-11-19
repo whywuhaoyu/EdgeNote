@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import type { FormEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as api from './api';
+import { OrderControls, useOrderDrag } from './OrderControls';
 import { dateKey, displayOccurrence, occurrenceFor, occurrencesOn, parseDay, scheduleForOccurrence, upcomingOccurrence } from './calendar-utils';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { useSnapshot } from './state';
@@ -21,7 +22,8 @@ import type { BackupPreview, CaptureReference, Dock, Draft, Entry, Monitor, Occu
 import './main-panel.css';
 import './schedule-editor.css';
 
-import AdvancedSchedule from './AdvancedSchedule';
+import AdvancedSchedule, { ScheduleSwitch } from './AdvancedSchedule';
+import { DateField, TimeField } from './ScheduleFields';
 
 function EntryReferences({ references, entryId, dragging, onOpen, onRemove }: {
   references: CaptureReference[];
@@ -95,6 +97,8 @@ export default function Workbench() {
   const [draggingReferenceEntry, setDraggingReferenceEntry] = useState<string | null>(null);
   const [focusMinutes, setFocusMinutes] = useState(25);
   const [categoryForm, setCategoryForm] = useState<{ id: string; name: string } | null>(null);
+  const [categoryOrdering, setCategoryOrdering] = useState(false);
+  const [categoryOrderSaving, setCategoryOrderSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<BackupPreview | null>(null);
@@ -121,12 +125,17 @@ export default function Workbench() {
   const localTime = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`;
   const items = snapshot?.data.items ?? [];
   const defaultCategories = snapshot?.data.defaultCategories;
-  const categories = useMemo(() => {
-    const source = snapshot?.data.categories ?? [];
-    if (!defaultCategories) return source;
-    const order = (id: string) => id === defaultCategories.note ? 0 : id === defaultCategories.task ? 1 : 2;
-    return [...source].sort((a, b) => order(a.id) - order(b.id));
-  }, [snapshot?.data.categories, defaultCategories]);
+  const categories = snapshot?.data.categories ?? [];
+  const moveCategory = async (id: string, targetId: string, after: boolean) => {
+    if (!snapshot || categoryOrderSaving) return;
+    setCategoryOrderSaving(true);
+    try {
+      const result = await dispatch({ type: 'moveCategory', id, targetId, after }, snapshot.generation);
+      if (!result.saveError) setNotice('分类顺序已保存');
+    } catch (reason) { setNotice(String(reason)); }
+    finally { setCategoryOrderSaving(false); }
+  };
+  const categoryDrag = useOrderDrag(moveCategory, categoryOrderSaving);
   const editing = draft?.editingId ? items.find(item => item.id === draft.editingId) : undefined;
 
   const announce = (reason: unknown) => setNotice(String(reason));
@@ -254,6 +263,7 @@ export default function Workbench() {
     if (value && priorGeneration.current !== value.generation) {
       dismissConfirmation();
       priorGeneration.current = value.generation;
+      setCategoryOrdering(false);
       const persisted = value.data.drafts?.[draftId];
       const original = persisted && value.data.items.find(item => item.id === persisted.editingId);
       const stored = persisted ? { ...persisted,
@@ -361,10 +371,12 @@ export default function Workbench() {
     finally { setBusy(false); }
   };
   const updateSchedule = (patch: Partial<Schedule>) => {
-    if (!draft) return;
-    const next = { date: '', time: null, repeat: 'none' as Repeat, remind: false, ...draft.schedule, ...patch };
+    const active = draftRef.current;
+    if (!active) return;
+    const next = { date: patch.repeat && patch.repeat !== 'none' ? today : '', time: null, repeat: 'none' as Repeat,
+      remind: false, ...active.schedule, ...patch };
     if (!next.time) next.remind = false;
-    fillDraft({ ...draft, schedule: next.date ? next : null });
+    fillDraft({ ...active, schedule: next.date ? next : null });
   };
   const saveEditor = async (event: FormEvent) => {
     event.preventDefault();
@@ -593,6 +605,14 @@ export default function Workbench() {
   };
   const activeFocus = snapshot?.focus && snapshot.focus.status !== 'finished';
   const toast = snapshot?.saveError || error || notice;
+  const checklist = draft?.checklist ?? editing?.checklist ?? [];
+  const draftRepeats = Boolean(draft?.schedule && draft.schedule.repeat !== 'none');
+  const scheduleDateLabel = draftRepeats ? '起始日期' : '截止日期';
+  const emptySchedule: Schedule = { date: today, time: null, repeat: 'none', remind: false };
+  const deadlineReminder = draft && <ScheduleSwitch label="截止时提醒" checked={Boolean(draft.schedule?.remind)}
+    disabled={busy || !draft.schedule?.time} onChange={remind => updateSchedule({ remind })}
+    description={draft.schedule?.time ? '开启后，达到截止时间时弹出提醒。' :
+      draft.schedule ? '全天事项。设置具体时间后可开启提醒。' : '选择截止日期和具体时间后可开启。'} />;
 
   const entryFields = draft && snapshot && <>
             <FormattedTextarea key={snapshot.generation + ':' + (draft.editingId ?? 'new')}
@@ -615,14 +635,21 @@ export default function Workbench() {
               </label>
               <PaperTags key={'tags-' + (draft.editingId || 'new')} tags={draft.tags ?? editing?.tags ?? []} onChange={tags => fillDraft({ ...draft, tags })} />
             </div>
-            <label>优先级<select value={entryPriority(draft)} disabled={busy} onChange={event => {
-              const level = priorityLevels[event.target.selectedIndex];
-              fillDraft({ ...draft, priorityLevel: level, priority: level === 'urgent' });
-            }}>
-              {priorityLevels.map(level => <option key={level} value={level}>{priorityLabels[level]}</option>)}
-            </select></label>
-            <PaperChecklist key={'checklist-' + (draft.editingId || 'new')} edit rows={draft.checklist ?? editing?.checklist ?? []}
-              onChange={checklist => fillDraft({ ...draft, checklist })} />
+            <label className="workbench-priority"><span>优先级<small id="priority-editor-hint">重要、紧急会在列表中标出</small></span>
+              <select aria-label="优先级" aria-describedby="priority-editor-hint" value={entryPriority(draft)} disabled={busy} onChange={event => {
+                const level = priorityLevels[event.target.selectedIndex];
+                fillDraft({ ...draft, priorityLevel: level, priority: level === 'urgent' });
+              }}>
+                {priorityLevels.map(level => <option key={level} value={level}>{priorityLabels[level]}</option>)}
+              </select>
+            </label>
+            <details className="workbench-checklist" key={'checklist-' + (draft.editingId || 'new')} open={checklist.length > 0 || undefined}>
+              <summary><span>清单</span><small>{checklist.length ? checklist.filter(row => row.done).length + '/' + checklist.length + ' 完成' : '添加子步骤'}</small></summary>
+              <small className="workbench-checklist-hint">{draftRepeats
+                ? '各期共用这份清单，完成某一期仍需勾选事项。'
+                : '把这条事项拆成几个可勾选的步骤。'}</small>
+              <PaperChecklist edit rows={checklist} disabled={busy} onChange={rows => fillDraft({ ...draft, checklist: rows })} />
+            </details>
             {editing && !editing.archived && !editing.trashed && <div className="editor-focus">
               <label>专注分钟<input type="number" min={1} max={180} value={focusMinutes} onChange={event => setFocusMinutes(Number(event.target.value))} /></label>
               <button type="button" className="plain-button" disabled={Boolean(activeFocus) || !Number.isInteger(focusMinutes) || focusMinutes < 1 || focusMinutes > 180} onClick={() => { void api.focusControl('start', editing.id, focusMinutes * 60, snapshot.generation).catch(announce); }}>开始专注</button>
@@ -685,18 +712,30 @@ export default function Workbench() {
         <div className="category-caption">
           <h2>事项分类</h2>
           <small className="category-overview">{isToday ? '今日待办范围' : statusScope ? `${statusScope} ${scopedTotal} 项` : filter === 'archive' ? `归档 ${archiveCount} 项` : `共 ${activeCount} 项${draftCount > 0 ? ` · ${draftCount} 份草稿` : ''}`}</small>
+          {api.isDesktop && categories.length > 1 && <button type="button" className="category-order-toggle"
+            aria-label={categoryOrdering ? '完成分类排序' : '调整分类顺序'} aria-pressed={categoryOrdering}
+            title={categoryOrdering ? '完成分类排序' : '调整分类顺序'}
+            onClick={() => { categoryDrag.end(); setCategoryOrdering(!categoryOrdering); }}>
+            <OutlineIcon name={categoryOrdering ? 'check' : 'sort'} size={15} />
+          </button>}
         </div>
         <div className="category-options">
           {[{ id: 'all', name: '全部事项' }, ...categories, ...(uncategorizedCount ? [{ id: 'uncategorized', name: '未分类' }] : [])].map((category, index) => {
             const total = countByScope ? scopedTotal : filter === 'archive' ? archiveCount : activeCount;
             const counts = countByScope ? scopedCategoryCounts : filter === 'archive' ? archivedCategoryCounts : categoryCounts;
             const count = category.id === 'all' ? total : counts.get(category.id) ?? 0;
-            return <button key={category.id} className="category-choice" title={category.name} aria-label={category.name}
+            const choice = <button key={category.id} className="category-choice" title={category.name} aria-label={category.name}
               aria-describedby={`category-count-${index}`} aria-pressed={category.id === group && filter !== 'trash' && filter !== 'agenda'} onClick={() => { setGroup(category.id); if (filter === 'trash' || filter === 'agenda') setFilter('all'); }}>
               <Icon name={category.id === 'all' ? 'board' : category.id === defaultCategories?.note ? 'note' : category.id === defaultCategories?.task ? 'list' : 'folder'} size={17} />
               <span className="category-label">{category.name}</span>
               <span className="category-count" id={`category-count-${index}`}>{count}<span className="sr-only">{isToday ? ' 项今日待办' : statusScope ? ` 项${statusScope}事项` : ' 条事项'}</span></span>
             </button>;
+            if (!categoryOrdering || index < 1 || index > categories.length) return choice;
+            return <div key={category.id} className="category-order-row" {...categoryDrag.row(category.id)}>
+              {choice}
+              <OrderControls id={category.id} name={category.name} before={categories[index - 2]?.id}
+                after={categories[index]?.id} saving={categoryOrderSaving} drag={categoryDrag} move={moveCategory} />
+            </div>;
           })}
           <button type="button" className="category-create" aria-label="新建分类" onClick={() => renameCategory()}><Icon name="plus" size={15} />添加分类</button>
           <button className="category-choice agenda-choice" aria-label="今日与逾期" aria-pressed={filter === 'agenda'} data-has-items={agenda.length > 0 || undefined} onClick={() => openListScope('agenda')}>
@@ -982,9 +1021,9 @@ export default function Workbench() {
               <span className="editor-scope-label">修改应用范围</span>
               <div className="editor-scope" role="group" aria-label="编辑范围">
                 <button type="button" className="plain-button" aria-pressed={scope === 'occurrence'} onClick={() => adjustOccurrence({ scope: 'occurrence' })}>
-                  <strong><i />仅修改本次提醒<Icon name="calendar" size={14} /></strong><small>其余期次沿用原排期。</small><em>本次调整</em></button>
+                  <strong><i />仅修改本次排期<Icon name="calendar" size={14} /></strong><small>其余期次沿用原排期。</small><em>本次调整</em></button>
                 <button type="button" className="plain-button" aria-pressed={scope === 'series'} onClick={() => adjustOccurrence({ scope: 'series' })}>
-                  <strong><i />修改整个重复系列<Icon name="clock" size={14} /></strong><small>从指定日期起，按新规则提醒。</small><em>系列规则</em></button>
+                  <strong><i />修改整个重复系列<Icon name="clock" size={14} /></strong><small>从指定日期起，按新规则安排。</small><em>系列规则</em></button>
               </div>
             </div>
             {scope === 'occurrence' && occurrenceConflict && <div role="alert" className="editor-conflict">本次排期已在另一窗口更改。
@@ -1000,16 +1039,19 @@ export default function Workbench() {
               })}</div>
             </div>
             {scope === 'occurrence' && <div className="rule-date-pair">
-              <label>日期<input type="date" value={exceptionDate} onChange={event => adjustOccurrence({ date: event.target.value })} /></label>
-              <label>时间<input type="time" value={exceptionTime} onChange={event => adjustOccurrence({ time: event.target.value })} /></label>
+              <div className="schedule-editor-field"><span>本次截止日期</span><DateField label="日期" value={exceptionDate} allowClear={false} onChange={date => adjustOccurrence({ date })} /></div>
+              <div className="schedule-editor-field"><span>本次截止时间</span><TimeField label="时间" value={exceptionTime} onChange={time => adjustOccurrence({ time })} /></div>
             </div>}
-            {modalRule && <AdvancedSchedule schedule={modalRule} onChange={updateSchedule} readOnly={scope === 'occurrence'} includeTime />}
+            {scope === 'occurrence' && modalRule && <AdvancedSchedule schedule={modalRule} onChange={updateSchedule} readOnly />}
             {scope === 'series' && <>
-              <div className="rule-date-pair"><label>起始日期<input type="date" value={draft.schedule?.date ?? ''} onChange={event => updateSchedule({ date: event.target.value })} /></label>
-                <label>生效日期<input type="date" min={today} value={effectiveFrom} onChange={event => adjustOccurrence({ effectiveFrom: event.target.value })} /></label></div>
-              <div className="rule-secondary"><label>到时提醒<input type="checkbox" checked={Boolean(draft.schedule?.remind)} disabled={!draft.schedule?.time}
-                onChange={event => updateSchedule({ remind: event.target.checked })} /></label>
-                <details className="rule-entry-fields"><summary>编辑关联事项</summary>{entryFields}</details></div>
+              <div className="rule-date-pair">
+                <div className="schedule-editor-field"><span>起始日期</span><DateField label="起始日期" value={draft.schedule?.date ?? ''} allowClear={false} onChange={date => updateSchedule({ date })} /></div>
+                <div className="schedule-editor-field"><span>变更生效日期</span><DateField label="生效日期" min={today} value={effectiveFrom} allowClear={false} onChange={date => adjustOccurrence({ effectiveFrom: date })} /></div>
+                <div className="schedule-editor-field"><span>每次截止时间</span><TimeField label="每次截止时间" disabled={!draft.schedule} value={draft.schedule?.time ?? ''} onChange={time => updateSchedule({ time: time || null })} /></div>
+                <div className="schedule-editor-series-alert">{deadlineReminder}</div>
+              </div>
+              <AdvancedSchedule schedule={draft.schedule ?? emptySchedule} onChange={updateSchedule} readOnly={busy} />
+              <details className="rule-entry-fields"><summary>编辑关联事项</summary>{entryFields}</details>
               {conflict && <div role="alert" className="feedback">关联事项已更新，当前草稿已保留。
                 <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatestRevision(); }}>保留此稿</button></div>}
             </>}
@@ -1021,22 +1063,22 @@ export default function Workbench() {
             <span className="rule-actions-spacer" />
             <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
             <button type="submit" className="primary-button" aria-label={scope === 'series' ? '保存' : '确认应用'}
-              disabled={busy || (scope === 'occurrence' ? occurrenceConflict || !exceptionDate : Boolean(conflict) || !draft.text.trim())}><Icon name="check" size={14} />确认应用</button>
+              disabled={busy || (scope === 'occurrence' ? occurrenceConflict || !exceptionDate : Boolean(conflict) || !draft.text.trim())}><Icon name="check" size={14} />
+              {scope === 'series' ? '保存规则' : '确认应用'}</button>
           </div>
         </> : <>
           <div className="editor-scroll">
             {entryFields}
             <fieldset className="workbench-entry-schedule">
-              <legend><Icon name="clock" size={14} />截止时间与提醒设置</legend>
+              <legend><Icon name="clock" size={14} />截止与提醒</legend>
               <div className="entry-schedule-fields">
-                <label>截止日期<input type="date" value={draft.schedule?.date ?? ''} onChange={event => updateSchedule({ date: event.target.value })} /></label>
-                <label>具体时间<input type="time" value={draft.schedule?.time ?? ''} disabled={!draft.schedule?.date} onChange={event => updateSchedule({ time: event.target.value || null })} /></label>
+                <div className="schedule-editor-field"><span>{scheduleDateLabel}</span>
+                  <DateField label={scheduleDateLabel} value={draft.schedule?.date ?? ''} allowClear={!draftRepeats} onChange={date => updateSchedule({ date })} disabled={busy} /></div>
+                <div className="schedule-editor-field"><span>截止时间</span><TimeField label="截止时间" value={draft.schedule?.time ?? ''}
+                  disabled={busy || !draft.schedule?.date} onChange={time => updateSchedule({ time: time || null })} /></div>
               </div>
-              {draft.schedule && <details className="entry-schedule-repeat" open={draft.schedule.repeat !== 'none' || undefined}>
-                <summary>周期重复规则</summary>
-                <AdvancedSchedule schedule={draft.schedule} onChange={updateSchedule} />
-              </details>}
-              <label className="entry-schedule-alert">到时提醒<input type="checkbox" checked={Boolean(draft.schedule?.remind)} disabled={!draft.schedule?.time} onChange={event => updateSchedule({ remind: event.target.checked })} /></label>
+              {deadlineReminder}
+              <AdvancedSchedule schedule={draft.schedule ?? emptySchedule} onChange={updateSchedule} readOnly={busy} />
             </fieldset>
             {conflict && <div role="alert" className="feedback">事项在另一窗口更新，当前草稿已保留。
               <details className="conflict-preview"><summary>查看已保存内容</summary><p>{editing?.text}</p></details>

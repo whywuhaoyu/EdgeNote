@@ -1,0 +1,88 @@
+.schedule-field {
+  --schedule-ink: var(--ink, #252a25);
+  --schedule-paper: var(--paper);
+  --schedule-surface: var(--surface);
+  --schedule-muted: var(--muted);
+  --schedule-line: var(--workbench-control-line, var(--line));
+  --schedule-accent: var(--accent);
+  --schedule-selected: var(--island-button, var(--accent));
+  --schedule-on-selected: var(--island-on-accent, #fff);
+  --schedule-popup: color-mix(in srgb, var(--schedule-paper) 58%, #fff);
+  position: relative; display: flex; min-width: 0; color: var(--schedule-ink);
+}
+:is(.workbench, .island)[data-tone=dark] .schedule-field {
+  --schedule-popup: color-mix(in srgb, var(--schedule-paper) 93%, var(--schedule-ink));
+}
+.island .schedule-field {
+  --schedule-ink: var(--island-ink);
+  --schedule-paper: var(--island-paper);
+  --schedule-surface: var(--island-tint);
+  --schedule-muted: var(--island-muted);
+  --schedule-line: var(--island-control-line, var(--island-line));
+  --schedule-accent: var(--island-brass);
+}
+.schedule-field[data-kind=date] { width: 137px; }
+.schedule-field[data-kind=time] { width: 102px; }
+.schedule-field > input[type=text] {
+  width: 100%; height: 32px; min-width: 0; min-height: 32px; padding: 3px 30px 3px 8px;
+  color: var(--schedule-ink); background: var(--schedule-paper); border: 1px solid var(--schedule-line);
+  border-radius: 4px; font: 500 12px/18px var(--stitch-mono);
+}
+.island-inline-schedule .schedule-field > input[type=text] { height: 28px; min-height: 28px; }
+.schedule-field > input::placeholder { color: var(--schedule-muted); opacity: 1; }
+.schedule-field > input:focus-visible, .schedule-field[data-open] > input {
+  border-color: var(--schedule-accent) !important; outline: none; box-shadow: none;
+}
+.schedule-field > input[aria-invalid=true] { border-color: var(--error) !important; }
+.schedule-field-trigger {
+  position: absolute; inset: 1px 1px 1px auto; width: 29px; display: grid; place-items: center;
+  border-radius: 3px; padding: 0; color: var(--schedule-accent);
+}
+.schedule-field-trigger:hover:not(:disabled), .schedule-field-trigger[aria-expanded=true] { background: var(--schedule-surface); }
+.schedule-field-trigger:focus-visible { outline-color: var(--schedule-accent); outline-offset: -2px; }
+.schedule-picker {
+  position: fixed; inset: auto; margin: 0; padding: 0; overflow: auto; overscroll-behavior: contain;
+  border: 1px solid var(--schedule-line); border-radius: 7px; color: var(--schedule-ink);
+  background: var(--schedule-popup); box-shadow: 0 3px 10px #18140f23;
+  font: 400 12px/18px var(--stitch-sans); scrollbar-width: thin;
+}
+.schedule-picker-head {
+  display: grid; grid-template-columns: 28px 1fr 28px; gap: 6px; align-items: center;
+  min-height: 38px; padding: 4px 7px; border-bottom: 1px solid var(--schedule-line); background: var(--schedule-surface);
+}
+.schedule-picker-head button { display: grid; place-items: center; height: 28px; color: var(--schedule-accent); }
+.schedule-picker-head button:last-child svg { transform: rotate(180deg); }
+.schedule-picker-head strong { text-align: center; font: 600 12px/19px var(--stitch-mono); }
+.schedule-picker-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; padding: 5px 8px; }
+.schedule-picker-calendar span { text-align: center; color: var(--schedule-muted); line-height: 22px; }
+.schedule-picker button { border-radius: 4px; }
+.schedule-picker button:hover:not(:disabled, [aria-pressed=true], .schedule-picker-confirm) { background: var(--schedule-surface); }
+.schedule-picker button:focus-visible { outline-color: var(--schedule-accent); outline-offset: -2px; }
+.schedule-picker-calendar button, .schedule-time-columns button {
+  min-height: 28px; padding: 0; color: var(--schedule-ink); font: 500 12px/18px var(--stitch-mono);
+}
+.schedule-picker-calendar button:disabled { opacity: .4; }
+.schedule-picker-calendar button[data-outside] { color: var(--schedule-muted); }
+.schedule-picker-calendar span:last-of-type, .schedule-picker-calendar button[data-sunday]:not([data-outside], [aria-pressed=true]) { color: var(--error); }
+.schedule-picker-calendar button[aria-current=date]:not([aria-pressed=true]) { box-shadow: inset 0 0 0 1px var(--schedule-accent); }
+.schedule-picker button[aria-pressed=true], .schedule-picker .schedule-picker-confirm {
+  color: var(--schedule-on-selected); background: var(--schedule-selected);
+}
+.schedule-picker button[aria-pressed=true]:focus-visible, .schedule-picker .schedule-picker-confirm:focus-visible {
+  outline-color: var(--schedule-on-selected);
+}
+.schedule-picker-actions { display: flex; align-items: center; gap: 3px; padding: 5px 8px; border-top: 1px solid var(--schedule-line); background: var(--schedule-surface); }
+.schedule-picker-actions button { min-height: 26px; padding: 0 8px; color: var(--schedule-accent); }
+.schedule-picker-clear, .schedule-picker-confirm { margin-inline-start: auto; }
+.schedule-picker-actions .schedule-picker-clear { color: var(--error); }
+.schedule-time-head { display: flex; justify-content: space-between; padding-inline: 14px; }
+.schedule-time-head strong { padding: 2px 5px; border-radius: 3px; background: var(--schedule-paper); color: var(--schedule-accent); font-size: 14px; }
+.schedule-time-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 5px 12px 8px; }
+.schedule-time-columns > div > span { display: block; text-align: center; color: var(--schedule-muted); margin-bottom: 3px; }
+.schedule-time-columns [role=group] { position: relative; display: grid; gap: 1px; height: 167px; overflow: auto; scrollbar-width: thin; }
+.schedule-time-clear { display: inline-flex; gap: 4px; align-items: center; }
+.schedule-picker .schedule-time-clear input { width: 14px; height: 14px; min-height: 14px; margin: 0; accent-color: var(--schedule-selected); }
+@media (forced-colors: active) {
+  .schedule-field > input:focus-visible { border-color: Highlight !important; }
+  .schedule-picker button[aria-pressed=true], .schedule-picker-confirm { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}

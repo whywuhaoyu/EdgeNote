@@ -64,6 +64,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await confirmation.waitFor({ state: 'hidden' });
     assert.equal(await closeEditor.evaluate(node => node === document.activeElement), true);
     await editor.getByRole('button', { name: '移除标签：讨论', exact: true }).waitFor();
+    await editor.locator('.workbench-checklist > summary').click();
     await editor.getByRole('textbox', { name: '新清单项' }).fill(checkText);
     await editor.getByRole('button', { name: '添加清单项' }).click();
     await editor.getByRole('combobox', { name: '优先级', exact: true }).selectOption('important');

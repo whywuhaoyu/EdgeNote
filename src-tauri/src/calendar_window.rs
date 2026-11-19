@@ -1,9 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::WebviewWindow;
 use windows_sys::Win32::Foundation::{GetLastError, SetLastError, POINT, RECT};
-use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, ScreenToClient, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +55,7 @@ struct OriginalStyle {
 pub struct CalendarState {
     transition: Mutex<Option<OriginalStyle>>,
     preferences: Mutex<Option<CalendarPreferences>>,
+    temporary_topmost: AtomicBool,
 }
 
 impl CalendarState {
@@ -59,6 +63,7 @@ impl CalendarState {
         Self {
             transition: Mutex::new(None),
             preferences: Mutex::new(None),
+            temporary_topmost: AtomicBool::new(false),
         }
     }
 
@@ -111,7 +116,7 @@ impl CalendarState {
                     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style);
                     SetWindowPos(
                         hwnd,
-                        if previous.topmost {
+                        if previous.topmost || self.temporary_topmost.load(Ordering::SeqCst) {
                             HWND_TOPMOST
                         } else {
                             HWND_NOTOPMOST
@@ -143,6 +148,7 @@ impl CalendarState {
                     SWP_FRAMECHANGED | SWP_NOACTIVATE,
                 );
                 *original = Some(OriginalStyle { style, ex_style });
+                self.temporary_topmost.store(false, Ordering::SeqCst);
             } else if !value.embedded {
                 if let Some(saved) = original.as_ref() {
                     let mut rect: RECT = std::mem::zeroed();
@@ -183,9 +189,12 @@ impl CalendarState {
             // Tao 窗口类使用 CS_OWNDC，Windows 不允许再设置 WS_EX_LAYERED。
             // 月历使用原生透明背景，不透明度由 WebView 对整张月历内容合成。
             if !value.embedded {
+                if value.topmost {
+                    self.temporary_topmost.store(false, Ordering::SeqCst);
+                }
                 SetWindowPos(
                     hwnd,
-                    if value.topmost {
+                    if value.topmost || self.temporary_topmost.load(Ordering::SeqCst) {
                         HWND_TOPMOST
                     } else {
                         HWND_NOTOPMOST
@@ -198,12 +207,147 @@ impl CalendarState {
                 );
             }
         }
-        let actual = unsafe { observed_preferences(hwnd, &value) };
+        let mut actual = unsafe { observed_preferences(hwnd, &value) };
+        if self.temporary_topmost.load(Ordering::SeqCst) {
+            actual.topmost = value.topmost;
+        }
         *self.preferences.lock().map_err(|_| "日历设置暂不可用")? = Some(actual.clone());
         if actual.embedded != value.embedded || actual.topmost != value.topmost {
             return Err("部分设置未能生效，已显示当前窗口状态。".into());
         }
         Ok(actual)
+    }
+
+    pub fn present(
+        &self,
+        window: &WebviewWindow,
+        workbench: Option<&WebviewWindow>,
+        pinned: bool,
+    ) -> Result<(), String> {
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+        let reference = workbench
+            .map(|window| window.hwnd().map(|handle| handle.0))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        unsafe {
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            }
+            if let Some(reference) = reference {
+                place_on_workbench_monitor(hwnd, reference);
+            }
+            // 临时抬高月历，遮挡它的工作台仍保持原置顶设置。
+            let raised = !pinned
+                && reference.is_some_and(|reference| {
+                    IsWindowVisible(reference) != 0
+                        && GetWindowLongPtrW(reference, GWL_EXSTYLE) & WS_EX_TOPMOST as isize != 0
+                });
+            if !pinned && !raised {
+                self.release_front(hwnd);
+            }
+            self.temporary_topmost.store(raised, Ordering::SeqCst);
+            if SetWindowPos(
+                hwnd,
+                if pinned || raised {
+                    HWND_TOPMOST
+                } else {
+                    HWND_TOP
+                },
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            ) == 0
+            {
+                self.temporary_topmost.store(false, Ordering::SeqCst);
+                return Err("暂时无法显示月历窗口。".into());
+            }
+            if pinned || raised {
+                // HWND_TOPMOST 进入置顶分组，再在分组内移到最前方。
+                if SetWindowPos(
+                    hwnd,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                ) == 0
+                {
+                    self.release_front(hwnd);
+                    return Err("暂时无法将月历切换到前方。".into());
+                }
+            }
+        }
+        crate::windowing::activate_window(window)
+    }
+
+    /// 在 UI 线程失焦时撤销临时置顶。此处不能等待后台的窗口设置锁。
+    pub fn release_front(&self, hwnd: *mut std::ffi::c_void) {
+        if !self.temporary_topmost.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+unsafe fn place_on_workbench_monitor(
+    hwnd: *mut std::ffi::c_void,
+    reference: *mut std::ffi::c_void,
+) {
+    let target = MonitorFromWindow(reference, MONITOR_DEFAULTTONEAREST);
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..std::mem::zeroed()
+    };
+    let mut rect: RECT = std::mem::zeroed();
+    if GetMonitorInfoW(target, &mut info) == 0 || GetWindowRect(hwnd, &mut rect) == 0 {
+        return;
+    }
+    let area = info.rcWork;
+    let on_target = target == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if on_target
+        && rect.right > area.left + 40
+        && rect.left < area.right - 80
+        && rect.top >= area.top - 12
+        && rect.top < area.bottom - 40
+    {
+        return;
+    }
+    let maximized = IsZoomed(hwnd) != 0;
+    if maximized {
+        ShowWindow(hwnd, SW_RESTORE);
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            ShowWindow(hwnd, SW_MAXIMIZE);
+            return;
+        }
+    }
+    let available_width = area.right - area.left;
+    let available_height = area.bottom - area.top;
+    let width = (rect.right - rect.left).min(available_width);
+    let height = (rect.bottom - rect.top).min(available_height);
+    SetWindowPos(
+        hwnd,
+        null_mut(),
+        area.left + (available_width - width) / 2,
+        area.top + (available_height - height) / 2,
+        width,
+        height,
+        SWP_NOZORDER | SWP_NOACTIVATE,
+    );
+    if maximized {
+        ShowWindow(hwnd, SW_MAXIMIZE);
     }
 }
 

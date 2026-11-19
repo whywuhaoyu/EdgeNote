@@ -50,7 +50,7 @@ export function applyOperation(generation: number, operation: V2Operation): Prom
   return invoke('apply_operation', { generation, operation });
 }
 
-export type IslandMode = 'compact' | 'peek' | 'capture' | 'captureSchedule' | 'captureReferences' | 'captureReview' | 'captureDetails';
+export type IslandMode = 'compact' | 'peek' | 'capture' | 'captureSchedule' | 'captureReferences' | 'captureReview' | 'captureDetails' | 'capturePicker';
 export async function setIslandMode(mode: IslandMode, dock: Dock, activate = false): Promise<void> {
   if (isDesktop) await invoke('set_island_mode', { mode, dock, activate });
 }

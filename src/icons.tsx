@@ -31,6 +31,7 @@ const shapes = {
   rescue: 'M5 5l14 14m0-14L5 19M6 2l16 16-4 4L2 6zM18 2l4 4-7 7m-3 3-6 6-4-4 7-7',
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  sort: 'M4 6h9M4 12h7M4 18h5m8-12v12m-3-3 3 3 3-3',
   launch: 'M13 4h7v7m0-7-9 9m-2-8H4v15h15v-5',
   play: 'm8 5 12 7-12 7z',
   pause: 'M9 5v14m6-14v14',

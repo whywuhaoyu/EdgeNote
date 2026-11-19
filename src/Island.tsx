@@ -14,6 +14,9 @@ import { islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } fro
 import { parseQuickReminder } from './quick-reminder';
 import { captureReferenceLabels } from './capture-references';
 import { StyledText } from './TextFormatting';
+import { OrderControls, useOrderDrag } from './OrderControls';
+import { fillOrderSlots, moveInOrder, prioritizeOrder } from './order-model';
+import { DateField, TimeField } from './ScheduleFields';
 import './island.css';
 
 type IslandMode = 'compact' | 'peek' | 'capture';
@@ -78,10 +81,13 @@ export default function Island() {
   const [status, setStatus] = useState('');
   const [mode, setMode] = useState<IslandMode>(api.isDesktop ? 'compact' : 'peek');
   const [feedCategory, setFeedCategory] = useState<string | null>();
+  const [ordering, setOrdering] = useState(false);
+  const [orderSaving, setOrderSaving] = useState(false);
   const [captureInPanel, setCaptureInPanel] = useState(false);
   const [bodyPreview, setBodyPreview] = useState<PreviewRow | null>(null);
   const [draft, setDraft] = useState<Draft>({ text: '', kind: 'note', categoryId: null });
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [schedulePickerOpen, setSchedulePickerOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [categoryPanel, setCategoryPanel] = useState<'select' | 'new' | null>(null);
   const [categoryName, setCategoryName] = useState('');
@@ -151,7 +157,7 @@ export default function Island() {
   const customTime = candidateTime && !review?.choices.some(choice => choice.date === candidateTime.date && choice.time === candidateTime.time);
   const unresolvedTime = review?.choices.length === 0 && !candidateTime;
   const scheduleCaption = draft.schedule && timeCaption({ date: draft.schedule.date, time: draft.schedule.time ?? '' });
-  const captureLayout = review
+  const captureLayout = schedulePickerOpen ? 'capturePicker' : review
     ? (references.length || reviewEditing || tagsOpen || categoryPanel ? 'captureDetails' : 'captureReview')
     : ((scheduleOpen || tagsOpen || categoryPanel) && references.length ? 'captureDetails'
       : scheduleOpen || tagsOpen || categoryPanel ? 'captureSchedule' : references.length ? 'captureReferences' : 'capture');
@@ -198,7 +204,10 @@ export default function Island() {
         if (modeRef.current !== 'capture') setStatus('');
       }
       if (next === 'compact') setPinned(false);
-      if (next !== 'peek') setCaptureInPanel(false);
+      if (next !== 'peek') {
+        setCaptureInPanel(false);
+        setOrdering(false);
+      }
       clearTimeout(previewTimer.current);
       setBodyPreview(null);
       setToolsOpen(false);
@@ -216,6 +225,7 @@ export default function Island() {
     }
   }, [mode, captureLayout]);
   useEffect(() => { setFeedCategory(undefined); }, [content, settings?.islandCategoryId, snapshot?.generation]);
+  useEffect(() => { setOrdering(false); }, [snapshot?.generation]);
   useEffect(() => {
     if (status !== '已记下') return;
     const timeout = setTimeout(() => setStatus(value => value === '已记下' ? '' : value), 1600);
@@ -298,6 +308,7 @@ export default function Island() {
     if (saving || savingCategory || composing.current) return;
     closeBodyPreview();
     clearTimeout(leave.current);
+    setOrdering(false);
     setStatus('');
     if (activeCategory && activeCategory !== draftRef.current.categoryId && !hasCaptureContent(draftRef.current)) {
       changeDraft({ ...draftRef.current, categoryId: activeCategory });
@@ -402,6 +413,12 @@ export default function Island() {
     const current = draftRef.current;
     if (!current.text.trim() || saving || savingCategory || composing.current) return;
     if (!confirmed && review) return;
+    const invalidSchedule = islandSurface.current?.querySelector<HTMLInputElement>('.schedule-field input[aria-invalid=true]');
+    if (confirmed !== 'entry' && invalidSchedule) {
+      setStatus(invalidSchedule.validationMessage);
+      invalidSchedule.focus();
+      return;
+    }
     let title = current.text.trim();
     let schedule = current.schedule ?? null;
     if (confirmed === 'reminder') {
@@ -504,8 +521,35 @@ export default function Island() {
     if (id) categoryCounts.set(id, (categoryCounts.get(id) ?? 0) + 1);
   }
   const inFeed = (row: FeedRow) => !activeCategory || row.item.categoryId === activeCategory;
-  const visiblePending = [...todayRows, ...otherRows].filter(inFeed).sort(byDeadline)
+  const savedOrder = snapshot?.workspace.islandOrder ?? [];
+  const pending = prioritizeOrder([...todayRows, ...otherRows].sort(byDeadline), savedOrder, row => row.item.id);
+  const visiblePending = pending.filter(inFeed)
     .map(row => ({ ...row, deadline: deadlineStatus(row.occurrence, today, now) }));
+  // 节假日顺延可将同一事项的多个期次排在同一天，手动位置随事项保留。
+  const firstRowById = new Map<string, FeedRow>();
+  for (const row of visiblePending) {
+    if (!firstRowById.has(row.item.id)) firstRowById.set(row.item.id, row);
+  }
+  const visiblePendingIds = [...firstRowById.keys()];
+  const visiblePositions = new Map(visiblePendingIds.map((id, index) => [id, index]));
+  const saveIslandOrder = async (ids: string[]) => {
+    if (!snapshot || orderSaving) return;
+    setOrderSaving(true);
+    try {
+      const result = await dispatch({ type: 'setIslandOrder', ids, expectedIds: savedOrder }, snapshot.generation);
+      if (!result.saveError) setStatus(ids.length ? '事项顺序已保存' : '已恢复截止倒序');
+    } catch (reason) { report(reason); }
+    finally { setOrderSaving(false); }
+  };
+  const moveEvent = (id: string, targetId: string, after: boolean) => {
+    const ordered = moveInOrder(visiblePendingIds, id, targetId, after);
+    if (!ordered) return;
+    const allPending = fillOrderSlots([...new Set(pending.map(row => row.item.id))], ordered);
+    void saveIslandOrder(fillOrderSlots(savedOrder, allPending));
+  };
+  const eventDrag = useOrderDrag(moveEvent, orderSaving);
+  const orderEnabled = ordering && !captureInPanel;
+  const orderVisible = orderEnabled && visiblePending.length > 0;
   const feedGroups = [
     { id: 'pending', label: '未完成', rows: visiblePending },
     { id: 'completed', label: '已完成', rows: doneRows.filter(inFeed).sort(byDeadline) },
@@ -603,6 +647,7 @@ export default function Island() {
     {sidePeek ? <StitchIcon name="down" size={16} /> : <Icon name="down" size={16} />}
   </button>;
   const showBodyPreview = (anchor: HTMLElement, item: Entry, originalDate?: string, context = '') => {
+    if (orderEnabled) return;
     clearTimeout(previewTimer.current);
     previewTimer.current = setTimeout(() => {
       if (!anchor.isConnected || modeRef.current !== 'peek' || openingWorkbench.current) return;
@@ -640,7 +685,7 @@ export default function Island() {
         {sidePeek ? <StitchIcon name="clock" size={14} /> : <Icon name="clock" size={15} />}已推迟至 <time dateTime={postponed.toISOString()}>{dateKey(postponed) === today ? '' : `${postponed.getMonth() + 1}/${postponed.getDate()} `}{postponed.toTimeString().slice(0, 5)}</time></span>}
     </div>}
   </section>;
-  function renderFeedRow({ item, occurrence, deadline }: FeedRow) {
+  function renderFeedRow({ item, occurrence, deadline }: FeedRow, orderIndex?: number) {
     const original = occurrence?.originalDate;
     const title = item.text.split('\n')[0];
     const reminder = reminders.find(candidate => candidate.item.id === item.id && candidate.occurrenceDate === original);
@@ -656,6 +701,7 @@ export default function Island() {
     const priority = entryPriority(item);
     const label = done ? '已完成' : priority !== 'normal' ? priorityLabels[priority] : inFocus ? '进行中' : shifted ? `原 ${original?.slice(5).replace('-', '/')}` : null;
     return <div className="island-event" key={`${item.id}:${original ?? ''}`} data-focus={inFocus || undefined}
+      {...(orderIndex !== undefined ? eventDrag.row(item.id) : {})}
       data-priority={priority !== 'normal' ? priority : undefined} data-deadline={deadline} data-done={done || undefined}>
       <span className="island-event-time" data-other-day={Boolean(occurrence && occurrence.date !== today)}>
         {occurrence ? <time dateTime={occurrence.time ? `${occurrence.date}T${occurrence.time}` : occurrence.date}>
@@ -675,6 +721,8 @@ export default function Island() {
         {deadline && <small className="island-deadline-label">{deadlineLabels[deadline]}</small>}
         {label && <small className={done ? 'island-completed-label' : priority !== 'normal' ? 'island-priority' : inFocus ? 'island-event-active' : undefined}>{label}</small>}
       </span>}
+      {orderIndex !== undefined && <OrderControls id={item.id} name={title} before={visiblePendingIds[orderIndex - 1]}
+        after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
     </div>;
   }
   const boardLink = <button className="text-button island-feed-link" type="button" onClick={() => {
@@ -697,7 +745,7 @@ export default function Island() {
         }, 200);
       }
     }}
-    onMouseLeave={() => { clearTimeout(hover.current); if (modeRef.current === 'peek' && !pinned && !captureInPanel && !openingWorkbench.current) leave.current = setTimeout(() => switchRef.current('compact'), 550); }}
+    onMouseLeave={() => { clearTimeout(hover.current); if (modeRef.current === 'peek' && !pinned && !captureInPanel && !orderVisible && !openingWorkbench.current) leave.current = setTimeout(() => switchRef.current('compact'), 550); }}
     onKeyDown={event => {
       if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
         event.preventDefault();
@@ -705,6 +753,7 @@ export default function Island() {
         if (bodyPreview) { closeBodyPreview(); return; }
         if (categoryPanel && !savingCategory) { closeCategory(); return; }
         if (captureInPanel) { void closeInlineCapture(); return; }
+        if (ordering) { setOrdering(false); eventDrag.end(); return; }
         switchMode('compact');
       }
     }}>
@@ -792,18 +841,20 @@ export default function Island() {
               </select> : candidateTime && <time dateTime={`${candidateTime.date}T${candidateTime.time}`}>{timeCaption(candidateTime)}</time>)}
             </div>
             {reviewEditing && <div className="island-inline-schedule">
-              <input type="date" aria-label="确认提醒日期" autoFocus={!candidate?.date} value={candidate?.date ?? ''} min={dateKey(new Date())}
-                onChange={event => setCandidate({ date: event.target.value, time: candidate?.time ?? '' })} />
-              <input type="time" aria-label="确认提醒时间" autoFocus={Boolean(candidate?.date)} value={candidate?.time ?? ''}
-                onChange={event => setCandidate({ date: candidate?.date ?? '', time: event.target.value })} />
+              <DateField label="确认提醒日期" autoFocus={!candidate?.date} value={candidate?.date ?? ''} min={today}
+                onPickerOpenChange={setSchedulePickerOpen} onChange={date => setCandidate({ date, time: candidate?.time ?? '' })} />
+              <TimeField label="确认提醒时间" autoFocus={Boolean(candidate?.date)} value={candidate?.time ?? ''} placeholder="未设置"
+                onPickerOpenChange={setSchedulePickerOpen} onChange={time => setCandidate({ date: candidate?.date ?? '', time })} />
             </div>}
             <p title={review.title}><span>事项</span>{review.title}</p>
           </div>
           {!reviewEditing && <button type="button" className="text-button" onClick={() => { setTagsOpen(false); setCategoryPanel(null); setReviewEditing(true); }}>{unresolvedTime ? '选时间' : '改时间'}</button>}
         </section>}
         {scheduleOpen && !review && <div className="island-inline-schedule island-deadline-field">
-          <input type="date" aria-label="快记截止日期" value={draft.schedule?.date ?? ''} onChange={event => quickSchedule(event.target.value, draft.schedule?.time ?? null)} />
-          <input type="time" aria-label="快记截止时间" value={draft.schedule?.time ?? ''} onChange={event => quickSchedule(draft.schedule?.date ?? today, event.target.value || null)} />
+          <DateField label="快记截止日期" value={draft.schedule?.date ?? ''} onPickerOpenChange={setSchedulePickerOpen}
+            onChange={date => quickSchedule(date, draft.schedule?.time ?? null)} />
+          <TimeField label="快记截止时间" value={draft.schedule?.time ?? ''} onPickerOpenChange={setSchedulePickerOpen}
+            onChange={time => quickSchedule(draft.schedule?.date ?? today, time || null)} />
           <label className="island-remind-toggle"><input type="checkbox" checked={Boolean(draft.schedule?.remind)} disabled={!draft.schedule?.time}
             onChange={event => { if (draft.schedule) changeDraft({ ...draft, schedule: { ...draft.schedule, remind: event.target.checked } }); }} />到时提醒</label>
           {draft.schedule && <button className="text-button" type="button" onClick={() => { quickSchedule('', null); openSchedule(false); }}>清除</button>}
@@ -874,8 +925,26 @@ export default function Island() {
               <span>{showFeedback || (snapshot ? '暂无事项' : '正在读取…')}</span></div>
           </> : <>{currentBody}{feedGroups.filter(group => group.rows.length > 0).map(({ id, label, rows }) =>
             <section key={id} className="island-feed-group" data-feed-group={id} aria-label={label}>
-              <h2><span>{label}</span><small>{rows.length} 项</small>{id === 'pending' && <small className="island-feed-sort-caption">截止倒序</small>}</h2>
-              <div className="island-events">{rows.map(renderFeedRow)}</div>
+              <div className="island-feed-group-head">
+                <h2><span>{label}</span><small>{rows.length} 项</small></h2>
+                {id === 'pending' && <div className="island-order-tools">
+                  {!orderEnabled && <small className="island-feed-sort-caption">{savedOrder.length ? '手动优先' : '截止倒序'}</small>}
+                  {orderEnabled && savedOrder.length > 0 && <button type="button" disabled={orderSaving}
+                    title="清除所有手动事项位置，按截止时间排序"
+                    onClick={() => { void saveIslandOrder([]); }}>恢复默认排序</button>}
+                  {api.isDesktop && !captureInPanel && (visiblePendingIds.length > 1 || orderEnabled || savedOrder.length > 0) &&
+                    <button type="button" aria-pressed={orderEnabled}
+                      onClick={() => {
+                        clearTimeout(previewTimer.current);
+                        clearTimeout(leave.current);
+                        setBodyPreview(null);
+                        eventDrag.end();
+                        setOrdering(!orderEnabled);
+                      }}>{orderEnabled ? '完成排序' : '调整顺序'}</button>}
+                </div>}
+              </div>
+              <div className="island-events">{rows.map(row => renderFeedRow(row,
+                id === 'pending' && orderEnabled && firstRowById.get(row.item.id) === row ? visiblePositions.get(row.item.id) : undefined))}</div>
             </section>
           )}</>}
         </section>}

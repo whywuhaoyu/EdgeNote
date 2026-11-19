@@ -477,8 +477,8 @@ module.exports = async function verifyIslandAppearance({
     await dateField.click({position:{x:9,y:9}});
     assert.equal(await dateField.evaluate(node => document.activeElement === node),true,'快记日期可点击聚焦');
     await checkContrast(theme,'capture-date',[
-      ['.island-inline-schedule input[type=date]','text'], ['.island-inline-schedule input[type=date]','boundary'],
-      ['.island-inline-schedule input[type=time]','text'], ['.island-inline-schedule input[type=time]','boundary'],
+      ['.island-inline-schedule [data-kind=date] input','text'], ['.island-inline-schedule [data-kind=date] input','boundary'],
+      ['.island-inline-schedule [data-kind=time] input','text'], ['.island-inline-schedule [data-kind=time] input','boundary'],
       ['.island-actions .primary-button','text'],
     ]);
     await shot(main,'tech-'+theme+'-capture-date');

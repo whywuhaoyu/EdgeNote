@@ -332,7 +332,7 @@ module.exports = async function verifyIslandContent({
     await field.focus();
     const style = await field.evaluate(element => {
       const {borderWidth,borderColor,outlineStyle,boxShadow} = getComputedStyle(element);
-      return {type:element.type, focusVisible:element.matches(':focus-visible'), borderWidth,borderColor,outlineStyle,boxShadow};
+      return {type:element.closest('.schedule-field').dataset.kind, focusVisible:element.matches(':focus-visible'), borderWidth,borderColor,outlineStyle,boxShadow};
     });
     assert.equal(style.focusVisible,true);
     assert.equal(style.borderWidth,'1px');
@@ -424,4 +424,49 @@ module.exports = async function verifyIslandContent({
   await boardButton('打开便签看板',main).click();
   await mode('compact');
   pass('分类位置可切换，当前分类内直接快记，正文预览不越界，打开看板自动收起');
+
+  const categoryOrder = async () => (await state()).data.categories.map(entry => entry.id);
+  await category('调整分类顺序').click();
+  const projectGrip = category('拖动排序：项目跟进');
+  await projectGrip.dragTo(category('便签'), {targetPosition:{x:12,y:5}});
+  await wait(async () => (await categoryOrder())[0] === projectCategory, '分类拖动调整成功并保存');
+  await category('上移：待办').click();
+  await wait(async () => (await categoryOrder())[1] === defaults.task, '分类上移按钮生效');
+  await shot(bench,'island-content-20-category-order');
+  await category('完成分类排序').click();
+  assert.equal(await bench.locator('.category-options').getByRole('button').first().getAttribute('aria-label'),'全部事项');
+  await peek();
+  const feedCategoryOrder = () => feed().getByRole('tab').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
+  await wait(async () => (await feedCategoryOrder()).slice(0,4).join('|') === '全部|项目跟进|待办|便签', '事务岛采用看板自定义分类顺序');
+  await selectFeed('待办');
+  const pendingTitles = () => feed().locator('[data-feed-group=pending] .island-event > button').allTextContents();
+  const inlineTitle = '分类内快记验证';
+  const futureTitle = '下周安排部署';
+  assert.equal((await pendingTitles())[0], futureTitle, '当前分类先用默认截止倒序');
+  await boardButton('调整顺序',main).click();
+  await boardButton('上移：' + inlineTitle, main).click();
+  await wait(async () => (await pendingTitles())[0] === inlineTitle, '未排期事项按手动顺序提前');
+  await shot(main,'island-content-21-event-order');
+  await boardButton('完成排序',main).click();
+  const saved = await wait(async () => {
+    const current = await state();
+    return current.workspace.islandOrder?.length && current.savedRevision === current.revision ? current : null;
+  }, '手动顺序落盘');
+  const islandOrder = saved.workspace.islandOrder;
+  const savedCategoryOrder = saved.data.categories.map(entry => entry.id);
+  await seedEntry('new-sorted-task','新建的远期部署','note',scheduled(30),defaults.task);
+  await wait(async () => (await pendingTitles()).length >= 4, '发布排序后新增事项');
+  assert.equal((await pendingTitles()).at(-1),'新建的远期部署', '新事项排在手动事项之后');
+  main = await restart();
+  assert.deepEqual((await state()).workspace.islandOrder,islandOrder);
+  assert.deepEqual(await categoryOrder(),savedCategoryOrder);
+  await peek();
+  await selectFeed('待办');
+  assert.equal((await pendingTitles())[0],inlineTitle);
+  await boardButton('调整顺序',main).click();
+  await boardButton('恢复默认排序',main).click();
+  await wait(async () => (await pendingTitles())[0] === '新建的远期部署', '恢复后远期事项重新按截止倒序');
+  await wait(async () => !(await state()).workspace.islandOrder?.length, '恢复默认持久化');
+  await boardButton('完成排序',main).click();
+  pass('分类可拖动与键盘按钮调整并共享顺序，事务岛手动优先、新项按默认排序、重启保留并能恢复默认');
 };

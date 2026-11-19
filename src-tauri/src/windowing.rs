@@ -23,6 +23,7 @@ pub enum IslandMode {
     CaptureReferences,
     CaptureReview,
     CaptureDetails,
+    CapturePicker,
 }
 
 pub fn awake_ticks() -> u64 {
@@ -372,6 +373,7 @@ pub fn arrange(
         IslandMode::CaptureReferences => (576.0, 150.0),
         IslandMode::CaptureReview => (576.0, 188.0),
         IslandMode::CaptureDetails => (576.0, 230.0),
+        IslandMode::CapturePicker => (576.0, 440.0),
         IslandMode::Compact if dock == "top" => (f64::from(island_width), 42.0),
         IslandMode::Compact => (38.0, f64::from(island_side_length)),
     };

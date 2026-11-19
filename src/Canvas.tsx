@@ -30,6 +30,8 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const [moving, setMoving] = useState<Record<string, CanvasNode>>({});
   const [box, setBox] = useState<{ start: Point; end: Point } | null>(null);
   const [panMode, setPanMode] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState(workspace.viewport);
   const stage = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture>();
@@ -44,6 +46,14 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     setSelected([]); setMoving({}); setBox(null); gesture.current = undefined;
     return () => clearTimeout(viewportTimer.current);
   }, [generation]);
+
+  useEffect(() => {
+    const viewport = stage.current;
+    if (!viewport) return;
+    const observer = new ResizeObserver(() => setStageSize({ width: viewport.clientWidth, height: viewport.clientHeight }));
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, []);
 
   const allNodes = useMemo(() => {
     const nodes: Record<string, CanvasNode> = { ...workspace.nodes };
@@ -71,6 +81,15 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     } }];
   });
   const shown = new Set(visible.map(item => item.id));
+  const outsideViewport = stageSize.width > 0 && visible.length > 0 && !visible.some(({ id }) => {
+    const node = drawn[id];
+    const left = node.x * camera.zoom + camera.x;
+    const top = node.y * camera.zoom + camera.y;
+    const width = node.width * camera.zoom;
+    const height = node.height * camera.zoom;
+    return left < stageSize.width - Math.min(36, width / 2) && left + width > Math.min(36, width / 2) &&
+      top < stageSize.height - Math.min(24, height / 2) && top + height > Math.min(24, height / 2);
+  });
   const activeSelection = selected.filter(id => shown.has(id));
   const withGroup = (ids: string[]) => {
     const activeGroups = new Set(ids.map(id => allNodes[id]?.groupId).filter(Boolean));
@@ -128,8 +147,9 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     const top = Math.min(...nodes.map(node => node.y), ...groupFrames.map(({ frame }) => frame.top));
     const right = Math.max(...nodes.map(node => node.x + node.width), ...groupFrames.map(({ frame }) => frame.left + frame.width));
     const bottom = Math.max(...nodes.map(node => node.y + node.height), ...groupFrames.map(({ frame }) => frame.top + frame.height));
-    const scale = Math.max(.35, Math.min(1, (viewport.clientWidth - 48) / (right - left), (viewport.clientHeight - 48) / (bottom - top)));
-    changedCamera({ x: 24 - left * scale, y: 24 - top * scale, zoom: scale }, true);
+    const topInset = 96;
+    const scale = Math.max(.35, Math.min(1, (viewport.clientWidth - 48) / (right - left), (viewport.clientHeight - topInset - 24) / (bottom - top)));
+    changedCamera({ x: 24 - left * scale, y: topInset - top * scale, zoom: scale }, true);
   };
   const begin = (event: PointerEvent, mode: Gesture['mode'], keys: string[] = []) => {
     if (event.button !== 0 && event.button !== 1) return;
@@ -211,7 +231,9 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     onNodes(moveNodes(groupMembers, key === 'Right' ? step : key === 'Left' ? -step : 0, key === 'Down' ? step : key === 'Up' ? -step : 0));
   };
 
-  return <section className="canvas" aria-label="自由画布">
+  return <section className="canvas" aria-label="自由画布" onKeyDown={event => {
+    if (event.key === 'Escape' && helpOpen) setHelpOpen(false);
+  }}>
     <span className="canvas-coordinates">
       <span>视口位置：横 {Math.round(-camera.x / camera.zoom)}，纵 {Math.round(-camera.y / camera.zoom)}</span>
       <span className="canvas-grid-detail">{snapGrid ? `${gridSize}px 网格吸附` : '自由排列'}</span>
@@ -220,7 +242,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       <div className="canvas-tools" role="group" aria-label="画布工具">
         <div className="canvas-modes" role="group" aria-label="画布模式">
           <button className="plain-button" aria-label="网格吸附" aria-pressed={snapGrid} onClick={() => onSnapGrid(!snapGrid)}><Icon name="grid" size={14} />吸附网格</button>
-          <button className="plain-button" aria-label="拖动画布" title="切换拖动或框选画布" aria-pressed={panMode} onClick={() => setPanMode(!panMode)}><Icon name="pan" size={14} />自由移动</button>
+          <button className="plain-button" aria-label="拖动画布" title="切换平移或框选" aria-pressed={panMode} onClick={() => setPanMode(!panMode)}><Icon name="pan" size={14} />平移画布</button>
         </div>
         <div className="canvas-zoom-tools" role="group" aria-label="缩放工具">
           <button className="plain-button" aria-label="缩小画布" onClick={() => zoom(1 / 1.2)}>−</button>
@@ -228,7 +250,16 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           <button className="plain-button" aria-label="放大画布" onClick={() => zoom(1.2)}>＋</button>
           <button className="plain-button" onClick={fit}><Icon name="fit" size={15} />适应全部</button>
         </div>
+        <button type="button" className="plain-button canvas-help-button" aria-expanded={helpOpen}
+          aria-controls="canvas-guide" onClick={() => setHelpOpen(!helpOpen)}>画布用法</button>
       </div>
+      {helpOpen && <section id="canvas-guide" aria-label="画布用法" className="canvas-guide">
+        <ul>
+          <li>拖动卡片摆放，拖右下角调整大小，点卡片右上角编辑。</li>
+          <li>拖空白框选多张卡片，再分组或左对齐。按住 Shift 可追加选择。</li>
+          <li>打开「平移画布」后拖动空白，或按住 Alt 拖动。Ctrl + 滚轮缩放，点「适应全部」找回卡片。</li>
+        </ul>
+      </section>}
       {activeSelection.length > 0 && <div className="canvas-selection-tools" role="group" aria-label="选中便签操作">
         {groupable && <><input value={groupName} aria-label="分组名称" placeholder="分组名称" maxLength={24} onChange={event => setGroupName(event.target.value)} />
           <button className="plain-button" onClick={createGroup}>分组</button></>}
@@ -242,7 +273,11 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       onPointerDown={event => begin(event, panMode || event.button === 1 || event.altKey ? 'pan' : 'select')}
       onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)} onKeyDown={keyboard}
       onWheel={event => { if (event.ctrlKey || event.metaKey) zoom(event.deltaY > 0 ? 1 / 1.12 : 1.12, getPoint(event)); }}>
-      {!visible.length && <p className="canvas-empty">当前分类没有便签</p>}
+      {!visible.length && <p className="canvas-empty">当前范围没有事项</p>}
+      {outsideViewport && <div className="canvas-empty canvas-offscreen" onPointerDown={event => event.stopPropagation()}>
+        <span>当前范围有 {visible.length} 项，位于视口外。</span>
+        <button type="button" className="plain-button" onClick={fit}>查看当前事项</button>
+      </div>}
       <div className="canvas-layer" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
         {groupFrames.map(({ id, group, frame }) => <div key={id} className="canvas-group" style={frame}>
           <div className="canvas-group-heading">
@@ -269,7 +304,10 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
             }}>
             {desktopPinned && <span className="canvas-note-pin"><Icon name="pin" size={13} />已钉固桌面</span>}
             <header><button className="canvas-title" title="选中便签" aria-pressed={activeSelection.includes(item.id)}
-              onPointerDown={event => event.stopPropagation()} onClick={() => { setSelected([item.id]); stage.current?.focus(); }}>
+              onClick={event => {
+                if (event.detail !== 0) return;
+                setSelected([item.id]); stage.current?.focus();
+              }}>
               {style === 'code' || style === 'quote' ? <Icon name={style === 'code' ? 'code' : 'book'} size={15} /> : style !== 'checklist' && <i aria-hidden="true" />}
               <strong><StyledText text={item.text} textStyles={item.textStyles} end={title.length} /></strong></button>
               {headerCode?.language && <small className="canvas-code-label" title={headerCode.language}>{headerCode.language}</small>}

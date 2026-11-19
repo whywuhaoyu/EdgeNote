@@ -346,6 +346,7 @@
   background: #f5f2e8;
 }
 .island.capture .island-detail { justify-content: space-between; padding: 12px; }
+.island.capture[data-capture-layout=capturePicker] .island-capture-editor { justify-content: flex-start; gap: 5px; }
 .island.peek .island-detail { padding: 0; }
 .island-feed-head {
   height: 38px; display: flex; align-items: center; gap: 4px; padding: 0 14px; flex: none;
@@ -441,7 +442,6 @@
   border: 0; color: var(--island-muted); font: 500 12px/18px var(--island-body); letter-spacing: normal;
 }
 .island-feed-group h2 small { font: 400 11px/16px var(--island-mono); }
-.island-feed-group h2 .island-feed-sort-caption { margin-inline-start: auto; font-family: var(--island-body); }
 .island-feed-group .island-events { display: grid; gap: 5px; overflow: visible; }
 .island-feed-group .island-event {
   display: grid; align-items: start; min-height: 46px; gap: 0 7px; padding: 5px 8px;
