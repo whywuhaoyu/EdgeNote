@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { Solar } from 'lunar-javascript';
 import { auxWindowControl, isDesktop, onNative, openWorkbench } from './api';
 import { StitchIcon as Icon } from './icons';
-import type { CalendarPreferences as Preferences } from './types';
+import { islandThemeStyle, islandThemeTone } from './island-appearance';
+import { entryPriority, priorityLabels, type CalendarPreferences as Preferences } from './types';
 import { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
 import { categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, lunarFull, lunarLabel, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
@@ -34,6 +35,9 @@ export default function Calendar() {
   const [todayKey, setTodayKey] = useState(() => dateKey(now));
   const { snapshot, error: storeError, mutate } = useSnapshot();
   const data = snapshot?.data;
+  const theme = data?.settings.islandTheme ?? 'warm';
+  const palette = data?.settings.islandPalette?.[theme];
+  const tone = islandThemeTone(theme, palette);
   const [error, setError] = useState('');
   const [maximized, setMaximized] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -150,8 +154,8 @@ export default function Calendar() {
     if (isDesktop) await invoke('close_calendar').catch(reason => setError(String(reason)));
     else window.close();
   };
-  const edit = async (event: Occurrence) => {
-    try { await openWorkbench(event.item.id, undefined, event.originalDate); }
+  const edit = async (event: Occurrence, adjustOccurrence = false) => {
+    try { await openWorkbench(event.item.id, undefined, adjustOccurrence ? event.originalDate : undefined); }
     catch (reason) { setError(`打开失败：${String(reason)}`); }
   };
   const add = async (date = selected) => {
@@ -261,14 +265,18 @@ export default function Calendar() {
   }, [month]);
   const monthEvents = days.filter(day => day.getMonth() === month.getMonth()).flatMap(day => monthItems.get(dateKey(day)) ?? []);
   const currentTask = selectedItems.find(value => !value.done);
+  const completedCount = selectedItems.filter(value => value.done).length;
+  const pendingCount = selectedItems.length - completedCount;
 
   return <main className={`calendar-app ${preferences.embedded ? 'is-embedded' : ''} ${data?.settings.reducedMotion ? 'motion-reduced' : ''}`}
-    data-testid="calendar-app" style={{ opacity: preferences.opacity }}>
+    data-testid="calendar-app" data-theme={theme} data-tone={tone} style={{ ...islandThemeStyle(theme, palette), opacity: preferences.opacity }}>
     <header className="calendar-titlebar">
-      <div className="calendar-brand" data-tauri-drag-region={dragRegion}><i className="calendar-bookmark" aria-hidden="true" />悬笺<span className="calendar-brand-en">EdgeNote</span><small>v0.3</small></div>
+      <div className="calendar-brand" data-tauri-drag-region={dragRegion}>
+        <i className="calendar-bookmark" aria-hidden="true" />悬笺<span className="calendar-brand-en">EdgeNote</span><span className="calendar-brand-view">月历</span>
+      </div>
       <nav className="calendar-views" aria-label="悬笺视图">
         <button type="button" onClick={() => openMain('today')}>今日事务</button>
-        <button type="button" className="calendar-board-tab" onClick={() => openMain('all')}>便签看板</button>
+        <button type="button" onClick={() => openMain('all')}>便签看板</button>
         <button type="button" onClick={() => openMain('archive')}>归档索引</button>
       </nav>
       <div className="calendar-drag" data-tauri-drag-region={dragRegion} />
@@ -292,19 +300,20 @@ export default function Calendar() {
       </div>
     </header>
     <div className="calendar-toolbar">
-      <nav className="calendar-navigation" aria-label="月份切换">
-        <button className="icon-button" type="button" aria-label="上个月" data-testid="previous-month" onClick={() => changeMonth(-1)}><MonthArrow /></button>
-        <h1 data-testid="calendar-month">{monthLabel}</h1>
-        <button className="icon-button" type="button" aria-label="下个月" data-testid="next-month" onClick={() => changeMonth(1)}><MonthArrow next /></button>
-      </nav>
-      {showLunar && <span className="calendar-lunar-month" title={monthLunar}>{monthLunar}</span>}
-      <button type="button" className="text-button calendar-today" data-testid="calendar-today" onClick={today}>回到今天</button>
-      <div className="calendar-modes" role="group" aria-label="历法视图">
-        <button type="button" aria-pressed={!preferences.ganZhi} disabled={!preferencesReady} onClick={() => setting({ ganZhi: false, showLunar: true })}>公历·农历并列</button>
-        <button type="button" aria-pressed={!!preferences.ganZhi} disabled={!preferencesReady} onClick={() => setting({ ganZhi: true, showLunar: true })}>纯干支节气</button>
+      <div className="calendar-month-controls">
+        <nav className="calendar-navigation" aria-label="月份切换">
+          <button className="icon-button" type="button" aria-label="上个月" data-testid="previous-month" onClick={() => changeMonth(-1)}><MonthArrow /></button>
+          <h1 data-testid="calendar-month">{monthLabel}</h1>
+          <button className="icon-button" type="button" aria-label="下个月" data-testid="next-month" onClick={() => changeMonth(1)}><MonthArrow next /></button>
+        </nav>
+        <button type="button" className="text-button calendar-today" data-testid="calendar-today" onClick={today}>回到今天</button>
+        {showLunar && <span className="calendar-lunar-month" title={monthLunar}>{monthLunar}</span>}
       </div>
       <div className="calendar-actions">
-        <div className="calendar-legend" aria-hidden="true"><span>事务便签</span><span>节气物候</span><span>高优先级</span></div>
+        <div className="calendar-modes" role="group" aria-label="历法视图">
+          <button type="button" aria-pressed={!preferences.ganZhi} disabled={!preferencesReady} onClick={() => setting({ ganZhi: false, showLunar: true })}>公历·农历并列</button>
+          <button type="button" aria-pressed={!!preferences.ganZhi} disabled={!preferencesReady} onClick={() => setting({ ganZhi: true, showLunar: true })}>纯干支节气</button>
+        </div>
         <div className="calendar-options" ref={settingsRef}>
           <button className="text-button calendar-preferences" type="button" aria-label="日历设置" title={category === 'all' ? '日历设置' : '日历设置（已筛选分类）'} aria-expanded={settingsOpen}
             data-testid="calendar-settings" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" size={16} /><span>视图偏好</span></button>
@@ -327,6 +336,9 @@ export default function Calendar() {
               disabled={!isDesktop || !preferencesReady || preferenceBusy} onChange={event => setting({ embedded: event.target.checked, topmost: event.target.checked ? false : preferencesRef.current.topmost })} /></label>
             <label className="calendar-option"><span>置顶</span><input type="checkbox" data-testid="calendar-topmost" checked={preferences.topmost}
               disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded} onChange={event => setting({ topmost: event.target.checked })} /></label>
+            <div className="calendar-legend" role="group" aria-label="日期格标记">
+              <span>事项</span><span>节气</span><span>紧急事项</span>
+            </div>
           </div>}
         </div>
       </div>
@@ -367,14 +379,14 @@ export default function Calendar() {
                   const time = visibleTime(value);
                   const description = time ? `${time} · ${value.item.text}` : value.item.text;
                   return <button key={`${value.item.id}-${value.originalDate}`} className={`calendar-event${value.done ? ' done' : ''}`}
-                    style={{ '--event-color': value.item.priority ? 'var(--calendar-red)' : 'var(--calendar-accent)' } as React.CSSProperties} title={description}
-                    aria-label={`编辑 ${value.originalDate} 这一期 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
+                    data-priority={entryPriority(value.item)} title={description}
+                    aria-label={`编辑事项 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
                     onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setSelected(date); void edit(value); }}>
                     <span className="event-time">{time}</span><span>{value.item.text.split('\n')[0]}</span>
                   </button>;
                 })}
-                {solarTerm && lunar && <span className="calendar-phenology"><i aria-hidden="true">✳</i>初候{lunar.getWuHou()}</span>}
                 {items.length > 2 && <span className="more-events">另有 {items.length - 2} 项</span>}
+                {solarTerm && lunar && <span className="calendar-phenology"><i aria-hidden="true">✳</i>初候{lunar.getWuHou()}</span>}
               </div>
             </div>;
           })}
@@ -383,10 +395,13 @@ export default function Calendar() {
       <aside className="calendar-agenda" aria-label="选中日期事项">
         <div className="agenda-date">
           <div className="agenda-day-heading">
-            <h2><i className="calendar-bookmark" aria-hidden="true" />{selected.getMonth() + 1}月{selected.getDate()}日{showLunar && <span> · 农历{lunarFull(selected)}</span>}</h2>
-            <span>星期{weekdayNames[selected.getDay()]}</span>
+            <h2><i className="calendar-bookmark" aria-hidden="true" />{selected.getMonth() + 1}月{selected.getDate()}日</h2>
+            {selectedKey === todayKey && <span>今天</span>}
           </div>
-          <div className="agenda-summary">{selectedItems.filter(value => !value.done).length} 项待办</div>
+          <div className="agenda-summary">
+            <span>星期{weekdayNames[selected.getDay()]}{showLunar && ` · 农历${lunarFull(selected)}`}</span>
+            <span>{pendingCount} 项待办{completedCount > 0 && ` · ${completedCount} 项已完成`}</span>
+          </div>
         </div>
         <div className="agenda-list">
           {!data && !issue ? <p className="calendar-empty">正在读取…</p> : !selectedItems.length && !skippedItems.length && <p className="calendar-empty">这一天还没有安排</p>}
@@ -395,38 +410,42 @@ export default function Calendar() {
             const details = lines.join('\n').trim();
             const schedule = scheduleForOccurrence(value.item, value.originalDate);
             const time = visibleTime(value);
+            const priority = entryPriority(value.item);
+            const repeating = Boolean(schedule && schedule.repeat !== 'none');
+            const overridden = Boolean(value.item.overrides?.[value.originalDate]);
+            const showOccurrenceActions = (value === currentTask || overridden) && !value.done;
             return <article className={`agenda-card${value.done ? ' done' : ''}`} key={`${value.item.id}-${value.originalDate}`}>
               <div className="agenda-row">
                 <input type="checkbox" checked={value.done} disabled={busy} onChange={() => { void toggleDone(value); }}
                   aria-label={`${value.done ? '撤销' : '完成'} ${value.originalDate} ${title}`} />
                 <div className="agenda-item-content">
-                  <div className="agenda-meta">
-                    <span className="agenda-time" title={time !== value.time ? '原排期 ' + (value.time || '') : undefined}>{time !== value.time ? '提醒 ' : ''}{time || '全天'}</span>
-                    {schedule?.repeat && schedule.repeat !== 'none' && <span className="agenda-repeat">{repeatNames[schedule.repeat]}重复</span>}
-                    {value.item.priority && <span className="agenda-priority-label">高优先级</span>}
-                  </div>
                   <button type="button" className="agenda-item" data-testid={`agenda-entry-${value.item.id}-${value.originalDate}`} onClick={() => { void edit(value); }}>
                     <span className="agenda-item-title">{title}</span>
                   </button>
-                  {details && <p className="agenda-details">{details}</p>}
-                  <div className="agenda-item-context">
-                    <span><i className="agenda-marker" style={{ background: categoryColor(value.item.categoryId) }} />{categoryName(value.item)}</span>
+                  <div className="agenda-meta">
+                    <span className="agenda-time" title={time !== value.time ? '原排期 ' + (value.time || '') : undefined}>{time !== value.time ? '提醒 ' : ''}{time || '全天'}</span>
+                    {schedule && repeating && <span className="agenda-repeat">{repeatNames[schedule.repeat]}重复</span>}
+                    {priority !== 'normal' && <span className="agenda-priority-label" data-priority={priority}>{priorityLabels[priority]}</span>}
+                    <span className="agenda-category"><i className="agenda-marker" style={{ background: categoryColor(value.item.categoryId) }} />{categoryName(value.item)}</span>
                     {value.date !== value.originalDate && <span>原定 {value.originalDate.slice(5)}</span>}
                   </div>
+                  {details && <p className="agenda-details">{details}</p>}
                 </div>
                 <button type="button" className="icon-button small agenda-priority"
-                  aria-label={value.item.priority ? '取消高优先级' : '设为高优先级'}
-                  title={value.item.priority ? '取消高优先级' : '设为高优先级'} aria-pressed={!!value.item.priority} disabled={!isDesktop || busy}
-                  onClick={() => void mutate({ type: 'setPriority', id: value.item.id, priority: !value.item.priority }, snapshot?.generation)}><Icon name="alert" size={15} /></button>
+                  aria-label={priority === 'urgent' ? '取消高优先级' : '设为高优先级'}
+                  title={priority === 'urgent' ? '取消高优先级' : '设为高优先级'} aria-pressed={priority === 'urgent'} disabled={!isDesktop || busy}
+                  onClick={() => void mutate({ type: 'setPriority', id: value.item.id, priority: priority !== 'urgent' }, snapshot?.generation)}><Icon name="alert" size={15} /></button>
               </div>
-              {(value === currentTask || value.item.overrides?.[value.originalDate]) && !value.done && <div className="agenda-occurrence-actions">
-                <span className="agenda-occurrence-label">按次操作：</span>
-                <button className="agenda-complete" type="button" disabled={busy} onClick={() => { void toggleDone(value); }}><Icon name="check" size={12} />完成本次</button>
-                {value.time && <button type="button" disabled={busy} aria-label="顺延本次 1 小时" onClick={() => { void changeOccurrence(value, 'postpone'); }}>仅推迟1小时</button>}
-                <button type="button" disabled={busy} aria-label="跳过本次" onClick={() => { void changeOccurrence(value, 'skip'); }}>跳过</button>
+              {(showOccurrenceActions || repeating || overridden) && <div className="agenda-occurrence-actions">
+                {showOccurrenceActions && <>
+                  <button className="agenda-complete" type="button" disabled={busy} onClick={() => { void toggleDone(value); }}><Icon name="check" size={12} />完成本次</button>
+                  {value.time && <button type="button" disabled={busy} aria-label="顺延本次 1 小时" onClick={() => { void changeOccurrence(value, 'postpone'); }}>推迟 1 小时</button>}
+                  <button type="button" disabled={busy} aria-label="跳过本次" onClick={() => { void changeOccurrence(value, 'skip'); }}>跳过</button>
+                </>}
+                {(repeating || overridden) && <button className="agenda-rule-link" type="button" onClick={() => { void edit(value, true); }}>
+                  {repeating ? '规则调整' : '调整排期'}
+                </button>}
               </div>}
-              {schedule && schedule.repeat !== 'none' && <div className="agenda-rule-link">
-                <button type="button" onClick={() => void edit(value)}>规则调整</button></div>}
             </article>;
           })}
           {skippedItems.map(value => <div key={`${value.item.id}-${value.originalDate}-skipped`} className="agenda-card agenda-skipped">

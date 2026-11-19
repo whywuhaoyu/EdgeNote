@@ -8,7 +8,17 @@ import type { CanvasGroup, CanvasNode, CanvasViewport, Entry, Workspace } from '
 
 type Point = { x: number; y: number };
 const gridSize = 24;
-type Gesture = { mode: 'move' | 'pan' | 'select' | 'resize'; start: Point; keys: string[]; camera: CanvasViewport; nodes: Record<string, CanvasNode> };
+const minimumZoom = .25;
+const maximumZoom = 2;
+type Gesture = {
+  mode: 'move' | 'pan' | 'select' | 'resize';
+  pointerId: number;
+  start: Point;
+  keys: string[];
+  selection: string[];
+  camera: CanvasViewport;
+  nodes: Record<string, CanvasNode>;
+};
 
 type Props = {
   items: Entry[];
@@ -19,13 +29,15 @@ type Props = {
   editingId?: string | null;
   onSnapGrid: (enabled: boolean) => void;
   onChecklist: (item: Entry, rows: PaperRows) => void;
+  onCreate: () => void;
   onEdit: (item: Entry) => void;
+  onOpenDesktop: (item: Entry) => void;
   onNodes: (nodes: Record<string, CanvasNode>) => void;
   onGroups: (groups: Record<string, CanvasGroup>, nodes: Record<string, CanvasNode>) => void;
   onViewport: (viewport: CanvasViewport) => void;
 };
 
-export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, onChecklist, onEdit, onNodes, onGroups, onViewport }: Props) {
+export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, onChecklist, onCreate, onEdit, onOpenDesktop, onNodes, onGroups, onViewport }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [groupName, setGroupName] = useState('');
   const [moving, setMoving] = useState<Record<string, CanvasNode>>({});
@@ -35,6 +47,11 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState(workspace.viewport);
   const stage = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
+  const selectionTools = useRef<HTMLDivElement>(null);
+  const helpButton = useRef<HTMLButtonElement>(null);
+  const closeHelpButton = useRef<HTMLButtonElement>(null);
+  const lastLocated = useRef<string>();
   const gesture = useRef<Gesture>();
   const latestMoving = useRef(moving);
   const latestCamera = useRef(camera);
@@ -44,6 +61,8 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
 
   useEffect(() => {
     setCamera(workspace.viewport); latestCamera.current = workspace.viewport;
+    latestMoving.current = {};
+    lastLocated.current = undefined;
     setSelected([]); setMoving({}); setBox(null); gesture.current = undefined;
     return () => clearTimeout(viewportTimer.current);
   }, [generation]);
@@ -55,6 +74,15 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     observer.observe(viewport);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (helpOpen) closeHelpButton.current?.focus({ preventScroll: true });
+  }, [helpOpen]);
+
+  const closeHelp = () => {
+    setHelpOpen(false);
+    helpButton.current?.focus({ preventScroll: true });
+  };
 
   const allNodes = useMemo(() => {
     const nodes: Record<string, CanvasNode> = { ...workspace.nodes };
@@ -82,16 +110,19 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     } }];
   });
   const shown = new Set(visible.map(item => item.id));
-  const outsideViewport = stageSize.width > 0 && visible.length > 0 && !visible.some(({ id }) => {
+  const locatingAvailable = !box && gesture.current?.mode !== 'pan' && !Object.keys(moving).length;
+  const offscreen = locatingAvailable && stageSize.width > 0 && stageSize.height > 0 ? visible.filter(({ id }) => {
     const node = drawn[id];
     const left = node.x * camera.zoom + camera.x;
     const top = node.y * camera.zoom + camera.y;
     const width = node.width * camera.zoom;
     const height = node.height * camera.zoom;
-    return left < stageSize.width - Math.min(36, width / 2) && left + width > Math.min(36, width / 2) &&
-      top < stageSize.height - Math.min(24, height / 2) && top + height > Math.min(24, height / 2);
-  });
+    return left >= stageSize.width - Math.min(36, width / 2) || left + width <= Math.min(36, width / 2) ||
+      top >= stageSize.height - Math.min(24, height / 2) || top + height <= Math.min(24, height / 2);
+  }) : [];
   const activeSelection = selected.filter(id => shown.has(id));
+  const desktopSelection = activeSelection.length === 1
+    ? visible.find(item => item.id === activeSelection[0] && !item.archived && !item.trashed) : undefined;
   const withGroup = (ids: string[]) => {
     const activeGroups = new Set(ids.map(id => allNodes[id]?.groupId).filter(Boolean));
     return [...new Set([...ids, ...Object.entries(allNodes).filter(([, node]) => activeGroups.has(node.groupId)).map(([id]) => id)])];
@@ -133,67 +164,111 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const zoom = (amount: number, anchor?: Point) => {
     const view = latestCamera.current;
     const center = anchor ?? { x: (stage.current?.clientWidth ?? 0) / 2, y: (stage.current?.clientHeight ?? 0) / 2 };
-    const nextZoom = Math.min(2, Math.max(.35, Math.round(view.zoom * amount * 100) / 100));
+    const nextZoom = Math.min(maximumZoom, Math.max(minimumZoom, Math.round(view.zoom * amount * 100) / 100));
+    if (nextZoom === view.zoom) return;
     const ratio = nextZoom / view.zoom;
     changedCamera({ x: center.x - (center.x - view.x) * ratio, y: center.y - (center.y - view.y) * ratio, zoom: nextZoom });
     clearTimeout(viewportTimer.current);
     const save = viewportSave.current;
     viewportTimer.current = setTimeout(() => save(latestCamera.current), 150);
   };
-  const fit = () => {
+  const wheel = useRef<(event: WheelEvent) => void>();
+  wheel.current = event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    if (!gesture.current && event.deltaY !== 0) zoom(event.deltaY > 0 ? 1 / 1.12 : 1.12, getPoint(event));
+  };
+  useEffect(() => {
     const viewport = stage.current;
-    const nodes = visible.map(item => drawn[item.id]);
-    if (!nodes.length || !viewport) { changedCamera({ x: 0, y: 0, zoom: 1 }, true); return; }
-    const left = Math.min(...nodes.map(node => node.x), ...groupFrames.map(({ frame }) => frame.left));
-    const top = Math.min(...nodes.map(node => node.y), ...groupFrames.map(({ frame }) => frame.top));
-    const right = Math.max(...nodes.map(node => node.x + node.width), ...groupFrames.map(({ frame }) => frame.left + frame.width));
-    const bottom = Math.max(...nodes.map(node => node.y + node.height), ...groupFrames.map(({ frame }) => frame.top + frame.height));
-    const topInset = 96;
-    const scale = Math.max(.35, Math.min(1, (viewport.clientWidth - 48) / (right - left), (viewport.clientHeight - topInset - 24) / (bottom - top)));
-    changedCamera({ x: 24 - left * scale, y: topInset - top * scale, zoom: scale }, true);
+    if (!viewport) return;
+    const onWheel = (event: WheelEvent) => wheel.current?.(event);
+    viewport.addEventListener('wheel', onWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const fit = (item?: Entry) => {
+    const viewport = stage.current;
+    if (!viewport || !visible.length || !viewport.clientWidth || !viewport.clientHeight) return;
+    if (helpOpen) setHelpOpen(false);
+    const frames = (item ? [item] : visible).map(entry => {
+      const { x, y, width, height } = drawn[entry.id];
+      return { left: x, top: y, width, height };
+    });
+    if (!item) frames.push(...groupFrames.map(({ frame }) => frame));
+    const left = Math.min(...frames.map(frame => frame.left));
+    const top = Math.min(...frames.map(frame => frame.top));
+    const width = Math.max(...frames.map(frame => frame.left + frame.width)) - left;
+    const height = Math.max(...frames.map(frame => frame.top + frame.height)) - top;
+    const viewportTop = viewport.getBoundingClientRect().top;
+    const toolbarBottom = (selectionTools.current ?? tools.current)?.getBoundingClientRect().bottom ?? viewportTop;
+    const topInset = Math.min(viewport.clientHeight * .45, Math.max(68, toolbarBottom - viewportTop + 16));
+    const sideInset = Math.min(24, viewport.clientWidth * .1);
+    const requiredZoom = Math.min(1, (viewport.clientWidth - sideInset * 2) / width,
+      (viewport.clientHeight - topInset - Math.min(24, viewport.clientHeight * .1)) / height);
+    if (requiredZoom < minimumZoom && !item) {
+      fit(visible[0]);
+      return;
+    }
+    const scale = Math.max(minimumZoom, requiredZoom);
+    changedCamera({ x: Math.max(sideInset, (viewport.clientWidth - width * scale) / 2) - left * scale,
+      y: topInset - top * scale, zoom: scale }, true);
+  };
+  const locate = () => {
+    const previous = visible.findIndex(item => item.id === lastLocated.current);
+    const hiddenIds = new Set(offscreen.map(item => item.id));
+    const next = visible.slice(previous + 1).find(item => hiddenIds.has(item.id)) ?? offscreen[0];
+    if (!next) return;
+    lastLocated.current = next.id;
+    setSelected([next.id]);
+    stage.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => fit(next));
   };
   const begin = (event: PointerEvent, mode: Gesture['mode'], keys: string[] = []) => {
-    if (event.button !== 0 && event.button !== 1) return;
+    if (gesture.current || (event.button !== 0 && event.button !== 1)) return;
     event.preventDefault();
     event.stopPropagation();
     stage.current?.focus();
     stage.current?.setPointerCapture(event.pointerId);
     const start = getPoint(event);
-    gesture.current = { mode, start, keys, camera: latestCamera.current, nodes: allNodes };
+    gesture.current = { mode, pointerId: event.pointerId, start, keys, selection: activeSelection, camera: latestCamera.current, nodes: allNodes };
     if (mode === 'select') { setSelected([]); setBox({ start, end: start }); }
   };
   const move = (event: PointerEvent) => {
     const interaction = gesture.current;
-    if (!interaction) return;
+    if (!interaction || event.pointerId !== interaction.pointerId) return;
     const point = getPoint(event), dx = point.x - interaction.start.x, dy = point.y - interaction.start.y;
     if (interaction.mode === 'pan') { changedCamera({ ...interaction.camera, x: interaction.camera.x + dx, y: interaction.camera.y + dy }); return; }
     if (interaction.mode === 'select') { setBox({ start: interaction.start, end: point }); return; }
     if (interaction.mode === 'resize') {
       const key = interaction.keys[0], base = interaction.nodes[key];
-      latestMoving.current = { [key]: resizeNode(base, dx / camera.zoom, dy / camera.zoom) };
+      latestMoving.current = { [key]: resizeNode(base, dx / interaction.camera.zoom, dy / interaction.camera.zoom) };
     } else {
       if (Math.abs(dx) + Math.abs(dy) < 3 && !Object.keys(latestMoving.current).length) return;
-      latestMoving.current = moveNodes(interaction.keys, dx / camera.zoom, dy / camera.zoom, interaction.nodes);
+      latestMoving.current = moveNodes(interaction.keys, dx / interaction.camera.zoom, dy / interaction.camera.zoom, interaction.nodes);
     }
     setMoving(latestMoving.current);
   };
-  const end = (event: PointerEvent, cancelled = false) => {
+  const end = (event?: PointerEvent, cancelled = false) => {
     const interaction = gesture.current;
-    if (!interaction) return;
-    if (interaction.mode === 'select' && !cancelled) {
+    if (!interaction || (event && event.pointerId !== interaction.pointerId)) return;
+    gesture.current = undefined;
+    const viewport = stage.current;
+    if (viewport?.hasPointerCapture(interaction.pointerId)) viewport.releasePointerCapture(interaction.pointerId);
+    if (interaction.mode === 'select' && !cancelled && event) {
       const point = getPoint(event);
-      const left = (Math.min(point.x, interaction.start.x) - camera.x) / camera.zoom;
-      const right = (Math.max(point.x, interaction.start.x) - camera.x) / camera.zoom;
-      const top = (Math.min(point.y, interaction.start.y) - camera.y) / camera.zoom;
-      const bottom = (Math.max(point.y, interaction.start.y) - camera.y) / camera.zoom;
+      const { x, y, zoom } = interaction.camera;
+      const left = (Math.min(point.x, interaction.start.x) - x) / zoom;
+      const right = (Math.max(point.x, interaction.start.x) - x) / zoom;
+      const top = (Math.min(point.y, interaction.start.y) - y) / zoom;
+      const bottom = (Math.max(point.y, interaction.start.y) - y) / zoom;
       setSelected(visible.filter(item => {
         const node = allNodes[item.id];
         return left < node.x + node.width && right > node.x && top < node.y + node.height && bottom > node.y;
       }).map(item => item.id));
     }
     if (interaction.mode === 'pan') changedCamera(cancelled ? interaction.camera : latestCamera.current, !cancelled);
+    if (cancelled) setSelected(interaction.selection);
     if (!cancelled && Object.keys(latestMoving.current).length) onNodes(latestMoving.current);
-    gesture.current = undefined;
     latestMoving.current = {};
     setMoving({});
     setBox(null);
@@ -219,12 +294,27 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     const x = Math.min(...activeSelection.map(id => drawn[id].x));
     onNodes(Object.fromEntries(activeSelection.map(id => [id, { ...drawn[id], x }])));
   };
+  const desktopShortcut = (event: KeyboardEvent, item?: Entry) => {
+    if (!item || item.archived || item.trashed || event.key !== 'F4' || event.repeat || event.altKey || event.ctrlKey ||
+      event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onOpenDesktop(item);
+  };
   const keyboard = (event: KeyboardEvent) => {
     if (event.target !== stage.current) return;
-    if (event.key === 'Escape') { setSelected([]); return; }
+    if (event.key === 'Escape') {
+      if (gesture.current) { event.stopPropagation(); end(undefined, true); }
+      else if (!helpOpen) setSelected([]);
+      return;
+    }
+    if (gesture.current || event.nativeEvent.isComposing) return;
+    if (event.key === 'F4') { desktopShortcut(event, desktopSelection); return; }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') { event.preventDefault(); setSelected([...shown]); return; }
-    if (event.key === '+' || event.key === '=') { zoom(1.2); return; }
-    if (event.key === '-') { zoom(1 / 1.2); return; }
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === '+' || event.key === '=') { event.preventDefault(); zoom(1.2); return; }
+      if (event.key === '-') { event.preventDefault(); zoom(1 / 1.2); return; }
+    }
     const key = event.key.slice(5);
     if (!event.key.startsWith('Arrow') || !groupMembers.length) return;
     event.preventDefault();
@@ -233,51 +323,70 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   };
 
   return <section className="canvas" aria-label="自由画布" onKeyDown={event => {
-    if (event.key === 'Escape' && helpOpen) setHelpOpen(false);
+    if (event.key === 'Escape' && helpOpen) {
+      event.stopPropagation();
+      closeHelp();
+    }
   }}>
     <span className="canvas-coordinates">
       <span>视口位置：横 {Math.round(-camera.x / camera.zoom)}，纵 {Math.round(-camera.y / camera.zoom)}</span>
       <span className="canvas-grid-detail">{snapGrid ? `${gridSize}px 网格吸附` : '自由排列'}</span>
     </span>
     <div className="canvas-toolbar-wrap">
-      <div className="canvas-tools" role="group" aria-label="画布工具">
+      <div className="canvas-tools" ref={tools} role="group" aria-label="画布工具">
         <div className="canvas-modes" role="group" aria-label="画布模式">
           <button className="plain-button" aria-label="网格吸附" aria-pressed={snapGrid} onClick={() => onSnapGrid(!snapGrid)}><Icon name="grid" size={14} />吸附网格</button>
-          <button className="plain-button" aria-label="拖动画布" title="切换平移或框选" aria-pressed={panMode} onClick={() => setPanMode(!panMode)}><Icon name="pan" size={14} />平移画布</button>
+          <button className="plain-button" aria-label="拖动画布" title={panMode ? '关闭平移，恢复框选和拖动卡片' : '开启平移，拖动浏览画布'} aria-pressed={panMode}
+            onClick={() => setPanMode(!panMode)}><Icon name="pan" size={14} />平移画布</button>
         </div>
         <div className="canvas-zoom-tools" role="group" aria-label="缩放工具">
-          <button className="plain-button" aria-label="缩小画布" onClick={() => zoom(1 / 1.2)}>−</button>
+          <button className="plain-button" aria-label="缩小画布" disabled={camera.zoom <= minimumZoom} onClick={() => zoom(1 / 1.2)}>−</button>
           <output aria-label="画布缩放">{Math.round(camera.zoom * 100)}%</output>
-          <button className="plain-button" aria-label="放大画布" onClick={() => zoom(1.2)}>＋</button>
-          <button className="plain-button" onClick={fit}><Icon name="fit" size={15} />适应全部</button>
+          <button className="plain-button" aria-label="放大画布" disabled={camera.zoom >= maximumZoom} onClick={() => zoom(1.2)}>＋</button>
+          <button className="plain-button" disabled={!visible.length} onClick={() => fit()}><Icon name="fit" size={15} />适应全部</button>
         </div>
-        <button type="button" className="plain-button canvas-help-button" aria-expanded={helpOpen}
-          aria-controls="canvas-guide" onClick={() => setHelpOpen(!helpOpen)}>画布用法</button>
+        <button type="button" className="plain-button canvas-help-button" ref={helpButton} aria-expanded={helpOpen}
+          aria-controls={helpOpen ? 'canvas-guide' : undefined} onClick={() => setHelpOpen(!helpOpen)}>
+          <Icon name="info" size={15} />画布用法
+        </button>
       </div>
-      {helpOpen && <section id="canvas-guide" aria-label="画布用法" className="canvas-guide">
-        <ul>
-          <li>拖动卡片摆放，拖右下角调整大小，点卡片右上角编辑。</li>
-          <li>拖空白框选多张卡片，再分组或左对齐。按住 Shift 可追加选择。</li>
-          <li>打开「平移画布」后拖动空白，或按住 Alt 拖动。Ctrl + 滚轮缩放，点「适应全部」找回卡片。</li>
-        </ul>
-      </section>}
-      {activeSelection.length > 0 && <div className="canvas-selection-tools" role="group" aria-label="选中便签操作">
+      {activeSelection.length > 0 && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中便签操作">
+        <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
+        {desktopSelection && <button type="button" className="plain-button" onClick={() => onOpenDesktop(desktopSelection)}>
+          <Icon name="launch" size={14} />独立窗口
+        </button>}
         {groupable && <><input value={groupName} aria-label="分组名称" placeholder="分组名称" maxLength={24} onChange={event => setGroupName(event.target.value)} />
           <button className="plain-button" onClick={createGroup}>分组</button></>}
-        <button className="plain-button" disabled={activeSelection.length < 2 || groupIds.size > 0} onClick={align}>左对齐</button>
+        {activeSelection.length >= 2 && !groupIds.size && <button className="plain-button" onClick={align}>左对齐</button>}
         {groupIds.size > 0 && <button className="plain-button" onClick={ungroup}>取消分组</button>}
-        <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
       </div>}
+      {helpOpen && <section id="canvas-guide" aria-label="画布用法" className="canvas-guide">
+        <header><h2>画布用法</h2>
+          <button type="button" className="icon-button small" ref={closeHelpButton} aria-label="关闭画布用法" onClick={closeHelp}><Icon name="close" size={16} /></button>
+        </header>
+        <dl>
+          <div><dt>摆放与编辑</dt><dd>拖卡片移动，拖右下角调大小。点右上角的笔形按钮编辑。</dd></div>
+          <div><dt>多选与整理</dt><dd>拖空白框选，按住 <kbd>Shift</kbd> 点选增减卡片。选中后可分组或左对齐。</dd></div>
+          <div><dt>移动与找回</dt><dd>打开「平移画布」，也可按住 <kbd>Alt</kbd> 或鼠标中键拖动。<kbd>Ctrl</kbd> 加滚轮缩放，「适应全部」查看当前范围。</dd></div>
+          <div><dt>键盘操作</dt><dd>画布聚焦时用 <kbd>Ctrl</kbd> + <kbd>A</kbd> 全选，方向键移动选中项，<kbd>+</kbd> / <kbd>−</kbd> 缩放。选中一张后按 <kbd>F4</kbd> 打开独立窗口，<kbd>Esc</kbd> 取消拖动或清除选择。</dd></div>
+        </dl>
+      </section>}
     </div>
     <div className={`canvas-stage ${panMode ? 'panning' : ''}`} ref={stage} tabIndex={0} aria-label="画布，可用方向键移动选中的便签"
       style={{ backgroundSize: `${gridSize * camera.zoom}px ${gridSize * camera.zoom}px`, backgroundPosition: `${camera.x - gridSize * camera.zoom / 2}px ${camera.y - gridSize * camera.zoom / 2}px` }}
       onPointerDown={event => begin(event, panMode || event.button === 1 || event.altKey ? 'pan' : 'select')}
-      onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)} onKeyDown={keyboard}
-      onWheel={event => { if (event.ctrlKey || event.metaKey) zoom(event.deltaY > 0 ? 1 / 1.12 : 1.12, getPoint(event)); }}>
-      {!visible.length && <p className="canvas-empty">当前范围没有事项</p>}
-      {outsideViewport && <div className="canvas-empty canvas-offscreen" onPointerDown={event => event.stopPropagation()}>
-        <span>当前范围有 {visible.length} 项，位于视口外。</span>
-        <button type="button" className="plain-button" onClick={fit}>查看当前事项</button>
+      onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)}
+      onLostPointerCapture={event => end(event, true)} onKeyDown={keyboard}>
+      {!visible.length && <div className="canvas-empty" onPointerDown={event => event.stopPropagation()}>
+        <strong>当前范围没有事项</strong>
+        <p>调整搜索或分类查看已有卡片，也可以直接新建。</p>
+        <button type="button" className="primary-button" onClick={onCreate}><Icon name="plus" size={15} />新建事项</button>
+      </div>}
+      {offscreen.length > 0 && <div className="canvas-offscreen" onPointerDown={event => event.stopPropagation()}>
+        <span>{offscreen.length} 项在视野外</span>
+        {offscreen.length === visible.length
+          ? <button type="button" className="plain-button" onClick={() => { fit(); stage.current?.focus({ preventScroll: true }); }}>查看当前事项</button>
+          : <button type="button" className="plain-button" onClick={locate}>定位视野外事项</button>}
       </div>}
       <div className="canvas-layer" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
         {groupFrames.map(({ id, group, frame }) => <div key={id} className="canvas-group" style={frame}>
@@ -299,7 +408,8 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
             className={`canvas-note ${item.schedule ? 'task-paper' : 'paper'} ${activeSelection.includes(item.id) ? 'selected' : ''}`}
             style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
             onPointerDown={event => {
-              if (event.button === 1 || event.altKey) { begin(event, 'pan'); return; }
+              if (gesture.current) return;
+              if (panMode || event.button === 1 || event.altKey) { begin(event, 'pan'); return; }
               if (event.button !== 0) return;
               if (event.shiftKey && activeSelection.includes(item.id)) { event.stopPropagation(); setSelected(activeSelection.filter(id => id !== item.id)); return; }
               const ids = (event.shiftKey || activeSelection.includes(item.id)) ? [...new Set([...activeSelection, item.id])] : [item.id];
@@ -307,6 +417,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
             }}>
             {desktopPinned && <span className="canvas-note-pin"><Icon name="pin" size={13} />已钉固桌面</span>}
             <header><button className="canvas-title" title="选中便签" aria-pressed={activeSelection.includes(item.id)}
+              aria-keyshortcuts={!item.archived && !item.trashed ? 'F4' : undefined} onKeyDown={event => desktopShortcut(event, item)}
               onClick={event => {
                 if (event.detail !== 0) return;
                 setSelected([item.id]); stage.current?.focus();
@@ -316,7 +427,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
               {headerCode?.language && <small className="canvas-code-label" title={headerCode.language}>{headerCode.language}</small>}
               <button className="icon-button small canvas-edit" aria-label={`${beingEdited ? '正在编辑' : '编辑'}：${title}`} aria-current={beingEdited || undefined}
                 title={beingEdited ? '正在编辑' : '编辑'} onPointerDown={event => event.stopPropagation()} onClick={() => onEdit(item)}>
-                <Icon name={beingEdited ? 'edit' : 'launch'} size={15} />
+                <Icon name="edit" size={15} />
               </button></header>
             <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} />
             <PaperChecklist rows={item.checklist ?? []} onChange={rows => onChecklist(item, rows)} />

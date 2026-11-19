@@ -171,6 +171,29 @@ module.exports = async function verifyIslandAppearance({
   await checkPaper('warm');
   pass('旧纸墨、实底与减少动效迁移，事务岛默认暖白且独立于全局纸墨');
   await shot(bench,'01-appearance-settings');
+  const limit = bench.getByRole('spinbutton', { name: '分类名称字数上限', exact: true });
+  const beforeLimit = Number(await limit.inputValue());
+  assert.equal(await limit.evaluate(input => getComputedStyle(input).appearance), 'textfield');
+  await limit.fill('32');
+  await limit.press('Enter');
+  await wait(async () => (await getSettings()).categoryNameLimit === 32, '分类上限可输入两位数');
+  assert(await button('增加分类名称字数上限').isDisabled());
+  await button('减少分类名称字数上限').click();
+  await wait(async () => (await getSettings()).categoryNameLimit === 31, '分类上限步进可写入');
+  await limit.fill('1');
+  await limit.press('Enter');
+  await wait(async () => (await getSettings()).categoryNameLimit === 1, '分类上限最小值可写入');
+  assert(await button('减少分类名称字数上限').isDisabled());
+  await limit.fill(String(beforeLimit));
+  await limit.press('Enter');
+  await wait(async () => (await getSettings()).categoryNameLimit === beforeLimit, '恢复初始分类上限');
+  const aside = await bench.locator('.island-appearance-aside').evaluate(node => {
+    const preview = node.querySelector('.island-preview-settings').getBoundingClientRect();
+    const dimensions = node.querySelector('[aria-labelledby=island-dimension-title]').getBoundingClientRect();
+    return { sameColumn: preview.left === dimensions.left, belowPreview: dimensions.top >= preview.bottom };
+  });
+  assert(aside.sameColumn && aside.belowPreview);
+  pass('主题步进控件能显示两位数并遵守边界，尺寸设置和悬浮球放在预览下方');
 
   for (const theme of ['rice','mist','warm']) {
     await select(palette[theme].label,'islandTheme',theme);

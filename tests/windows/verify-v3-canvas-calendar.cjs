@@ -101,7 +101,25 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await bench.mouse.move(x + 58, y + 35, { steps: 6 });
   await bench.mouse.up();
   await wait(async () => (await state()).workspace.nodes[item].x > initialNode.x, '拖动标题后写入坐标');
-  pass('画布卡片出界可定位，使用说明可展开，拖动卡片标题后位置持久化');
+  const storedNode = (await state()).workspace.nodes[item];
+  const storedViewport = (await state()).workspace.viewport;
+  await canvas.getByRole('button', { name: '拖动画布', exact: true }).click();
+  const panBox = await cardTitle.boundingBox();
+  await bench.mouse.move(panBox.x + panBox.width / 2, panBox.y + panBox.height / 2);
+  await bench.mouse.down();
+  await bench.mouse.move(panBox.x + panBox.width / 2 + 44, panBox.y + panBox.height / 2 + 20, { steps: 4 });
+  await bench.mouse.up();
+  await wait(async () => (await state()).workspace.viewport.x !== storedViewport.x, '平移模式拖过卡片可移动视口');
+  assert.deepEqual((await state()).workspace.nodes[item], storedNode);
+  const beforeZoom = (await state()).workspace.viewport.zoom;
+  const beforeDpr = await bench.evaluate(() => devicePixelRatio);
+  await bench.keyboard.down('Control');
+  try { await bench.mouse.wheel(0, -120); }
+  finally { await bench.keyboard.up('Control'); }
+  await wait(async () => (await state()).workspace.viewport.zoom > beforeZoom, 'Ctrl 加滚轮缩放画布');
+  assert.equal(await bench.evaluate(() => devicePixelRatio), beforeDpr);
+  await canvas.getByRole('button', { name: '拖动画布', exact: true }).click();
+  pass('画布出界可定位，导览可展开，拖卡保存位置，平移和 Ctrl 加滚轮只调整视口');
 
   const savedSettings = (await state()).data.settings;
   await change(main, { type: 'setSettings', settings: { ...savedSettings, islandTheme: 'aurora' } });
@@ -113,4 +131,17 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await bench.getByRole('button', { name: '画布', exact: true }).click();
   await shot(bench, 'canvas-theme-aurora');
   pass('暖白和极光主题下，列表与画布顶栏、分类栏和选中分类颜色一致');
+
+  await openCalendar.click();
+  const calendarApp = calendar.getByTestId('calendar-app');
+  await wait(async () => await calendarApp.getAttribute('data-theme') === 'aurora', '独立月历同步极光主题');
+  assert.equal(await calendarApp.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(45, 41, 68)');
+  await shot(calendar, 'calendar-theme-aurora');
+  await change(main, { type: 'setSettings', settings: { ...savedSettings, paperPreset: 'rice', islandTheme: 'custom',
+    islandPalette: { ...savedSettings.islandPalette, custom: { paper: '#25364B', ink: '#F6F3EB', button: '#9DDCCC', buttonText: '#152C26' } } } });
+  await wait(async () => await calendarApp.getAttribute('data-theme') === 'custom', '月历同步自定义主题');
+  assert.equal(await calendarApp.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(37, 54, 75)');
+  assert.equal(await calendarApp.getAttribute('data-tone'), 'dark');
+  await shot(calendar, 'calendar-theme-custom');
+  pass('打开的月历随主题即时切换，极光和自定义纸色均生效');
 };

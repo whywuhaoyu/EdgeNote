@@ -175,8 +175,8 @@
 }
 .island-settings-segments :is(button:focus-visible, label:has(input:focus-visible) > span),
 .island-theme-swatches label:has(input:focus-visible) { outline: 2px solid var(--settings-primary); outline-offset: 1px; }
-.island-appearance-pane { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 18px 20px 20px; }
-.island-appearance-form { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.island-appearance-pane { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 18px 20px 20px; }
+.island-appearance-form, .island-appearance-aside { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .island-appearance-options {
   min-width: 0; display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--settings-line);
   border-radius: 3px; background: var(--settings-paper);
@@ -194,7 +194,13 @@
 .island-category-limit-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .island-category-limit-setting > span { color: var(--settings-ink); font: var(--workbench-label-font); }
 .island-category-limit-setting small { display: block; color: var(--settings-muted); font: var(--workbench-hint-font); }
-.island-category-limit-setting > input { flex: none; width: 4.7ch; min-height: 28px; padding: 2px 3px; font-family: var(--stitch-mono); }
+.island-category-stepper { display: flex; flex: none; align-items: stretch; gap: 4px; }
+.island-category-stepper > button {
+  display: grid; place-items: center; width: 27px; min-height: 28px; padding: 0;
+  color: var(--settings-ink); background: var(--settings-table); border: 1px solid var(--settings-line); border-radius: 4px;
+}
+.island-category-stepper > button:hover:not(:disabled) { background: var(--settings-selection); }
+.island-category-stepper .island-size-input { gap: 4px; }
 .island-content-options .island-settings-segments { background: var(--settings-paper); }
 .island-content-options .island-settings-segments label > span:hover { color: var(--settings-ink); }
 .island-content-target {
@@ -217,20 +223,25 @@
 .island-width-setting { display: grid; grid-template-columns: 108px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .island-width-label label { color: var(--settings-ink); font: var(--workbench-label-font); }
 .island-width-actions { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.island-width-actions :is(.island-size-input, button) {
+.island-size-input, .island-width-actions button {
   padding: 2px 6px; min-height: 24px; border: 1px solid var(--settings-line); border-radius: 4px;
   background: var(--settings-table); color: var(--settings-muted); font: var(--workbench-hint-font);
 }
-.island-width-actions .island-size-input {
+.island-size-input {
   display: flex; align-items: center; gap: 3px; padding-block: 1px;
   color: var(--settings-ink); font-weight: 600; font-variant-numeric: tabular-nums;
 }
-.island-size-input input {
+.workbench[data-settings-section] .island-size-input > input[type=number] {
+  appearance: textfield;
   width: 44px; min-height: 22px; padding: 0; border: 0; border-radius: 0;
   background: transparent; color: inherit; font: inherit; text-align: end;
 }
-.island-size-input input:focus-visible { outline: none; box-shadow: none; }
-.island-width-actions .island-size-input:focus-within { outline: 2px solid var(--settings-primary); outline-offset: -1px; }
+.workbench[data-settings-section] .island-category-stepper .island-size-input > input[type=number] {
+  width: 3ch; text-align: center;
+}
+.island-size-input input::-webkit-inner-spin-button, .island-size-input input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.workbench[data-settings-section] .island-size-input > input:focus-visible { outline: none; box-shadow: none; }
+.island-size-input:focus-within { outline: 2px solid var(--settings-primary); outline-offset: -1px; }
 .island-width-actions button:hover { background: var(--settings-selection); color: var(--settings-ink); }
 .island-width-track { display: flex; align-items: center; gap: 7px; color: var(--settings-muted); font: 400 11px/16px var(--stitch-mono); }
 .island-width-track input {
@@ -440,9 +451,11 @@
   .island-motion-settings .island-settings-segments { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .island-motion-settings .island-settings-segments label > span { font-size: 11px; padding-inline: 2px; }
 }
+@media (max-width: 760px) {
+  .island-appearance-pane { grid-template-columns: 1fr; }
+}
 @media (max-width: 690px) {
   .workbench[data-settings-section] .settings-header h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .island-appearance-pane { grid-template-columns: 1fr; }
 }
 
 .island .island-head-capture { width: 24px; height: 24px; border-radius: 4px; color: var(--island-muted); }
@@ -451,5 +464,6 @@
   .workbench[data-settings-section] .settings-row input[role=switch] { width: 16px; height: 16px; padding: 0; box-shadow: none; }
   .settings-trigger-options > label:has(input:checked)::before { forced-color-adjust: none; border-color: Highlight; background: Highlight; box-shadow: inset 0 0 0 2px Canvas; }
   .island-content-target:has(select:focus-visible) { outline-color: Highlight; }
+  .island-size-input:focus-within { outline-color: Highlight; }
   .island-width-track input { appearance: auto; }
 }

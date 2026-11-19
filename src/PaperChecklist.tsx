@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Entry } from './types';
 import { Icon } from './icons';
 
@@ -45,6 +45,7 @@ export function PaperChecklist({ rows, edit, allowAdd = edit, disabled, onChange
 }
 
 export function PaperTags({ tags, onChange }: { tags: string[]; onChange: (tags: string[]) => void }) {
+  const inputId = useId();
   const [value, setValue] = useState('');
   const add = () => {
     const parts = value.split(/[,，、\s#]+/u).filter(Boolean);
@@ -52,9 +53,9 @@ export function PaperTags({ tags, onChange }: { tags: string[]; onChange: (tags:
     onChange([...new Set([...tags, ...parts])]);
     setValue('');
   };
-  return <div className="paper-tag-editor"><span>标签</span><div>{tags.map(tag =>
+  return <div className="paper-tag-editor"><label htmlFor={inputId}>标签</label><div className="paper-tag-field">{tags.map(tag =>
     <button key={tag} type="button" className="entry-tag" aria-label={`移除标签：${tag}`} onClick={() => onChange(tags.filter(existing => existing !== tag))}>#{tag} ×</button>)}
-    <input value={value} aria-label="添加标签" placeholder="输入标签，回车添加" maxLength={64} onChange={event => setValue(event.target.value)}
+    <input id={inputId} value={value} aria-label="添加标签" placeholder="输入标签，回车添加" maxLength={64} onChange={event => setValue(event.target.value)}
       onBlur={add} onKeyDown={event => {
         if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); add(); }
       }} /></div></div>;

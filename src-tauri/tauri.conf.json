@@ -32,6 +32,6 @@
   },
   "bundle": {
     "active": false,
-    "icon": []
+    "icon": ["icons/icon.ico"]
   }
 }

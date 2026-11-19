@@ -695,7 +695,7 @@ export default function Island() {
     } catch (reason) { report(reason); }
     finally { openingWorkbench.current = false; }
   };
-  const openWorkbench = (id: string, date?: string) => { void handoffToWorkbench(() => api.openWorkbench(id, undefined, date)); };
+  const openWorkbench = (id: string) => { void handoffToWorkbench(() => api.openWorkbench(id)); };
   const showFeedback = snapshot?.saveError || error || status;
   const peekOccurrence = peekSubject ? subjectOccurrence : null;
   const peekDate = peekOccurrence?.originalDate;
@@ -782,7 +782,7 @@ export default function Island() {
         <small className="island-current-state"><i aria-hidden="true" />{focusVisible ? focusStatus : '当前事项'}</small>
         <button type="button" className="island-current-title" onPointerEnter={event => showBodyPreview(event.currentTarget, peekSubject, peekDate)}
           onPointerLeave={hideBodyPreview} onFocus={event => showBodyPreview(event.currentTarget, peekSubject, peekDate)} onBlur={hideBodyPreview}
-          onClick={() => openWorkbench(peekSubject.id, peekDate)}>{peekSubject.text.split('\n')[0]}</button>
+          onClick={() => openWorkbench(peekSubject.id)}>{peekSubject.text.split('\n')[0]}</button>
       </div>
       {focusVisible && <div className="island-focus-readout"><span className="island-focus" aria-label="剩余专注时间">{clockLabel(remaining)}</span></div>}
     </div>
@@ -800,7 +800,7 @@ export default function Island() {
     </div>}
   </section>;
   const reminderBody = peekReminder && peekCountdown && <button type="button" className="island-reminder-preview" data-urgent={peekCountdown.urgent || undefined}
-    data-island-motion-part onClick={() => openWorkbench(peekReminder.item.id, peekReminder.originalDate)}>
+    data-island-motion-part onClick={() => openWorkbench(peekReminder.item.id)}>
     <Icon name="bell" size={15} />
     <small>下个提醒</small>
     <span className="island-reminder-preview-title">{peekReminder.item.text.split('\n')[0]}</span>
@@ -838,7 +838,7 @@ export default function Island() {
       <input type="checkbox" checked={done} aria-label={`${done ? '撤销完成' : '完成事项'}：${title}`}
         title={done ? '撤销完成' : shifted ? `完成本次（原期 ${original}）` : '标记为完成'}
         onChange={() => { void toggleRowDone(item, occurrence); }} />
-      <button type="button" onClick={() => openWorkbench(item.id, original)}
+      <button type="button" onClick={() => openWorkbench(item.id)}
         onPointerEnter={event => showBodyPreview(event.currentTarget, item, original, previewContext)} onPointerLeave={hideBodyPreview}
         onFocus={event => showBodyPreview(event.currentTarget, item, original, previewContext)} onBlur={hideBodyPreview}><StyledText text={item.text} textStyles={item.textStyles} end={title.length} /></button>
       {(deadline || label) && <span className="island-event-labels">
@@ -1120,7 +1120,7 @@ export default function Island() {
             start={previewTitle && previewTitle.length < previewItem.text.length ? previewTitle.length + 1 : 0} /></p>
           {bodyPreview.context && <small>{bodyPreview.context}</small>}
         </div>
-        <footer><button type="button" className="text-button" onClick={() => openWorkbench(previewItem.id, bodyPreview.originalDate)}>在编辑器打开 <span aria-hidden="true">›</span></button></footer>
+        <footer><button type="button" className="text-button" onClick={() => openWorkbench(previewItem.id)}>在编辑器打开 <span aria-hidden="true">›</span></button></footer>
       </aside>}
     </section>}
   </main>;

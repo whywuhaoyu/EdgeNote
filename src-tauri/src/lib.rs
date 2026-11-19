@@ -1009,23 +1009,6 @@ fn request_open(app: &tauri::AppHandle) {
     }
 }
 
-fn tray_image() -> tauri::image::Image<'static> {
-    // 浅暖灰纸面和茶金线条，与小岛采用同一套配色。
-    let mut pixels = vec![0u8; 32 * 32 * 4];
-    for y in 0..32usize {
-        for x in 0..32usize {
-            let i = (y * 32 + x) * 4;
-            if (3..=28).contains(&x) && (3..=28).contains(&y) {
-                pixels[i..i + 4].copy_from_slice(&[238, 233, 223, 255]);
-            }
-            if (9..=23).contains(&x) && ((11..=13).contains(&y) || (18..=20).contains(&y)) {
-                pixels[i..i + 4].copy_from_slice(&[111, 83, 48, 255]);
-            }
-        }
-    }
-    tauri::image::Image::new_owned(pixels, 32, 32)
-}
-
 fn data_directory() -> Result<PathBuf, String> {
     let mut args = std::env::args().skip(1);
     let mut directory = None;
@@ -1191,8 +1174,9 @@ pub fn run() {
             let calendar = MenuItem::with_id(app, "calendar", "打开月历", true, None::<&str>)?;
             let reminder = MenuItem::with_id(app, "reminders", "待处理提醒", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &workbench, &calendar, &reminder, &exit])?;
+            let app_icon = app.default_window_icon().cloned().ok_or("悬笺应用图标不可用")?;
             TrayIconBuilder::with_id("edgenote-tray")
-                .icon(tray_image())
+                .icon(app_icon)
                 .tooltip("悬笺")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
@@ -1232,7 +1216,6 @@ pub fn run() {
                 })
                 .build(app)?;
             let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
-            window.set_icon(tray_image())?;
             windowing::configure_app_frame(&window).map_err(std::io::Error::other)?;
             let current = app
                 .state::<Runtime>()

@@ -39,9 +39,10 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   pass('月历透明度入口、窗口透明背景、滑杆持久化、半透明交互及重新打开均可用');
   await calendar.getByTestId('calendar-today').click();
   const search = calendar.getByRole('searchbox', { name: '搜索日历事项' });
-  const open = () => calendar.getByTestId('agenda-entry-' + id + '-' + today).click();
+  const itemTitle = calendar.getByTestId('agenda-entry-' + id + '-' + today);
   await search.fill(name);
   const card = calendar.locator('.agenda-card').filter({ has: calendar.getByTestId('agenda-entry-' + id + '-' + today) });
+  const open = () => card.getByRole('button', { name: '规则调整', exact: true }).click();
   await card.getByRole('button', { name: '设为高优先级' }).click();
   await wait(async () => (await subject()).priority, '月历设置高优先级');
   await calendar.getByRole('button', { name: '纯干支节气' }).click();
@@ -61,6 +62,11 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   pass('月历设置实际事项优先级，干支日可切换并持久保存，会议模板可编辑并存入选中日期');
 
   await search.fill(name);
+  await itemTitle.click();
+  const ordinaryEditor = bench.getByRole('form', { name: '编辑事项', exact: true });
+  await ordinaryEditor.waitFor();
+  await ordinaryEditor.getByRole('button', { name: '关闭编辑', exact: true }).click();
+  await ordinaryEditor.waitFor({ state: 'hidden' });
   await open();
   const dialog = bench.getByRole('dialog', { name: '设置提醒与周期规则' });
   const time = dialog.getByLabel('时间', { exact: true });
@@ -86,7 +92,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   await dialog.getByRole('button', { name: '确认应用' }).click();
   await wait(async () => (await subject()).overrides[today]?.time === '16:15', '明确解决单次冲突');
   await dialog.waitFor({ state: 'hidden' });
-  pass('工作台重载找回单次排期草稿，月历改同一期会提示冲突并保留输入，显式选择后可写入');
+  pass('月历事项标题进普通编辑，从规则调整进入排期；工作台重载可找回单次草稿并解决并发冲突');
 
   await open();
   await dialog.getByRole('button', { name: /修改整个重复系列/ }).click();

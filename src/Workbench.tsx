@@ -17,8 +17,8 @@ import { PaperChecklist, PaperTags } from './PaperChecklist';
 import { FormattedTextarea, StyledText } from './TextFormatting';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandOpacityRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
-import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, WorkbenchRequest } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandOpacityRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
+import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './schedule-editor.css';
 
@@ -74,6 +74,34 @@ function hasDraftContent(draft: Draft) {
     draft.checklist?.length || entryPriority(draft) !== 'normal');
 }
 
+function scheduleValues(schedule?: Schedule | null) {
+  return schedule ? [schedule.date, schedule.time, schedule.repeat, schedule.remind,
+    schedule.interval ?? 1, schedule.weekdays ?? [], schedule.shiftHolidays ?? false] : null;
+}
+
+function sameEditorContent(draft: Draft, saved: Draft | Entry) {
+  return draft.text === saved.text && sameTextStyles(draft.textStyles, saved.textStyles) &&
+    draft.categoryId === saved.categoryId && entryPriority(draft) === entryPriority(saved) &&
+    JSON.stringify(draft.checklist ?? []) === JSON.stringify(saved.checklist ?? []) &&
+    JSON.stringify(draft.tags ?? []) === JSON.stringify(saved.tags ?? []) &&
+    JSON.stringify(draft.references ?? []) === JSON.stringify(saved.references ?? []) &&
+    JSON.stringify(scheduleValues(draft.schedule)) === JSON.stringify(scheduleValues(saved.schedule));
+}
+
+function editorDraft(item: Entry): Draft {
+  return {
+    editingId: item.id, baseRevision: item.revision ?? 0, kind: item.kind, text: item.text, textStyles: item.textStyles,
+    categoryId: item.categoryId, tags: item.tags ?? [], priorityLevel: entryPriority(item),
+    checklist: item.checklist ?? [], references: item.references ?? [], schedule: item.schedule ?? null,
+  };
+}
+
+function canAdjustOccurrence(item: Entry | undefined, date: string | null) {
+  if (!item || !date || item.archived || item.trashed) return false;
+  const rule = scheduleForOccurrence(item, date);
+  return Boolean(item.overrides?.[date] || rule && rule.repeat !== 'none');
+}
+
 function pastDue(date: string, time: string | null, today: string, localTime: string) {
   return date < today || date === today && Boolean(time && time < localTime);
 }
@@ -123,11 +151,13 @@ export default function Workbench() {
   const [topmost, setTopmost] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const editorForm = useRef<HTMLFormElement>(null);
   const backupDialog = useRef<HTMLDialogElement>(null);
   const composing = useRef(false);
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
   const settingsQueue = useRef(Promise.resolve());
   const draftRef = useRef(draft); draftRef.current = draft;
+  const draftBaseline = useRef<Draft | null>(null);
   const priorGeneration = useRef<number>();
   const { stage, flush } = useDraftPersistence(dispatch, draftId, snapshot?.generation);
   const today = dateKey(clock);
@@ -206,13 +236,27 @@ export default function Workbench() {
     if (draft) fillDraft({ ...draft, occurrenceEdit: { ...occurrenceEdit, ...patch } });
   };
 
-  const openEditor = (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null; categoryId?: string | null } = {}) => {
+  const draftIsDirty = (active: Draft) => {
+    if (editorForm.current?.querySelector('.schedule-field input[aria-invalid="true"]')) return true;
+    const saved = draftBaseline.current;
+    if (!saved) return Boolean(active.editingId) || hasDraftContent(active);
+    const rule = active.occurrenceEdit, originalRule = saved.occurrenceEdit;
+    return !sameEditorContent(active, saved) || Boolean(rule && (rule.date !== originalRule?.date ||
+      rule.time !== originalRule?.time || rule.effectiveFrom !== originalRule?.effectiveFrom));
+  };
+
+  const openEditor = (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null;
+    categoryId?: string | null; adjustOccurrence?: boolean } = {}) => {
+    if (busy || composing.current) return;
     const originalDate = options.occurrenceDate ?? (item ? displayOccurrence(item, today)?.originalDate : null) ?? null;
+    const rule = options.adjustOccurrence && canAdjustOccurrence(item, originalDate) ? initialOccurrence(item, originalDate) : undefined;
     const previous = draftRef.current;
-    if (previous && (previous.editingId || hasDraftContent(previous))) {
-      if (previous.editingId && previous.editingId === item?.id && (previous.occurrenceDate ?? null) === originalDate) {
-        textarea.current?.focus(); return;
-      }
+    if (previous?.editingId && previous.editingId === item?.id && Boolean(previous.occurrenceEdit) === Boolean(rule) &&
+      previous.occurrenceDate === originalDate) {
+      textarea.current?.focus();
+      return;
+    }
+    if (previous && draftIsDirty(previous)) {
       showAlert({ title: '请先处理当前编辑', message: '请保存或取消当前编辑后，再新建或打开其他事项。',
         tone: 'warning', action: '继续编辑', onDismiss: () => {
           if (draftRef.current === previous) textarea.current?.focus({ preventScroll: true });
@@ -220,13 +264,13 @@ export default function Workbench() {
       return;
     }
     const defaults = snapshotRef.current?.data.defaultCategories;
-    const next: Draft = { editingId: item?.id ?? null, baseRevision: item ? item.revision ?? 0 : null,
-      text: item?.text ?? '', textStyles: item?.textStyles, kind: item?.kind ?? 'note', categoryId: item?.categoryId ?? options.categoryId ?? defaults?.note ?? null,
-      tags: item?.tags ?? [], priority: item?.priority ?? false, priorityLevel: entryPriority(item),
-      checklist: item?.checklist ?? [], references: item?.references ?? [],
-      schedule: item ? item.schedule ?? null : options.date ? { date: options.date, time: null, repeat: 'none', remind: false } : null,
-      occurrenceDate: originalDate, occurrenceEdit: initialOccurrence(item, originalDate) };
+    const next: Draft = item ? { ...editorDraft(item), occurrenceDate: originalDate, occurrenceEdit: rule } : {
+      text: '', kind: 'note', editingId: null, categoryId: options.categoryId ?? defaults?.note ?? null,
+      schedule: options.date ? { date: options.date, time: null, repeat: 'none', remind: false } : null,
+    };
     const previousFocus = document.activeElement;
+    if (previous && (previous !== draftBaseline.current || snapshotRef.current?.data.drafts?.[draftId])) stage(null);
+    draftBaseline.current = next;
     draftRef.current = next;
     setDraft(next);
     setNotice('');
@@ -260,7 +304,7 @@ export default function Workbench() {
     }
     if (request.entryId) {
       const item = snapshotRef.current?.data.items.find(value => value.id === request.entryId);
-      if (item) openEditor(item, { occurrenceDate: request.occurrenceDate });
+      if (item) openEditor(item, { occurrenceDate: request.occurrenceDate, adjustOccurrence: Boolean(request.occurrenceDate) });
       else announce('事项已不存在。');
     } else if (request.date) openEditor(undefined, { date: request.date, categoryId: request.categoryId });
   };
@@ -300,8 +344,12 @@ export default function Workbench() {
       const persisted = value.data.drafts?.[draftId];
       const original = persisted && value.data.items.find(item => item.id === persisted.editingId);
       const stored = persisted ? { ...persisted,
+        references: persisted.references ?? [],
         priorityLevel: persisted.priorityLevel ?? (persisted.priority ? 'urgent' as const : original?.priorityLevel) ?? 'normal',
-        occurrenceEdit: persisted.occurrenceEdit ?? initialOccurrence(original, persisted.occurrenceDate ?? null),
+        occurrenceEdit: canAdjustOccurrence(original, persisted.occurrenceDate ?? null) ? persisted.occurrenceEdit : undefined,
+      } : null;
+      draftBaseline.current = original ? {
+        ...editorDraft(original), occurrenceEdit: stored?.occurrenceEdit ? initialOccurrence(original, stored.occurrenceDate ?? null) : undefined,
       } : null;
       draftRef.current = stored;
       setDraft(stored);
@@ -398,7 +446,7 @@ export default function Workbench() {
     const active = draftRef.current;
     if (!active || busy || composing.current) return;
     const generation = snapshot?.generation;
-    if (hasDraftContent(active) &&
+    if (draftIsDirty(active) &&
       !await confirm({ title: '放弃当前草稿', message: '放弃后，本次编辑的内容将丢失。', action: '放弃草稿' })) return;
     if (draftRef.current !== active || snapshotRef.current?.generation !== generation) return;
     setBusy(true);
@@ -447,11 +495,7 @@ export default function Workbench() {
       const next = await dispatch({ type: 'setOccurrence', id: editing.id, date: draft.occurrenceDate, expectedOccurrenceRevision: occurrenceEdit.baseRevision,
         override: action === 'reset' ? null : { date: exceptionDate || draft.occurrenceDate, time: exceptionTime || null, skipped: action === 'skip' } }, snapshot?.generation);
       if (next.saveError) { announce(next.saveError); return; }
-      const seriesUnchanged = draft.text === editing.text && sameTextStyles(draft.textStyles, editing.textStyles) && draft.categoryId === editing.categoryId &&
-        JSON.stringify(draft.checklist ?? []) === JSON.stringify(editing.checklist ?? []) &&
-        JSON.stringify(draft.tags ?? []) === JSON.stringify(editing.tags ?? []) &&
-        JSON.stringify(draft.references ?? editing.references ?? []) === JSON.stringify(editing.references ?? []) &&
-        entryPriority(draft) === entryPriority(editing) && JSON.stringify(draft.schedule ?? null) === JSON.stringify(editing.schedule ?? null);
+      const seriesUnchanged = sameEditorContent(draft, editing);
       if (seriesUnchanged) {
         stage(null); await flush(); draftRef.current = null; setDraft(null);
       } else {
@@ -474,6 +518,10 @@ export default function Workbench() {
       announce('事项已再次更新，请查看已保存的内容后重新确认。');
       return;
     }
+    draftBaseline.current = {
+      ...editorDraft(saved),
+      occurrenceEdit: draft.occurrenceEdit ? initialOccurrence(saved, draft.occurrenceDate ?? null) : undefined,
+    };
     fillDraft({ ...draft, baseRevision: revision });
     setNotice('草稿已保留，确认内容后再保存。');
   };
@@ -676,8 +724,8 @@ export default function Workbench() {
   const collapseSpeedHint = `移开 ${collapseDelay / 1000} 秒后收起`;
   const conflict = editing && draft && draft.baseRevision !== (editing.revision ?? 0);
   const originalSchedule = editing && draft?.occurrenceDate ? scheduleForOccurrence(editing, draft.occurrenceDate) : null;
-  const showOccurrenceEditor = Boolean(editing && draft?.occurrenceDate &&
-    (editing.overrides?.[draft.occurrenceDate] || originalSchedule && originalSchedule.repeat !== 'none'));
+  const canEditOccurrence = canAdjustOccurrence(editing, draft?.occurrenceDate ?? null);
+  const showOccurrenceEditor = Boolean(draft?.occurrenceEdit && canEditOccurrence);
   const editorModal = showOccurrenceEditor ? 'rule' : draft && !draft.editingId ? 'create' : null;
   const now = new Date();
   const exceptionPresets = showOccurrenceEditor ? [
@@ -738,8 +786,9 @@ export default function Workbench() {
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
     <div className="workbench-entry-properties">
       <label><span>归属分类</span>
-        {editing?.archived ? <output className="entry-archive-category">归档</output> : <select disabled={busy} value={draft.categoryId ?? defaultCategories?.note ?? ''}
+        {editing?.archived ? <output className="entry-archive-category">归档</output> : <select disabled={busy} value={draft.categoryId ?? ''}
           onChange={event => fillDraft({ ...draft, categoryId: event.target.value || null })}>
+          {!draft.categoryId && <option value="">未分类</option>}
           {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
         </select>}
       </label>
@@ -880,10 +929,13 @@ export default function Workbench() {
           <button type="submit" className="primary-button" disabled={!categoryFormLength || categoryFormLength > categoryNameLimit}>保存</button>
         </form>}
         <div className="rail-bottom">
-          <button className="rail-action" type="button" onClick={() => {
-            const next = workbenchTheme === 'rice' ? 'warm' : 'rice';
-            updateSettings({ paperPreset: next, islandTheme: next });
-          }}><Icon name="note" size={17} /><span>纸墨预设 · {islandThemes[workbenchTheme].label}</span></button>
+          <label className="rail-action rail-theme-select">
+            <Icon name="note" size={17} /><span>纸墨预设 · {islandThemes[workbenchTheme].label}</span><Icon name="down" size={12} />
+            <select aria-label="纸墨预设" value={workbenchTheme} onChange={event => {
+              const next = event.currentTarget.value as IslandTheme;
+              updateSettings({ islandTheme: next, ...(next === 'warm' || next === 'rice' ? { paperPreset: next } : {}) });
+            }}>{islandThemeIds.map(theme => <option key={theme} value={theme}>{islandThemes[theme].label}</option>)}</select>
+          </label>
           <button className="rail-action" aria-label="归档" aria-describedby="category-archive-count" aria-pressed={filter === 'archive'} onClick={() => { setView('list'); setGroup('all'); setFilter(filter === 'archive' ? 'all' : 'archive'); }}>
             <Icon name="archive" size={17} /><span>归档</span><small id="category-archive-count">{archiveCount}<span className="sr-only"> 条事项</span></small></button>
           <button className="rail-action" type="button" aria-label="设置"
@@ -1074,6 +1126,8 @@ export default function Workbench() {
           snapGrid={settings?.snapGrid ?? true} onSnapGrid={snapGrid => updateSettings({ snapGrid })}
           onChecklist={(item, checklist) => { void mutate({ type: 'setChecklist', id: item.id, checklist, expectedRevision: item.revision ?? 0 }, snapshot.generation); }}
           editingId={draft?.editingId} onEdit={item => openEditor(item)}
+          onCreate={() => openEditor(undefined, { categoryId: selectedCategory?.id })}
+          onOpenDesktop={item => { void api.openNoteWindow(item.id, snapshot.generation).catch(announce); }}
           onNodes={nodes => { void mutate({ type: 'setNodes', nodes }, snapshot.generation); }}
           onGroups={(groups, nodes) => { void mutate({ type: 'setGroups', groups, nodes }, snapshot.generation); }}
           onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /> :
@@ -1158,6 +1212,8 @@ export default function Workbench() {
                         onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
                         <summary className="icon-button small" aria-label={`更多：${title}`} title="更多">···</summary>
                         <div className="entry-menu" onClick={event => { const owner = event.currentTarget.closest('details'); if (owner) owner.open = false; }}>
+                          {canAdjustOccurrence(item, occurrence?.originalDate ?? null) && <button type="button"
+                            onClick={() => openEditor(item, { occurrenceDate: occurrence?.originalDate, adjustOccurrence: true })}>调整本次排期</button>}
                           {api.isDesktop && <button type="button" onClick={() => setHistory({ entry: item, generation: snapshot.generation })}>修改历史</button>}
                           {!item.archived && <><button type="button" aria-label={`${item.pinned ? '取消列表置顶' : '列表置顶'}：${title}`} onClick={() => { void mutate({ type: 'setPinned', id: item.id, pinned: !item.pinned }, snapshot.generation); }}>{item.pinned ? '取消列表置顶' : '列表置顶'}</button>
                             <button type="button" onClick={() => { void mutate({ type: 'setCurrent', id: snapshot.workspace.currentEntryId === item.id ? null : item.id }, snapshot.generation); }}>{snapshot.workspace.currentEntryId === item.id ? '取消面板当前事项' : '设为面板当前事项'}</button></>}
@@ -1187,7 +1243,7 @@ export default function Workbench() {
       </section>}
 
       {draft && snapshot && view !== 'settings' && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
-      <form className="workbench-editor" data-entry-editor={editorModal ?? 'edit'} aria-labelledby="workbench-editor-title"
+      <form ref={editorForm} className="workbench-editor" data-entry-editor={editorModal ?? 'edit'} aria-labelledby="workbench-editor-title"
         onInvalidCapture={event => {
           event.preventDefault();
           const field = event.target;
@@ -1264,14 +1320,20 @@ export default function Workbench() {
               {scope === 'series' ? '保存规则' : '确认应用'}</button>
           </div>
         </> : <>
-          <div className="editor-scroll">
+          <div className="editor-scroll" key={editorKey}>
             {entryFields}
             {conflict && <div role="alert" className="feedback">事项在另一窗口更新，当前草稿已保留。
               <details className="conflict-preview"><summary>查看已保存内容</summary><p>{editing?.text}</p></details>
               <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatestRevision(); }}>保留此稿</button></div>}
             <div className="entry-editor-sections">
               <EditorDisclosure key={'schedule-' + editorKey} icon="clock" title="截止与提醒" status={editorScheduleStatus} initiallyOpen={Boolean(editing?.schedule)}>
-                <div className="workbench-entry-schedule" aria-label="截止与提醒">
+                {canEditOccurrence ? <div className="workbench-entry-schedule entry-occurrence-link" aria-label="截止与提醒">
+                  <small className="editor-field-hint">调整日期或提醒时，可以选择只改本次或修改重复系列。</small>
+                  <button type="button" className="plain-button" disabled={busy}
+                    onClick={() => openEditor(editing, { occurrenceDate: draft.occurrenceDate, adjustOccurrence: true })}>
+                    <Icon name="calendar" size={15} />调整本次排期
+                  </button>
+                </div> : <div className="workbench-entry-schedule" aria-label="截止与提醒">
                   <div className="entry-schedule-fields">
                     <div className="schedule-editor-field"><span>{scheduleDateLabel}</span>
                       <DateField label={scheduleDateLabel} value={draft.schedule?.date ?? ''} allowClear={!draftRepeats} onChange={date => updateSchedule({ date })} disabled={busy} /></div>
@@ -1280,7 +1342,7 @@ export default function Workbench() {
                   </div>
                   {deadlineReminder}
                   <AdvancedSchedule schedule={draft.schedule ?? emptySchedule} onChange={updateSchedule} readOnly={busy} />
-                </div>
+                </div>}
               </EditorDisclosure>
               {entryExtras}
               {focusTools}
