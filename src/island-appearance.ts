@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Dock, IslandMotion, IslandPalette, IslandTheme } from './types';
+import type { Dock, IslandMotion, IslandPalette, IslandSpeed, IslandTheme } from './types';
 
 export const islandThemes = {
   warm: { label: '暖白', paper: '#F8F5EB', ink: '#252A25', accent: '#765424', muted: '#666458', onAccent: '#FFFFFF', solid: false },
@@ -28,10 +28,17 @@ function contrast(color: string, background: string): number {
   return Math.max(light, surface) / Math.min(light, surface);
 }
 
-function readable(color: string, background: string, fallback: string): string {
-  if (contrast(color, background) >= 4.5) return color;
-  if (contrast(fallback, background) >= 4.5) return fallback;
-  return contrast('#FFFFFF', background) > contrast('#000000', background) ? '#FFFFFF' : '#000000';
+function readable(color: string, background: string, fallback: string, opacity = 100): string {
+  const alpha = opacity / 100;
+  const blend = (desk: number) => '#' + [1, 3, 5].map(offset => {
+    const paper = parseInt(background.slice(offset, offset + 2), 16);
+    return Math.round(paper * alpha + desk * (1 - alpha)).toString(16).padStart(2, '0');
+  }).join('');
+  const backgrounds = opacity === 100 ? [background] : [blend(0), blend(255)];
+  const worstContrast = (foreground: string) => Math.min(...backgrounds.map(paper => contrast(foreground, paper)));
+  if (worstContrast(color) >= 4.5) return color;
+  if (worstContrast(fallback) >= 4.5) return fallback;
+  return worstContrast('#FFFFFF') > worstContrast('#000000') ? '#FFFFFF' : '#000000';
 }
 
 export function islandThemeTone(theme: IslandTheme, palette?: IslandPalette): 'light' | 'dark' {
@@ -39,13 +46,13 @@ export function islandThemeTone(theme: IslandTheme, palette?: IslandPalette): 'l
   return luminance(paper) < .179 ? 'dark' : 'light';
 }
 
-export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette): CSSProperties {
+export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette, paperOpacity = 100): CSSProperties {
   const base = islandThemes[theme];
   const paper = palette?.paper ?? base.paper;
   const button = palette?.button ?? base.accent;
-  const ink = readable(palette?.ink ?? base.ink, paper, base.ink);
-  const accent = readable(button, paper, base.accent);
-  const muted = readable(base.muted, paper, ink);
+  const ink = readable(palette?.ink ?? base.ink, paper, base.ink, paperOpacity);
+  const accent = readable(button, paper, base.accent, paperOpacity);
+  const muted = readable(base.muted, paper, ink, paperOpacity);
   const onAccent = readable(palette?.buttonText ?? base.onAccent, button, base.onAccent);
   return {
     '--island-paper': paper,
@@ -57,12 +64,22 @@ export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette): C
   } as CSSProperties;
 }
 
-export function playIslandMotion(root: HTMLElement, motion: IslandMotion, dock: Dock): () => void {
+export const islandSpeedTiming = {
+  fast: { expandDelay: 100, floatingExpandDelay: 140, collapseDelay: 250, durationScale: .65 },
+  standard: { expandDelay: 200, floatingExpandDelay: 240, collapseDelay: 550, durationScale: 1 },
+  slow: { expandDelay: 400, floatingExpandDelay: 440, collapseDelay: 900, durationScale: 1.5 },
+} satisfies Record<IslandSpeed, { expandDelay: number; floatingExpandDelay: number; collapseDelay: number; durationScale: number }>;
+
+export function playIslandMotion(root: HTMLElement, motion: IslandMotion, dock: Dock, speed: IslandSpeed, compact: boolean): () => void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   if (motion === 'off' || reduced.matches) return () => {};
 
-  const shift = (pixels: number) => dock === 'left' ? `${-pixels}px 0` : dock === 'right' ? `${pixels}px 0` : `0 ${-pixels}px`;
-  const clippedEdge = dock === 'left' ? 'inset(0 100% 0 0)' : dock === 'right' ? 'inset(0 0 0 100%)' : 'inset(0 0 100% 0)';
+  const shift = (pixels: number) => dock === 'left' ? `${-pixels}px 0` : dock === 'right' ? `${pixels}px 0` :
+    dock === 'float' ? `${pixels}px ${pixels}px` : `0 ${-pixels}px`;
+  const clippedEdge = dock === 'left' ? 'inset(0 100% 0 0)' : dock === 'right' ? 'inset(0 0 0 100%)' :
+    dock === 'float' ? 'circle(0% at 92% 92%)' : 'inset(0 0 100% 0)';
+  const openedEdge = dock === 'float' ? 'circle(150% at 92% 92%)' : 'inset(0)';
+  const origin = { top: 'center top', left: 'left center', right: 'right center', float: 'right bottom' }[dock];
   const settle = { opacity: 1, translate: '0' };
   const motions: Record<Exclude<IslandMotion, 'off'>, { duration: number; easing: string; frames: Keyframe[]; stagger?: number }> = {
     system: { duration: 110, easing: 'ease-out', frames: [{ opacity: .84 }, { opacity: 1 }] },
@@ -71,16 +88,34 @@ export function playIslandMotion(root: HTMLElement, motion: IslandMotion, dock: 
     spring: { duration: 220, easing: 'cubic-bezier(.2,.68,.3,1)',
       frames: [{ opacity: .77, translate: shift(5) }, { opacity: 1, translate: shift(-1.5), offset: .67 }, settle] },
     reveal: { duration: 185, easing: 'cubic-bezier(.16,.75,.25,1)',
-      frames: [{ opacity: .86, clipPath: clippedEdge }, { opacity: 1, clipPath: 'inset(0)' }] },
+      frames: [{ opacity: .86, clipPath: clippedEdge }, { opacity: 1, clipPath: openedEdge }] },
     cascade: { duration: 170, stagger: 18, easing: 'cubic-bezier(.16,.7,.3,1)',
       frames: [{ opacity: 0, translate: shift(7) }, settle] },
+    halo: { duration: 235, easing: 'cubic-bezier(.18,.76,.28,1)',
+      frames: [{ opacity: .65, translate: shift(4), scale: '.98', transformOrigin: origin }, { ...settle, scale: '1', transformOrigin: origin }] },
   };
-  const { frames, duration, easing, stagger = 0 } = motions[motion];
+  // 收起轮廓较窄，使用短渐显承接展开动效。
+  const profile = compact && (motion === 'swift' || motion === 'spring' || motion === 'halo') ? 'system' : motion;
+  const { frames, duration, easing, stagger = 0 } = motions[profile];
+  const scale = islandSpeedTiming[speed].durationScale;
   const animations = Array.from(root.querySelectorAll<HTMLElement>('[data-island-motion-part]'), (part, index) => {
-    const animation = part.animate(frames, { duration, easing, delay: Math.min(index, 4) * stagger, fill: 'backwards' });
+    const animation = part.animate(frames, { duration: duration * scale, easing, delay: Math.min(index, 4) * stagger * scale, fill: 'backwards' });
     animation.id = `island-motion-${motion}`;
     return animation;
   });
+  if (profile === 'halo' && !window.matchMedia('(forced-colors: active)').matches) {
+    const selector = '[data-island-motion-surface]';
+    const surface = root.matches(selector) ? root : root.querySelector<HTMLElement>(selector);
+    if (surface) {
+      const outline = { outlineStyle: 'solid', outlineWidth: '1px', outlineOffset: '-1px' };
+      const animation = surface.animate([
+        { ...outline, outlineColor: 'color-mix(in srgb, var(--island-brass) 76%, transparent)' },
+        { ...outline, outlineColor: 'transparent' },
+      ], { duration: duration * scale, easing });
+      animation.id = 'island-motion-halo-edge';
+      animations.push(animation);
+    }
+  }
   const cancel = () => animations.forEach(animation => animation.cancel());
   const stopOnReduced = () => { if (reduced.matches) cancel(); };
   reduced.addEventListener('change', stopOnReduced);

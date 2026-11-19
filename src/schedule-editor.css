@@ -49,28 +49,8 @@
 .schedule-editor-series-alert { display: grid; align-items: end; }
 .schedule-editor-series-alert .schedule-switch { gap: 6px; font-size: 12px; }
 .workbench-entry-schedule > .schedule-switch { border-top: 1px solid var(--line); padding-top: 4px; }
-.workbench-priority > span { display: grid; gap: 1px; min-width: 0; }
-.workbench-priority small, .workbench-checklist small { color: var(--muted); font-size: 11px; font-weight: 400; }
-.editor-scroll .workbench-priority > select { flex: none; width: 94px; }
-.workbench-checklist { min-width: 0; padding: 0 0 6px; border-bottom: 1px solid var(--line); }
-.workbench-checklist summary { display: flex; align-items: center; justify-content: space-between; min-height: 27px; gap: 8px; cursor: pointer; }
-.workbench-checklist summary > span::before {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin: 0 9px 2px 2px;
-  transform: rotate(45deg);
-  border-block-start: 1px solid var(--muted);
-  border-inline-end: 1px solid var(--muted);
-  content: '';
-}
-.workbench-checklist[open] summary > span::before { transform: translateY(-1px) rotate(135deg); }
-.workbench-checklist-hint { display: block; padding-top: 2px; }
-.workbench-checklist > .paper-checklist > small { display: none; }
-.workbench-checklist > .paper-checklist { margin-top: 3px; }
-.workbench-checklist summary::marker, .workbench-checklist summary::-webkit-details-marker { display: none; content: ''; }
-.rule-entry-fields summary, .rule-more-actions summary { cursor: pointer; font-size: 12px; color: var(--accent); padding: 5px; }
-.rule-entry-fields summary { text-align: right; }
+.rule-entry-fields > summary, .rule-more-actions > summary { cursor: pointer; font-size: 12px; color: var(--accent); padding: 5px; }
+.rule-entry-fields > summary { text-align: right; }
 .rule-entry-fields[open] { padding: 6px; margin-left: 8px; border: 1px solid var(--schedule-rule); border-radius: 2px; }
 .rule-dialog-actions { flex: none; min-height: 45px; background: var(--schedule-chrome); padding: 6px 15px; margin: 0; border-top: 1px solid var(--schedule-rule); }
 .rule-actions-spacer { flex: 1; }

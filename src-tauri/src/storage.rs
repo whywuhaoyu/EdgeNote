@@ -10,9 +10,14 @@ static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub const DEFAULT_ISLAND_WIDTH: u16 = 576;
 pub const DEFAULT_ISLAND_SIDE_LENGTH: u16 = 112;
 pub const DEFAULT_ISLAND_PANEL_HEIGHT: u16 = 510;
+pub const DEFAULT_FLOATING_ISLAND_SIZE: u16 = 56;
+pub const FLOATING_ISLAND_SIZE_RANGE: std::ops::RangeInclusive<u16> = 48..=96;
+const DEFAULT_ISLAND_OPACITY: u8 = 100;
+const DEFAULT_CATEGORY_NAME_LIMIT: u16 = 16;
 const ISLAND_WIDTH_RANGE: std::ops::RangeInclusive<u16> = 320..=1000;
 const ISLAND_SIDE_LENGTH_RANGE: std::ops::RangeInclusive<u16> = 88..=360;
 const ISLAND_PANEL_HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 320..=900;
+const ISLAND_OPACITY_RANGE: std::ops::RangeInclusive<u8> = 80..=100;
 const DEFAULT_NOTE_CATEGORY_ID: &str = "default-note";
 const DEFAULT_TASK_CATEGORY_ID: &str = "default-task";
 
@@ -309,8 +314,11 @@ pub enum IslandContent {
 }
 
 fn default_island_width() -> u16 { DEFAULT_ISLAND_WIDTH }
+fn default_island_opacity() -> u8 { DEFAULT_ISLAND_OPACITY }
 fn default_island_side_length() -> u16 { DEFAULT_ISLAND_SIDE_LENGTH }
 fn default_island_panel_height() -> u16 { DEFAULT_ISLAND_PANEL_HEIGHT }
+fn default_floating_island_size() -> u16 { DEFAULT_FLOATING_ISLAND_SIZE }
+fn default_category_name_limit() -> u16 { DEFAULT_CATEGORY_NAME_LIMIT }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -321,6 +329,7 @@ pub enum IslandMotion {
     Spring,
     Reveal,
     Cascade,
+    Halo,
     Off,
 }
 
@@ -330,6 +339,15 @@ pub enum IslandExpandTrigger {
     #[default]
     Hover,
     Click,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandSpeed {
+    Fast,
+    #[default]
+    Standard,
+    Slow,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -362,6 +380,14 @@ pub struct Settings {
     pub island_side_length: u16,
     #[serde(default = "default_island_panel_height")]
     pub island_panel_height: u16,
+    #[serde(default = "default_island_opacity")]
+    pub island_compact_opacity: u8,
+    #[serde(default = "default_island_opacity")]
+    pub island_panel_opacity: u8,
+    #[serde(default = "default_floating_island_size")]
+    pub floating_island_size: u16,
+    #[serde(default)]
+    pub floating_island_style: FloatingIslandStyle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub island_category_id: Option<String>,
     // 旧数据缺少事务岛动效时，继续沿用全局减少动效设置。
@@ -369,6 +395,21 @@ pub struct Settings {
     pub island_motion: Option<IslandMotion>,
     #[serde(default)]
     pub island_expand_trigger: IslandExpandTrigger,
+    #[serde(default)]
+    pub island_expand_speed: IslandSpeed,
+    #[serde(default)]
+    pub island_collapse_speed: IslandSpeed,
+    #[serde(default = "default_category_name_limit")]
+    pub category_name_limit: u16,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FloatingIslandStyle {
+    #[default]
+    Paper,
+    Glow,
+    Outline,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -451,9 +492,16 @@ impl Default for AppData {
                 island_width: DEFAULT_ISLAND_WIDTH,
                 island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
+                island_compact_opacity: DEFAULT_ISLAND_OPACITY,
+                island_panel_opacity: DEFAULT_ISLAND_OPACITY,
+                floating_island_size: DEFAULT_FLOATING_ISLAND_SIZE,
+                floating_island_style: FloatingIslandStyle::default(),
                 island_category_id: None,
                 island_motion: Some(IslandMotion::System),
                 island_expand_trigger: IslandExpandTrigger::Hover,
+                island_expand_speed: IslandSpeed::Standard,
+                island_collapse_speed: IslandSpeed::Standard,
+                category_name_limit: DEFAULT_CATEGORY_NAME_LIMIT,
             },
             draft: Draft {
                 text: String::new(),
@@ -548,7 +596,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if data.version != 1 {
         return Err("数据版本不受支持，已保留原文件。".into());
     }
-    if !matches!(data.settings.dock.as_str(), "top" | "left" | "right") {
+    if !matches!(data.settings.dock.as_str(), "top" | "left" | "right" | "float") {
         return Err("停靠位置数据无效。".into());
     }
     if !ISLAND_WIDTH_RANGE.contains(&data.settings.island_width) {
@@ -559,6 +607,17 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     }
     if !ISLAND_PANEL_HEIGHT_RANGE.contains(&data.settings.island_panel_height) {
         return Err("展开面板高度应为 320 至 900 像素。".into());
+    }
+    if !FLOATING_ISLAND_SIZE_RANGE.contains(&data.settings.floating_island_size) {
+        return Err("悬浮球大小应为 48 至 96 像素。".into());
+    }
+    if !ISLAND_OPACITY_RANGE.contains(&data.settings.island_compact_opacity)
+        || !ISLAND_OPACITY_RANGE.contains(&data.settings.island_panel_opacity)
+    {
+        return Err("事务岛纸面不透明度应为 80% 至 100%。".into());
+    }
+    if !(1..=32).contains(&data.settings.category_name_limit) {
+        return Err("分类名称字数上限应为 1 至 32。".into());
     }
     for palette in data.settings.island_palette.values() {
         for color in [&palette.paper, &palette.ink, &palette.button, &palette.button_text].into_iter().flatten() {

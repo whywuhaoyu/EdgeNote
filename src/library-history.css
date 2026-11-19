@@ -84,6 +84,20 @@
 }
 .confirmation-dialog > footer { justify-content: flex-end; }
 
+.confirmation-dialog[data-alert-tone] { width: 400px; --alert-accent: var(--data-accent); }
+.confirmation-dialog[data-alert-tone=error] { --alert-accent: var(--error, #9f4132); }
+:root[data-workbench-tone=dark] .confirmation-dialog[data-alert-tone=error] { --alert-accent: #ffaaaa; }
+.confirmation-dialog[data-alert-tone] > header {
+  min-height: 60px; height: auto; padding-block: 14px 8px; border-bottom: 0;
+}
+.confirmation-dialog[data-alert-tone] h2 { display: flex; align-items: center; gap: 10px; white-space: normal; }
+.confirmation-alert-icon {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border-radius: 8px; color: var(--alert-accent);
+  background: color-mix(in srgb, var(--data-paper) 88%, var(--alert-accent));
+}
+.confirmation-dialog[data-alert-tone] > p { padding-block: 4px 20px; white-space: pre-wrap; }
+
 .library-dialog { width: 500px; }
 .library-dialog > header { height: 48px; padding-left: 32px; border-bottom-color: #ded8ca; }
 .library-dialog-content { display: grid; gap: 16px; padding: 18px 20px; }

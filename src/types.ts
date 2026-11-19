@@ -2,7 +2,7 @@ import { validTextStyles, type TextStyleSpan } from './text-styles';
 export type { TextColor, TextStyleSpan } from './text-styles';
 
 export type EntryKind = 'task' | 'note';
-export type Dock = 'top' | 'left' | 'right';
+export type Dock = 'top' | 'left' | 'right' | 'float';
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'workday';
 export const priorityLevels = ['normal', 'important', 'urgent'] as const;
 export type PriorityLevel = typeof priorityLevels[number];
@@ -68,9 +68,16 @@ export type IslandContent = typeof islandContentIds[number];
 export const islandWidthRange = { min: 320, max: 1000, default: 576 } as const;
 export const islandSideLengthRange = { min: 88, max: 360, default: 112 } as const;
 export const islandPanelHeightRange = { min: 320, max: 900, default: 510 } as const;
-export const islandMotionIds = ['system', 'soft', 'swift', 'spring', 'reveal', 'cascade', 'off'] as const;
+export const islandOpacityRange = { min: 80, max: 100, default: 100 } as const;
+export const floatingIslandSizeRange = { min: 48, max: 96, default: 56 } as const;
+export const floatingIslandStyles = [['paper', '纸签'], ['glow', '微光'], ['outline', '轮廓']] as const;
+export type FloatingIslandStyle = typeof floatingIslandStyles[number][0];
+export const categoryNameLengthRange = { min: 1, max: 32, default: 16 } as const;
+export const islandMotionIds = ['system', 'soft', 'swift', 'spring', 'reveal', 'cascade', 'halo', 'off'] as const;
 export type IslandMotion = typeof islandMotionIds[number];
 export type IslandExpandTrigger = 'hover' | 'click';
+export const islandSpeedIds = ['fast', 'standard', 'slow'] as const;
+export type IslandSpeed = typeof islandSpeedIds[number];
 
 export interface Settings {
   dock: Dock;
@@ -88,9 +95,16 @@ export interface Settings {
   islandWidth?: number;
   islandSideLength?: number;
   islandPanelHeight?: number;
+  islandCompactOpacity?: number;
+  islandPanelOpacity?: number;
+  floatingIslandSize?: number;
+  floatingIslandStyle?: FloatingIslandStyle;
   islandCategoryId?: string | null;
   islandMotion?: IslandMotion;
   islandExpandTrigger?: IslandExpandTrigger;
+  islandExpandSpeed?: IslandSpeed;
+  islandCollapseSpeed?: IslandSpeed;
+  categoryNameLimit?: number;
 }
 export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; priorityLevel?: PriorityLevel; occurrenceEdit?: OccurrenceEdit; text: string; textStyles?: TextStyleSpan[]; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; baseRevision?: number | null; occurrenceDate?: string | null }
 
@@ -117,6 +131,7 @@ export interface Workspace {
   viewport: CanvasViewport;
   windows: Record<string, NoteLayout>;
   islandOrder?: string[];
+  floatingIslandPosition?: { x: number; y: number };
 }
 export interface Focus { entryId: string; minutes: number; elapsedSeconds: number; status: 'running' | 'paused' | 'finished' }
 export interface Snapshot {
@@ -158,9 +173,11 @@ export type V2Operation =
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'saveDraft'; id: string; draft: Draft | null }
   | { type: 'saveCategory'; id: string; name: string }
+  | { type: 'deleteCategory'; id: string }
   | { type: 'moveCategory'; id: string; targetId: string; after: boolean }
   | { type: 'setIslandOrder'; ids: string[]; expectedIds: string[] }
   | { type: 'setSettings'; settings: Settings }
+  | { type: 'resizeFloatingIsland'; steps: number }
   | { type: 'setOccurrence'; expectedOccurrenceRevision?: number; id: string; date: string; override: OccurrenceOverride | null }
   | { type: 'setCurrent'; id: string | null }
   | { type: 'setNodes'; nodes: Record<string, CanvasNode> }
@@ -172,7 +189,14 @@ export type V2Operation =
   | { type: 'reminderAction'; key: string; action: 'dismiss' | 'snooze' | 'complete'; minutes?: number | null }
   | { type: 'retrySave' };
 
-export interface Monitor { id: string; name: string; primary: boolean }
+export interface Monitor {
+  id: string;
+  name: string;
+  primary: boolean;
+  width: number;
+  height: number;
+  scaleFactor: number;
+}
 
 export function emptyData(): AppData {
   const data: AppData = {
@@ -181,7 +205,10 @@ export function emptyData(): AppData {
     categories: [],
     settings: { dock: 'top', monitor: null, hideFullscreen: true, islandTheme: 'warm', islandCompactContent: 'detail', islandContent: 'auto',
       islandWidth: islandWidthRange.default, islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default,
-      islandMotion: 'system', islandExpandTrigger: 'hover' },
+      islandCompactOpacity: islandOpacityRange.default, islandPanelOpacity: islandOpacityRange.default,
+      floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper',
+      islandMotion: 'system', islandExpandTrigger: 'hover', islandExpandSpeed: 'standard', islandCollapseSpeed: 'standard',
+      categoryNameLimit: categoryNameLengthRange.default },
     draft: { text: '', kind: 'note', editingId: null, categoryId: null, schedule: null }
   };
   initializeDefaultCategories(data);
@@ -223,7 +250,7 @@ export function validateData(value: unknown): AppData {
     data.draft.categoryId ??= null;
   }
   if (!data || data.version !== 1 || !Array.isArray(data.items) ||
-    !data.settings || !['top', 'left', 'right'].includes(data.settings.dock) ||
+    !data.settings || !['top', 'left', 'right', 'float'].includes(data.settings.dock) ||
     typeof data.settings.hideFullscreen !== 'boolean' ||
     (data.settings.monitor !== null && typeof data.settings.monitor !== 'string') ||
     (data.settings.islandTheme !== undefined && !islandThemeIds.includes(data.settings.islandTheme)) ||
@@ -237,8 +264,17 @@ export function validateData(value: unknown): AppData {
       data.settings.islandSideLength < islandSideLengthRange.min || data.settings.islandSideLength > islandSideLengthRange.max)) ||
     (data.settings.islandPanelHeight !== undefined && (!Number.isInteger(data.settings.islandPanelHeight) ||
       data.settings.islandPanelHeight < islandPanelHeightRange.min || data.settings.islandPanelHeight > islandPanelHeightRange.max)) ||
+    [data.settings.islandCompactOpacity, data.settings.islandPanelOpacity].some(value => value !== undefined &&
+      (!Number.isInteger(value) || value < islandOpacityRange.min || value > islandOpacityRange.max)) ||
+    (data.settings.floatingIslandSize !== undefined && (!Number.isInteger(data.settings.floatingIslandSize) ||
+      data.settings.floatingIslandSize < floatingIslandSizeRange.min || data.settings.floatingIslandSize > floatingIslandSizeRange.max)) ||
+    (data.settings.floatingIslandStyle !== undefined && !floatingIslandStyles.some(([style]) => style === data.settings.floatingIslandStyle)) ||
+    (data.settings.categoryNameLimit !== undefined && (!Number.isInteger(data.settings.categoryNameLimit) ||
+      data.settings.categoryNameLimit < categoryNameLengthRange.min || data.settings.categoryNameLimit > categoryNameLengthRange.max)) ||
     (data.settings.islandMotion != null && !islandMotionIds.includes(data.settings.islandMotion)) ||
     (data.settings.islandExpandTrigger !== undefined && !['hover', 'click'].includes(data.settings.islandExpandTrigger)) ||
+    (data.settings.islandExpandSpeed !== undefined && !islandSpeedIds.includes(data.settings.islandExpandSpeed)) ||
+    (data.settings.islandCollapseSpeed !== undefined && !islandSpeedIds.includes(data.settings.islandCollapseSpeed)) ||
     !data.draft || typeof data.draft.text !== 'string' ||
     !['task', 'note'].includes(data.draft.kind) ||
     (data.draft.editingId != null && typeof data.draft.editingId !== 'string') ||
@@ -277,8 +313,15 @@ export function validateData(value: unknown): AppData {
   data.settings.islandWidth ??= islandWidthRange.default;
   data.settings.islandSideLength ??= islandSideLengthRange.default;
   data.settings.islandPanelHeight ??= islandPanelHeightRange.default;
+  data.settings.islandCompactOpacity ??= islandOpacityRange.default;
+  data.settings.islandPanelOpacity ??= islandOpacityRange.default;
+  data.settings.floatingIslandSize ??= floatingIslandSizeRange.default;
+  data.settings.floatingIslandStyle ??= 'paper';
   data.settings.islandMotion ??= data.settings.reducedMotion ? 'off' : 'system';
   data.settings.islandExpandTrigger ??= 'hover';
+  data.settings.islandExpandSpeed ??= 'standard';
+  data.settings.islandCollapseSpeed ??= 'standard';
+  data.settings.categoryNameLimit ??= categoryNameLengthRange.default;
   initializeDefaultCategories(data);
   return data;
 }

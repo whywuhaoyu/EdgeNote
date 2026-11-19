@@ -82,6 +82,17 @@ equal(utils.isEntryDoneOn(item, day('2026-11-17')), true);
 equal(utils.isEntryDoneOn(item, day('2026-11-18')), false);
 equal(utils.entriesOn([item], day('2026-11-18')).length, 1);
 equal(utils.entriesOn([{ ...item, archived: true }], day('2026-11-18')).length, 0);
+const thursday = { ...item, schedule: { ...schedule('2026-11-19', 'weekly'), weekdays: [4] }, completedDates: ['2026-11-19'] };
+const completedThursday = utils.occurrenceFor(thursday, '2026-11-19');
+equal(utils.nextOccurrenceAfterCompletion(completedThursday, '2026-11-19')?.date, '2026-11-26');
+equal(utils.nextOccurrenceAfterCompletion(utils.occurrenceFor(thursday, '2026-11-26'), '2026-11-19'), null);
+const changedThursday = { ...thursday, overrides: { '2026-11-26': { date: '2026-11-27', time: '16:30', skipped: false } } };
+const nextThursday = utils.nextOccurrenceAfterCompletion(utils.occurrenceFor(changedThursday, '2026-11-19'), '2026-11-19');
+equal([nextThursday.originalDate, nextThursday.date, nextThursday.time], ['2026-11-26', '2026-11-27', '16:30']);
+const delayedCompletion = { ...thursday, overrides: { '2026-11-19': { date: '2026-11-30', time: null, skipped: false } } };
+equal(utils.nextOccurrenceAfterCompletion(utils.occurrenceFor(delayedCompletion, '2026-11-19'), '2026-11-19')?.date, '2026-11-26');
+const single = { ...thursday, schedule: schedule('2026-11-19', 'none') };
+equal(utils.nextOccurrenceAfterCompletion(utils.occurrenceFor(single, '2026-11-19'), '2026-11-19'), null);
 
 // 两个期次可以延期到同一日，完成状态仍按原始日期独立。
 const moved = {

@@ -79,6 +79,28 @@ module.exports = async function verifyIslandContent({
     assert.equal(await app().getAttribute('data-mode'),'peek','切换筛选不关掉事务岛');
   };
   const feedEntry = title => main.getByRole('button', {name:title, exact:true});
+  const grip = (page, name) => boardButton('拖动排序：' + name, page);
+  const gripShown = control => control.evaluate(element => getComputedStyle(element.parentElement).opacity === '1');
+  const startPointerDrag = async (page, name, sourceRow, targetRow, position = 'before', centered = false) => {
+    const control = grip(page, name);
+    await targetRow.scrollIntoViewIfNeeded();
+    await sourceRow.scrollIntoViewIfNeeded();
+    await (page === main ? control : sourceRow).hover();
+    await wait(() => gripShown(control), '悬停显示拖动握柄 ' + name);
+    const source = await control.boundingBox();
+    const target = await targetRow.boundingBox();
+    assert.ok(source && target, '拖动的源行和目标行均可见');
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    try {
+      const fraction = centered ? 0.5 : position === 'before' ? 0.22 : 0.78;
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height * fraction, {steps:10});
+      await wait(async () => await targetRow.getAttribute('data-sort-drop') === position, '拖动显示插入位置 ' + name);
+    } catch (error) {
+      await page.mouse.up();
+      throw error;
+    }
+  };
 
   const fixture = await state();
   assert.equal(fixture.data.settings.islandContent, 'auto', '旧库未设置时走自动模式');
@@ -186,7 +208,7 @@ module.exports = async function verifyIslandContent({
   await feedEntry('未排期的接口验收').waitFor();
   for (const title of ['发布回顾摘要','走查记录','打包工作纪要','调查走访记录','最终报告归档']) await feedEntry(title).waitFor();
   await feedEntry('发布回顾摘要').scrollIntoViewIfNeeded();
-  const list = feed().getByRole('tabpanel', {name:'便签', exact:true});
+  const list = feed().getByRole('tabpanel', {name:'便签', exact:true}).locator('.island-feed-scroll');
   await wait(() => list.evaluate(element => element.scrollTop > 0), '滚动到最早录入的便签');
   await selectFeed('待办');
   await assertFrame(510,'list');
@@ -296,7 +318,7 @@ module.exports = async function verifyIslandContent({
   pass('顶部胶囊宽度、侧边收起长度与展开高度均驱动原生窗口，指定分类和三项尺寸在重启后保留');
 
   await collapse();
-  await capsule().dispatchEvent('click');
+  await invoke(main, 'plugin:event|emit', {event:'request-open', payload:null});
   await mode('capture');
   const title = '记录快记分类归档验证';
   const field = main.getByRole('textbox', {name:'快记内容', exact:true});
@@ -390,6 +412,7 @@ module.exports = async function verifyIslandContent({
   await deadlineRow('昨日截止的资料').getByRole('checkbox').click();
   await deadlineRow('昨日截止的资料').getByText('已完成',{exact:true}).waitFor();
   assert.equal(await deadlineRow('昨日截止的资料').getAttribute('data-deadline'),null);
+  assert.equal(await deadlineRow('昨日截止的资料').locator('.order-grip').count(),0,'已完成分组没有拖动手柄');
   pass('今日、临近到期与逾期分别展示，紧急等级可与期限标记并存，完成后不再标为逾期');
 
   const placements = () => feed().locator('.island-feed-layout');
@@ -401,12 +424,30 @@ module.exports = async function verifyIslandContent({
     await shot(main,'island-category-'+placement);
   }
   await selectFeed('待办');
+  const futureEntry = feedEntry('下周安排部署');
+  await futureEntry.waitFor();
   await boardButton('快记',main).click();
   await mode('peek');
-  await field.fill('分类内快记验证\n这段正文应显示在悬笺自己的预览中。');
+  const inlineDraft = '分类内快记验证\n这段正文应显示在悬笺自己的预览中。';
+  await field.fill(inlineDraft);
   assert.equal(await categoryButton.innerText(),'待办');
-  await feedEntry('下周安排部署').waitFor();
+  await futureEntry.waitFor({state:'hidden'});
+  await boardButton('快记截止',main).click();
+  const draftDate = main.getByLabel('快记截止日期',{exact:true});
+  const draftTime = main.getByLabel('快记截止时间',{exact:true});
+  await draftDate.fill(day(2));
+  await draftTime.fill('16:20');
   await shot(main,'island-inline-capture');
+  await boardButton('取消',main).click();
+  await futureEntry.waitFor();
+  await field.waitFor({state:'hidden'});
+  await boardButton('快记',main).click();
+  assert.equal(await field.inputValue(),inlineDraft);
+  assert.equal(await categoryButton.innerText(),'待办');
+  await boardButton('快记截止',main).click();
+  assert.equal(await draftDate.inputValue(),day(2));
+  assert.equal(await draftTime.inputValue(),'16:20');
+  await boardButton('清除',main).click();
   await boardButton('存入纸笺',main).click();
   const inlineEntry = feedEntry('分类内快记验证');
   await inlineEntry.waitFor();
@@ -423,16 +464,29 @@ module.exports = async function verifyIslandContent({
   await main.getByRole('button',{name:'关闭正文预览',exact:true}).click();
   await boardButton('打开便签看板',main).click();
   await mode('compact');
-  pass('分类位置可切换，当前分类内直接快记，正文预览不越界，打开看板自动收起');
+  pass('分类位置可切换，快记独立显示并保留草稿；正文预览不越界，打开看板自动收起');
 
   const categoryOrder = async () => (await state()).data.categories.map(entry => entry.id);
+  const visibleCategoryOrder = () => bench.locator('.category-order-row').evaluateAll(rows => rows.map(row => row.dataset.orderId));
+  const categoryRow = name => bench.locator('.category-order-row').filter({has:boardButton(name)});
+  assert.equal(await category('调整分类顺序').getAttribute('aria-pressed'),'false');
+  await bench.mouse.move(1,1);
+  assert.equal(await gripShown(grip(bench,'项目跟进')),false,'平时隐藏分类拖动握柄');
+  await startPointerDrag(bench,'项目跟进',categoryRow('项目跟进'),categoryRow('便签'));
+  try { await shot(bench,'island-content-20-category-order'); }
+  finally { await bench.mouse.up(); }
+  await wait(async () => (await categoryOrder())[0] === projectCategory && (await visibleCategoryOrder())[0] === projectCategory, '常态分类拖动调整成功并保存');
+  assert.deepEqual((await visibleCategoryOrder()).slice(0,3),[projectCategory,defaults.note,defaults.task]);
+  await startPointerDrag(bench,'便签',categoryRow('便签'),categoryRow('待办'),'after',true);
+  await bench.mouse.up();
+  await wait(async () => (await categoryOrder())[1] === defaults.task && (await visibleCategoryOrder())[1] === defaults.task, '拖到相邻分类正中也能跨行调整');
+  assert.deepEqual((await visibleCategoryOrder()).slice(0,3),[projectCategory,defaults.task,defaults.note]);
   await category('调整分类顺序').click();
-  const projectGrip = category('拖动排序：项目跟进');
-  await projectGrip.dragTo(category('便签'), {targetPosition:{x:12,y:5}});
-  await wait(async () => (await categoryOrder())[0] === projectCategory, '分类拖动调整成功并保存');
-  await category('上移：待办').click();
-  await wait(async () => (await categoryOrder())[1] === defaults.task, '分类上移按钮生效');
-  await shot(bench,'island-content-20-category-order');
+  for (const name of ['项目跟进','待办','便签']) assert.ok(await gripShown(grip(bench,name)));
+  const headerGrip = await category('完成分类排序').boundingBox();
+  const rowGrip = await grip(bench,'项目跟进').boundingBox();
+  assert(Math.abs(headerGrip.x + headerGrip.width - rowGrip.x - rowGrip.width) <= 2, '分类入口和拖柄右边线对齐');
+  assert.equal(await bench.locator('.category-order-row :is(.order-up, .order-down)').count(),0,'分类行不显示上下箭头');
   await category('完成分类排序').click();
   assert.equal(await bench.locator('.category-options').getByRole('button').first().getAttribute('aria-label'),'全部事项');
   await peek();
@@ -443,30 +497,177 @@ module.exports = async function verifyIslandContent({
   const inlineTitle = '分类内快记验证';
   const futureTitle = '下周安排部署';
   assert.equal((await pendingTitles())[0], futureTitle, '当前分类先用默认截止倒序');
-  await boardButton('调整顺序',main).click();
-  await boardButton('上移：' + inlineTitle, main).click();
-  await wait(async () => (await pendingTitles())[0] === inlineTitle, '未排期事项按手动顺序提前');
-  await shot(main,'island-content-21-event-order');
-  await boardButton('完成排序',main).click();
+  await change(main, {type:'setCurrent', id:'future-task'});
+  const compactTitle = () => capsule().locator('.island-capsule-text').textContent();
+  const expectCompactFirst = async title => {
+    await collapse();
+    await wait(async () => await compactTitle() === title, '收起显示首项 ' + title);
+  };
+  await expectCompactFirst(futureTitle);
+  await peek();
+  await main.mouse.move(1,1);
+  assert.equal(await gripShown(grip(main,inlineTitle)),false,'平时隐藏事项拖动握柄');
+  const beginEventDrag = (from, to, position = 'before', centered = false) =>
+    startPointerDrag(main,from,deadlineRow(from),deadlineRow(to),position,centered);
+  await beginEventDrag(inlineTitle,futureTitle,'before',true);
+  try { await shot(main,'island-content-21-event-order'); }
+  finally { await main.mouse.up(); }
+  await wait(async () => (await pendingTitles())[0] === inlineTitle, '直接拖动后未排期事项按手动顺序提前');
+  await expectCompactFirst(inlineTitle);
+  assert.equal(await capsule().locator('.island-deadline-countdown').count(),0,'无截止首项不借用其他事项的倒计时');
+  await shot(main,'island-content-22-compact-first');
+  await main.locator('.island-compact-done').dispatchEvent('click');
+  await wait(async () => (await state()).data.items.some(item => item.text.startsWith(inlineTitle) && item.done), '收起完成的是手动首项');
+  assert.equal((await state()).data.items.find(item => item.id === 'future-task').done, false, '原当前事项不受首项完成影响');
+  await expectCompactFirst(futureTitle);
+  await peek();
+  await feed().getByRole('checkbox',{name:'撤销完成：' + inlineTitle,exact:true}).click();
+  await wait(async () => (await pendingTitles())[0] === inlineTitle, '撤销完成后恢复原手动首项');
+  await beginEventDrag(futureTitle,inlineTitle);
+  await main.keyboard.press('Escape');
+  await main.mouse.up();
+  assert.equal(await deadlineRow(inlineTitle).getAttribute('data-sort-drop'),null,'Esc 取消显示落点');
+  assert.equal((await pendingTitles())[0], inlineTitle, '取消拖动保留上次已保存顺序');
+  assert.equal(await boardButton('调整顺序',main).count(),0);
+  assert.equal(await feed().getByText('手动优先', {exact:true}).count(),0);
+  assert.equal(await feed().locator(':is(.order-up, .order-down)').count(),0,'事项行不显示上下箭头');
+  await grip(main,inlineTitle).press('ArrowDown');
+  await wait(async () => (await pendingTitles())[0] === futureTitle, '握柄接收键盘下方向键');
+  await grip(main,inlineTitle).press('ArrowUp');
+  await wait(async () => (await pendingTitles())[0] === inlineTitle, '握柄接收键盘上方向键');
+
+  const timedFixture = (minutesAhead, remind) => {
+    const now = new Date();
+    const at = new Date(now.getTime() + minutesAhead * 60_000);
+    at.setSeconds(0,0);
+    return { at, schedule:{date:day(at.getDate() === now.getDate() ? 0 : 1),
+      time:at.toTimeString().slice(0,5), repeat:'none', remind} };
+  };
+  const timedTitle = '检查当前首项倒计时';
+  const reminderTitle = '另一事项的独立提醒';
+  const due = timedFixture(47,false);
+  const reminder = timedFixture(33,true);
+  await seedEntry('sorting-current-deadline',timedTitle,'task',due.schedule,defaults.task);
+  await seedEntry('sorting-other-reminder',reminderTitle,'task',reminder.schedule,defaults.task);
+  await deadlineRow(timedTitle).hover();
+  assert.equal(await gripShown(grip(main,timedTitle)), false, '鼠标在事项正文上时仍隐藏拖柄');
+  await grip(main,timedTitle).hover();
+  await wait(() => gripShown(grip(main,timedTitle)), '右侧区域显示拖柄');
+  const aligned = await deadlineRow(timedTitle).evaluate(row => {
+    const middle = selector => {
+      const box = row.querySelector(selector).getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    return Math.abs(middle('.island-event-labels') - middle('.order-grip'));
+  });
+  assert(aligned <= 2, '截止状态徽标和排序手柄在同一水平线');
+  await shot(main,'island-content-21b-order-alignment');
+  await beginEventDrag(timedTitle,inlineTitle);
+  await main.mouse.up();
+  await wait(async () => (await pendingTitles())[0] === timedTitle, '定时事项拖到首位');
+  const assertFirstCountdown = async () => {
+    await expectCompactFirst(timedTitle);
+    const timer = capsule().locator('.island-deadline-countdown');
+    await timer.waitFor();
+    assert.equal(await timer.getAttribute('datetime'),due.at.toISOString(),'倒计时的截止时间属于排序首项');
+    assert.equal(await capsule().locator('time').count(),1,'收起只有一个时间');
+    assert.doesNotMatch(await capsule().innerText(),new RegExp(reminderTitle));
+    const firstText = await timer.innerText();
+    assert.match(firstText,/^还有\s+\d{2}:\d{2}$/);
+    const later = await wait(async () => {
+      const value = await timer.innerText();
+      return value !== firstText ? value : null;
+    },'当前首项倒计时随时间递减');
+    assert.ok(later < firstText, '倒计时重新读数应变小');
+    return { title:timedTitle, at:await timer.getAttribute('datetime'), firstText,later };
+  };
+  const countdownBeforeRestart = await assertFirstCountdown();
+  await shot(main,'island-content-26-first-deadline');
+  await peek();
+  const reminderPreview = feed().locator('.island-reminder-preview');
+  await reminderPreview.getByText(reminderTitle,{exact:true}).waitFor();
+  assert.equal(await reminderPreview.locator('time').getAttribute('datetime'),reminder.at.toISOString());
+  const {data:{settings}} = await state();
+  await change(main,{type:'setSettings',settings:{...settings,islandCategoryId:defaults.task}});
   const saved = await wait(async () => {
     const current = await state();
-    return current.workspace.islandOrder?.length && current.savedRevision === current.revision ? current : null;
-  }, '手动顺序落盘');
+    return current.workspace.islandOrder?.includes('sorting-current-deadline') &&
+      current.data.settings.islandCategoryId === defaults.task && current.savedRevision === current.revision ? current : null;
+  }, '手动顺序与选择分类落盘');
   const islandOrder = saved.workspace.islandOrder;
   const savedCategoryOrder = saved.data.categories.map(entry => entry.id);
   await seedEntry('new-sorted-task','新建的远期部署','note',scheduled(30),defaults.task);
-  await wait(async () => (await pendingTitles()).length >= 4, '发布排序后新增事项');
-  assert.equal((await pendingTitles()).at(-1),'新建的远期部署', '新事项排在手动事项之后');
+  const expectedPending = await wait(async () => {
+    const items = await pendingTitles();
+    return items.includes('新建的远期部署') ? items : null;
+  }, '手动排序后新增事项');
+  assert.equal(expectedPending.at(-1),'新建的远期部署', '新事项排在手动事项之后');
   main = await restart();
   assert.deepEqual((await state()).workspace.islandOrder,islandOrder);
   assert.deepEqual(await categoryOrder(),savedCategoryOrder);
+  const countdownAfterRestart = await assertFirstCountdown();
+  await invoke(main,'open_workbench',{section:'all'});
+  bench = await getPage('workbench');
+  await wait(async () => (await visibleCategoryOrder()).join('|') === savedCategoryOrder.join('|'), '重启后工作台显示原分类顺序');
+  await shot(bench,'island-content-27-category-order-restarted');
   await peek();
   await selectFeed('待办');
-  assert.equal((await pendingTitles())[0],inlineTitle);
-  await boardButton('调整顺序',main).click();
+  assert.deepEqual(await pendingTitles(),expectedPending,'重启后事务面板的可见顺序保持一致');
+  report.islandOrderAfterRestart = { categoryIds:savedCategoryOrder, itemTitles:expectedPending,
+    countdownBeforeRestart, countdownAfterRestart, separateReminder:reminderTitle };
+  await shot(main,'island-content-28-event-order-restarted');
+  await boardButton('事务岛工具',main).click();
   await boardButton('恢复默认排序',main).click();
   await wait(async () => (await pendingTitles())[0] === '新建的远期部署', '恢复后远期事项重新按截止倒序');
   await wait(async () => !(await state()).workspace.islandOrder?.length, '恢复默认持久化');
-  await boardButton('完成排序',main).click();
-  pass('分类可拖动与键盘按钮调整并共享顺序，事务岛手动优先、新项按默认排序、重启保留并能恢复默认');
+  await expectCompactFirst('新建的远期部署');
+  pass('真实鼠标拖动改变两处顺序，事务面板右侧悬停才显示对齐的拖柄，取消、键盘移动和工具菜单恢复默认可用');
+  pass('拖动首项后只显示该项正在递减的倒计时，其他提醒仅在展开面板显示；重启后两处界面顺序和首项倒计时保留');
+
+  const oldName = '超过新上限也保留的分类名称示例';
+  await change(main,{type:'saveCategory', id:'category-name-legacy', name:oldName});
+  await invoke(main,'open_workbench',{section:'settings'});
+  bench = await getPage('workbench');
+  await bench.getByRole('tab',{name:'外观',exact:true}).click();
+  const nameLimit = bench.getByRole('spinbutton',{name:'分类名称字数上限',exact:true});
+  await nameLimit.fill('4');
+  await nameLimit.press('Enter');
+  await wait(async () => (await state()).data.settings.categoryNameLimit === 4, '分类名称上限持久化');
+  await shot(bench,'island-content-24-category-name-limit');
+  await invoke(main,'open_workbench',{section:'all'});
+  const oldLabel = category(oldName).locator('.category-label');
+  await oldLabel.waitFor();
+  assert.deepEqual(await oldLabel.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.whiteSpace, style.textOverflow, node.scrollWidth > node.clientWidth];
+  }),['nowrap','ellipsis',true], '长分类省略显示，完整名称仍可访问');
+  await category('新建分类').click();
+  const form = bench.locator('.category-form');
+  const fieldName = form.getByRole('textbox',{name:'分类名称',exact:true});
+  const saveName = form.getByRole('button',{name:'保存',exact:true});
+  await fieldName.fill('超过四字不得保存');
+  assert(await saveName.isDisabled());
+  await fieldName.fill('研测分类');
+  await saveName.click();
+  const createdCategory = await wait(async () => (await state()).data.categories.find(value => value.name === '研测分类'), '四字分类已创建');
+  const deleteCategory = boardButton('删除分类：研测分类');
+  await deleteCategory.waitFor();
+  assert.equal(await deleteCategory.getAttribute('aria-disabled'),'false','空分类可以删除');
+  await seedEntry('archived-category-entry','归档分类切换验收','note',null,createdCategory.id);
+  await wait(async () => await deleteCategory.getAttribute('aria-disabled') === 'true','尚有未归档事项时不能删分类');
+  await change(main,{type:'setArchived',id:'archived-category-entry',archived:true});
+  await wait(async () => await deleteCategory.getAttribute('aria-disabled') === 'false','分类只剩归档事项时可删除');
+  await deleteCategory.click();
+  await bench.getByRole('dialog',{name:'删除分类「研测分类」',exact:true}).getByRole('button',{name:'删除分类',exact:true}).click();
+  await wait(async () => !(await categoryOrder()).includes(createdCategory.id),'分类已删除');
+  await boardButton('归档索引').click();
+  const archivedEntry = bench.locator('[data-entry-id=archived-category-entry]');
+  assert.equal(await archivedEntry.locator('.entry-category').textContent(),'归档');
+  await archivedEntry.locator('.entry-open').click();
+  const archiveLabel = bench.locator('.workbench-editor .entry-archive-category');
+  assert.equal(await archiveLabel.textContent(),'归档');
+  await shot(bench,'island-content-25-fixed-archive-category');
+  await change(main,{type:'setArchived',id:'archived-category-entry',archived:false});
+  assert.equal((await state()).data.items.find(item => item.id === 'archived-category-entry').categoryId,defaults.note);
+  pass('分类设置名称长度、长名称单行省略、删除空分类与归档归属固定均验证');
 };

@@ -94,7 +94,7 @@ module.exports = async function verifyIslandAppearance({
   const setMode = async mode => {
     if (await app.getAttribute('data-mode') !== mode) {
       if (mode === 'peek') await capsule.dispatchEvent('mouseover',{relatedTarget:null});
-      else if (mode === 'capture') await capsule.dispatchEvent('click');
+      else if (mode === 'capture') await invoke(main,'plugin:event|emit',{event:'request-open',payload:null});
       else await app.dispatchEvent('keydown',{key:'Escape',bubbles:true});
     }
     await wait(async () => await app.getAttribute('data-mode') === mode, '事务岛切换到 ' + mode);
@@ -203,8 +203,25 @@ module.exports = async function verifyIslandAppearance({
   assert.match(await app.getAttribute('class'),/dock-top/);
   pass('预览位置和收起展开可分别切换，不改变真实停靠');
 
-  await wait(async () => (await capsule.textContent()).includes(title), '详情内容含当前事项标题');
-  await wait(async () => (await capsule.getAttribute('title'))?.includes(next), '详情内容含下一次提醒');
+  await wait(async () => (await capsule.locator('.island-capsule-text').textContent()) === '评审纪要', '详情显示截止倒序的首项');
+  assert.equal(await capsule.getAttribute('title'),null);
+  const compactClock = capsule.locator('.island-deadline-countdown');
+  const firstSchedule = (await state()).data.items.find(item => item.id === 'paper-a').schedule;
+  const firstDeadline = new Date(`${firstSchedule.date}T${firstSchedule.time}:00`).getTime();
+  assert.equal(await capsule.locator('time').count(), 1, '详情只显示一个截止计时');
+  assert.equal(Date.parse(await compactClock.getAttribute('datetime')), firstDeadline);
+  assert.match(await compactClock.textContent(), /^还有\s\d+天\d+时$/);
+  assert.match(await capsule.getAttribute('aria-label'), /评审纪要，距截止还有/);
+  assert.doesNotMatch(await capsule.getAttribute('aria-label'), /后续提醒|08:30/);
+  await shot(main,'04-top-deadline-countdown');
+  await setMode('peek');
+  const reminderPreview = app.locator('.island-reminder-preview');
+  await reminderPreview.waitFor();
+  assert.match(await reminderPreview.textContent(), /下个提醒.*还有\s/);
+  assert.equal(await reminderPreview.locator('.island-reminder-preview-title').textContent(), next);
+  await shot(main,'04-top-reminder-countdown');
+  pass('收起只展示首项截止倒计时，展开可查看另一事项的下一次提醒');
+  await setMode('compact');
   await select('仅显示概况','islandCompactContent','summary');
   await wait(async () => await app.getAttribute('data-compact-content') === 'summary', '概况生效');
   assert.match(await capsule.textContent(), /今天\s*\d+\s*件/);
@@ -214,7 +231,7 @@ module.exports = async function verifyIslandAppearance({
       attributes:[node,...node.querySelectorAll('[title],[aria-label]')]
         .flatMap(el => [el.getAttribute('title'), el.getAttribute('aria-label')]).filter(Boolean).join('\n'),
     }));
-    for (const privateText of [title,next,'08:30']) {
+    for (const privateText of [title,'评审纪要',next,'08:30','09:15']) {
       assert.ok(!summary.surface.includes(privateText),'概况正文泄漏 ' + privateText);
       assert.ok(!summary.attributes.includes(privateText),'概况提示或无障碍名称泄漏 ' + privateText);
     }
@@ -224,6 +241,22 @@ module.exports = async function verifyIslandAppearance({
   await shot(main,'04-top-summary');
   await change(main,{type:'setFocus',action:'start',entryId:'pending',minutes:25});
   await wait(async () => /专注中.*\d\d:\d\d/s.test(await capsule.textContent()), '概况中的专注倒计时');
+  const focusClock = app.locator('.island-capsule-meta');
+  const firstFocusTime = await focusClock.textContent();
+  const nextFocusTime = await wait(async () => {
+    const value = await focusClock.textContent();
+    return value !== firstFocusTime ? value : false;
+  }, '后端专注时间每秒更新');
+  const secondsIn = value => value.split(':').map(Number).reduce((total, part) => total * 60 + part, 0);
+  const focusElapsed = secondsIn(firstFocusTime) - secondsIn(nextFocusTime);
+  assert.ok(focusElapsed >= 1 && focusElapsed <= 10, `专注倒计时应向前推进，实际 ${firstFocusTime} → ${nextFocusTime}`);
+  report.appearance.focusCountdown = { before: firstFocusTime, after: nextFocusTime, elapsedSeconds: focusElapsed };
+  await shot(main,'04-top-focus-countdown');
+  await change(main,{type:'setFocus',action:'pause',entryId:'pending'});
+  await wait(async () => /已暂停/.test(await capsule.textContent()), '专注暂停状态在概况中可见');
+  const pausedFocusTime = await focusClock.textContent();
+  await new Promise(resolve => setTimeout(resolve, 1150));
+  assert.equal(await focusClock.textContent(), pausedFocusTime, '暂停后不再倒数');
   await checkPrivate();
   await change(main,{type:'setFocus',action:'end'});
   await setMode('peek');
@@ -233,8 +266,13 @@ module.exports = async function verifyIslandAppearance({
   await shot(main,'04-top-expanded');
   await setMode('compact');
   await capsule.dispatchEvent('click');
-  await wait(async () => await app.getAttribute('data-mode') === 'capture', '概况可以点击快记');
+  await wait(async () => await app.getAttribute('data-mode') === 'peek', '概况单击展开事项');
+  assert.equal(await main.getByLabel('快记内容').count(),0);
+  await app.getByRole('button',{name:'快记',exact:true}).click();
+  await main.getByLabel('快记内容').waitFor();
   assert.equal(await main.getByLabel('快记内容').count(),1);
+  await app.getByRole('button',{name:'返回事项',exact:true}).click();
+  await main.getByLabel('快记内容').waitFor({state:'hidden'});
   await setMode('compact');
   pass('概况从正文、工具提示和无障碍名称隐去实际事项和提醒，展开操作和快记可用');
 
@@ -433,7 +471,9 @@ module.exports = async function verifyIslandAppearance({
   await select('关闭','islandMotion','off');
   await change(main,{type:'setPriority',id:'agenda-four',priority:true});
   await change(main,{type:'setFocus',action:'start',entryId:'pending',minutes:25});
-  await wait(async () => (await capsule.textContent()).includes('专注') || (await app.locator('.island-capsule-meta').count()) > 0,'实拍使用真实专注状态');
+  assert.equal((await state()).focus.entryId,'pending','实拍使用真实专注状态');
+  await wait(async () => await compactClock.isVisible(), '首项仍显示自己的截止倒计时');
+  assert.equal(await capsule.locator('.island-capsule-meta').count(), 0, '其他事项的专注不增加第二个计时');
   for (const theme of ['graphite','aurora','ice','amber','berry','blueprint']) {
     await select(palette[theme].label,'islandTheme',theme);
     assert.equal((await getSettings()).solidIslandFallback,false,'科技风保留用户所选顶部材质');
@@ -441,7 +481,7 @@ module.exports = async function verifyIslandAppearance({
     await wait(async () => await app.getAttribute('data-material') === 'paper',theme + ' 同色实底');
     await checkFrame('top','compact');
     await checkContrast(theme,'compact',[
-      ['.island-capsule-text','text'], ['.island-next-reminder time','text'], ['.island-compact-done','text'],
+      ['.island-capsule-text','text'], ['.island-deadline-countdown','text'], ['.island-compact-done','text'],
     ]);
     await shot(main,'tech-'+theme+'-compact');
     await setMode('peek');

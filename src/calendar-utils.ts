@@ -206,6 +206,14 @@ export function upcomingOccurrence(item: Entry, from: string, accept: (value: Oc
   return candidates.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''))[0] ?? null;
 }
 
+export function nextOccurrenceAfterCompletion(occurrence: Occurrence | null, today: string): Occurrence | null {
+  if (!occurrence?.done) return null;
+  const { item, originalDate } = occurrence;
+  const rule = scheduleForOccurrence(item, originalDate);
+  if (!rule || rule.repeat === 'none') return null;
+  return upcomingOccurrence(item, today);
+}
+
 export function displayOccurrence(item: Entry, today: string): Occurrence | null {
   const dueToday = occurrencesOn([item], parseDay(today) ?? new Date());
   if (dueToday.length) return dueToday[0];

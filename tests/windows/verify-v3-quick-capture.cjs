@@ -208,6 +208,26 @@ module.exports = async function verifyQuickCapture({
     const paneStart = await settings.evaluate(node => node.getBoundingClientRect().left);
     assert.ok(paneStart <= 4, name + ' 设置区从内容窗口左边开始，未给分类栏留白');
     modeReport.settingsTabs.push({ name, frame, paneStart });
+    if (name === '运行') {
+      const runtime = bench.getByRole('region', { name: '运行设置', exact: true });
+      const tiles = runtime.locator('.settings-runtime-option');
+      assert.equal(await tiles.count(), 2);
+      assert.ok(await tiles.first().locator('#settings-autostart-hint').isVisible());
+      assert.ok(await tiles.first().locator('[role=switch], button').isVisible());
+      assert.ok(await runtime.getByRole('button', { name: '调整月历透明度', exact: true }).isVisible());
+      assert.ok(await runtime.getByRole('button', { name: '退出应用', exact: true }).isVisible());
+      const [startup, calendar] = await Promise.all([tiles.first().boundingBox(), tiles.last().boundingBox()]);
+      assert.ok(startup && calendar && Math.abs(startup.y - calendar.y) < 1 && startup.x + startup.width < calendar.x,
+        '全宽窗口中，开机启动与月历透明度并排且顶边对齐');
+      const spacing = await tiles.evaluateAll(nodes => nodes.map(node => {
+        const { paddingInlineStart, paddingInlineEnd, minHeight } = getComputedStyle(node);
+        return { start: parseFloat(paddingInlineStart), end: parseFloat(paddingInlineEnd), minimumHeight: parseFloat(minHeight) };
+      }));
+      assert.ok(spacing.every(({ start, end, minimumHeight }) => start >= 12 && end >= 12 && minimumHeight >= 64),
+        '运行卡片保留左右留白和足够的操作高度');
+      modeReport.runtimeTiles = { startup, calendar, spacing };
+      await shot(bench,'runtime-settings-compact');
+    }
   }
   await wait(async () => await settings.locator('.settings-save-state').getAttribute('data-state') === 'ready','设置已保存');
   await shot(bench,'quick-trigger-settings');
@@ -216,7 +236,7 @@ module.exports = async function verifyQuickCapture({
   const colors = await readSettingsColors(bench);
   modeReport.settingsColors = colors;
   const { desk, paper, dockUnselected, expandUnselected } = colors.surfaces;
-  assert.deepEqual(dockUnselected,[paper,paper],'未选停靠卡与显示器面板应统一纸色');
+  assert.deepEqual(dockUnselected,[paper,paper,paper],'三个未选停靠卡与显示器面板应统一纸色');
   assert.deepEqual(expandUnselected,[paper],'未选展开卡与显示器面板应统一纸色');
   assert.notDeepEqual(desk,paper,'纸色应与桌面底色区分');
   for (const [measurements, minimum] of [[colors.textContrast,4.5],[colors.controlContrast,3]]) {
@@ -234,7 +254,18 @@ module.exports = async function verifyQuickCapture({
     await capsule.dispatchEvent('mouseover', { relatedTarget: null });
     await sleep(340);
     assert.equal(await app.getAttribute('data-mode'),'compact',dock + ' 仅悬停不展开');
+    if (dock === 'top') {
+      const ring = capsule.locator('.island-focus-ring > .glyph');
+      const glyph = await ring.innerHTML();
+      await capsule.hover();
+      assert.ok(await ring.isVisible(), '悬停保留状态图标');
+      assert.equal(await ring.innerHTML(), glyph);
+      assert.equal(await capsule.getByText('展开',{exact:true}).count(), 0);
+      assert.equal(await capsule.getAttribute('title'),null);
+      await shot(main,'quick-capsule-hover');
+    }
     await openPeek();
+    assert.equal(await field.count(),0,'打开面板时不自动进入快记');
     const frame = await nativeFrame('悬笺 EdgeNote',dock === 'top' ? 576 : 360,510,dock);
     modeReport.dockFrames.push({ dock, frame });
     await quickAction();

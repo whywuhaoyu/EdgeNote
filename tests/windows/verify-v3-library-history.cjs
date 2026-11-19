@@ -182,6 +182,7 @@ module.exports = async function verifyLibraryHistory({
   const tags = editor.getByRole('textbox', { name: '添加标签' });
   const firstUpdate = title + '\n记录设计组提出的两项补充。';
   await body.fill(firstUpdate);
+  await editor.locator('.entry-editor-disclosure > summary').filter({ hasText: '标签、清单与附件' }).click();
   await button('移除标签：讨论', editor).click();
   await tags.fill('待反馈');
   await tags.press('Enter');
@@ -198,7 +199,7 @@ module.exports = async function verifyLibraryHistory({
     text: current.text, categoryId: null, priority: true, schedule: secondSchedule,
     references: [{ kind: 'url', target: 'https://example.com/updated-review' }],
   });
-  await card(review.id).getByText('优先', { exact: true }).waitFor();
+  await card(review.id).getByText('紧急', { exact: true }).waitFor();
   await card(review.id).getByRole('checkbox', { name: '整理评审资料' }).click();
   await wait(async () => (await entry(review.id)).checklist.find(row => row.id === 'document').done, '列表勾选留下历史');
   await button(title, card(review.id)).click();
@@ -237,7 +238,7 @@ module.exports = async function verifyLibraryHistory({
   await button('新建纸笺').click();
   const bookmark = '切换之后新记的一项';
   await body.fill(bookmark);
-  await button('保存', editor).click();
+  await button('创建事项', editor).click();
   await editor.waitFor({ state: 'hidden' });
   const added = (await state()).data.items.find(item => item.text === bookmark);
   assert(added);

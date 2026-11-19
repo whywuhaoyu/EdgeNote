@@ -1,10 +1,11 @@
+use crate::repository::FloatingIslandPosition;
 use std::mem::size_of;
 use std::ptr::null_mut;
 use tauri::{Manager, Monitor, WebviewWindow};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromPoint,
-    MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGN_OR,
+    CombineRgn, CreateEllipticRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
+    MonitorFromPoint, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGN_OR,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -332,18 +333,113 @@ fn compare_corners(before: [u32; 8], after: [u32; 8]) -> &'static str {
     "verified"
 }
 
+pub fn connected_monitors(window: &WebviewWindow) -> Result<(Vec<Monitor>, Option<String>), String> {
+    let monitors = window.available_monitors().map_err(|error| error.to_string())?
+        .into_iter()
+        .filter(|monitor| monitor.size().width > 0 && monitor.size().height > 0)
+        .collect();
+    let primary_id = window.primary_monitor().ok().flatten().as_ref().map(monitor_id);
+    Ok((monitors, primary_id))
+}
+
 pub fn selected_monitor(window: &WebviewWindow, selected: Option<&str>) -> Result<Monitor, String> {
-    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
-    if let Some(id) = selected {
-        if let Some(monitor) = monitors.iter().find(|m| monitor_id(m) == id) {
-            return Ok(monitor.clone());
-        }
-    }
-    window
-        .primary_monitor()
-        .map_err(|e| e.to_string())?
-        .or_else(|| monitors.into_iter().next())
+    let (monitors, primary_id) = connected_monitors(window)?;
+    let connected = |id: &str| monitors.iter().find(|monitor| monitor_id(monitor) == id);
+    // 临时断开的目标仅用于回退。保留已选的标识，重连后自动回到该屏幕。
+    selected.and_then(connected)
+        .or_else(|| primary_id.as_deref().and_then(connected))
+        .or_else(|| monitors.first())
+        .cloned()
         .ok_or_else(|| "没有找到可用显示器".to_string())
+}
+
+const FLOATING_ISLAND_MARGIN: f64 = 16.0;
+
+fn monitor_work_area(monitor: &Monitor) -> RECT {
+    let area = monitor.work_area();
+    RECT {
+        left: area.position.x,
+        top: area.position.y,
+        right: area.position.x + area.size.width as i32,
+        bottom: area.position.y + area.size.height as i32,
+    }
+}
+
+fn floating_side(area: RECT, scale: f64, size: u16) -> i32 {
+    ((f64::from(size) * scale).round() as i32)
+        .min(area.right - area.left)
+        .min(area.bottom - area.top)
+        .max(1)
+}
+
+fn floating_bounds(area: RECT, scale: f64, side: i32) -> RECT {
+    let wanted = (FLOATING_ISLAND_MARGIN * scale).round() as i32;
+    let margin_x = wanted.min((area.right - area.left - side).max(0) / 2);
+    let margin_y = wanted.min((area.bottom - area.top - side).max(0) / 2);
+    RECT {
+        left: area.left + margin_x,
+        top: area.top + margin_y,
+        right: area.right - margin_x - side,
+        bottom: area.bottom - margin_y - side,
+    }
+}
+
+fn floating_location(bounds: RECT, saved: Option<FloatingIslandPosition>) -> POINT {
+    let at = |start: i32, end: i32, position: u16| {
+        start + (f64::from(end - start) * f64::from(position)
+            / f64::from(FloatingIslandPosition::SCALE)).round() as i32
+    };
+    saved.map_or(POINT { x: bounds.right, y: bounds.bottom }, |position| POINT {
+        x: at(bounds.left, bounds.right, position.x),
+        y: at(bounds.top, bounds.bottom, position.y),
+    })
+}
+
+fn floating_drag_location(bounds: RECT, origin: POINT, scale: f64, dx: f64, dy: f64) -> (POINT, FloatingIslandPosition) {
+    let coordinate = |start: i32, end: i32, original: i32, delta: f64| {
+        let next = original.saturating_add((delta * scale).round() as i32).clamp(start, end);
+        let relative = if start == end { FloatingIslandPosition::SCALE } else {
+            (f64::from(next - start) / f64::from(end - start)
+                * f64::from(FloatingIslandPosition::SCALE)).round() as u16
+        };
+        (next, relative)
+    };
+    let (x, relative_x) = coordinate(bounds.left, bounds.right, origin.x, dx);
+    let (y, relative_y) = coordinate(bounds.top, bounds.bottom, origin.y, dy);
+    (POINT { x, y }, FloatingIslandPosition { x: relative_x, y: relative_y })
+}
+
+fn floating_panel_origin(area: RECT, origin: POINT, side: i32, width: i32, height: i32) -> (i32, i32) {
+    // 展开的面板覆盖球原来的落点，悬停展开时光标不会直接落在窗外。
+    let inside = |start: i32, end: i32, anchor: i32, length: i32| {
+        let edge = if anchor + side / 2 > start + (end - start) / 2 {
+            anchor + side - length
+        } else {
+            anchor
+        };
+        edge.clamp(start, end - length)
+    };
+    (inside(area.left, area.right, origin.x, width), inside(area.top, area.bottom, origin.y, height))
+}
+
+pub fn drag_floating_island(
+    window: &WebviewWindow,
+    selected: Option<&str>,
+    saved: Option<FloatingIslandPosition>,
+    floating_size: u16,
+    dx: f64,
+    dy: f64,
+) -> Result<FloatingIslandPosition, String> {
+    let monitor = selected_monitor(window, selected)?;
+    let scale = monitor.scale_factor();
+    let area = monitor_work_area(&monitor);
+    let bounds = floating_bounds(area, scale, floating_side(area, scale, floating_size));
+    let (next, position) = floating_drag_location(bounds, floating_location(bounds, saved), scale, dx, dy);
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+    if unsafe { SetWindowPos(hwnd, null_mut(), next.x, next.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) } == 0 {
+        return Err("暂时无法移动悬浮球。".into());
+    }
+    Ok(position)
 }
 
 pub fn arrange(
@@ -355,18 +451,41 @@ pub fn arrange(
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
+    floating_position: Option<FloatingIslandPosition>,
+    floating_size: u16,
 ) -> Result<(), String> {
     let monitor = selected_monitor(window, selected)?;
+    let target = window.clone();
+    let dock = dock.to_owned();
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    // 定位、原生 DPI 消息和圆角裁剪在同一 UI 线程处理。
+    window.run_on_main_thread(move || {
+        let _ = send.send(arrange_island_on_ui(
+            &target, mode, activate, &dock, &monitor, island_width, island_side_length,
+            island_panel_height, floating_position, floating_size,
+        ));
+    }).map_err(|error| error.to_string())?;
+    receive.recv().map_err(|_| "事务岛窗口已关闭。".to_string())?
+}
+
+fn arrange_island_on_ui(
+    window: &WebviewWindow,
+    mode: IslandMode,
+    activate: bool,
+    dock: &str,
+    monitor: &Monitor,
+    island_width: u16,
+    island_side_length: u16,
+    island_panel_height: u16,
+    floating_position: Option<FloatingIslandPosition>,
+    floating_size: u16,
+) -> Result<(), String> {
     let scale = monitor.scale_factor();
-    let position = monitor.position();
-    let size = monitor.size();
-    let center = POINT {
-        x: position.x + size.width as i32 / 2,
-        y: position.y + size.height as i32 / 2,
-    };
-    let area = work_area(center)?;
+    let area = monitor_work_area(monitor);
+    let float_compact = mode == IslandMode::Compact && dock == "float";
+    let side = floating_side(area, scale, floating_size);
     let (width, height) = match mode {
-        IslandMode::Peek if dock == "top" => (576.0, f64::from(island_panel_height)),
+        IslandMode::Peek if matches!(dock, "top" | "float") => (576.0, f64::from(island_panel_height)),
         IslandMode::Peek => (360.0, f64::from(island_panel_height)),
         IslandMode::Capture => (576.0, 104.0),
         IslandMode::CaptureSchedule => (576.0, 146.0),
@@ -375,27 +494,45 @@ pub fn arrange(
         IslandMode::CaptureDetails => (576.0, 230.0),
         IslandMode::CapturePicker => (576.0, 440.0),
         IslandMode::Compact if dock == "top" => (f64::from(island_width), 42.0),
+        IslandMode::Compact if float_compact => (f64::from(floating_size), f64::from(floating_size)),
         IslandMode::Compact => (38.0, f64::from(island_side_length)),
     };
-    let w = ((width * scale).round() as i32)
-        .min(area.right - area.left)
-        .max(1);
-    let h = ((height * scale).round() as i32)
-        .min(area.bottom - area.top)
-        .max(1);
-    let x = match dock {
-        "left" => area.left,
-        "right" => area.right - w,
-        _ => area.left + (area.right - area.left - w) / 2,
+    let (w, h) = if float_compact { (side, side) } else {
+        (((width * scale).round() as i32).min(area.right - area.left).max(1),
+         ((height * scale).round() as i32).min(area.bottom - area.top).max(1))
     };
-    let y = if dock == "top" {
-        area.top
+    let (x, y) = if dock == "float" {
+        let origin = floating_location(floating_bounds(area, scale, side), floating_position);
+        if float_compact { (origin.x, origin.y) } else { floating_panel_origin(area, origin, side, w, h) }
     } else {
-        area.top + (area.bottom - area.top - h) / 2
+        let x = match dock {
+            "left" => area.left,
+            "right" => area.right - w,
+            _ => area.left + (area.right - area.left - w) / 2,
+        };
+        let y = if dock == "top" { area.top } else { area.top + (area.bottom - area.top - h) / 2 };
+        (x, y)
     };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
     if mode != IslandMode::Compact || dock != "top" {
         set_backdrop(hwnd, false);
+    }
+    let place = || {
+        // 折叠时缩小真实窗口，避免透明区域遮挡桌面上的其他应用。
+        if unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE) } == 0 {
+            return Err(format!("无法调整窗口：{}", std::io::Error::last_os_error()));
+        }
+        Ok(())
+    };
+    let fits = |rect: RECT| (rect.left, rect.top, rect.right, rect.bottom) == (x, y, x + w, y + h);
+    place()?;
+    // 切到不同缩放的屏幕时，Tao 可能在 WM_DPICHANGED 中覆盖第一次定位。
+    // 此时 DPI 已更新，再以目标屏物理像素应用一次，到位后才生成同尺寸的轮廓。
+    if !fits(window_rect(window)?) {
+        place()?;
+        if !fits(window_rect(window)?) {
+            return Err("事务岛未能对齐目标显示器。".into());
+        }
     }
     // 裁剪略宽于 CSS 曲线，保留 WebView 的抗锯齿边缘。
     let radius = match (mode, dock) {
@@ -407,7 +544,11 @@ pub fn arrange(
     let diameter = (((radius * 2.0) * scale).round() as i32).clamp(1, w.min(h));
     unsafe {
         // GDI 的圆角矩形会少算右、下各一像素，补齐窗口直边。
-        let region = CreateRoundRectRgn(0, 0, w + 1, h + 1, diameter, diameter);
+        let region = if float_compact {
+            CreateEllipticRgn(0, 0, w + 1, h + 1)
+        } else {
+            CreateRoundRectRgn(0, 0, w + 1, h + 1, diameter, diameter)
+        };
         if region.is_null() {
             return Err("无法创建小岛窗口轮廓。".into());
         }
@@ -426,10 +567,6 @@ pub fn arrange(
         if SetWindowRgn(hwnd, region, 1) == 0 {
             DeleteObject(region);
             return Err("无法应用小岛窗口轮廓。".into());
-        }
-        // 折叠时缩小真实窗口，避免透明区域遮挡桌面上的其他应用。
-        if SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE) == 0 {
-            return Err(format!("无法调整窗口：{}", std::io::Error::last_os_error()));
         }
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
@@ -561,6 +698,33 @@ mod edge_tests {
                 right: x + width,
                 bottom: y + height,
             });
+        }
+    }
+
+    #[test]
+    fn floating_island_stays_inside_scaled_work_area_and_panel_covers_anchor() {
+        let area = RECT { left: -1640, top: -120, right: 0, bottom: 700 };
+        let scale = 1.25;
+        let side = floating_side(area, scale, crate::storage::DEFAULT_FLOATING_ISLAND_SIZE);
+        assert_eq!(side, 70);
+        let bounds = floating_bounds(area, scale, side);
+        let start = floating_location(bounds, None);
+        assert_eq!((start.x, start.y), (-90, 610));
+
+        let (moved, saved) = floating_drag_location(bounds, start, scale, -80.0, -100.0);
+        assert_eq!((moved.x, moved.y), (-190, 485));
+        let restored = floating_location(bounds, Some(saved));
+        assert_eq!((restored.x, restored.y), (moved.x, moved.y));
+
+        let (corner, _) = floating_drag_location(bounds, moved, scale, -8000.0, -8000.0);
+        assert_eq!((corner.x, corner.y), (-1620, -100));
+        let (width, height) = (720, 638);
+        for anchor in [start, restored, corner] {
+            let (x, y) = floating_panel_origin(area, anchor, side, width, height);
+            assert!(x >= area.left && x + width <= area.right);
+            assert!(y >= area.top && y + height <= area.bottom);
+            assert!(x <= anchor.x && anchor.x + side <= x + width);
+            assert!(y <= anchor.y && anchor.y + side <= y + height);
         }
     }
 }
@@ -784,19 +948,20 @@ pub fn fullscreen_on_selected(window: &WebviewWindow, selected: Option<&str>) ->
 }
 
 pub fn screen_fingerprint(window: &WebviewWindow) -> String {
-    window
-        .available_monitors()
-        .unwrap_or_default()
+    let (monitors, primary) = connected_monitors(window).unwrap_or_default();
+    let mut displays = monitors
         .iter()
         .map(|m| {
             format!(
-                "{}:{:?}:{:?}:{}",
+                "{}:{:?}:{:?}:{:?}:{}",
                 monitor_id(m),
                 m.position(),
                 m.size(),
+                m.work_area(),
                 m.scale_factor()
             )
         })
-        .collect::<Vec<_>>()
-        .join("|")
+        .collect::<Vec<_>>();
+    displays.sort_unstable();
+    format!("{}|{}", primary.as_deref().unwrap_or_default(), displays.join("|"))
 }

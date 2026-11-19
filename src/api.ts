@@ -11,11 +11,13 @@ function loadPreviewData(): AppData {
 }
 
 export async function monitors(): Promise<Monitor[]> {
-  return isDesktop ? invoke<Monitor[]>('get_monitors') : [{ id: 'preview', name: '浏览器预览', primary: true }];
-}
-
-export async function selectMonitor(id: string): Promise<void> {
-  if (isDesktop) await invoke('set_monitor', { id });
+  if (isDesktop) return invoke<Monitor[]>('get_monitors');
+  const scaleFactor = window.devicePixelRatio;
+  return [{
+    id: 'preview', name: '浏览器预览', primary: true, scaleFactor,
+    width: Math.round(window.screen.width * scaleFactor),
+    height: Math.round(window.screen.height * scaleFactor),
+  }];
 }
 
 export async function exit(): Promise<void> {
@@ -53,6 +55,10 @@ export function applyOperation(generation: number, operation: V2Operation): Prom
 export type IslandMode = 'compact' | 'peek' | 'capture' | 'captureSchedule' | 'captureReferences' | 'captureReview' | 'captureDetails' | 'capturePicker';
 export async function setIslandMode(mode: IslandMode, dock: Dock, activate = false): Promise<void> {
   if (isDesktop) await invoke('set_island_mode', { mode, dock, activate });
+}
+
+export async function dragFloatingIsland(dx: number, dy: number, commit: boolean, generation?: number): Promise<void> {
+  if (isDesktop && generation !== undefined) await invoke('drag_floating_island', { dx, dy, commit, generation });
 }
 
 export async function openWorkbench(entryId?: string, date?: string, occurrenceDate?: string): Promise<void> {

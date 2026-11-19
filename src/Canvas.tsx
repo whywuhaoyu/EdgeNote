@@ -16,6 +16,7 @@ type Props = {
   workspace: Workspace;
   generation: number;
   snapGrid: boolean;
+  editingId?: string | null;
   onSnapGrid: (enabled: boolean) => void;
   onChecklist: (item: Entry, rows: PaperRows) => void;
   onEdit: (item: Entry) => void;
@@ -24,7 +25,7 @@ type Props = {
   onViewport: (viewport: CanvasViewport) => void;
 };
 
-export default function Canvas({ items, visible, workspace, generation, snapGrid, onSnapGrid, onChecklist, onEdit, onNodes, onGroups, onViewport }: Props) {
+export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, onChecklist, onEdit, onNodes, onGroups, onViewport }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [groupName, setGroupName] = useState('');
   const [moving, setMoving] = useState<Record<string, CanvasNode>>({});
@@ -293,7 +294,9 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           const style = item.checklist?.length ? 'checklist' : featuredBlock?.kind ?? 'text';
           const headerCode = style === 'code' ? featuredBlock : undefined;
           const desktopPinned = workspace.windows[item.id]?.visible && workspace.windows[item.id]?.topmost;
-          return <article key={item.id} data-paper-type={style} className={`canvas-note ${item.schedule ? 'task-paper' : 'paper'} ${activeSelection.includes(item.id) ? 'selected' : ''}`}
+          const beingEdited = editingId === item.id;
+          return <article key={item.id} data-paper-type={style} data-editing={beingEdited || undefined}
+            className={`canvas-note ${item.schedule ? 'task-paper' : 'paper'} ${activeSelection.includes(item.id) ? 'selected' : ''}`}
             style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
             onPointerDown={event => {
               if (event.button === 1 || event.altKey) { begin(event, 'pan'); return; }
@@ -311,7 +314,10 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
               {style === 'code' || style === 'quote' ? <Icon name={style === 'code' ? 'code' : 'book'} size={15} /> : style !== 'checklist' && <i aria-hidden="true" />}
               <strong><StyledText text={item.text} textStyles={item.textStyles} end={title.length} /></strong></button>
               {headerCode?.language && <small className="canvas-code-label" title={headerCode.language}>{headerCode.language}</small>}
-              <button className="icon-button small" aria-label={`编辑：${title}`} title="编辑" onPointerDown={event => event.stopPropagation()} onClick={() => onEdit(item)}><Icon name="launch" size={15} /></button></header>
+              <button className="icon-button small canvas-edit" aria-label={`${beingEdited ? '正在编辑' : '编辑'}：${title}`} aria-current={beingEdited || undefined}
+                title={beingEdited ? '正在编辑' : '编辑'} onPointerDown={event => event.stopPropagation()} onClick={() => onEdit(item)}>
+                <Icon name={beingEdited ? 'edit' : 'launch'} size={15} />
+              </button></header>
             <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} />
             <PaperChecklist rows={item.checklist ?? []} onChange={rows => onChecklist(item, rows)} />
             {Boolean(item.tags?.length) && <div className="canvas-tags">{item.tags?.map(tag => <span key={tag}>#{tag}</span>)}</div>}

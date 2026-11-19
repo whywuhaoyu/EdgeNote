@@ -4,8 +4,8 @@ use crate::{
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
         create_unique, parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
-        CaptureReference, ChecklistItem, Draft, Item, OccurrenceOverride, PriorityLevel, Schedule,
-        SchedulePeriod, Settings, TextStyleSpan,
+        CaptureReference, ChecklistItem, Draft, IslandContent, Item, OccurrenceOverride, PriorityLevel, Schedule,
+        SchedulePeriod, Settings, TextStyleSpan, FLOATING_ISLAND_SIZE_RANGE,
     },
 };
 use chrono::{DateTime, Local};
@@ -130,6 +130,19 @@ pub struct Workspace {
     pub windows: BTreeMap<String, NoteWindow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub island_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floating_island_position: Option<FloatingIslandPosition>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FloatingIslandPosition {
+    pub x: u16,
+    pub y: u16,
+}
+
+impl FloatingIslandPosition {
+    // 用工作区比例保存落点，显示器尺寸和 DPI 变化后仍能复位到可见范围。
+    pub const SCALE: u16 = 10_000;
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -364,6 +377,9 @@ pub enum Operation {
         id: String,
         name: String,
     },
+    DeleteCategory {
+        id: String,
+    },
     MoveCategory {
         id: String,
         target_id: String,
@@ -372,6 +388,12 @@ pub enum Operation {
     SetIslandOrder {
         ids: Vec<String>,
         expected_ids: Vec<String>,
+    },
+    SetFloatingIslandPosition {
+        position: FloatingIslandPosition,
+    },
+    ResizeFloatingIsland {
+        steps: i16,
     },
     SetSettings {
         settings: Settings,
@@ -964,6 +986,11 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
     }) {
         return Err("事务岛顺序包含无效或重复的事项。".into());
     }
+    if workspace.floating_island_position.is_some_and(|position| {
+        position.x > FloatingIslandPosition::SCALE || position.y > FloatingIslandPosition::SCALE
+    }) {
+        return Err("悬浮球位置不在显示器工作区内。".into());
+    }
     if !(0.25..=3.0).contains(&workspace.viewport.zoom)
         || !valid_coord(workspace.viewport.x)
         || !valid_coord(workspace.viewport.y)
@@ -1135,7 +1162,8 @@ fn change(
                 if item.trashed {
                     return Err("这条纸笺已移入废纸篓，请先还原。".into());
                 }
-                let category_id = category_id.or_else(|| item.category_id.clone());
+                let category_id = if item.archived { item.category_id.clone() }
+                    else { category_id.or_else(|| item.category_id.clone()) };
                 let text_styles = text_styles.unwrap_or_else(|| {
                     if text == item.text { item.text_styles.clone() } else { Vec::new() }
                 });
@@ -1335,8 +1363,16 @@ fn change(
         }
         Operation::SaveCategory { id, name } => {
             let name = name.trim().to_owned();
-            if name.is_empty() || name.chars().count() > 32 {
-                return Err("请输入 1 至 32 字的分类名称。".into());
+            let existing = snapshot.data.categories.iter().position(|category| category.id == id);
+            if existing.is_some_and(|index| snapshot.data.categories[index].name == name) {
+                return Ok(false);
+            }
+            let limit = snapshot.data.settings.category_name_limit;
+            if name.is_empty() || name.chars().count() > usize::from(limit) {
+                return Err(format!("请输入 1 至 {limit} 字的分类名称。"));
+            }
+            if name == "归档" {
+                return Err("「归档」是系统分类，请换一个名称。".into());
             }
             if snapshot
                 .data
@@ -1346,19 +1382,45 @@ fn change(
             {
                 return Err("已有同名分类。".into());
             }
-            if let Some(category) = snapshot
-                .data
-                .categories
-                .iter_mut()
-                .find(|category| category.id == id)
-            {
-                if category.name == name {
-                    return Ok(false);
-                }
-                category.name = name;
+            if let Some(index) = existing {
+                snapshot.data.categories[index].name = name;
             } else {
                 snapshot.data.categories.push(Category { id, name });
             }
+        }
+        Operation::DeleteCategory { id } => {
+            let data = &mut snapshot.data;
+            let index = data.categories.iter().position(|category| category.id == id)
+                .ok_or("分类已不存在。")?;
+            let defaults = data.default_categories.as_ref().ok_or("默认分类不可用。")?;
+            if defaults.note == id || defaults.task == id {
+                return Err("系统默认分类不能删除。".into());
+            }
+            let belongs = |category: &Option<String>| category.as_deref() == Some(id.as_str());
+            if data.items.iter().any(|item| belongs(&item.category_id) && !item.archived) {
+                return Err("此分类仍有未归档事项，含废纸篓中的事项。".into());
+            }
+            let drafts = std::iter::once(&mut data.draft).chain(data.drafts.values_mut());
+            for draft in drafts.filter(|draft| belongs(&draft.category_id)) {
+                if draft.editing_id.is_some() || !draft.text.trim().is_empty() || draft.schedule.is_some() ||
+                    !draft.tags.is_empty() || !draft.checklist.is_empty() || !draft.references.is_empty() ||
+                    draft.priority || draft.priority_level.is_some_and(|level| level != PriorityLevel::Normal) {
+                    return Err("此分类仍有草稿，请先更换草稿分类或清除草稿。".into());
+                }
+                draft.category_id = None;
+            }
+            for item in data.items.iter_mut().filter(|item| belongs(&item.category_id)) {
+                // 归档状态保持，原分类移除后，恢复事项时使用对应的默认分类。
+                item.category_id = Some(if item.kind == "task" { &defaults.task } else { &defaults.note }.clone());
+                item.revision = next_revision(item.revision)?;
+            }
+            if belongs(&data.settings.island_category_id) {
+                data.settings.island_category_id = None;
+                if matches!(data.settings.island_content, IslandContent::Category) {
+                    data.settings.island_content = IslandContent::Auto;
+                }
+            }
+            data.categories.remove(index);
         }
         Operation::MoveCategory { id, target_id, after } => {
             let categories = &mut snapshot.data.categories;
@@ -1383,7 +1445,30 @@ fn change(
             }
             snapshot.workspace.island_order = ids;
         }
+        Operation::SetFloatingIslandPosition { position } => {
+            if snapshot.data.settings.dock != "float" {
+                return Err("当前已切换为其他停靠方式。".into());
+            }
+            if snapshot.workspace.floating_island_position == Some(position) {
+                return Ok(false);
+            }
+            snapshot.workspace.floating_island_position = Some(position);
+        }
         Operation::SetSettings { settings } => snapshot.data.settings = settings,
+        Operation::ResizeFloatingIsland { steps } => {
+            let settings = &mut snapshot.data.settings;
+            if settings.dock != "float" {
+                return Err("当前已切换为其他停靠方式。".into());
+            }
+            let size = (i32::from(settings.floating_island_size) + i32::from(steps) * 4).clamp(
+                i32::from(*FLOATING_ISLAND_SIZE_RANGE.start()),
+                i32::from(*FLOATING_ISLAND_SIZE_RANGE.end()),
+            ) as u16;
+            if size == settings.floating_island_size {
+                return Ok(false);
+            }
+            settings.floating_island_size = size;
+        }
         Operation::SetOccurrence {
             id,
             date,
@@ -1767,6 +1852,91 @@ mod tests {
             checklist: None,
             references: None,
         }
+    }
+
+    #[test]
+    fn category_delete_preserves_archives_and_protects_active_records_and_drafts() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("category-delete-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        let store = Repository::new(directory);
+        let initial = store.load_snapshot().unwrap();
+        let defaults = initial.data.default_categories.unwrap();
+        let generation = initial.generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        let save_category = |id: &str, name: &str| Operation::SaveCategory { id: id.into(), name: name.into() };
+        let delete = |id: &str| Operation::DeleteCategory { id: id.into() };
+        let category_id = "project";
+        assert!(!apply(delete(&defaults.note)).applied);
+        assert!(apply(save_category(category_id, "每周项目记录")).applied);
+        assert!(!apply(save_category("reserved", "归档")).applied);
+        let mut settings = initial.data.settings;
+        settings.category_name_limit = 3;
+        settings.island_category_id = Some(category_id.into());
+        settings.island_content = IslandContent::Category;
+        let updated = apply(Operation::SetSettings { settings });
+        assert!(updated.applied);
+        assert_eq!(updated.snapshot.data.categories.iter().find(|category| category.id == category_id).unwrap().name, "每周项目记录");
+        assert!(!apply(save_category("too-long", "长度溢出")).applied);
+        assert!(apply(save_category("unicode", "计划😀")).applied);
+
+        let entry_id = "project-note".to_owned();
+        let mut entry = create_entry(&entry_id, "归档后保留内容", None);
+        if let Operation::SaveEntry { category_id: category, .. } = &mut entry {
+            *category = Some(category_id.into());
+        }
+        assert!(apply(entry).applied);
+        assert!(!apply(delete(category_id)).applied);
+        assert!(apply(Operation::SetTrashed { id: entry_id.clone(), trashed: true }).applied);
+        assert!(!apply(delete(category_id)).applied);
+        assert!(apply(Operation::SetTrashed { id: entry_id.clone(), trashed: false }).applied);
+        assert!(apply(Operation::SetArchived { id: entry_id.clone(), archived: true }).applied);
+
+        let mut draft = AppData::default().draft;
+        draft.category_id = Some(category_id.into());
+        draft.text = "尚未保存".into();
+        assert!(apply(Operation::SaveDraft { id: "main".into(), draft: Some(draft.clone()) }).applied);
+        assert!(!apply(delete(category_id)).applied);
+        draft.text.clear();
+        assert!(apply(Operation::SaveDraft { id: "main".into(), draft: Some(draft) }).applied);
+        let deleted = apply(delete(category_id));
+        assert!(deleted.applied, "{:?}", deleted.error);
+        assert!(!deleted.snapshot.data.categories.iter().any(|category| category.id == category_id));
+        assert_eq!(deleted.snapshot.data.drafts["main"].category_id, None);
+        assert!(matches!(deleted.snapshot.data.settings.island_content, IslandContent::Auto));
+        assert_eq!(deleted.snapshot.data.settings.island_category_id, None);
+        let archived = &deleted.snapshot.data.items[0];
+        assert!(archived.archived);
+        assert_eq!(archived.text, "归档后保留内容");
+        assert_eq!(archived.category_id.as_deref(), Some(defaults.note.as_str()));
+        let restored = apply(Operation::SetArchived { id: entry_id, archived: false });
+        assert!(restored.applied);
+        assert!(!restored.snapshot.data.items[0].archived);
+        assert_eq!(restored.snapshot.data.items[0].category_id.as_deref(), Some(defaults.note.as_str()));
+        assert!(apply(delete("unicode")).applied);
+    }
+
+    #[test]
+    fn floating_island_position_survives_reopen_and_rejects_invalid_coordinates() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("floating-island-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        let store = Repository::new(directory.clone());
+        let initial = store.load_snapshot().unwrap();
+        assert_eq!(initial.workspace.floating_island_position, None);
+        let generation = initial.generation;
+        let mut settings = initial.data.settings;
+        settings.dock = "float".into();
+        assert!(store.apply(generation, Operation::SetSettings { settings }).unwrap().applied);
+        let position = FloatingIslandPosition { x: 3000, y: 7200 };
+        assert!(store.apply(generation, Operation::SetFloatingIslandPosition { position }).unwrap().applied);
+        let invalid = FloatingIslandPosition { x: 10_001, y: 0 };
+        assert!(!store.apply(generation, Operation::SetFloatingIslandPosition { position: invalid }).unwrap().applied);
+        drop(store);
+
+        let reopened = Repository::new(directory).load_snapshot().unwrap();
+        assert_eq!(reopened.data.settings.dock, "float");
+        assert_eq!(reopened.workspace.floating_island_position, Some(position));
     }
 
     #[test]

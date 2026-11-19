@@ -9,9 +9,12 @@ mod windowing;
 
 use calendar_window::{CalendarPreferences, CalendarState, WeekStart};
 use reminders::DueReminder;
-use repository::{BackupPreview, HistoryRecord, LibraryInfo, LibraryPreview, Mutation, Operation, Repository, Snapshot};
+use repository::{BackupPreview, FloatingIslandPosition, HistoryRecord, LibraryInfo, LibraryPreview, Mutation, Operation, Repository, Snapshot};
 use serde::Serialize;
-use storage::{DEFAULT_ISLAND_PANEL_HEIGHT, DEFAULT_ISLAND_SIDE_LENGTH, DEFAULT_ISLAND_WIDTH};
+use storage::{
+    DEFAULT_FLOATING_ISLAND_SIZE, DEFAULT_ISLAND_PANEL_HEIGHT, DEFAULT_ISLAND_SIDE_LENGTH,
+    DEFAULT_ISLAND_WIDTH,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,6 +34,8 @@ struct WindowState {
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
+    floating_position: Option<FloatingIslandPosition>,
+    floating_size: u16,
     hide_fullscreen: bool,
     suppressed: bool,
     manual_until: Instant,
@@ -47,6 +52,8 @@ impl WindowState {
             self.island_width,
             self.island_side_length,
             self.island_panel_height,
+            self.floating_position,
+            self.floating_size,
         )
     }
 }
@@ -120,6 +127,9 @@ struct MonitorChoice {
     id: String,
     name: String,
     primary: bool,
+    width: u32,
+    height: u32,
+    scale_factor: f64,
 }
 
 #[tauri::command]
@@ -149,7 +159,11 @@ async fn apply_operation(
         &operation,
         Operation::SetArchived { .. } | Operation::SetTrashed { .. } | Operation::SetNoteWindow { .. }
     );
-    let apply_window_settings = matches!(&operation, Operation::SetSettings { .. });
+    let apply_window_settings = matches!(
+        &operation,
+        Operation::SetSettings { .. } | Operation::SetFloatingIslandPosition { .. }
+            | Operation::ResizeFloatingIsland { .. }
+    );
     let mut mutation = runtime.store.apply(generation, operation)?;
     if mutation.applied && apply_note_visibility {
         // 归档或恢复后，独立窗根据当前状态显示，窗口布局仍保留。
@@ -176,18 +190,22 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     let settings = &snapshot.data.settings;
     let size_changed = match window.mode {
         IslandMode::Compact if settings.dock == "top" => window.island_width != settings.island_width,
-        IslandMode::Compact => window.island_side_length != settings.island_side_length,
+        IslandMode::Compact if settings.dock != "float" => window.island_side_length != settings.island_side_length,
         IslandMode::Peek => window.island_panel_height != settings.island_panel_height,
         _ => false,
     };
     let changed = window.dock != settings.dock
         || window.monitor != settings.monitor
+        || (settings.dock == "float" && (window.floating_position != snapshot.workspace.floating_island_position
+            || window.floating_size != settings.floating_island_size))
         || size_changed;
     window.dock = settings.dock.clone();
     window.monitor = settings.monitor.clone();
     window.island_width = settings.island_width;
     window.island_side_length = settings.island_side_length;
     window.island_panel_height = settings.island_panel_height;
+    window.floating_position = snapshot.workspace.floating_island_position;
+    window.floating_size = settings.floating_island_size;
     window.hide_fullscreen = settings.hide_fullscreen;
     let current = window.clone();
     drop(window);
@@ -495,7 +513,7 @@ fn set_island_mode(
     app: tauri::AppHandle,
     runtime: State<'_, Runtime>,
 ) -> Result<(), String> {
-    if !matches!(dock.as_str(), "top" | "left" | "right") {
+    if !matches!(dock.as_str(), "top" | "left" | "right" | "float") {
         return Err("不支持的停靠位置".to_string());
     }
     let (current, changed) = {
@@ -523,15 +541,40 @@ fn set_island_mode(
 }
 
 #[tauri::command]
+async fn drag_floating_island(
+    dx: f64,
+    dy: f64,
+    commit: bool,
+    generation: u64,
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    if source.label() != "main" || !dx.is_finite() || !dy.is_finite() {
+        return Err("无法从此窗口移动悬浮球。".into());
+    }
+    let runtime = app.state::<Runtime>();
+    ensure_not_restoring(&runtime)?;
+    let current = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?.clone();
+    if current.dock != "float" || current.mode != IslandMode::Compact || current.suppressed {
+        return Err("只有收起的悬浮球可以移动。".into());
+    }
+    let position = windowing::drag_floating_island(
+        &source, current.monitor.as_deref(), current.floating_position, current.floating_size, dx, dy,
+    )?;
+    if commit && (dx != 0.0 || dy != 0.0) {
+        let result = runtime.store.apply(generation, Operation::SetFloatingIslandPosition { position })?;
+        refresh_window_settings(&app, &result.snapshot, true);
+        if result.applied { notify_changes(&app); }
+        if let Some(error) = result.error { return Err(error); }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn get_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorChoice>, String> {
     let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
-    let primary = window
-        .primary_monitor()
-        .map_err(|e| e.to_string())?
-        .map(|m| windowing::monitor_id(&m));
-    Ok(window
-        .available_monitors()
-        .map_err(|e| e.to_string())?
+    let (monitors, primary) = windowing::connected_monitors(&window)?;
+    Ok(monitors
         .iter()
         .enumerate()
         .map(|(index, monitor)| {
@@ -540,35 +583,12 @@ fn get_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorChoice>, String> {
                 primary: primary.as_deref() == Some(&id),
                 id,
                 name: format!("显示器 {}", index + 1),
+                width: monitor.size().width,
+                height: monitor.size().height,
+                scale_factor: monitor.scale_factor(),
             }
         })
         .collect())
-}
-
-#[tauri::command]
-fn set_monitor(
-    id: String,
-    app: tauri::AppHandle,
-    runtime: State<'_, Runtime>,
-) -> Result<(), String> {
-    let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
-    if !window
-        .available_monitors()
-        .map_err(|e| e.to_string())?
-        .iter()
-        .any(|m| windowing::monitor_id(m) == id)
-    {
-        return Err("此显示器已断开，请重新选择".to_string());
-    }
-    let current = {
-        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
-        state.monitor = Some(id);
-        state.clone()
-    };
-    if current.suppressed {
-        return Ok(());
-    }
-    current.arrange(&window, false)
 }
 
 #[tauri::command]
@@ -1099,6 +1119,8 @@ pub fn run() {
                 island_width: DEFAULT_ISLAND_WIDTH,
                 island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
+                floating_position: None,
+                floating_size: DEFAULT_FLOATING_ISLAND_SIZE,
                 hide_fullscreen: true,
                 suppressed: false,
                 manual_until: Instant::now(),
@@ -1110,9 +1132,9 @@ pub fn run() {
             apply_operation,
             entry_history,
             set_island_mode,
+            drag_floating_island,
             sync_island_material,
             get_monitors,
-            set_monitor,
             choose_capture_file,
             open_entry_reference,
             export_backup,
@@ -1158,6 +1180,8 @@ pub fn run() {
                     window.island_width = settings.island_width;
                     window.island_side_length = settings.island_side_length;
                     window.island_panel_height = settings.island_panel_height;
+                    window.floating_position = snapshot.workspace.floating_island_position;
+                    window.floating_size = settings.floating_island_size;
                     window.hide_fullscreen = settings.hide_fullscreen;
                 };
             }
@@ -1300,10 +1324,11 @@ pub fn run() {
                     let new_fingerprint = windowing::screen_fingerprint(&window);
                     if fingerprint != new_fingerprint {
                         fingerprint = new_fingerprint;
-                        if !should_hide {
-                            let _ = current.arrange(&window, false);
+                        let latest = runtime.window.lock().ok().map(|state| state.clone());
+                        if let Some(state) = latest.filter(|state| !state.suppressed) {
+                            let _ = state.arrange(&window, false);
                         }
-                        let _ = window.emit("monitors-changed", ());
+                        let _ = app_handle.emit("monitors-changed", ());
                         if let Err(message) = aux_windows::restore_notes(&app_handle, true) {
                             emit_native_error(&app_handle, message);
                         }

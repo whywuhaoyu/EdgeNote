@@ -128,7 +128,9 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
 
   await dialog.waitFor({ state: 'hidden' });
   await bench.getByRole('button', { name: '新建纸笺', exact: true }).click();
-  const editor = bench.locator('form.workbench-editor');
+  const editor = bench.getByRole('dialog', { name: '新建事项', exact: true });
+  const schedule = editor.locator('.entry-editor-disclosure:has(.workbench-entry-schedule)');
+  await schedule.locator('summary').click();
   const weeklyTitle = '每周四完成周报';
   await editor.getByRole('textbox', { name: '事项内容', exact: true }).fill(weeklyTitle);
   const remind = editor.getByRole('switch', { name: '截止时提醒', exact: true });
@@ -157,7 +159,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   await remind.click();
   const startDate = editor.getByRole('textbox', { name: '起始日期', exact: true });
   const dateEdited = day(nextMonday + 7);
-  const saveWeekly = editor.getByRole('button', { name: '保存', exact: true });
+  const saveWeekly = editor.getByRole('button', { name: '创建事项', exact: true });
   await startDate.press('Control+a');
   await startDate.press('Backspace');
   assert.equal(await startDate.inputValue(), '');
@@ -167,8 +169,12 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   assert.equal(await remind.isChecked(), true);
   await startDate.fill('2026-02-30');
   assert.equal(await startDate.evaluate(input => input.validity.valid), false);
+  await schedule.locator('summary').click();
   await saveWeekly.click();
+  const invalidDate = bench.getByRole('alertdialog', { name: '请检查起始日期', exact: true });
+  await invalidDate.getByRole('button', { name: '知道了', exact: true }).click();
   assert.equal(await editor.isVisible(), true);
+  assert.equal(await startDate.evaluate(input => document.activeElement === input), true);
   assert.equal((await state()).data.items.some(entry => entry.text === weeklyTitle), false);
   await startDate.fill(dateEdited);
   await shot(bench, '11-weekly-thursday');
@@ -197,4 +203,18 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   pass('月历在两个星期四显示同一系列，完成本期后下一期仍待完成');
 
   await calendar.getByTestId('calendar-close').click();
+  const repeatId = 'completed-repeat-next-label';
+  const repeatTitle = '完成本期后显示下一期';
+  await apply({ type: 'saveEntry', id: repeatId, expectedRevision: null, kind: 'task', text: repeatTitle,
+    categoryId: null, schedule: { date: today, time: '16:15', repeat: 'weekly', remind: false } });
+  await bench.getByRole('button', { name: '便签看板', exact: true }).click();
+  await bench.getByRole('searchbox', { name: '搜索事项和便签' }).fill(repeatTitle);
+  const repeatRow = bench.locator('[data-entry-id="' + repeatId + '"]');
+  await repeatRow.getByRole('checkbox', { name: '完成本次：' + repeatTitle }).click();
+  const nextLabel = repeatRow.locator('.entry-next-occurrence');
+  await nextLabel.waitFor();
+  assert.equal(await nextLabel.getAttribute('datetime'), day(7) + 'T16:15');
+  assert.deepEqual((await state()).data.items.find(entry => entry.id === repeatId).completedDates, [today]);
+  await shot(bench, '11-repeat-next');
+  pass('完成的周期事项在看板标出下一期日期，磁盘记录仍只完成当天期次');
 };
