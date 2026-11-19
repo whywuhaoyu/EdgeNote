@@ -111,6 +111,7 @@ export function openEntryReference(entryId: string, index: number, target: strin
     : Promise.reject(new Error('请在 Windows 应用中打开引用。'));
 }
 export function exportBackupFile(rescue = false): Promise<string | null> { return invoke('export_backup', { rescue }); }
+export function exportTrialPackage(): Promise<string | null> { return invoke('export_trial_package'); }
 export function previewBackup(): Promise<BackupPreview | null> { return invoke('preview_backup'); }
 export function restoreBackup(preview: BackupPreview): Promise<Mutation> {
   return invoke('restore_backup', { path: preview.path, generation: preview.generation, expectedRevision: preview.revision });

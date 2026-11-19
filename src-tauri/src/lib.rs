@@ -6,6 +6,7 @@ mod native_io;
 mod reminders;
 mod repository;
 mod storage;
+mod trial_package;
 mod windowing;
 
 use calendar_window::{CalendarPreferences, CalendarState, WeekStart};
@@ -663,6 +664,25 @@ async fn export_backup(
 }
 
 #[tauri::command]
+async fn export_trial_package(source: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    if source.label() != "workbench" {
+        return Err("请从工作台的设置导出部署包。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let owner = source.hwnd().map_err(|_| "无法打开部署包保存窗口。")?.0;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let name = format!("悬笺-{}-Windows-x64-体验包-{stamp}.zip", env!("CARGO_PKG_VERSION"));
+        let Some(path) = native_io::choose_trial_package(owner, &name)? else {
+            return Ok(None);
+        };
+        trial_package::export(&path)?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|_| "无法生成部署包。".to_owned())?
+}
+
+#[tauri::command]
 async fn preview_backup(
     source: tauri::WebviewWindow,
     app: tauri::AppHandle,
@@ -1136,6 +1156,7 @@ pub fn run() {
             choose_capture_file,
             open_entry_reference,
             export_backup,
+            export_trial_package,
             preview_backup,
             restore_backup,
             library_info,

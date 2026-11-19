@@ -713,6 +713,7 @@ export default function Island() {
     : compactDateStatus ? { kind: 'deadline' as const, label: '截止', title: compactDateStatus, value: compactDateStatus,
       compactValue: compactOverdue ? '逾期' : '全天', urgent: Boolean(compactOverdue) } : undefined;
   const glanceActivity: { kind: 'focus' | 'deadline'; label: string; title: string; value: string; compactValue: string; progress?: number; urgent?: boolean } | undefined = deadlineGlance ?? focusGlance;
+  const glanceProgress = glanceActivity?.progress ?? 0;
   const capsuleLabel = [compactText, glanceActivity?.title].filter(Boolean).join('，');
   const compactDone = compactOccurrence?.done ?? compactSubject?.done ?? false;
   const canComplete = compactSubject && (compactOccurrence || !compactSubject.schedule || compactSubject.schedule.repeat === 'none');
@@ -972,8 +973,13 @@ export default function Island() {
         aria-label={`${capsuleLabel}，展开事务岛`}
         onClick={() => switchMode('peek', true)}>
         {dock === 'top' ? <span className="island-focus-ring" aria-hidden="true" data-island-motion-part
-          data-activity={glanceActivity?.kind} data-urgent={glanceActivity?.urgent || undefined}
-          style={glanceActivity?.progress !== undefined ? { '--activity-progress': `${glanceActivity.progress * 100}%` } as CSSProperties : undefined}>
+          data-activity={glanceActivity?.kind} data-urgent={glanceActivity?.urgent || undefined} data-overdue={compactOverdue || undefined}>
+          <svg className="island-focus-track" viewBox="0 0 26 26" fill="none">
+            <circle cx="13" cy="13" r="11" strokeWidth="1.5" />
+            {glanceProgress > 0 && <circle className="island-focus-progress" cx="13" cy="13" r="11"
+              pathLength="100" strokeWidth="2" strokeLinecap="round" strokeDasharray="100"
+              strokeDashoffset={100 * (1 - glanceProgress)} transform="rotate(-90 13 13)" />}
+          </svg>
           <Icon name={glanceActivity?.kind === 'deadline' ? 'clock' : 'hourglass'} size={14} />
         </span> : <><span className="island-edge-arrow" data-direction={dock === 'left' ? 'right' : 'left'} aria-hidden="true" data-island-motion-part><StitchIcon name="down" size={15} /></span><i className="island-bookmark" aria-hidden="true" data-island-motion-part /></>}
         {dock === 'top' ? <span className="island-capsule-subject" data-island-motion-part>

@@ -25,6 +25,8 @@ user.EnumChildWindows.argtypes = [w.HWND, enum_callback, w.LPARAM]
 user.IsWindowVisible.argtypes = [w.HWND]
 user.GetDlgItem.argtypes = [w.HWND, c.c_int]
 user.GetDlgItem.restype = w.HWND
+user.GetDlgCtrlID.argtypes = [w.HWND]
+user.GetDlgCtrlID.restype = c.c_int
 user.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM,
                                     w.UINT, w.UINT, c.POINTER(c.c_size_t)]
 user.SendMessageTimeoutW.restype = w.LPARAM
@@ -49,9 +51,15 @@ def main():
     pid, title, choice = int(sys.argv[1]), sys.argv[2], sys.argv[3]
     isolated = os.environ['EDGENOTE_QA_DESKTOP']
     run = Path(os.environ['EDGENOTE_QA_DIR']).resolve(strict=True)
-    target = None if choice == '--cancel' else Path(choice).resolve(strict=True)
-    if target and (not target.is_file() or not target.is_relative_to(run)):
-        raise RuntimeError('只能选择本次隔离验收目录内的文件。')
+    save = '--save' in sys.argv[4:]
+    target = None if choice == '--cancel' else Path(choice).resolve(strict=not save)
+    if target:
+        if not target.is_relative_to(run) or not target.parent.is_dir():
+            raise RuntimeError('只能选择本次隔离验收目录内的文件。')
+        if save and target.suffix.lower() != '.zip':
+            raise RuntimeError('保存验收只允许 ZIP 文件。')
+        if (target.exists() or not save) and not target.is_file():
+            raise RuntimeError('目标必须是文件。')
     input_desktop = user.OpenInputDesktop(0, False, 1)
     try:
         if desktop_name(input_desktop) == isolated:
@@ -100,6 +108,20 @@ def main():
             combo = user.GetDlgItem(dialog, 0x47C)
             if combo:
                 user.EnumChildWindows(combo, find_edit, 0)
+            if not fields and save:
+                user.EnumChildWindows(dialog, find_edit, 0)
+                matching = []
+                for field in fields:
+                    if user.GetDlgCtrlID(field) != 1001 or not owns_window(field):
+                        continue
+                    value = c.create_unicode_buffer(260)
+                    read = c.c_size_t()
+                    if user.SendMessageTimeoutW(field, 0x000D, len(value), c.addressof(value), 3, 1000, c.byref(read)):
+                        if value.value.startswith('悬笺-') and '-Windows-x64-体验包-' in value.value:
+                            matching.append(field)
+                fields = matching
+                if not fields:
+                    return 2
             if len(fields) != 1:
                 raise RuntimeError('无法确认 Windows 文件名输入框。')
             edit = fields[0]
@@ -107,10 +129,20 @@ def main():
             raise RuntimeError('文件名输入框不属于测试进程。')
         filename = c.create_unicode_buffer(str(target))
         result = c.c_size_t()
-        if not user.SendMessageTimeoutW(edit, 0x000C, 0, c.addressof(filename), 3, 2000, c.byref(result)):
-            raise c.WinError(c.get_last_error())
-        if not result.value:
-            raise RuntimeError('无法填写测试文件路径。')
+        if save:
+            # 触发保存框组合控件的编辑通知，使其采用填写后的路径。
+            messages = [(0x00B1, 0, -1), (0x00C2, 1, c.addressof(filename))]
+            for message, first, second in messages:
+                if not user.SendMessageTimeoutW(edit, message, first, second, 3, 2000, c.byref(result)):
+                    raise c.WinError(c.get_last_error())
+            value = c.create_unicode_buffer(32768)
+            if not user.SendMessageTimeoutW(edit, 0x000D, len(value), c.addressof(value), 3, 2000, c.byref(result)):
+                raise c.WinError(c.get_last_error())
+            if value.value != str(target):
+                raise RuntimeError('保存框中的路径和隔离验收路径不一致。')
+        else:
+            if not user.SendMessageTimeoutW(edit, 0x000C, 0, c.addressof(filename), 3, 2000, c.byref(result)) or not result.value:
+                raise RuntimeError('无法填写测试文件路径。')
     if not user.PostMessageW(dialog, 0x0111, command, button):
         raise c.WinError(c.get_last_error())
     return 0

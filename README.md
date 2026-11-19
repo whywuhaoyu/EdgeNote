@@ -16,6 +16,8 @@ Windows x64 便携版从 [GitHub Releases](https://github.com/whywuhaoyu/EdgeNot
 
 从源码构建时，在配置好 Node.js、Rust MSVC 工具链及 WebView2 的 Windows 上运行 `npm ci` 和 `pwsh -File scripts/build.ps1`。
 
+分享当前构建时，可打开「设置 → 数据与备份 → 分享试用」，导出 Windows x64 部署 ZIP。收件人解压后双击「一键部署.cmd」，可安装到当前用户并从开始菜单启动。设备需有 Microsoft Edge WebView2。ZIP 只包含程序、部署工具、试用说明和第三方许可。
+
 ## 目录
 
 - `src/` 为 React 界面，`src-tauri/` 为 Rust 和 Win32 实现，`scripts/` 为构建入口。

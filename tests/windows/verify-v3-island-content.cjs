@@ -543,7 +543,7 @@ module.exports = async function verifyIslandContent({
     return { at, schedule:{date:day(at.getDate() === now.getDate() ? 0 : 1),
       time:at.toTimeString().slice(0,5), repeat:'none', remind} };
   };
-  const timedTitle = '检查当前首项倒计时';
+  const timedTitle = '检查当前首项倒计时：验证较长的事务标题能否正确省略';
   const reminderTitle = '另一事项的独立提醒';
   const due = timedFixture(47,false);
   const reminder = timedFixture(33,true);
@@ -583,6 +583,35 @@ module.exports = async function verifyIslandContent({
   };
   const countdownBeforeRestart = await assertFirstCountdown();
   await shot(main,'island-content-26-first-deadline');
+  const capsuleSettings = (await state()).data.settings;
+  await change(main,{type:'setSettings',settings:{...capsuleSettings,islandWidth:320}});
+  await compactWidth(320);
+  const ringLayout = await wait(() => capsule().evaluate(button => {
+    if (innerWidth !== 320) return null;
+    const surface = button.parentElement.getBoundingClientRect();
+    const ring = button.querySelector('.island-focus-track').getBoundingClientRect();
+    const glyph = button.querySelector('.island-focus-ring > .glyph').getBoundingClientRect();
+    const arc = button.querySelector('.island-focus-progress');
+    const title = button.querySelector('.island-capsule-text');
+    const timer = button.querySelector('time').getBoundingClientRect();
+    const done = button.parentElement.querySelector('.island-compact-done').getBoundingClientRect();
+    return { top:ring.top - surface.top, bottom:surface.bottom - ring.bottom,
+      left:ring.left - surface.left, textGap:title.getBoundingClientRect().left - ring.right,
+      iconX:Math.abs(glyph.left + glyph.width / 2 - ring.left - ring.width / 2),
+      iconY:Math.abs(glyph.top + glyph.height / 2 - ring.top - ring.height / 2),
+      round:arc?.getAttribute('stroke-linecap'), offset:Number(arc?.getAttribute('stroke-dashoffset')),
+      titleEllipsized:title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
+      timerClearsDone:timer.right < done.left && done.right < surface.right };
+  }), '最窄宽度下的 WebView 与原生胶囊同步');
+  assert.ok(ringLayout.top >= 7 && ringLayout.bottom >= 7 && ringLayout.left >= 15 && ringLayout.textGap >= 6,
+    '圆环与胶囊边缘和标题之间有留白');
+  assert.ok(ringLayout.iconX <= 1 && ringLayout.iconY <= 1,'时钟图标在圆环中心');
+  assert.ok(ringLayout.round === 'round' && ringLayout.offset > 0 && ringLayout.offset < 100,'倒计时使用圆头矢量进度');
+  assert.ok(ringLayout.titleEllipsized && ringLayout.timerClearsDone,'长标题省略，倒计时与完成按钮仍完整');
+  report.compactRingLayout = ringLayout;
+  await shot(main,'island-content-26b-compact-ring-narrow');
+  await change(main,{type:'setSettings',settings:capsuleSettings});
+  pass('最窄顶部胶囊中时钟圆环居中，长标题省略，首项倒计时与完成按钮保留');
   await peek();
   const reminderPreview = feed().locator('.island-reminder-preview');
   await reminderPreview.getByText(reminderTitle,{exact:true}).waitFor();

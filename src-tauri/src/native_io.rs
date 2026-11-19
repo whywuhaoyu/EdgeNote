@@ -223,6 +223,10 @@ pub fn choose_backup(owner: HWND, export: Option<&str>) -> Result<Option<PathBuf
     choose_path(owner, title, "悬笺备份（*.json）\0*.json\0", Some("json"), export)
 }
 
+pub fn choose_trial_package(owner: HWND, filename: &str) -> Result<Option<PathBuf>, String> {
+    choose_path(owner, "导出一键部署包", "ZIP 压缩包（*.zip）\0*.zip\0", Some("zip"), Some(filename))
+}
+
 pub fn choose_capture_file(owner: HWND) -> Result<Option<String>, String> {
     let Some(path) = choose_path(owner, "选择要引用的文件", "全部文件\0*.*\0", None, None)? else {
         return Ok(None);

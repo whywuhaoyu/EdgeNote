@@ -79,13 +79,13 @@ module.exports = async function verifyLibraryHistory({
     await wait(async () => await currentPath.isVisible()
       && normalized(await currentPath.innerText()) === normalized(expected), '确认显示正在使用的数据目录 ' + expected);
   };
-  const select = async file => {
-    const pressed = button('选择旧库').click();
+  const chooseFile = async (name, title, file, save = false) => {
+    const pressed = button(name).click();
     // 模态选择器出现时浏览器甚至可能仍在等待 click 的回执。
     pressed.catch(() => {});
     await wait(() => {
       const result = spawnSync('python', [
-        path.join(__dirname, 'select-owned-file.py'), String(getPid()), '选择旧库文件', file,
+        path.join(__dirname, 'select-owned-file.py'), String(getPid()), title, file, ...(save ? ['--save'] : []),
       ], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
       if (result.status === 2) return false;
       assert.equal(result.status, 0, result.error?.message || result.stderr);
@@ -93,6 +93,7 @@ module.exports = async function verifyLibraryHistory({
     }, '隔离桌面原生文件选择器', 10000);
     await pressed;
   };
+  const select = file => chooseFile('选择旧库', '选择旧库文件', file);
   const openHistory = async id => {
     const menu = card(id);
     await menu.locator('.entry-more summary').click();
@@ -101,6 +102,37 @@ module.exports = async function verifyLibraryHistory({
   };
 
   await showData();
+  const exportPackage = file => chooseFile('导出一键部署包', '导出一键部署包', file, true);
+  const share = bench.getByRole('region', { name: '分享试用' });
+  const trialZip = path.join(run, '悬笺 试用包.zip');
+  const dataHash = digest(snapshotFile(dataDir));
+  await exportPackage('--cancel');
+  assert.equal(await share.getByRole('status').count(), 0);
+  assert.equal(await share.getByRole('alert').count(), 0);
+  await exportPackage(trialZip);
+  const exported = share.getByRole('status').filter({ hasText: '已导出部署包' });
+  await exported.waitFor();
+  assert.equal(normalized((await exported.textContent()).split(' · ')[1]), normalized(trialZip));
+  assert.equal(digest(snapshotFile(dataDir)), dataHash);
+  const verification = spawnSync('python', ['-X', 'utf8', '-c', [
+    'import hashlib, pathlib, sys, zipfile',
+    'with zipfile.ZipFile(sys.argv[1]) as package:',
+    '    names = package.namelist()',
+    '    notices = {"第三方许可/" + ("组件说明.md" if p.name == "README.md" else p.name) for p in pathlib.Path(sys.argv[3]).iterdir() if p.is_file()}',
+    '    assert set(names) == {"EdgeNote.exe", "一键部署.cmd", "试用说明.txt"} | notices and len(names) == len(set(names)), names',
+    '    assert package.testzip() is None',
+    '    assert hashlib.sha256(package.read("EdgeNote.exe")).hexdigest() == sys.argv[2].lower()',
+  ].join('\n'), trialZip, digest(process.env.EDGENOTE_QA_EXE), path.join(__dirname, '..', '..', 'docs', 'third-party')], {
+    encoding: 'utf8', windowsHide: true, timeout: 10000,
+  });
+  assert.equal(verification.status, 0, verification.error?.message || verification.stderr);
+  await shot(bench, 'share-trial-package');
+  const packageHash = digest(trialZip);
+  await exportPackage(trialZip);
+  await share.getByRole('alert').filter({ hasText: '已有同名文件' }).waitFor();
+  assert.equal(digest(trialZip), packageHash);
+  assert.equal(digest(snapshotFile(dataDir)), dataHash);
+  pass('部署包可从设置导出，原生保存取消无副作用，同名文件不覆盖，包内仅当前程序、部署、说明与许可');
   await checkDirectory(dataDir);
   await shot(bench, 'library-01-current');
   await select('--cancel');
@@ -108,7 +140,7 @@ module.exports = async function verifyLibraryHistory({
   assert.equal(await switchDialog().isVisible(), false);
   const sourceBefore = new Set(jsonFiles(dataDir));
   await select(wrongFile);
-  const invalid = bench.locator('.library-feedback[role="alert"]');
+  const invalid = bench.getByRole('region', { name: '数据目录', exact: true }).getByRole('alert');
   await invalid.waitFor();
   assert.match(await invalid.innerText(), /不受支持|旧库.*无效|无法读取|数据格式异常/);
   await checkDirectory(dataDir);

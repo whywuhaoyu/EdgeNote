@@ -68,7 +68,6 @@
 :root[data-paper=rice] :is(.workbench-entry:not(.entry-overdue), .canvas-note, .note-content, .workbench-editor) { background-color: var(--paper); }
 :root[data-paper=rice] .workbench:not([data-theme]) .workbench-main { background-color: #eceee3; }
 :root[data-paper=rice] :is(.category-rail, .workbench-status, .note-footer, .note-titlebar) { background-color: var(--surface); }
-:root[data-paper=rice] .reminder-app { --calendar-paper: #f6f5ed; --calendar-line: #cdd2c3; }
 html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; }
 button, input, textarea, select { font: inherit; }
 button { border: 0; color: inherit; background: none; cursor: pointer; }

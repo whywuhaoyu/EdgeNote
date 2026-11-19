@@ -20,6 +20,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
   const [working, setWorking] = useState(false);
   const [issue, setIssue] = useState('');
   const [notice, setNotice] = useState('');
+  const [trialPackage, setTrialPackage] = useState<{ path: string } | { error: string }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const unavailable = busy || working || !api.isDesktop;
 
@@ -68,6 +69,18 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     setPreview(undefined);
   }
 
+  function exportTrialPackage() {
+    void run(async () => {
+      setTrialPackage(undefined);
+      try {
+        const path = await api.exportTrialPackage();
+        if (path) setTrialPackage({ path });
+      } catch (reason) {
+        setTrialPackage({ error: reason instanceof Error ? reason.message : String(reason) });
+      }
+    });
+  }
+
   return <div className="library-settings">
     <section className="library-section" aria-labelledby="library-heading">
       <div className="library-section-heading">
@@ -106,6 +119,17 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     <section className="library-section" aria-labelledby="library-backup-heading">
       <h2 id="library-backup-heading">备份与恢复</h2>
       {children}
+    </section>
+    <section className="library-section" aria-labelledby="library-trial-heading">
+      <h2 id="library-trial-heading">分享试用</h2>
+      <div className="library-row"><span>Windows x64 部署包<small>只包含悬笺程序、部署工具和说明。对方解压后双击「一键部署」。</small></span>
+        <button type="button" className="plain-button" disabled={unavailable} onClick={exportTrialPackage}>
+          <Icon name="archive" size={15} />导出一键部署包
+        </button>
+      </div>
+      {trialPackage && ('path' in trialPackage
+        ? <p className="library-feedback" role="status">已导出部署包 · <PathLines path={trialPackage.path} /></p>
+        : <p className="library-feedback" role="alert">{trialPackage.error}</p>)}
     </section>
     {preview && <dialog ref={dialog} className="library-dialog data-dialog" aria-labelledby="library-dialog-heading"
       onCancel={event => { event.preventDefault(); dismiss(); }}>

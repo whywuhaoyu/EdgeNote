@@ -9,6 +9,7 @@
 | Tauri single-instance | 2.4.5 | https://github.com/tauri-apps/plugins-workspace | MIT / Apache-2.0 |
 | lunar-javascript | 1.7.8 | https://github.com/6tail/lunar-javascript | MIT |
 | Chrono | 0.4.45 | https://github.com/chronotope/chrono | MIT / Apache-2.0 |
+| zip | 2.4.2 | https://github.com/zip-rs/zip2 | [MIT](zip-LICENSE.txt) |
 | Work Sans | Google Fonts v24，Latin 可变子集 | [Google Fonts](https://fonts.google.com/specimen/Work+Sans) | [SIL OFL 1.1](work-sans-OFL.txt) |
 | JetBrains Mono | Google Fonts v24，Latin 可变子集 | [Google Fonts](https://fonts.google.com/specimen/JetBrains+Mono) | [SIL OFL 1.1](jetbrains-mono-OFL.txt) |
 | Newsreader | Google Fonts Latin 可变字体，正体与斜体 | [Google Fonts](https://fonts.google.com/specimen/Newsreader) | [SIL OFL 1.1](newsreader-OFL.txt) |

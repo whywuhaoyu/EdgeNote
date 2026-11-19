@@ -1,4 +1,4 @@
-.calendar-app, .reminder-app {
+.calendar-app {
   --calendar-ink: #29312d;
   --calendar-muted: #585c53;
   --calendar-line: #d9d3c5;
@@ -429,43 +429,6 @@
   .calendar-day.is-today { border-block-start: 2px solid Highlight; }
 }
 
-.reminder-app { display: flex; flex-direction: column; background: var(--paper); color: #252a25; }
-.reminder-app > header, .reminder-app > header > div { display: flex; align-items: center; }
-.reminder-app > header { flex: none; justify-content: space-between; min-height: 37px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
-.reminder-app > header > div { flex: 1; min-height: 36px; gap: 9px; }
-.reminder-app h1 { margin: 0; font-size: 15px; font-weight: 650; }
-.reminder-bookmark { display: block; width: 3px; height: 13px; background: var(--accent); }
-.reminder-app > header > button { width: 30px; height: 30px; padding: 0; border-radius: 3px; }
-.reminder-app button:hover:not(:disabled) { background: var(--soft); color: var(--accent-strong); }
-.reminder-list { flex: 1; min-height: 0; overflow: auto; }
-.reminder-card { padding: 10px 16px; border-bottom: 1px solid var(--line); }
-.reminder-featured { padding: 16px; background: color-mix(in srgb, var(--paper) 64%, white); }
-.reminder-meta, .reminder-subject { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
-.reminder-meta { color: var(--muted); font-size: 12px; }
-.reminder-meta time { font-variant-numeric: tabular-nums; }
-.reminder-featured time { color: var(--accent-strong); font: 30px/1.12 Georgia, "SimSun", serif; }
-.reminder-featured time::before { content: ''; display: inline-block; width: 3px; height: 14px; margin: 0 9px 3px 0; background: var(--accent); }
-.reminder-day { margin-left: auto; white-space: nowrap; }
-.reminder-category { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.reminder-category::before { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--category-color); margin-inline-end: 5px; vertical-align: 2px; }
-.reminder-subject h2 { flex: 1; min-width: 0; margin: 4px 0; font-size: 14px; overflow-wrap: anywhere; }
-.reminder-featured .reminder-subject h2 { margin: 8px 0 5px; font-size: 19px; }
-.reminder-priority { flex: none; color: var(--error); }
-.reminder-card p { max-height: 96px; overflow: auto; margin: 0 0 8px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
-.reminder-details { color: var(--muted); font-size: 12px; }
-.reminder-details > summary { width: fit-content; cursor: pointer; }
-.reminder-details > :is(.reminder-category, p) { display: block; margin: 4px 0 0; }
-.reminder-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 7px; }
-.reminder-card-actions button, .reminder-empty button { min-height: 29px; padding: 3px 7px; border-radius: 3px; font-size: 12px; white-space: nowrap; }
-.reminder-card-actions .reminder-confirm { background: var(--accent); color: #fff; }
-.reminder-card-actions .reminder-confirm:hover:not(:disabled) { background: var(--accent-strong); color: #fff; }
-.reminder-featured .reminder-delay { background: var(--surface); }
-.reminder-card-actions .reminder-action { color: var(--muted); }
-.reminder-open { margin-left: auto; }
-.reminder-queue-heading { margin: 0; padding: 6px 16px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 500; }
-.reminder-empty { min-height: 160px; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
-.reminder-status { flex: none; padding: 7px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-.reminder-error { margin: 0; padding: 7px 16px; border-left: 2px solid var(--error); background: #f8eee5; color: var(--error); font-size: 12px; overflow-wrap: anywhere; }
 .calendar-modes { display: inline-flex; flex: none; overflow: hidden; border: 1px solid var(--calendar-rule); border-radius: 4px; }
 .calendar-modes button { padding: 4px 8px; white-space: nowrap; color: var(--calendar-muted); font-size: 12px; line-height: 16px; }
 .calendar-modes button:focus-visible { outline-offset: -2px; }

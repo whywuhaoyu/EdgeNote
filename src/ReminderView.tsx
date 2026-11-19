@@ -1,20 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { isDesktop, onNative, openWorkbench } from './api';
 import { useSnapshot } from './state';
-import type { Entry } from './types';
-import { categoryColor } from './calendar-utils';
+import { entryPriority, priorityLabels, type Entry } from './types';
+import { categoryColor, scheduleForOccurrence } from './calendar-utils';
 import { Icon } from './icons';
-import './calendar.css';
+import { islandThemeStyle, islandThemeTone } from './island-appearance';
+import './reminder-view.css';
 
 interface DueReminder { key: string; item: Entry; occurrence: string; occurrenceDate: string }
 
+const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const weekdayFormat = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' });
+
 export default function ReminderView() {
-  const [items, setItems] = useState<DueReminder[]>([]);
+  const [items, setItems] = useState<DueReminder[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const { snapshot, error: storeError, mutate } = useSnapshot();
   const categories = snapshot?.data.categories ?? [];
+  const settings = snapshot?.data.settings;
+  const theme = settings?.islandTheme ?? settings?.paperPreset ?? 'warm';
+  const palette = settings?.islandPalette?.[theme];
   const revision = useRef(0);
   const reload = async () => {
     const request = ++revision.current;
@@ -38,42 +45,78 @@ export default function ReminderView() {
   };
   const hide = () => { if (isDesktop) void invoke('hide_reminders').catch(reason => setError(String(reason))); else window.close(); };
   const issue = error || storeError || snapshot?.saveError;
-  return <main className="reminder-app" data-testid="reminder-app">
-    <header><div data-tauri-drag-region={isDesktop ? '' : undefined}><i className="reminder-bookmark" aria-hidden="true" /><h1 data-tauri-drag-region={isDesktop ? '' : undefined}>悬笺 · 提醒</h1></div><button aria-label="隐藏提醒" data-testid="hide-reminders" onClick={hide}><Icon name="close" size={17} /></button></header>
-    <div className="reminder-list">{items.length ? items.map((reminder, index) => {
-      const [title, ...paragraphs] = reminder.item.text.split('\n');
-      const body = paragraphs.join('\n');
-      const date = new Date(reminder.occurrence);
-      const time = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
-      const dateText = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', weekday: 'short' }).format(date);
-      const featured = index === 0;
-      const categoryId = reminder.item.categoryId;
-      const category = categoryId && <span className="reminder-category" style={{ '--category-color': categoryColor(categoryId) } as React.CSSProperties}>{categories.find(value => value.id === categoryId)?.name || '未分类'}</span>;
-      return <div key={reminder.key}>
-        {index === 1 && <h2 className="reminder-queue-heading">其余待处理（{items.length - 1}）</h2>}
-        <article className={`reminder-card${featured ? ' reminder-featured' : ''}`} data-testid={`reminder-${reminder.item.id}`}>
-          <div className="reminder-meta">
-            <time dateTime={reminder.occurrence} aria-label={`${dateText} ${time}`}>{time}</time>
-            <small className="reminder-day">{dateText}</small>
-            {featured && category}
-          </div>
-          <div className="reminder-subject"><h2>{title}</h2>{reminder.item.priority && <small className="reminder-priority">优先</small>}</div>
-          {featured ? body && <p>{body}</p> : (category || body) && <details className="reminder-details">
-            <summary>查看详情</summary>
-            {category}
-            {body && <p>{body}</p>}
-          </details>}
-          <div className="reminder-card-actions">
-            <button className={featured ? 'reminder-confirm' : 'reminder-action'} disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'complete'); }}>完成本次</button>
-            <button className="reminder-delay" disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'snooze', 5); }}>5 分钟后</button>
-            {featured && <button className="reminder-delay" disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'snooze', 15); }}>15 分钟后</button>}
-            <button className="reminder-action reminder-open" onClick={() => { void openWorkbench(reminder.item.id).catch(reason => setError(`无法打开事项：${String(reason)}`)); }}>打开事项</button>
-            <button className="reminder-action" disabled={Boolean(busy) || !snapshot} onClick={() => { void handle(reminder.key, 'dismiss'); }}>知道了</button>
-          </div>
-        </article>
-      </div>;
-    }) : <div className="reminder-empty"><span>暂时没有提醒</span><button onClick={hide}>关闭</button></div>}</div>
-    {items.length > 0 && <footer className="reminder-status">共 {items.length} 项待处理提醒</footer>}
+  const actionDisabled = busy !== null || !snapshot;
+  return <main className="reminder-app" data-testid="reminder-app" data-tone={islandThemeTone(theme, palette)}
+    data-motion-off={!snapshot || settings?.reducedMotion || undefined} style={islandThemeStyle(theme, palette)}>
+    <header className="reminder-window-bar">
+      <div data-tauri-drag-region={isDesktop ? '' : undefined}>
+        <span className="reminder-window-icon"><Icon name="bell" size={16} /></span>
+        <h1 data-tauri-drag-region={isDesktop ? '' : undefined}>悬笺 · 提醒</h1>
+      </div>
+      <button type="button" aria-label="隐藏提醒" title="隐藏提醒" data-testid="hide-reminders" onClick={hide}><Icon name="close" size={17} /></button>
+    </header>
+    <div className="reminder-list" tabIndex={0} role="region" aria-label="待处理提醒">
+      {items?.length ? items.map((reminder, index) => {
+        const { item, key, occurrence, occurrenceDate } = reminder;
+        const [title, ...paragraphs] = item.text.split('\n');
+        const body = paragraphs.join('\n').trim();
+        const date = new Date(occurrence);
+        const hasTime = Number.isFinite(date.getTime());
+        const time = hasTime ? timeFormat.format(date) : '—';
+        const dateText = hasTime ? `${date.getMonth() + 1}月${date.getDate()}日 · ${weekdayFormat.format(date)}` : '日期不可用';
+        const featured = index === 0;
+        const priority = entryPriority(item);
+        const rule = scheduleForOccurrence(item, occurrenceDate);
+        const repeated = rule && rule.repeat !== 'none';
+        const receipt = snapshot?.reminders.receipts.find(value => value.key === key);
+        const delayed = receipt?.snoozeUntil != null && receipt.snoozeUntil * 1000 === date.getTime();
+        const category = item.categoryId && <span className="reminder-category" style={{ '--category-color': categoryColor(item.categoryId) } as CSSProperties}>
+          {categories.find(value => value.id === item.categoryId)?.name || '未分类'}
+        </span>;
+        const context = (category || repeated) && <div className="reminder-context">
+          {category}{repeated && <span className="reminder-repeat">重复事项</span>}
+        </div>;
+        const bodyText = body && <p className="reminder-body" tabIndex={0}>{body}</p>;
+        return <div className="reminder-row" key={key}>
+          {index === 1 && <h2 className="reminder-queue-heading">其余待处理（{items.length - 1}）</h2>}
+          <article className={`reminder-card${featured ? ' reminder-featured' : ''}`} data-testid={`reminder-${item.id}`} data-priority={priority}>
+            <div className="reminder-timeplate">
+              {featured && <span className="reminder-signal" aria-hidden="true"><Icon name={delayed ? 'clock' : 'bell'} size={23} /></span>}
+              <div className="reminder-clock">
+                {(featured || delayed) && <span className="reminder-trigger">{delayed ? '延后提醒' : '到期提醒'}</span>}
+                <time dateTime={hasTime ? occurrence : undefined} aria-label={`${dateText} ${time}`}>{time}</time>
+              </div>
+              <span className="reminder-day" aria-hidden="true"><Icon name="calendar" size={14} />{dateText}</span>
+            </div>
+            <div className="reminder-content">
+              <div className="reminder-subject"><h2>{title}</h2>
+                {priority !== 'normal' && <span className="reminder-priority">{priorityLabels[priority]}</span>}
+              </div>
+              {featured ? <>{context}{bodyText}</> : (context || bodyText) && <details className="reminder-details">
+                <summary>查看详情</summary>
+                {context}{bodyText}
+              </details>}
+              <div className="reminder-card-actions">
+                <div className="reminder-quick-actions">
+                  <button type="button" className={featured ? 'reminder-confirm' : 'reminder-delay'} disabled={actionDisabled} onClick={() => { void handle(key, 'complete'); }}><Icon name="check" size={15} />完成本次</button>
+                  <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 5); }}>5 分钟后</button>
+                  {featured && <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 15); }}>15 分钟后</button>}
+                </div>
+                <div className="reminder-other-actions">
+                  <button type="button" className="reminder-action" onClick={() => { void openWorkbench(item.id).catch(reason => setError(`无法打开事项：${String(reason)}`)); }}>打开事项<Icon name="arrow" size={14} /></button>
+                  <button type="button" className="reminder-action" disabled={actionDisabled} onClick={() => { void handle(key, 'dismiss'); }}>知道了</button>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>;
+      }) : <div className="reminder-empty">
+        <span className="reminder-window-icon"><Icon name="bell" size={20} /></span>
+        <span>{items ? '暂时没有提醒' : issue ? '提醒暂未读取' : '正在读取提醒'}</span>
+        {(items || issue) && <button type="button" className="reminder-action" onClick={hide}>关闭</button>}
+      </div>}
+    </div>
     {issue && <p className="reminder-error" role="alert">{issue}</p>}
+    {items && items.length > 0 && <footer className="reminder-status" role="status">共 {items.length} 项待处理提醒</footer>}
   </main>;
 }

@@ -505,12 +505,15 @@ async function verify() {
   pass('隔离桌面启动正式包并迁移 0.2 数据，保留原文件');
   const reminders=await getPage('reminders');
   const card=reminders.getByTestId('reminder-pending');
+  const reminderQa=require('./verify-v3-reminder-view.cjs');
+  await reminderQa.checkArrival({reminders,card,invoke,shot,pass});
   if (visual) {
+    await reminderQa.checkLongContent({main,reminders,card,state,change,shot,pass});
     const secondary=reminders.getByTestId('reminder-pending-secondary');
     await secondary.waitFor();
     await shot(reminders,'13-reminders-queue');
     await secondary.getByText('查看详情',{exact:true}).click();
-    await secondary.getByText('供团队核对交付日期与印刷数量。',{exact:true}).waitFor();
+    await secondary.getByText('供团队核对交付日期与印刷数量。',{exact:true}).scrollIntoViewIfNeeded();
     await shot(reminders,'13-reminders-details');
     await secondary.getByRole('button',{name:'知道了',exact:true}).click();
     await secondary.waitFor({state:'hidden'});
@@ -568,6 +571,7 @@ async function verify() {
   if(process.argv.includes('--short') || visual) return;
   await invoke(main,'open_calendar');
   const calendar=await getPage('calendar');
+  await calendar.getByTestId('calendar-today').click();
   await calendar.getByRole('searchbox',{name:'搜索日历事项'}).fill('准备周五需求评审');
   const calendarRow=calendar.locator('.agenda-card').filter({has:calendar.getByTestId('agenda-entry-pending-'+day())});
   await wait(async()=>(await calendarRow.locator('.agenda-meta').innerText()).includes(hhmm),'月历同一期展示实际延期时间');
@@ -581,6 +585,7 @@ async function verify() {
     return fd.find(r=>r.key===snooze.key);
   },'同一期实际重新到期',Math.max(15000,target-Date.now()+20000));
   await wait(async()=>windowFor('悬笺 · 提醒') && await card.isVisible(),'原生提醒窗再次出现');
+  await reminderQa.checkDelayed({card,target,pass});
   const shown=await card.locator('time').getAttribute('dateTime');
   assert.equal(Date.parse(shown),target);
   report.snooze.reopened=new Date().toISOString(); report.snooze.rendered=shown;

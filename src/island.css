@@ -293,10 +293,12 @@
 .island-capsule:hover .island-capsule-text { color: var(--island-brass); }
 .island-capsule:focus-visible { outline-offset: -3px; }
 .island-focus-ring {
-  display: grid; place-items: center; flex: none; width: 24px; height: 24px;
-  border: 1px solid var(--island-line); border-radius: 50%; background: var(--island-tint); color: var(--island-brass);
+  position: relative; display: grid; place-items: center; flex: none; width: 26px; height: 26px;
+  color: var(--island-brass);
 }
-.island-capsule:hover .island-focus-ring { box-shadow: 0 0 0 1px var(--island-brass); }
+.island-focus-track { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; stroke: var(--island-line); }
+.island-focus-progress { stroke: currentColor; }
+.island-capsule:hover .island-focus-track > circle:first-child { stroke: color-mix(in srgb, currentColor 26%, var(--island-line)); }
 .island-capsule-subject { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; }
 .island-capsule-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .island-capsule-deadline { flex: none; color: var(--island-muted); font: 500 11px/16px var(--island-mono); white-space: nowrap; }

@@ -1,14 +1,6 @@
-.island-focus-ring[data-activity] { position: relative; }
 .island-focus-ring[data-activity=focus] { color: var(--island-green); }
-.island-focus-ring[data-activity][style] {
-  border-color: transparent;
-  background: conic-gradient(currentColor var(--activity-progress), var(--island-line) 0);
-}
-.island-focus-ring[data-activity][style]::before {
-  content: ''; position: absolute; inset: 2px; border-radius: inherit; background: var(--island-tint);
-}
-.island-focus-ring[data-activity] .glyph { position: relative; }
 .island-focus-ring[data-urgent] { color: var(--island-due-soon); }
+.island-focus-ring[data-overdue] { color: var(--island-danger); }
 
 .island-deadline-countdown {
   flex: none; padding: 1px 4px; border-radius: 3px; color: var(--island-brass);
@@ -52,4 +44,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) { .island-progress > span { transition: none; } }
-@media (forced-colors: active) { .island-focus-ring[data-activity] { border-color: ButtonText; } }
+@media (forced-colors: active) {
+  .island-focus-track { forced-color-adjust: none; stroke: GrayText; }
+  .island-capsule:hover .island-focus-track > circle:first-child { stroke: GrayText; }
+  .island-focus-progress { stroke: ButtonText; }
+}

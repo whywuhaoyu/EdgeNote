@@ -1,0 +1,97 @@
+const assert = require('node:assert/strict');
+
+async function checkReminderLayout(card, target) {
+  await card.waitFor();
+  const time = card.locator('time');
+  assert.equal(await time.count(), 1, '每一期只显示一个触发时刻');
+  assert.equal(Date.parse(await time.getAttribute('datetime')), target);
+  assert.equal(await time.textContent(), new Date(target).toTimeString().slice(0, 5));
+  const display = await card.evaluate(element => {
+    const time = element.querySelector('time');
+    const day = element.querySelector('.reminder-day');
+    const numericStyle = getComputedStyle(time);
+    const scrollArea = element.closest('.reminder-list');
+    const actions = element.querySelector('.reminder-card-actions');
+    return {
+      font: numericStyle.fontFamily,
+      numerals: numericStyle.fontVariantNumeric,
+      prefix: getComputedStyle(time, '::before').content,
+      timeRight: time.getBoundingClientRect().right,
+      dayLeft: day.getBoundingClientRect().left,
+      width: scrollArea.clientWidth,
+      scrollWidth: scrollArea.scrollWidth,
+      actionCount: actions.querySelectorAll('button').length,
+      actionWidth: actions.getBoundingClientRect().width,
+      quickWidth: actions.querySelector('.reminder-quick-actions').getBoundingClientRect().width,
+      secondaryRight: actions.querySelector('.reminder-other-actions').getBoundingClientRect().right,
+      actionRight: actions.getBoundingClientRect().right,
+    };
+  });
+  assert.match(display.font, /^"JetBrains Mono"/);
+  assert.match(display.numerals, /tabular-nums/);
+  assert.equal(display.prefix, 'none');
+  assert.ok(display.timeRight < display.dayLeft, '时间和日期不会重叠');
+  assert.equal(display.scrollWidth, display.width, '提醒在原生窗口内不出现水平滚动');
+  assert.equal(display.actionCount, 5);
+  assert.ok(Math.abs(display.actionWidth - display.quickWidth) < 1, '前三项操作横向铺满内容区');
+  assert.ok(Math.abs(display.actionRight - display.secondaryRight) < 1, '次要操作组右对齐');
+}
+
+async function checkArrival({ reminders, card, invoke, shot, pass }) {
+  await card.getByText('到期提醒', { exact: true }).waitFor();
+  const pending = (await invoke(reminders, 'get_due_reminders')).find(item => item.item.id === 'pending');
+  assert.ok(pending, '存在可核对的原生调度回执');
+  await checkReminderLayout(card, Date.parse(pending.occurrence));
+  assert.equal(await card.locator('time').textContent(), '00:00', '午夜显示标准的 24 小时制时间');
+  assert.match(await card.locator('.reminder-day').textContent(), /^\d{1,2}月\d{1,2}日 · 周[一二三四五六日]$/);
+
+  await reminders.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    assert.equal(await card.locator('.reminder-signal').evaluate(element => getComputedStyle(element, '::after').animationName), 'none');
+  } finally {
+    await reminders.emulateMedia({ reducedMotion: null });
+  }
+  await reminders.evaluate(() => document.fonts.ready.then(() => null));
+  await shot(reminders, 'reminder-arrival');
+  pass('到期弹窗显示等宽 00:00 与中文日期，首条五项操作完整；系统减少动效时关闭提示光环');
+}
+
+async function checkDelayed({ card, target, pass }) {
+  await card.getByText('延后提醒', { exact: true }).waitFor();
+  await checkReminderLayout(card, target);
+  pass('延后再提醒标题标识和显示时刻与原生回执一致');
+}
+
+async function checkLongContent({ main, reminders, card, state, change, shot, pass }) {
+  const app = reminders.getByTestId('reminder-app');
+  const snapshot = await state();
+  const settings = snapshot.data.settings;
+  const before = snapshot.data.items.find(item => item.id === 'pending');
+  const title = '核对长期归档交付清单、纸笺演示稿与跨团队反馈，并确认本次评审的变更范围与后续执行安排';
+  const body = Array.from({ length: 9 }, (_, index) => `第 ${index + 1} 项：逐条核对交付清单。`).join('\n');
+  const edit = (entry, text, priority) => change(main, {
+    type: 'saveEntry', id: entry.id, expectedRevision: entry.revision,
+    kind: entry.kind, categoryId: entry.categoryId, schedule: entry.schedule, priority, text,
+  });
+  try {
+    await change(main, {type: 'setSettings', settings: {...settings, islandTheme: 'blueprint'}});
+    const after = await edit(before, title + '\n' + body, 'urgent');
+    const heading = card.getByRole('heading', { name: title, exact: true });
+    await heading.waitFor();
+    assert.equal(await app.getAttribute('data-tone'), 'dark');
+    await card.getByText('紧急', { exact: true }).waitFor();
+    await checkReminderLayout(card, Date.parse(await card.locator('time').getAttribute('datetime')));
+    assert.ok(await heading.evaluate(element => element.offsetHeight > parseFloat(getComputedStyle(element).lineHeight)), '长标题自然换行');
+    assert.ok(await card.locator('.reminder-body').evaluate(element => element.scrollHeight > element.clientHeight), '长正文可独立滚动');
+    await card.getByRole('button', { name: '知道了', exact: true }).scrollIntoViewIfNeeded();
+    await shot(reminders, 'reminder-dark-long-title');
+    const changed = after.data.items.find(item => item.id === before.id);
+    await edit(changed, before.text, before.priorityLevel ?? 'normal');
+    await card.getByRole('heading', { name: before.text.split('\n')[0], exact: true }).waitFor();
+  } finally {
+    await change(main, {type: 'setSettings', settings});
+  }
+  pass('深色主题的紧急提醒长标题正常换行，长正文可滚动，操作区完整');
+}
+
+module.exports = { checkArrival, checkDelayed, checkLongContent };
