@@ -28,7 +28,7 @@ export async function onNative<T = unknown>(event: string, callback: (payload: T
   return isDesktop ? listen<T>(event, event => callback(event.payload)) : () => undefined;
 }
 
-export async function openCalendar(showPreferences = false): Promise<void> {
+export async function openDesktopCalendar(showPreferences = false): Promise<void> {
   if (isDesktop) await invoke('open_calendar', { showPreferences });
   else window.open(`${location.origin}${location.pathname}?view=calendar${showPreferences ? '&preferences=1' : ''}`, 'edgenote-calendar', 'width=1000,height=760');
 }

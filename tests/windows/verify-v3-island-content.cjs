@@ -8,6 +8,7 @@ module.exports = async function verifyIslandContent({
   const boardButton = (name, page = bench) => page.getByRole('button', {name, exact:true});
   const cards = () => bench.locator('article[data-entry-id]');
   const category = name => bench.locator('.category-rail').getByRole('button', {name, exact:true});
+  const categoryIcon = control => control.locator(':scope > svg.glyph > path').getAttribute('d');
   const countIn = async (name, count) => {
     await wait(async () => {
       const text = await category(name).locator('.category-count').textContent();
@@ -146,6 +147,9 @@ module.exports = async function verifyIslandContent({
 
   const projectCategory = 'fixture-project';
   await change(main,{type:'saveCategory', id:projectCategory, name:'项目跟进'});
+  const iconLabels = ['便签', '待办', '项目跟进'];
+  const workbenchCategoryIcons = await Promise.all(iconLabels.map(name => categoryIcon(category(name))));
+  assert.equal(new Set(workbenchCategoryIcons).size, iconLabels.length, '便签、待办和项目各有图标');
   await seedEntry('today-task','确认今日交付','note',scheduled(0),projectCategory);
   await seedEntry('task-checklist','补充部署清单','note',null,defaults.task);
   await seedEntry('note-1','走查记录','note');
@@ -187,6 +191,9 @@ module.exports = async function verifyIslandContent({
   await wait(async () => (await capsule().innerText()).includes('确认今日交付'), '今日待办胶囊按时间而非旧类型显示');
   await peek();
   await selectFeed('全部');
+  assert.deepEqual(await Promise.all(iconLabels.map(name => categoryIcon(feedTab(name)))), workbenchCategoryIcons,
+    '事务岛与工作台使用相同的分类图标');
+  pass('便签、待办、项目跟进的图标各异，工作台与事务岛一致');
   await assertFrame(510,'current');
   await feed().getByLabel('未完成',{exact:true}).waitFor();
   for (const title of ['确认今日交付','未排期的接口验收','下周安排部署','发布回顾摘要','走查记录','打包工作纪要','调查走访记录','最终报告归档']) {
@@ -330,6 +337,7 @@ module.exports = async function verifyIslandContent({
   if (!await categoryInput.isVisible()) await boardButton('新建分类',main).click();
   const categoryName = '验收资料';
   await categoryInput.fill(categoryName);
+  const newCategoryIcon = await categoryIcon(main.getByTestId('capture-category'));
   await shot(main,'island-content-08-capture-category');
   await boardButton('添加',main).click();
   const added = await wait(async () => {
@@ -338,6 +346,7 @@ module.exports = async function verifyIslandContent({
   }, '快记新分类已落盘');
   assert.equal(await field.inputValue(),title,'新增分类后保留快记标题');
   await wait(async () => (await categoryButton.innerText()).includes(categoryName), '新增分类自动选中');
+  assert.equal(await categoryIcon(categoryButton), newCategoryIcon, '快记分类新增时即时显示的图标与保存后相同');
   if (await categoryButton.getAttribute('aria-expanded') !== 'true') await categoryButton.click();
   const categorySelect = main.getByRole('combobox', {name:'选择快记分类', exact:true});
   await categorySelect.selectOption(defaults.note);
@@ -469,7 +478,8 @@ module.exports = async function verifyIslandContent({
   const categoryOrder = async () => (await state()).data.categories.map(entry => entry.id);
   const visibleCategoryOrder = () => bench.locator('.category-order-row').evaluateAll(rows => rows.map(row => row.dataset.orderId));
   const categoryRow = name => bench.locator('.category-order-row').filter({has:boardButton(name)});
-  assert.equal(await category('调整分类顺序').getAttribute('aria-pressed'),'false');
+  assert.equal(await category('调整分类顺序').count(),0,'分类标题不再占用旧排序入口');
+  assert.match(await bench.locator('.category-overview').innerText(), /^\d+ 个分类$/);
   await bench.mouse.move(1,1);
   assert.equal(await gripShown(grip(bench,'项目跟进')),false,'平时隐藏分类拖动握柄');
   await startPointerDrag(bench,'项目跟进',categoryRow('项目跟进'),categoryRow('便签'));
@@ -481,13 +491,15 @@ module.exports = async function verifyIslandContent({
   await bench.mouse.up();
   await wait(async () => (await categoryOrder())[1] === defaults.task && (await visibleCategoryOrder())[1] === defaults.task, '拖到相邻分类正中也能跨行调整');
   assert.deepEqual((await visibleCategoryOrder()).slice(0,3),[projectCategory,defaults.task,defaults.note]);
-  await category('调整分类顺序').click();
-  for (const name of ['项目跟进','待办','便签']) assert.ok(await gripShown(grip(bench,name)));
-  const headerGrip = await category('完成分类排序').boundingBox();
-  const rowGrip = await grip(bench,'项目跟进').boundingBox();
-  assert(Math.abs(headerGrip.x + headerGrip.width - rowGrip.x - rowGrip.width) <= 2, '分类入口和拖柄右边线对齐');
+  await bench.mouse.move(1,1);
+  await category('待办').focus();
+  await bench.keyboard.press('Tab');
+  assert.ok(await gripShown(grip(bench,'待办')), '键盘聚焦行末手柄时显示');
+  await bench.keyboard.press('ArrowUp');
+  await wait(async () => (await categoryOrder())[0] === defaults.task, '键盘可向上调整分类');
+  await grip(bench,'待办').press('ArrowDown');
+  await wait(async () => (await categoryOrder())[0] === projectCategory, '键盘可向下恢复分类');
   assert.equal(await bench.locator('.category-order-row :is(.order-up, .order-down)').count(),0,'分类行不显示上下箭头');
-  await category('完成分类排序').click();
   assert.equal(await bench.locator('.category-options').getByRole('button').first().getAttribute('aria-label'),'全部事项');
   await peek();
   const feedCategoryOrder = () => feed().getByRole('tab').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
@@ -673,12 +685,20 @@ module.exports = async function verifyIslandContent({
   await category('新建分类').click();
   const form = bench.locator('.category-form');
   const fieldName = form.getByRole('textbox',{name:'分类名称',exact:true});
+  const nameFieldIcon = () => categoryIcon(form.locator('.category-name-field'));
   const saveName = form.getByRole('button',{name:'保存',exact:true});
   await fieldName.fill('超过四字不得保存');
   assert(await saveName.isDisabled());
+  await fieldName.fill('灵感');
+  const ideasIcon = await nameFieldIcon();
+  await fieldName.fill('重复任务');
+  assert.notEqual(await nameFieldIcon(), ideasIcon, '分类名称从灵感改为重复任务时即时更新图标');
   await fieldName.fill('研测分类');
+  const previewIcon = await nameFieldIcon();
   await saveName.click();
   const createdCategory = await wait(async () => (await state()).data.categories.find(value => value.name === '研测分类'), '四字分类已创建');
+  assert.equal(await categoryIcon(category('研测分类')), previewIcon, '工作台分类实时图标与保存后相同');
+  pass('工作台和快记的分类图标随输入显示，保存后沿用相同图标');
   const deleteCategory = boardButton('删除分类：研测分类');
   await deleteCategory.waitFor();
   assert.equal(await deleteCategory.getAttribute('aria-disabled'),'false','空分类可以删除');

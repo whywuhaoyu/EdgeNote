@@ -102,7 +102,7 @@ export default function ReminderView() {
                 {priority !== 'normal' && <span className="reminder-priority">{priorityLabels[priority]}</span>}
               </div>
               {featured ? <>{context}{bodyText}</> : (context || bodyText) && <details className="reminder-details">
-                <summary>查看详情</summary>
+                <summary className="paper-disclosure">查看详情</summary>
                 {context}{bodyText}
               </details>}
               <div className="reminder-card-actions">

@@ -379,9 +379,9 @@ fn get_calendar_preferences(runtime: State<'_, Runtime>) -> Result<CalendarPrefe
 
 #[tauri::command]
 async fn calendar_preferences(
-    opacity: f64,
-    embedded: bool,
-    topmost: bool,
+    opacity: Option<f64>,
+    embedded: Option<bool>,
+    topmost: Option<bool>,
     window_mode_change: Option<bool>,
     show_lunar: Option<bool>,
     week_start: Option<WeekStart>,
@@ -391,7 +391,6 @@ async fn calendar_preferences(
 ) -> Result<(), String> {
     // apply 会串行调整窗口并向主线程获取 HWND，不能让主线程等待同一把锁。
     tauri::async_runtime::spawn_blocking(move || {
-        let window = app.get_webview_window("calendar").ok_or("请先打开月历")?;
         let runtime = app.state::<Runtime>();
         let _calendar = runtime
             .calendar_change
@@ -401,32 +400,35 @@ async fn calendar_preferences(
         if generation.is_some_and(|value| value != snapshot.generation) {
             return Err("数据已恢复，请重新打开日历设置。".into());
         }
-        let preferences = runtime.calendar.apply(
-            &window,
-            CalendarPreferences {
-                opacity,
-                embedded,
-                topmost,
-                show_lunar: show_lunar.unwrap_or(snapshot.calendar_preferences.show_lunar),
-                week_start: week_start.unwrap_or(snapshot.calendar_preferences.week_start),
-                gan_zhi: gan_zhi.unwrap_or(snapshot.calendar_preferences.gan_zhi),
-            },
-        )?;
+        let saved = snapshot.calendar_preferences;
+        let mut preferences = CalendarPreferences {
+            show_lunar: show_lunar.unwrap_or(saved.show_lunar),
+            week_start: week_start.unwrap_or(saved.week_start),
+            gan_zhi: gan_zhi.unwrap_or(saved.gan_zhi),
+            ..saved
+        };
+        match (opacity, embedded, topmost) {
+            (None, None, None) => {}
+            (Some(opacity), Some(embedded), Some(topmost)) => {
+                let window = app.get_webview_window("calendar").ok_or("请先打开桌面月历")?;
+                preferences = runtime.calendar.apply(&window, CalendarPreferences {
+                    opacity,
+                    embedded,
+                    topmost,
+                    ..preferences
+                })?;
+                // 浮出的月历调整其他偏好时，仍记住用户选择的桌面模式。
+                if !window_mode_change.unwrap_or(true) {
+                    preferences.embedded = saved.embedded;
+                }
+            }
+            _ => return Err("桌面月历的窗口设置不完整。".into()),
+        }
         publish_mutation(
             &app,
             runtime.store.apply(
                 snapshot.generation,
-                Operation::SetCalendarPreferences {
-                    preferences: CalendarPreferences {
-                        // 浮出的月历调整其他偏好时，仍记住用户选择的桌面模式。
-                        embedded: if window_mode_change.unwrap_or(true) {
-                            preferences.embedded
-                        } else {
-                            snapshot.calendar_preferences.embedded
-                        },
-                        ..preferences
-                    },
-                },
+                Operation::SetCalendarPreferences { preferences },
             ),
         )
     })
@@ -1229,10 +1231,7 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => request_open(app),
                     "workbench" => aux_windows::request_workbench(app, None, None, None),
-                    "calendar" => {
-                        let app = app.clone();
-                        std::thread::spawn(move || { if let Err(message) = open_calendar_inner(&app, false) { let _ = app.emit("native-error", serde_json::json!({"message":message})); } });
-                    },
+                    "calendar" => aux_windows::request_calendar_view(app),
                     "reminders" => {
                         let app = app.clone();
                         std::thread::spawn(move || { if let Err(message) = show_reminders(&app) { let _ = app.emit("native-error", serde_json::json!({"message":message})); } });

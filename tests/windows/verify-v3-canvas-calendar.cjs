@@ -3,27 +3,120 @@ const assert = require('node:assert/strict');
 module.exports = async function verifyCanvasCalendar({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, report }) {
   const openCalendar = bench.getByRole('navigation', { name: '工作台导航' }).getByRole('button', { name: '月历', exact: true });
   await openCalendar.click();
+  const inlineCalendar = bench.getByTestId('calendar-app');
+  await inlineCalendar.waitFor();
+  const workbenchWindow = windowFor('悬笺 · 工作台');
+  assert.equal(await openCalendar.getAttribute('aria-pressed'), 'true');
+  assert.equal(await bench.locator('.calendar-titlebar').count(), 0);
+  assert.equal(windowFor('悬笺 · 月历'), undefined);
+  const inlineSettings = inlineCalendar.getByRole('button', { name: '日历设置' });
+  const openDesktopCalendar = async () => {
+    await inlineSettings.click();
+    await inlineCalendar.getByRole('button', { name: '打开桌面月历', exact: true }).click();
+  };
+  const originalPreferences = (await state()).calendarPreferences;
+  await inlineSettings.click();
+  const firstDay = inlineCalendar.getByTestId('calendar-week-start');
+  const alternateStart = originalPreferences.weekStart === 'sunday' ? 'monday' : 'sunday';
+  await firstDay.selectOption(alternateStart);
+  await wait(async () => (await state()).calendarPreferences.weekStart === alternateStart, '未打开桌面窗口时，工作台月历可保存每周起始日');
+  assert.deepEqual((await state()).calendarPreferences, { ...originalPreferences, weekStart: alternateStart });
+  assert.equal(windowFor('悬笺 · 月历'), undefined);
+  await wait(() => firstDay.isEnabled(), '月历周起始日保存完成');
+  await firstDay.selectOption(originalPreferences.weekStart);
+  await wait(async () => (await state()).calendarPreferences.weekStart === originalPreferences.weekStart, '恢复原每周起始日');
+  await bench.keyboard.press('Escape');
+  const categoryId = 'inline-calendar-qa';
+  const calendarNote = '工作台月历选中日期';
+  await change(main, { type: 'saveCategory', id: categoryId, name: '月历工作台验收' });
+  await inlineCalendar.getByTestId('next-month').click();
+  const selectedDay = inlineCalendar.getByRole('gridcell', { selected: true });
+  const selectedDate = await selectedDay.getAttribute('aria-label');
+  await inlineSettings.click();
+  await inlineCalendar.getByTestId('calendar-category').selectOption(categoryId);
+  await bench.keyboard.press('Escape');
+  await bench.getByRole('button', { name: '新建纸笺', exact: true }).click();
+  const createDialog = bench.getByRole('dialog', { name: '新建事项', exact: true });
+  await createDialog.waitFor();
+  assert.equal(await createDialog.getByLabel('归属分类').inputValue(), categoryId);
+  await createDialog.locator('textarea').first().fill(calendarNote);
+  await createDialog.getByRole('button', { name: '创建事项', exact: true }).click();
+  const entry = await wait(async () => (await state()).data.items.find(item => item.text === calendarNote), '工作台月历创建事项');
+  assert.equal(entry.schedule.date, selectedDate);
+  assert.equal(entry.categoryId, categoryId);
+  const inlineSearch = bench.getByRole('searchbox', { name: '搜索日历事项' });
+  await inlineSearch.fill(calendarNote);
+  await inlineCalendar.getByTestId(`agenda-entry-${entry.id}-${selectedDate}`).click();
+  const editDialog = bench.getByRole('dialog', { name: '编辑事项', exact: true });
+  await editDialog.waitFor();
+  assert.equal(await editDialog.locator('textarea').first().inputValue(), calendarNote);
+  await editDialog.getByRole('button', { name: '关闭编辑', exact: true }).click();
+  await editDialog.waitFor({ state: 'hidden' });
+  assert.equal(await selectedDay.getAttribute('aria-label'), selectedDate);
+  await bench.getByRole('button', { name: '归档索引', exact: true }).click();
+  await inlineCalendar.waitFor({ state: 'hidden' });
+  await invoke(main, 'open_workbench', { section: 'calendar' });
+  await inlineCalendar.waitFor();
+  assert.equal(await selectedDay.getAttribute('aria-label'), selectedDate);
+  assert.equal(await inlineSearch.inputValue(), calendarNote);
+  await inlineSettings.click();
+  assert.equal(await inlineCalendar.getByTestId('calendar-category').inputValue(), categoryId);
+  await inlineCalendar.getByTestId('calendar-category').selectOption('all');
+  await bench.keyboard.press('Escape');
+  await inlineSearch.fill('');
+  assert.equal(windowFor('悬笺 · 工作台').hwnd, workbenchWindow.hwnd);
+  assert.equal(windowFor('悬笺 · 月历'), undefined);
+  await shot(bench, 'workbench-calendar-inline');
+  pass('归档索引进入月历沿用工作台 HWND，按选中日期和分类创建、编辑，返回月历保留选中日期与筛选');
+
+  const resizeWorkbench = async (width, height) => {
+    probe('resize', workbenchWindow.hwnd, width, height);
+    await wait(async () => {
+      const frame = windowFor('悬笺 · 工作台');
+      const [viewportWidth, viewportHeight] = await bench.evaluate(() => [
+        Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio),
+      ]);
+      return frame?.width === width && frame?.height === height && viewportWidth === width && viewportHeight === height;
+    }, '月历工作台在原生窗口与 WebView 中均已完成缩放');
+  };
+  try {
+    const scale = workbenchWindow.dpi / 96;
+    await resizeWorkbench(Math.round(700 * scale), Math.round(520 * scale));
+    await inlineCalendar.getByTestId('calendar-today').click();
+    assert.equal(await inlineCalendar.getByRole('gridcell').count(), 42);
+    assert.equal(await inlineCalendar.getByRole('gridcell', { selected: true }).getAttribute('aria-current'), 'date');
+    assert.equal(await inlineCalendar.locator('.calendar-today-tag').isVisible(), false);
+    assert.equal(await inlineCalendar.evaluate(node => node.scrollWidth === node.clientWidth), true);
+    const quickInput = inlineCalendar.getByPlaceholder('添加事项…', { exact: true });
+    assert.equal(await quickInput.isVisible(), true);
+    assert.equal(await quickInput.evaluate(node => getComputedStyle(node).scrollbarWidth === 'none'), true);
+    await shot(bench, 'workbench-calendar-inline-narrow');
+  } finally {
+    await resizeWorkbench(workbenchWindow.width, workbenchWindow.height);
+  }
+  pass('原生工作台缩至 700×520 仍显示全月和当日日程，恢复原尺寸沿用同一窗口');
+
+  await openDesktopCalendar();
   const calendar = await getPage('calendar');
   await calendar.getByTestId('calendar-app').waitFor();
   const calendarWindow = await wait(() => windowFor('悬笺 · 月历'), '首次打开月历真实窗口');
   await calendar.getByRole('button', { name: '最小化月历' }).click();
   await wait(() => probe('window-state', calendarWindow.hwnd).minimized, '月历已最小化');
-  await openCalendar.click();
-  await wait(() => !probe('window-state', calendarWindow.hwnd).minimized, '从归档索引重新打开并恢复已最小化的月历', 6500);
+  await openDesktopCalendar();
+  await wait(() => !probe('window-state', calendarWindow.hwnd).minimized, '从月历偏好重新打开并恢复已最小化的桌面月历', 6500);
   assert.equal(probe('window-state', calendarWindow.hwnd).visible, true);
   assert.equal(probe('window-state', calendarWindow.hwnd).topmost, false);
-  await shot(calendar, 'calendar-reopened-from-archive');
-  pass('归档页首次打开和恢复最小化沿用同一月历 HWND');
+  await shot(calendar, 'desktop-calendar-reopened');
+  pass('桌面月历显式打开及恢复最小化沿用同一 HWND');
   await invoke(calendar, 'close_calendar');
 
-  const workbenchWindow = windowFor('悬笺 · 工作台');
   const isPinned = () => (probe('info', workbenchWindow.hwnd).exStyle & 8) !== 0;
   if (!isPinned()) assert.equal(await invoke(bench, 'aux_window_control', { action: 'toggleTopmost' }), true);
   // 非输入桌面上 Win32 可接受置顶请求，但不提交顶层 Z 序。告知验收缺口。
   if (!isPinned()) {
     (report.limitations ??= []).push('隔离非输入桌面接受置顶请求但未设置 WS_EX_TOPMOST，未验证置顶工作台的真实窗口层级。');
   } else {
-    await openCalendar.click();
+    await openDesktopCalendar();
     await wait(() => probe('window-state', calendarWindow.hwnd).visible, '工作台置顶时月历窗口显示');
     const measure = () => {
       const order = probe('z-order', calendarWindow.hwnd, workbenchWindow.hwnd);
@@ -43,7 +136,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
 
   const defaults = (await state()).calendarPreferences;
   await change(main, { type: 'setCalendarPreferences', preferences: { ...defaults, embedded: true, topmost: false } });
-  await openCalendar.click();
+  await openDesktopCalendar();
   await calendar.getByRole('button', { name: '返回桌面', exact: true }).waitFor();
   assert.equal((await state()).calendarPreferences.embedded, true);
   assert.equal((await invoke(calendar, 'get_calendar_preferences')).embedded, false);
@@ -57,9 +150,10 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.equal((await invoke(calendar, 'get_calendar_preferences')).embedded, false);
   assert.equal(await calendar.getByTestId('calendar-embedded').isChecked(), true);
   await calendar.keyboard.press('Escape');
-  pass('归档页可浮出记为嵌入桌面的月历，调透明度后仍保留原嵌入偏好和返回桌面入口');
+  pass('桌面月历可从工作台月历偏好浮出，调透明度后仍保留原嵌入偏好和返回桌面入口');
   await invoke(calendar, 'close_calendar');
   await change(main, { type: 'setCalendarPreferences', preferences: defaults });
+  await invoke(main, 'open_workbench', { section: 'archive' });
 
   const layoutSwitch = bench.getByRole('group', { name: '显示方式', exact: true });
   await change(main, { type: 'setArchived', id: 'paper-b', archived: true });
@@ -182,15 +276,15 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   pass('暖白和极光主题下，列表与画布顶栏、分类栏和选中分类颜色一致');
 
   await openCalendar.click();
-  const calendarApp = calendar.getByTestId('calendar-app');
-  await wait(async () => await calendarApp.getAttribute('data-theme') === 'aurora', '独立月历同步极光主题');
+  const calendarApp = inlineCalendar;
+  await wait(async () => await calendarApp.getAttribute('data-theme') === 'aurora', '工作台月历同步极光主题');
   assert.equal(await calendarApp.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(45, 41, 68)');
-  await shot(calendar, 'calendar-theme-aurora');
+  await shot(bench, 'workbench-calendar-theme-aurora');
   await change(main, { type: 'setSettings', settings: { ...savedSettings, paperPreset: 'rice', islandTheme: 'custom',
     islandPalette: { ...savedSettings.islandPalette, custom: { paper: '#25364B', ink: '#F6F3EB', button: '#9DDCCC', buttonText: '#152C26' } } } });
   await wait(async () => await calendarApp.getAttribute('data-theme') === 'custom', '月历同步自定义主题');
   assert.equal(await calendarApp.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(37, 54, 75)');
   assert.equal(await calendarApp.getAttribute('data-tone'), 'dark');
-  await shot(calendar, 'calendar-theme-custom');
+  await shot(bench, 'workbench-calendar-theme-custom');
   pass('打开的月历随主题即时切换，极光和自定义纸色均生效');
 };

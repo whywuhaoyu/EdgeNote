@@ -146,11 +146,10 @@
 .workbench[data-settings-section] .settings-row > :is(select, button) { border-radius: 4px; font-family: var(--stitch-sans); }
 :is(.settings-monitor-select, .settings-speed-select) { position: relative; display: grid; align-items: center; max-width: min(55%, 240px); }
 .workbench[data-settings-section] :is(.settings-monitor-select, .settings-speed-select) select {
-  appearance: none; field-sizing: content; min-width: 92px; max-width: 100%;
-  min-height: 30px; padding: 2px 28px 2px 12px; border-color: var(--settings-outline);
-  border-radius: 4px; background: var(--settings-table); font: 400 12px/18px var(--stitch-cjk-sans); cursor: pointer;
+  field-sizing: content; min-width: 92px; max-width: 100%;
+  min-height: 30px; padding-block: 2px; padding-inline-start: 12px; border-color: var(--settings-outline);
+  border-radius: 4px; background-color: var(--settings-table); font: 400 12px/18px var(--stitch-cjk-sans); cursor: pointer;
 }
-:is(.settings-monitor-select, .settings-speed-select) > .glyph { position: absolute; right: 9px; color: var(--settings-ink); pointer-events: none; }
 .settings-monitor-row > span:first-child { min-width: 0; }
 .settings-monitor-row .settings-monitor-select { flex: none; max-width: min(55%, 300px); }
 .workbench[data-settings-section] .settings-monitor-select select:disabled { cursor: default; }
@@ -227,7 +226,6 @@
   overflow: hidden; padding: 1px 6px; border: 1px solid var(--settings-line); border-radius: 3px;
   background: var(--settings-selection); color: var(--settings-ink); text-overflow: ellipsis; white-space: nowrap;
 }
-.island-content-target .glyph { margin-left: auto; }
 .island-content-target select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .island-content-target:has(select:focus-visible) { outline: 2px solid var(--settings-primary); outline-offset: -1px; }
 .island-dimension-settings h2 { border-bottom: 1px solid var(--settings-line); padding-bottom: 5px; }

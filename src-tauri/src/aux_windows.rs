@@ -18,6 +18,7 @@ pub enum WorkbenchSection {
     Notes,
     Archive,
     Settings,
+    Calendar,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -183,6 +184,17 @@ pub fn request_workbench(
         section: None,
         category_id: None,
     };
+    dispatch_workbench_request(app, request);
+}
+
+pub fn request_calendar_view(app: &AppHandle) {
+    dispatch_workbench_request(app, WorkbenchRequest {
+        section: Some(WorkbenchSection::Calendar),
+        ..WorkbenchRequest::default()
+    });
+}
+
+fn dispatch_workbench_request(app: &AppHandle, request: WorkbenchRequest) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(message) = open_workbench_inner(&app, request) {

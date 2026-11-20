@@ -55,6 +55,12 @@ elif cmd == 'window-state':
     print(json.dumps(dict(hwnd=hwnd.value,title=title.value,visible=bool(u.IsWindowVisible(hwnd)),minimized=bool(u.IsIconic(hwnd)),
                           topmost=bool(u.GetWindowLongW(hwnd,-20) & 8),left=rect.left,top=rect.top,
                           width=rect.right-rect.left,height=rect.bottom-rect.top,style=u.GetWindowLongW(hwnd,-16)),ensure_ascii=False))
+elif cmd == 'resize':
+    hwnd, width, height = (int(value) for value in sys.argv[2:])
+    if not u.IsWindowVisible(w.HWND(hwnd)):
+        raise RuntimeError('只能调整可见的测试窗口')
+    if not u.SetWindowPos(w.HWND(hwnd), None, 0, 0, width, height, 0x0002 | 0x0004 | 0x0010):
+        raise ctypes.WinError()
 elif cmd == 'z-order':
     targets = {int(value) for value in sys.argv[2:]}
     hwnd = u.GetTopWindow(None)

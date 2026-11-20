@@ -316,7 +316,7 @@ export default function NoteWindow({ id }: { id: string }) {
         </>}
       </div>
       {editing && conflict && <section className="note-conflict" aria-label="编辑冲突" role="alert">此事项已有更新，当前草稿已保留。
-        <details className="conflict-preview"><summary>查看已保存内容</summary><p><StyledText text={entry.text} textStyles={entry.textStyles} /></p></details>
+        <details className="conflict-preview"><summary className="paper-disclosure">查看已保存内容</summary><p><StyledText text={entry.text} textStyles={entry.textStyles} /></p></details>
         <div><button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatest(); }}>放弃此稿</button>
           <button type="button" className="plain-button" disabled={busy} onClick={() => { void keepDraft(); }}>保留此稿</button></div></section>}
       <footer className="note-footer">

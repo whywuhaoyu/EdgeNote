@@ -160,7 +160,7 @@ export interface EntryHistoryRecord {
   tags: string[];
   checklist: ChecklistItem[];
 }
-export interface WorkbenchRequest { section?: 'today' | 'all' | 'tasks' | 'notes' | 'archive' | 'settings' | null; entryId?: string | null; date?: string | null; occurrenceDate?: string | null; categoryId?: string | null }
+export interface WorkbenchRequest { section?: 'today' | 'all' | 'tasks' | 'notes' | 'archive' | 'settings' | 'calendar' | null; entryId?: string | null; date?: string | null; occurrenceDate?: string | null; categoryId?: string | null }
 
 export type V2Operation =
   | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: PriorityLevel; id: string; expectedRevision: number | null; kind: EntryKind; text: string; textStyles?: TextStyleSpan[]; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }

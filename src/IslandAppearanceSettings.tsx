@@ -307,7 +307,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
             ? { islandContent, islandCategoryId: selectedCategory?.id ?? explicitCategory?.id ?? null }
             : { islandContent })} />
         {content === 'category' && <label className="island-content-target">
-          <span>展示目标</span><strong>{selectedCategory?.name ?? '选择分类'}</strong><Icon name="down" size={14} />
+          <span>展示目标</span><strong>{selectedCategory?.name ?? '选择分类'}</strong><i className="paper-select-indicator" aria-hidden="true" />
           <select aria-label="事务岛展示分类" value={selectedCategory?.id ?? ''} onChange={event => update({
             islandContent: 'category', islandCategoryId: event.target.value || null,
           })}>

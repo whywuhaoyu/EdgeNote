@@ -11,6 +11,7 @@ import * as api from './api';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { Icon, StitchIcon } from './icons';
+import { previewCategoryIcon, resolveCategoryIcons } from './category-icons';
 import { islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } from './island-appearance';
 import { parseQuickReminder } from './quick-reminder';
 import { captureReferenceLabels } from './capture-references';
@@ -200,10 +201,13 @@ export default function Island() {
   const references = draft.references ?? [];
   const categories = snapshot?.data.categories ?? [];
   const defaults = snapshot?.data.defaultCategories;
+  const categoryIcons = useMemo(() => resolveCategoryIcons(snapshot?.data.categories ?? [], defaults),
+    [snapshot?.data.categories, defaults]);
   const categoryNameLimit = settings?.categoryNameLimit ?? categoryNameLengthRange.default;
   const categoryNameLength = [...categoryName.trim()].length;
   const draftCategory = categories.some(category => category.id === draft.categoryId) ? draft.categoryId : defaults?.[draft.kind] ?? null;
   const selectedCategory = categories.find(category => category.id === draftCategory);
+  const selectedCategoryIcon = selectedCategory ? categoryIcons.get(selectedCategory.id) ?? 'folder' : 'folder';
   const preferredCategory = content === 'notes' ? defaults?.note : content === 'tasks' ? defaults?.task :
     content === 'category' ? settings?.islandCategoryId : null;
   const requestedCategory = feedCategory === undefined ? preferredCategory : feedCategory;
@@ -1072,7 +1076,7 @@ export default function Island() {
           {feedTabs.map(({ id, name }, index) => <button key={id ?? ''} type="button" role="tab" id={`island-feed-tab-${index}`}
             aria-controls="island-feed-panel" aria-selected={activeCategory === id} aria-label={name} tabIndex={activeCategory === id ? 0 : -1}
             disabled={captureInPanel && (captureLocked || savingCategory)} onClick={() => selectFeed(id)}>
-            <Icon name={!id ? 'board' : id === defaults?.note ? 'note' : id === defaults?.task ? 'list' : 'folder'} size={13} />
+            <Icon name={id ? categoryIcons.get(id) ?? 'folder' : 'board'} size={13} />
             <span className="island-category-name">{name}</span><small aria-hidden="true">{id ? categoryCounts.get(id) ?? 0 : totalRows}</small>
           </button>)}
         </div><button type="button" className="island-feed-add-category" aria-label="新建分类" disabled={!snapshot || captureLocked || savingCategory}
@@ -1175,7 +1179,7 @@ export default function Island() {
           </div>
         </div>}
         {categoryPanel && <div className="island-category-field" id="capture-category" data-testid="capture-category">
-          <Icon name="folderOpen" size={15} />
+          <Icon name={categoryPanel === 'new' ? previewCategoryIcon(categories, defaults, categoryName) : selectedCategoryIcon} size={15} />
           {categoryPanel === 'select' ? <>
             <select aria-label="选择快记分类" value={draftCategory ?? ''} onChange={event => {
               const id = event.target.value || null;
@@ -1216,7 +1220,7 @@ export default function Island() {
           </button>}
           <button type="button" className="plain-button island-category" aria-label="快记分类" aria-expanded={Boolean(categoryPanel)}
             aria-controls={categoryPanel ? 'capture-category' : undefined} data-selected={Boolean(selectedCategory)} disabled={!snapshot || captureLocked || savingCategory}
-            title={selectedCategory?.name} onClick={openCategory}><Icon name="folder" size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
+            title={selectedCategory?.name} onClick={openCategory}><Icon name={selectedCategoryIcon} size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
           <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，')} aria-label="设置快记标签" disabled={captureLocked}
             onClick={openTags}><Icon name="tag" size={14} /><span>标签</span>{draftTags.length > 0 && <small>{draftTags.length}</small>}</button>
           <button type="button" className="plain-button island-secondary" aria-label="快记格式" aria-expanded={formatOpen}

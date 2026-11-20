@@ -5,10 +5,12 @@ import * as api from './api';
 import { OrderGrip, useOrderDrag } from './OrderControls';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, scheduleForOccurrence, upcomingOccurrence } from './calendar-utils';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
+import { previewCategoryIcon, resolveCategoryIcons } from './category-icons';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
+import { CalendarView, calendarCreateFormId } from './Calendar';
 import IslandAppearanceSettings from './IslandAppearanceSettings';
 import { islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone } from './island-appearance';
 import LibrarySettings from './LibrarySettings';
@@ -123,8 +125,10 @@ export default function Workbench() {
   const initialRequest = api.isDesktop ? null : new URLSearchParams(location.search);
   const initialSection = initialRequest?.get('section');
   const [group, setGroup] = useState(() => initialRequest?.get('categoryId') || 'all');
-  const [view, setView] = useState<'list' | 'canvas' | 'settings'>(() =>
-    initialSection === 'settings' ? 'settings' : 'list');
+  const [view, setView] = useState<'list' | 'canvas' | 'settings' | 'calendar'>(() =>
+    initialSection === 'settings' || initialSection === 'calendar' ? initialSection : 'list');
+  const [calendarMounted, setCalendarMounted] = useState(initialSection === 'calendar');
+  const [calendarQuery, setCalendarQuery] = useState('');
   const [filter, setFilter] = useState<WorkbenchFilter>(() =>
     initialSection === 'today' ? 'today' : 'all');
   const [sort, setSort] = useState<'date' | 'new' | 'title'>('date');
@@ -136,7 +140,6 @@ export default function Workbench() {
   const [draggingReferenceEntry, setDraggingReferenceEntry] = useState<string | null>(null);
   const [focusMinutes, setFocusMinutes] = useState('25');
   const [categoryForm, setCategoryForm] = useState<{ id: string; name: string } | null>(null);
-  const [categoryOrdering, setCategoryOrdering] = useState(false);
   const [categoryOrderSaving, setCategoryOrderSaving] = useState(false);
   const [notice, writeNotice] = useState('');
   const [operationFailure, setOperationFailure] = useState<{ message: string }>();
@@ -174,6 +177,8 @@ export default function Workbench() {
   const items = snapshot?.data.items ?? [];
   const defaultCategories = snapshot?.data.defaultCategories;
   const categories = snapshot?.data.categories ?? [];
+  const categoryIcons = useMemo(() => resolveCategoryIcons(snapshot?.data.categories ?? [], defaultCategories),
+    [snapshot?.data.categories, defaultCategories]);
   const categoryNameLimit = snapshot?.data.settings.categoryNameLimit ?? categoryNameLengthRange.default;
   const categoryFormLength = [...(categoryForm?.name.trim() ?? '')].length;
   const moveCategory = async (id: string, targetId: string, after: boolean) => {
@@ -188,7 +193,6 @@ export default function Workbench() {
   const categoryDrag = useOrderDrag(moveCategory, categoryOrderSaving, '.category-options');
   useEffect(() => {
     categoryDrag.end();
-    setCategoryOrdering(false);
   }, [categoryDrag.end, snapshot?.generation, view]);
   const editing = draft?.editingId ? items.find(item => item.id === draft.editingId) : undefined;
   useEffect(() => {
@@ -354,8 +358,14 @@ export default function Workbench() {
     setView('list');
   };
 
+  const openCalendarView = () => {
+    setCalendarMounted(true);
+    setView('calendar');
+  };
+
   const showRequest = (request: WorkbenchRequest | null) => {
     if (!request) { void resumeEditorClaim(false); return; }
+    if (request.section === 'calendar') { openCalendarView(); return; }
     if (request.section === 'settings') {
       dismissConfirmation();
       setView('settings');
@@ -410,7 +420,6 @@ export default function Workbench() {
       priorGeneration.current = value.generation;
       setClaim(null);
       setEditorSavePending(false);
-      setCategoryOrdering(false);
       const persisted = value.data.drafts?.[draftId];
       const original = persisted && value.data.items.find(item => item.id === persisted.editingId);
       const stored = persisted ? { ...persisted,
@@ -784,7 +793,6 @@ export default function Workbench() {
   const completedRows = filter === 'all' && view === 'list' ? baseList.filter(({ item, occurrence }) => occurrence?.done ?? item.done) : [];
   const completedSet = new Set(completedRows);
   const list = completedRows.length ? [...baseList.filter(record => !completedSet.has(record)), ...completedRows] : baseList;
-  const draftCount = Object.keys(snapshot?.data.drafts ?? {}).length;
   const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories]);
 
   const selectedCategory = categories.find(category => category.id === group);
@@ -822,7 +830,8 @@ export default function Workbench() {
   const originalSchedule = editing && draft?.occurrenceDate ? scheduleForOccurrence(editing, draft.occurrenceDate) : null;
   const canEditOccurrence = canAdjustOccurrence(editing, draft?.occurrenceDate ?? null);
   const showOccurrenceEditor = Boolean(draft?.occurrenceEdit && canEditOccurrence);
-  const editorModal = showOccurrenceEditor ? 'rule' : draft && !draft.editingId ? 'create' : null;
+  const editorModal = showOccurrenceEditor ? 'rule' : draft && !draft.editingId ? 'create' :
+    draft && view === 'calendar' ? 'calendar-edit' : null;
   const now = new Date();
   const exceptionPresets = showOccurrenceEditor ? [
     ['推迟 15 分钟', new Date(Date.now() + 15 * 60000)],
@@ -904,9 +913,9 @@ export default function Workbench() {
   const entryExtras = draft && snapshot && <EditorDisclosure key={'extras-' + editorKey} icon="tag"
     title={editing || editorReferences.length ? '标签、清单与附件' : '标签与清单'} status={editorDetailsStatus || '未设置'}>
     <fieldset className="entry-editor-extra-fields" disabled={busy}>
-      <PaperTags tags={editorTags} onChange={tags => fillDraft({ ...draft, tags })} />
-      {draftRepeats && <small className="editor-field-hint">各期共用清单，完成某一期仍需勾选事项。</small>}
-      <PaperChecklist edit rows={checklist} disabled={busy} onChange={rows => fillDraft({ ...draft, checklist: rows })} />
+      <PaperTags tags={editorTags} disabled={busy} onChange={tags => fillDraft({ ...draft, tags })} />
+      <PaperChecklist edit rows={checklist} disabled={busy} onChange={rows => fillDraft({ ...draft, checklist: rows })}
+        hint={draftRepeats ? '各期共用清单，完成某一期仍需勾选事项。' : undefined} />
       {editorReferences.length > 0 && <EntryReferences references={editorReferences}
         onOpen={editing ? reference => {
           const index = editing.references?.findIndex(saved => saved.kind === reference.kind && saved.target === reference.target) ?? -1;
@@ -932,6 +941,7 @@ export default function Workbench() {
   </EditorDisclosure>;
   const modalRule = scope === 'occurrence' ? originalSchedule || draft?.schedule : draft?.schedule;
   const settingsOpen = view === 'settings';
+  const calendarOpen = view === 'calendar';
   const workbenchTheme = settings?.islandTheme ?? 'warm';
   const workbenchPalette = settings?.islandPalette?.[workbenchTheme];
   const workbenchTone = islandThemeTone(workbenchTheme, workbenchPalette);
@@ -952,26 +962,35 @@ export default function Workbench() {
     data-settings-section={settingsOpen ? islandSettingsSection : undefined} aria-label="悬笺工作台"
     onKeyDown={event => {
       if (event.key === 'Escape' && categoryDrag.active) { event.preventDefault(); categoryDrag.end(); return; }
-      if (!editorModal && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); setView('list'); requestAnimationFrame(() => searchRef.current?.focus()); }
+      if (!editorModal && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        if (!calendarOpen) setView('list');
+        requestAnimationFrame(() => searchRef.current?.focus());
+      }
     }}>
     <header className="workbench-titlebar">
       <div className="workbench-brand" data-tauri-drag-region><i className="paper-mark" aria-hidden="true" />{settingsOpen ? '悬笺 / 偏好设置' : '悬笺 EdgeNote'}</div>
       <nav className="workbench-tabs" aria-label="工作台导航">
         <button aria-pressed={view === 'list' && isToday} onClick={() => openListScope('today')}>今日事务</button>
-        <button aria-pressed={view !== 'settings' && !isToday && !['archive', 'trash'].includes(filter)} onClick={() => openListScope('all')}>便签看板</button>
+        <button aria-pressed={(view === 'list' || view === 'canvas') && !isToday && !['archive', 'trash'].includes(filter)} onClick={() => openListScope('all')}>便签看板</button>
         <button aria-pressed={view === 'list' && filter === 'archive'} onClick={() => openListScope('archive')}>归档索引</button>
-        <button onClick={() => { void api.openCalendar().catch(announce); }}><Icon name="calendar" />月历</button>
+        <button aria-pressed={calendarOpen} onClick={openCalendarView}><Icon name="calendar" />月历</button>
       </nav>
       <div className="workbench-drag" data-tauri-drag-region />
-      <label className="workbench-search"><Icon name="search" size={16} /><input type="search" aria-label="搜索事项和便签" placeholder="搜索便签、待办或标签…" ref={searchRef} value={search}
-        onChange={event => { setSearch(event.target.value); if (view === 'settings') setView('list'); }} /></label>
-      <button type="button" className="primary-button workbench-create" aria-haspopup="dialog" disabled={!snapshot} onClick={() => {
+      <label className="workbench-search"><Icon name="search" size={16} /><input type="search"
+        aria-label={calendarOpen ? '搜索日历事项' : '搜索事项和便签'} placeholder={calendarOpen ? '搜索日历事项…' : '搜索便签、待办或标签…'}
+        ref={searchRef} value={calendarOpen ? calendarQuery : search} onChange={event => {
+          if (calendarOpen) setCalendarQuery(event.target.value);
+          else { setSearch(event.target.value); if (settingsOpen) setView('list'); }
+        }} /></label>
+      <button type={calendarOpen ? 'submit' : 'button'} form={calendarOpen ? calendarCreateFormId : undefined}
+        className="primary-button workbench-create" aria-haspopup="dialog" disabled={!snapshot} onClick={calendarOpen ? undefined : () => {
         if (view === 'settings') setView('list');
         if (filter === 'archive' || filter === 'trash') setFilter('all');
         openEditor(undefined, { categoryId: selectedCategory?.id });
       }}><Icon name="plus" size={14} /><span>新建纸笺</span></button>
-      <button className="plain-button workbench-pin" disabled={!api.isDesktop} aria-label="工作台置顶" title="工作台置顶" aria-pressed={topmost}
-        onClick={() => { void api.auxWindowControl('toggleTopmost').then(setTopmost).catch(announce); }}><Icon name="pin" size={14} /><span>置顶钉住</span></button>
+      <button className="plain-button workbench-pin" disabled={!api.isDesktop} aria-label="工作台置顶" title={topmost ? '取消置顶' : '置顶工作台'} aria-pressed={topmost}
+        onClick={() => { void api.auxWindowControl('toggleTopmost').then(setTopmost).catch(announce); }}><Icon name="pin" size={14} /><span>{topmost ? '已置顶' : '置顶'}</span></button>
       {settingsOpen && <button type="button" className="text-button island-settings-return" aria-label="返回工作台"
         onClick={() => setView('list')}>返回工作台<Icon name="arrow" size={14} /></button>}
       <div className="workbench-window-controls" role="group" aria-label="窗口操作">
@@ -984,18 +1003,22 @@ export default function Workbench() {
       </div>
     </header>
     <div className="workbench-body">
-      {!settingsOpen && <aside className="category-rail" aria-label="分类">
+      {calendarMounted && <CalendarView model={{ snapshot, dispatch, mutate, error }} inline={{
+        active: calendarOpen, query: calendarQuery, setQuery: setCalendarQuery,
+        onEdit: (item, occurrenceDate, adjustOccurrence) => openEditor(item, { occurrenceDate, adjustOccurrence }),
+        onCreate: (date, categoryId) => openEditor(undefined, { date, categoryId }),
+        status: toast ? <>
+          <span className="calendar-inline-status" role="status" data-error={Boolean(failure) || undefined}
+            aria-live={failure ? 'off' : 'polite'} title={toast}>{toast}</span>
+          {storageRecoveryActions}
+        </> : undefined,
+      }} />}
+      {!settingsOpen && !calendarOpen && <aside className="category-rail" aria-label="分类">
         <div className="category-caption">
           <h2>事项分类</h2>
-          <small className="category-overview">{isToday ? '今日待办范围' : statusScope ? `${statusScope} ${scopedTotal} 项` : `共 ${activeCount} 项${draftCount > 0 ? ` · ${draftCount} 份草稿` : ''}`}</small>
-          {api.isDesktop && categories.length > 1 && <button type="button" className="category-order-toggle"
-            aria-label={categoryOrdering ? '完成分类排序' : '调整分类顺序'} aria-pressed={categoryOrdering}
-            title={categoryOrdering ? '完成分类排序' : '调整分类顺序'}
-            onClick={() => { categoryDrag.end(); setCategoryOrdering(!categoryOrdering); }}>
-            <OutlineIcon name={categoryOrdering ? 'check' : 'sort'} size={15} />
-          </button>}
+          <small className="category-overview">{categories.length} 个分类</small>
         </div>
-        <div className="category-options" data-order-mode={categoryOrdering || undefined}>
+        <div className="category-options">
           {[{ id: 'all', name: '全部事项' }, ...categories, ...(uncategorizedCount ? [{ id: 'uncategorized', name: '未分类' }] : [])].map((category, index) => {
             const total = countByScope ? scopedTotal : activeCount;
             const counts = countByScope ? scopedCategoryCounts : categoryCounts;
@@ -1003,7 +1026,7 @@ export default function Workbench() {
             const choice = <button key={category.id} className="category-choice" title={category.name} aria-label={category.name}
               aria-describedby={`category-count-${index}`} aria-pressed={category.id === group && filter !== 'trash' && filter !== 'agenda' && filter !== 'archive'}
               onClick={() => { setGroup(category.id); if (filter === 'trash' || filter === 'agenda' || filter === 'archive') setFilter('all'); }}>
-              <Icon name={category.id === 'all' ? 'board' : category.id === defaultCategories?.note ? 'note' : category.id === defaultCategories?.task ? 'list' : 'folder'} size={17} />
+              <OutlineIcon name={category.id === 'all' ? 'board' : categoryIcons.get(category.id) ?? 'folder'} size={17} />
               <span className="category-label">{category.name}</span>
               <span className="category-count" id={`category-count-${index}`}>{count}<span className="sr-only">{isToday ? ' 项今日待办' : statusScope ? ` 项${statusScope}事项` : ' 条事项'}</span></span>
             </button>;
@@ -1021,15 +1044,18 @@ export default function Workbench() {
             <Icon name="trash" size={17} /><span className="category-label">废纸篓</span><span className="category-count">{trashCount}</span></button>
         </div>
         {categoryForm && <form className="category-form" onSubmit={event => { void saveCategory(event); }}>
-          <input aria-label="分类名称" aria-describedby="category-form-length" aria-invalid={categoryFormLength > categoryNameLimit || undefined}
-            value={categoryForm.name} autoFocus onChange={event => setCategoryForm({ ...categoryForm, name: event.target.value })} />
+          <div className="category-name-field">
+            <OutlineIcon name={previewCategoryIcon(categories, defaultCategories, categoryForm.name, categoryForm.id)} size={15} />
+            <input aria-label="分类名称" aria-describedby="category-form-length" aria-invalid={categoryFormLength > categoryNameLimit || undefined}
+              value={categoryForm.name} autoFocus onChange={event => setCategoryForm({ ...categoryForm, name: event.target.value })} />
+          </div>
           <small id="category-form-length" className="category-name-length" data-invalid={categoryFormLength > categoryNameLimit || undefined}>{categoryFormLength} / {categoryNameLimit} 字</small>
           <button type="button" className="plain-button" onClick={() => setCategoryForm(null)}>取消</button>
           <button type="submit" className="primary-button" disabled={!categoryFormLength || categoryFormLength > categoryNameLimit}>保存</button>
         </form>}
         <div className="rail-bottom">
           <label className="rail-action rail-theme-select">
-            <Icon name="note" size={17} /><span>纸墨预设 · {islandThemes[workbenchTheme].label}</span><Icon name="down" size={12} />
+            <Icon name="note" size={17} /><span>纸墨预设 · {islandThemes[workbenchTheme].label}</span><i className="paper-select-indicator" aria-hidden="true" />
             <select aria-label="纸墨预设" value={workbenchTheme} onChange={event => {
               const next = event.currentTarget.value as IslandTheme;
               updateSettings({ islandTheme: next, ...(next === 'warm' || next === 'rice' ? { paperPreset: next } : {}) });
@@ -1041,7 +1067,7 @@ export default function Workbench() {
             onClick={() => setView('settings')}><Icon name="settings" size={16} /><span>设置</span></button>
         </div>
       </aside>}
-      {!snapshot && !settingsOpen ? <section className="workbench-empty" aria-live="polite">{error || '正在读取…'}
+      {!calendarOpen && (!snapshot && !settingsOpen ? <section className="workbench-empty" aria-live="polite">{error || '正在读取…'}
         {error && <button className="plain-button" onClick={() => { void reload(); }}>重试</button>}
         {error && <button className="plain-button" disabled={busy} onClick={() => { void importPreview(); }}>从备份恢复</button>}
         {error && <button className="plain-button" onClick={() => { setIslandSettingsSection('data'); setView('settings'); }}>数据与备份</button>}
@@ -1119,7 +1145,7 @@ export default function Workbench() {
                   <select aria-label={label} aria-describedby={`${key}-hint`} value={settings?.[key] ?? 'standard'} disabled={disabled}
                     onChange={event => updateSettings({ [key]: event.target.value as IslandSpeed })}>
                     {islandSpeedIds.map(speed => <option key={speed} value={speed}>{islandSpeedLabels[speed]}</option>)}
-                  </select><Icon name="down" size={14} />
+                  </select>
                 </span>
               </label>)}
             </div>
@@ -1137,7 +1163,7 @@ export default function Workbench() {
                     {monitors ? '原选显示器已断开' : '正在识别显示器'}
                   </option>}
                   {monitors?.map(monitor => <option value={monitor.id} key={monitor.id}>{displayLabel(monitor)}</option>)}
-                </select><Icon name="down" size={14} />
+                </select>
               </span>
             </label>
             <label className="settings-row"><span>全屏时避让</span><input type="checkbox" role="switch" aria-label="全屏时避让" checked={settings?.hideFullscreen ?? true} onChange={event => updateSettings({ hideFullscreen: event.target.checked })} /></label>
@@ -1159,7 +1185,7 @@ export default function Workbench() {
               <span><strong><Icon name="calendar" size={16} />月历透明度</strong>
                 <small id="settings-opacity-hint">当前不透明度 {Math.round((snapshot?.calendarPreferences.opacity ?? 1) * 100)}%</small></span>
               <button type="button" className="plain-button" aria-describedby="settings-opacity-hint"
-                onClick={() => { void api.openCalendar(true).catch(reason => setSettingsFailure(String(reason))); }}>调整月历透明度</button>
+                onClick={() => { void api.openDesktopCalendar(true).catch(reason => setSettingsFailure(String(reason))); }}>调整月历透明度</button>
             </div>
           </div>
           <div className="settings-row settings-runtime-exit">
@@ -1341,7 +1367,7 @@ export default function Workbench() {
               </article></Fragment>;
             })}
           </section>}
-      </section>}
+      </section>)}
 
       {draft && snapshot && view !== 'settings' && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
       {editorSavePending ? <section className="workbench-editor" aria-labelledby="workbench-editor-title">
@@ -1411,7 +1437,7 @@ export default function Workbench() {
                 <div className="schedule-editor-series-alert">{deadlineReminder}</div>
               </div>
               <AdvancedSchedule schedule={draft.schedule ?? emptySchedule} onChange={updateSchedule} readOnly={busy} />
-              <details className="rule-entry-fields"><summary>编辑关联事项</summary>
+              <details className="rule-entry-fields"><summary className="paper-disclosure">编辑关联事项</summary>
                 <div className="entry-rule-fields">{entryFields}{entryExtras}{focusTools}</div>
               </details>
               {conflict && <div role="alert" className="feedback">关联事项已更新，当前草稿已保留。
@@ -1420,7 +1446,7 @@ export default function Workbench() {
           </div>
           {editorStorageFeedback}
           <div className="editor-buttons rule-dialog-actions">
-            {scope === 'occurrence' && <details className="rule-more-actions"><summary>更多</summary><div>
+            {scope === 'occurrence' && <details className="rule-more-actions"><summary className="paper-disclosure">更多</summary><div>
               <button type="button" disabled={busy || occurrenceConflict} onClick={() => void saveOccurrence('skip')}>跳过本次</button>
               <button type="button" disabled={busy || occurrenceConflict || !editing?.overrides?.[draft.occurrenceDate ?? '']} onClick={() => void saveOccurrence('reset')}>还原本次</button></div></details>}
             <span className="rule-actions-spacer" />
@@ -1433,7 +1459,7 @@ export default function Workbench() {
           <div className="editor-scroll" key={editorKey}>
             {entryFields}
             {conflict && <div role="alert" className="feedback">事项在另一窗口更新，当前草稿已保留。
-              <details className="conflict-preview"><summary>查看已保存内容</summary><p>{editing?.text}</p></details>
+              <details className="conflict-preview"><summary className="paper-disclosure">查看已保存内容</summary><p>{editing?.text}</p></details>
               <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatestRevision(); }}>保留此稿</button></div>}
             <div className="entry-editor-sections">
               <EditorDisclosure key={'schedule-' + editorKey} icon="clock" title="截止与提醒" status={editorScheduleStatus} initiallyOpen={Boolean(editing?.schedule)}>
@@ -1477,7 +1503,7 @@ export default function Workbench() {
         </div>
       </section>}</EditorSurface>}
     </div>
-    {(!settingsOpen || !snapshot) && <footer className="workbench-status">
+    {!calendarOpen && (!settingsOpen || !snapshot) && <footer className="workbench-status">
       <span role="status" data-error={Boolean(failure) || undefined} aria-live={failure ? 'off' : 'polite'} title={toast}>{toast || (snapshot ? '已保存在本机' : '')}</span>
       {storageRecoveryActions}
     </footer>}
@@ -1504,16 +1530,15 @@ function EditorDisclosure({ icon, title, status, initiallyOpen, children }: {
   icon: 'clock' | 'tag' | 'focus'; title: string; status?: string; initiallyOpen?: boolean; children: React.ReactNode;
 }) {
   return <details className="entry-editor-disclosure" open={initiallyOpen || undefined}>
-    <summary>
+    <summary className="paper-disclosure">
       {icon === 'tag' ? <OutlineIcon name="tag" size={15} /> : <Icon name={icon} size={15} />}
       <span>{title}</span>{status && <small>{status}</small>}
-      <Icon name="down" size={13} />
     </summary>
     <div className="entry-editor-disclosure-body">{children}</div>
   </details>;
 }
 
-function EditorSurface({ children, modal, initialFocus, onClose }: { children: React.ReactNode; modal: 'create' | 'rule' | null;
+function EditorSurface({ children, modal, initialFocus, onClose }: { children: React.ReactNode; modal: 'create' | 'rule' | 'calendar-edit' | null;
   initialFocus: React.RefObject<HTMLTextAreaElement>; onClose: () => Promise<void> }) {
   const { raiseConfirmation } = useAppConfirmation();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -1521,11 +1546,11 @@ function EditorSurface({ children, modal, initialFocus, onClose }: { children: R
     const node = dialog.current;
     if (!modal || !node) return;
     if (!node.open) node.showModal();
-    if (modal === 'create') initialFocus.current?.focus({ preventScroll: true });
+    if (modal !== 'rule') initialFocus.current?.focus({ preventScroll: true });
     raiseConfirmation();
     return () => { if (node.open) node.close(); };
   }, [modal, initialFocus, raiseConfirmation]);
 
-  return modal ? <dialog className={modal === 'create' ? 'create-entry-dialog' : 'schedule-editor-dialog'} ref={dialog} aria-labelledby="workbench-editor-title"
+  return modal ? <dialog className={modal === 'rule' ? 'schedule-editor-dialog' : 'create-entry-dialog'} ref={dialog} aria-labelledby="workbench-editor-title"
     onCancel={event => { event.preventDefault(); void onClose(); }}>{children}</dialog> : children;
 }

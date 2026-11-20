@@ -90,10 +90,17 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
   try {
     await bench.getByRole('button', { name: '便签看板', exact: true }).click();
     const pin = bench.getByRole('button', { name: '工作台置顶' });
+    const pinBackground = await pin.evaluate(node => getComputedStyle(node).backgroundColor);
+    assert.equal(await pin.getAttribute('aria-pressed'), 'false');
     await pin.click();
     await wait(() => (probe('info', windowFor('悬笺 · 工作台').hwnd).exStyle & 8) !== 0, '工作台原生窗口置顶');
+    await wait(async () => await pin.getAttribute('aria-pressed') === 'true', '同步显示已置顶');
+    assert.equal(await pin.getAttribute('title'), '取消置顶');
+    assert.notEqual(await pin.evaluate(node => getComputedStyle(node).backgroundColor), pinBackground);
+    if (visual) await shot(bench, 'workbench-pin-active');
     await pin.click();
     await wait(() => (probe('info', windowFor('悬笺 · 工作台').hwnd).exStyle & 8) === 0, '取消原生工作台置顶');
+    await wait(async () => await pin.getAttribute('aria-pressed') === 'false', '同步回到未置顶');
     await bench.getByRole('button', { name: '全部事项', exact: true }).click();
     for (const date of [day(-1), day()]) await change(bench, { type: 'setDone', id: 'repeat-two', date, done: false });
     await bench.getByRole('button', { name: '今日与逾期', exact: true }).click();
@@ -152,18 +159,32 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       has: bench.getByText('标签、清单与附件', { exact: true }),
     });
     const tags = extras.getByRole('textbox', { name: '添加标签' });
+    const addTag = extras.getByRole('button', { name: '确认添加标签' });
+    const checkInput = extras.getByRole('textbox', { name: '新清单项' });
+    const addCheck = extras.getByRole('button', { name: '添加清单项', exact: true });
     try {
       assert.equal(await extras.getAttribute('open'), null, '标签与清单默认收起');
-      await extras.locator('summary').click();
+      const summary = extras.locator('summary');
+      assert.equal(await summary.evaluate(node => getComputedStyle(node, '::after').transform), 'matrix(0, -1, 1, 0, 0, 0)');
+      assert.equal(await summary.evaluate(node => getComputedStyle(node, '::after').width), '18px');
+      await summary.press('Enter');
+      assert.notEqual(await extras.getAttribute('open'), null, '键盘可展开标签与清单');
       await tags.focus();
     } finally {
       await bench.evaluate(() => window.releaseEditorFrames());
     }
     assert.ok(await tags.evaluate(node => node === document.activeElement),'编辑器的延迟聚焦不应抢走已聚焦的标签框');
+    await wait(() => extras.locator('summary').evaluate(node => getComputedStyle(node, '::after').transform === 'matrix(1, 0, 0, 1, 0, 0)'), '展开时箭头朝下');
     assert.deepEqual(await tags.evaluate(node => ({
       border: getComputedStyle(node).borderTopWidth, inputOutline: getComputedStyle(node).outlineStyle,
       fieldOutline: getComputedStyle(node.parentElement).outlineStyle,
     })), { border: '0px', inputOutline: 'none', fieldOutline: 'solid' }, '标签输入只由外层绘制焦点');
+    const tagBox = await tags.locator('..').boundingBox();
+    const checkBox = await checkInput.locator('..').boundingBox();
+    assert.ok(tagBox && checkBox && Math.abs(tagBox.x - checkBox.x) < 1 && Math.abs(tagBox.width - checkBox.width) < 1,
+      '标签与清单的录入控件上下对齐');
+    assert.equal(await addTag.isEnabled(), false);
+    assert.equal(await addCheck.isEnabled(), false);
     await shot(bench, 'workbench-tag-field');
     await card(title).locator('.entry-editing-mark', { hasText: '编辑中' }).waitFor();
     assert.equal(await card(title).locator('.entry-open').getAttribute('aria-current'), 'true');
@@ -176,10 +197,16 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       await shot(bench, '08-workbench-editing-state');
       await search.fill(title);
     }
-    await tags.fill('讨论');
-    assert.equal(await tags.inputValue(),'讨论');
+    await tags.fill('讨论，样式审查，讨论');
+    await addTag.click();
+    assert.equal(await tags.inputValue(), '');
+    assert.ok(await tags.evaluate(node => node === document.activeElement), '添加标签后可以接着输入');
+    assert.equal(await editor.getByRole('button', { name: '移除标签：讨论', exact: true }).count(), 1);
+    await editor.getByRole('button', { name: '移除标签：样式审查', exact: true }).click();
+    await tags.fill('键盘添加');
     await tags.press('Enter');
-    await editor.getByRole('button', { name: '移除标签：讨论', exact: true }).waitFor();
+    await editor.getByRole('button', { name: '移除标签：键盘添加', exact: true }).waitFor();
+    await editor.getByRole('button', { name: '移除标签：键盘添加', exact: true }).click();
     const closeEditor = editor.getByRole('button', { name: '关闭编辑', exact: true });
     await closeEditor.click();
     const confirmation = bench.getByRole('dialog', { name: '放弃当前草稿', exact: true });
@@ -190,12 +217,17 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await confirmation.waitFor({ state: 'hidden' });
     assert.equal(await closeEditor.evaluate(node => node === document.activeElement), true);
     await editor.getByRole('button', { name: '移除标签：讨论', exact: true }).waitFor();
-    await extras.getByRole('textbox', { name: '新清单项' }).fill(checkText);
-    await extras.getByRole('button', { name: '添加清单项' }).click();
+    await checkInput.fill(checkText);
+    await checkInput.press('Enter');
     const temporaryCheck = '待移除的核对项';
-    await extras.getByRole('textbox', { name: '新清单项' }).fill(temporaryCheck);
-    await extras.getByRole('button', { name: '添加清单项' }).click();
+    await checkInput.fill(temporaryCheck);
+    await addCheck.press('Space');
+    assert.ok(await checkInput.evaluate(node => node === document.activeElement), '添加清单项后可以接着输入');
     await extras.getByRole('button', { name: '移除清单项：' + temporaryCheck }).click();
+    if (visual) {
+      await extras.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      await shot(bench, 'workbench-tags-checklist-open');
+    }
     await editor.getByRole('combobox', { name: '优先级', exact: true }).selectOption('important');
     const richDraft = editor.getByRole('textbox', { name: '事项内容', exact: true });
     await richDraft.evaluate(input => { input.focus(); const start = input.value.indexOf('\n') + 1; input.setSelectionRange(start, start + 4); });
@@ -212,8 +244,12 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await assertInlineFormat(richDraft, richRed, '讨论交付', wait);
     await shot(bench, '08-workbench-inline-format');
     if (visual) await shot(bench, '08-workbench-editor');
+    await tags.fill('交接');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
-    await wait(async () => (await entry('paper-a')).tags?.includes('讨论'), '保存标签');
+    await wait(async () => {
+      const savedTags = (await entry('paper-a')).tags ?? [];
+      return ['讨论', '交接'].every(tag => savedTags.includes(tag));
+    }, '保存已添加和输入后直接保存的标签');
     await wait(async () => await card(title).getAttribute('data-editing') === null, '保存后清除编辑高亮');
     assert.equal((await entry('paper-a')).priorityLevel, 'important');
     assert.equal((await entry('paper-a')).text, originalText, '录入标签不应改写便签正文');
@@ -262,13 +298,38 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     pass('编辑未改可直接切换，真实改动会保护草稿，改回原内容后可继续切换');
 
     const preset = bench.getByRole('combobox', { name: '纸墨预设', exact: true });
+    const archive = bench.getByRole('button', { name: '归档', exact: true });
     const before = (await state()).data.settings.islandTheme || 'warm';
     assert.equal(await preset.locator('option').count(), 10);
+    await archive.click();
+    await wait(async () => await archive.getAttribute('aria-pressed') === 'true', '侧栏归档选中');
+    const archiveColors = new Set();
     for (const theme of ['rice', 'graphite', 'aurora', before]) {
       await preset.selectOption(theme);
       await wait(async () => (await state()).data.settings.islandTheme === theme &&
         await bench.locator('.workbench').getAttribute('data-theme') === theme, '应用纸墨预设 ' + theme);
+      const selectedColors = await archive.evaluate(node => ({
+        background: getComputedStyle(node).backgroundColor,
+        foreground: getComputedStyle(node).color,
+        marker: getComputedStyle(node, '::before').backgroundColor,
+      }));
+      assert.equal(selectedColors.foreground, selectedColors.marker, '选中图标和标记采用当前主题强调色');
+      archiveColors.add(selectedColors.background);
+      if (visual && theme === 'aurora') await shot(bench, 'workbench-archive-dark');
     }
+    assert.ok(archiveColors.size >= 3, '归档选中背景随主题变化');
+    const sort = bench.getByRole('combobox', { name: '排序', exact: true });
+    assert.ok(await sort.evaluate(node => {
+      const style = getComputedStyle(node);
+      return style.appearance === 'none' && style.backgroundImage.includes('image/svg+xml') && style.backgroundSize === '18px 18px';
+    }),
+      '中间列表继续使用带纸面风格箭头的排序');
+    await sort.selectOption('date');
+    await sort.press('ArrowDown');
+    assert.equal(await sort.inputValue(), 'new');
+    await sort.selectOption('date');
+    await archive.click();
+    pass('归档选中随主题变化，事项排序下拉保留键盘操作，置顶与窗口状态同步');
     await search.fill('#讨论');
     const canvasCategory = 'visual-canvas';
     await change(bench, { type: 'saveCategory', id: canvasCategory, name: '画布走查' });

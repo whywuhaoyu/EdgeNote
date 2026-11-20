@@ -702,11 +702,11 @@
   border-block: 1px solid var(--island-line); background: var(--island-capture-chip); color: var(--island-muted);
 }
 .island-category-field :is(select, input) {
-  width: 160px; max-width: 42%; min-height: 28px; padding: 2px 8px;
+  width: 160px; max-width: 42%; min-height: 28px; padding-block: 2px; padding-inline-start: 8px;
   border: 1px solid var(--island-control-line, var(--island-line)); border-radius: 4px;
-  background: var(--island-field-paper); color: var(--island-ink); font: 400 13px/20px var(--island-body);
+  background-color: var(--island-field-paper); color: var(--island-ink); font: 400 13px/20px var(--island-body);
 }
-.island-category-field input { width: 190px; }
+.island-category-field input { width: 190px; padding-inline-end: 8px; }
 .island-category-name-limit { flex: none; white-space: nowrap; font: 400 11px/16px var(--island-mono); }
 .island-category-name-limit[data-invalid] { color: var(--island-danger); }
 .island-category-field :is(select, input):focus-visible { outline: 2px solid var(--island-brass); outline-offset: -1px; }
@@ -721,7 +721,7 @@
 .island.capture[data-theme=warm]:has(.island-category-field) { background: #f9f5eb; }
 .island[data-theme=warm] .island-category-field { background: #eee5d4; color: #514a3d; }
 .island[data-theme=warm] .island-category-field :is(select, input, .plain-button, .icon-button) {
-  border-color: #97856b; background: #fffcf6; color: #252a25;
+  border-color: #97856b; background-color: #fffcf6; color: #252a25;
 }
 .island[data-theme=warm] .island-category-field :is(.plain-button, .icon-button):hover { background: #f1e7d4; }
 .island[data-theme=warm] .island-category-field :is(select, input):focus-visible { outline-color: #765424; }
@@ -784,7 +784,7 @@
 }
 .island-review > .text-button:hover { background: var(--island-capture-chip); }
 .island-review-time > time { font: 600 15px/20px var(--island-mono); letter-spacing: -.02em; }
-.island-review-time > select { min-height: 24px; padding: 1px 6px; background: var(--island-paper); border-color: var(--island-control-line, var(--island-line)); }
+.island-review-time > select { min-height: 24px; padding-block: 1px; background-color: var(--island-paper); border-color: var(--island-control-line, var(--island-line)); }
 .island-review-info > p { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 12px/17px var(--island-body); }
 .island-review-info > p > span { margin-right: 4px; color: var(--island-muted); font-weight: 400; }
 
