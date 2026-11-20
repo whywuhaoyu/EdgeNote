@@ -1,0 +1,113 @@
+:is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface] {
+  --material-paper: var(--island-paper);
+  --material-strength: var(--material-alpha, 100%);
+  --material-tint: color-mix(in srgb, var(--material-paper) var(--material-strength), transparent);
+  --material-light: color-mix(in srgb, color-mix(in srgb, var(--material-paper) 95%, white) var(--material-strength), transparent);
+  --material-accent: color-mix(in srgb, color-mix(in srgb, var(--material-paper) 86%, var(--island-brass)) var(--material-strength), transparent);
+  --material-fill: var(--material-tint);
+  --material-preview-filter: none;
+}
+:is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface=frosted] {
+  --material-fill: linear-gradient(150deg, var(--material-light), var(--material-tint) 72%);
+  --material-preview-filter: blur(8px) saturate(.82);
+}
+:is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface=acrylic] {
+  --material-fill: radial-gradient(ellipse at 7% 2%, var(--material-light), var(--material-tint) 54%, var(--material-accent));
+  --material-preview-filter: blur(15px) saturate(1.35);
+}
+:is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface=gradient] {
+  --material-fill: linear-gradient(120deg, var(--material-accent), var(--material-tint) 44%, var(--material-light));
+}
+
+.island:is([data-surface-translucent], [data-surface]:not([data-surface=paper])):is(.peek, .capture),
+.island:is([data-surface-translucent], [data-surface]:not([data-surface=paper])) .island-compact-surface {
+  background: var(--material-fill);
+}
+.island-ball-surface[data-surface] {
+  --material-paper: var(--ball-paper);
+  background: var(--material-fill);
+}
+.island-floating-ball:hover > .island-ball-surface[data-surface] {
+  --material-paper: color-mix(in srgb, var(--ball-accent) 9%, var(--ball-paper));
+}
+/* 窗口底色只铺一次。标题、分类和页脚保留轻微层次，事项卡继续使用实底。 */
+:is(.island.peek, .island-preview[data-state=peek]):is([data-surface-translucent], [data-surface]:not([data-surface=paper]))
+  :is(.island-feed-head, .island-feed-footer, .island-feed-nav, .island-preview-expanded header, .island-preview-tabs, .island-preview-actions) {
+  background: color-mix(in srgb, var(--island-tint) 26%, transparent);
+}
+.workbench:is([data-surface-translucent], [data-surface]:not([data-surface=paper])):not([data-view=settings]) {
+  --material-paper: var(--surface);
+  background: var(--material-fill);
+}
+/* 材质铺在工作区底层，导航、表单和事项卡保留可阅读的纸面。 */
+:root[data-workbench-tone] .workbench:is([data-surface-translucent], [data-surface]:not([data-surface=paper])):not([data-view=settings])
+  :is(.workbench-main, .calendar-inline) {
+  background-color: transparent;
+}
+.workbench:is([data-surface-translucent], [data-surface]:not([data-surface=paper])):not([data-view=settings]) .canvas-stage {
+  background-color: color-mix(in srgb, var(--canvas-field) 42%, transparent);
+}
+
+.island-preview:is([data-surface-translucent], [data-surface]:not([data-surface=paper])) :is(.island-preview-capsule, .island-preview-expanded),
+.workbench-material-sample {
+  background: var(--material-fill);
+  backdrop-filter: var(--material-preview-filter, none);
+}
+.island-preview:is([data-surface-translucent], [data-surface]:not([data-surface=paper])) .island-preview-list {
+  background: transparent;
+}
+.island-preview .island-ball-surface[data-surface] { backdrop-filter: var(--material-preview-filter, none); }
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  :is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface] {
+    --material-fill: var(--material-paper);
+    --material-preview-filter: none;
+  }
+}
+
+.workbench-material-settings { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
+.material-setting-row {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  width: 100%; color: var(--settings-ink); font: var(--workbench-label-font);
+}
+.material-setting-row strong { font: var(--workbench-section-font); }
+.material-setting-row .paper-select { min-width: 112px; }
+.material-setting-row select { width: 100%; }
+.workbench-material-preview[data-surface] {
+  --material-paper: color-mix(in srgb, var(--island-paper) 95%, var(--island-ink));
+  position: relative; display: grid; grid-template-columns: minmax(0, 480px);
+  place-content: center; padding: clamp(12px, 3vw, 24px);
+  height: clamp(174px, 29vw, 246px);
+  border: 1px solid var(--settings-outline); border-radius: 5px; container-type: inline-size;
+}
+.workbench-material-sample {
+  min-width: 0; min-height: 122px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--island-ink) 24%, transparent); border-radius: 6px;
+  box-shadow: 0 5px 12px #0b0e172a; color: var(--island-ink);
+  font: 500 clamp(.95rem, 3.1cqw, 1.1rem)/1.4 var(--stitch-sans);
+}
+.workbench-material-sample :is(header, .workbench-material-sample-list > div, .workbench-material-sample-nav > strong) {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+}
+.workbench-material-sample header {
+  min-height: 28px; padding-inline: 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--island-ink) 20%, transparent);
+}
+.workbench-material-sample :is(header, .workbench-material-sample-nav) { background: var(--material-paper); }
+.workbench-material-sample header i { width: 3px; height: 11px; border-radius: 1px; background: var(--island-brass); }
+.workbench-material-sample-body { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 94px; }
+.workbench-material-sample-nav {
+  display: grid; align-content: start; gap: 7px; padding: 7px;
+  border-right: 1px solid color-mix(in srgb, var(--island-ink) 20%, transparent); color: var(--island-muted);
+}
+.workbench-material-sample-nav strong { color: var(--island-brass); }
+.workbench-material-sample-list { display: grid; align-content: start; gap: 5px; padding: 7px; min-width: 0; }
+.workbench-material-sample-list > div {
+  padding: 3px 5px; background: var(--island-paper);
+  border: 1px solid color-mix(in srgb, var(--island-ink) 15%, transparent); border-radius: 3px;
+}
+.workbench-material-sample-list span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workbench-material-sample-list small { margin-inline-start: auto; color: var(--island-muted); font-family: var(--stitch-mono); }
+@container (max-width: 218px) {
+  .workbench-material-sample-nav, .workbench-material-sample-list small { display: none; }
+  .workbench-material-sample-body { grid-template-columns: minmax(0, 1fr); }
+}

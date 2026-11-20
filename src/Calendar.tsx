@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Solar } from 'lunar-javascript';
 import { auxWindowControl, isDesktop, onNative, openDesktopCalendar, openWorkbench } from './api';
 import { StitchIcon as Icon } from './icons';
+import PaperSelect from './PaperSelect';
 import { islandThemeStyle, islandThemeTone } from './island-appearance';
 import { entryPriority, priorityLabels, type CalendarPreferences as Preferences, type Entry } from './types';
 import { useSnapshot } from './state';
@@ -288,7 +289,7 @@ export function CalendarView({ model, inline }: {
       override: followsSeries ? null : { ...exception, skipped: false } }, snapshot?.generation);
   };
   const dragRegion = isDesktop && !preferences.embedded ? true : undefined;
-  const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开工作台失败：' + String(reason))); };
+  const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开事务中心失败：' + String(reason))); };
   const saveQuickEntry = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const text = quickEntry.trim();
@@ -384,14 +385,14 @@ export function CalendarView({ model, inline }: {
               <input id="calendar-opacity" aria-label="日历不透明度" data-testid="calendar-opacity" type="range" min="35" max="100"
                 disabled={!preferencesReady} value={Math.round(preferences.opacity * 100)} onChange={event => opacity(Number(event.target.value))} />
             </>}
-            <label className="calendar-option"><span>一周开始于</span><select data-testid="calendar-week-start" value={weekStart} disabled={!preferencesReady}
+            <label className="calendar-option"><span>一周开始于</span><PaperSelect data-testid="calendar-week-start" value={weekStart} disabled={!preferencesReady}
               onChange={event => setting({ weekStart: event.target.value === 'monday' ? 'monday' : 'sunday' })}>
               <option value="sunday">周日</option><option value="monday">周一</option>
-            </select></label>
-            <label className="calendar-option"><span>日历分类</span><select data-testid="calendar-category" value={activeCategory} onChange={event => setCategory(event.target.value)}>
+            </PaperSelect></label>
+            <label className="calendar-option"><span>日历分类</span><PaperSelect data-testid="calendar-category" value={activeCategory} onChange={event => setCategory(event.target.value)}>
               <option value="all">全部分类</option><option value="uncategorized">未分类</option>
               {data?.categories.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}
-            </select></label>
+            </PaperSelect></label>
             <label className="calendar-option"><span>显示农历</span><input type="checkbox" data-testid="calendar-lunar" checked={showLunar} disabled={!preferencesReady}
               onChange={event => setting({ showLunar: event.target.checked, ganZhi: false })} /></label>
             {inline ? isDesktop && <button className="text-button calendar-option calendar-desktop-launch" type="button"

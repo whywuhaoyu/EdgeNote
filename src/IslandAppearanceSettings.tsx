@@ -1,15 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { StitchIcon as Icon } from './icons';
-import { islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } from './island-appearance';
-import { categoryNameLengthRange, floatingIslandSizeRange, floatingIslandStyles, islandOpacityRange, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange } from './types';
-import type { Category, DefaultCategories, Dock, IslandPalette, Settings } from './types';
+import { getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion, surfaceMaterials } from './island-appearance';
+import { categoryNameLengthRange, floatingIslandDisplays, floatingIslandSizeRange, floatingIslandStyles, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
+import type { AppearanceSurface, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace } from './FloatingIslandButton';
+import PaperSelect from './PaperSelect';
+import TypographySettings from './TypographySettings';
 import './island-settings.css';
 
 type PreviewMode = 'compact' | 'peek' | 'capture';
 type IslandDock = Exclude<Dock, 'float'>;
+type AppearancePage = AppearanceSurface | 'typography';
 const locations = { top: '顶部', left: '左侧', right: '右侧' } as const;
 const previewModes = { compact: '收起', peek: '展开', capture: '快记' } as const;
+const appearanceNames = {
+  island: '事务岛', ball: '悬浮球', quickPanel: '快捷面板', workbench: '事务中心', typography: '字体',
+} satisfies Record<AppearancePage, string>;
+const appearancePages = Object.keys(appearanceNames) as AppearancePage[];
 const exampleTitle = '周五技术方案评审';
 const exampleAgenda = [
   { time: '20:30', title: '整理接口评审记录', status: '即将到期' },
@@ -55,8 +62,30 @@ function AppearanceOptions<T extends string>({ legend, hint, options, value, dis
   </fieldset>;
 }
 
-function IslandSizeSetting({ id, label, resetLabel, range, value, unit = '像素', onPreview, onSave }: {
-  id: string; label: string; resetLabel: string; range: { min: number; max: number; default: number };
+function MaterialControl({ target, selection, value, recommended, onMaterial, onPreview, onSave }: {
+  target: AppearanceSurface; selection: SurfaceMaterial | 'inherit'; value: number; recommended: number;
+  onMaterial: (material: SurfaceMaterial | 'inherit') => void; onPreview: (value: number) => void; onSave: (value: number) => void;
+}) {
+  const name = appearanceNames[target];
+  return <section className="island-appearance-options appearance-material-card" aria-label={`${name}材质与不透明度`}>
+    <h2>材质与不透明度</h2>
+    <label className="appearance-material-row">
+      <span>材质</span>
+      <PaperSelect aria-label={`${name}材质`} value={selection} onChange={event => onMaterial(event.currentTarget.value as SurfaceMaterial | 'inherit')}>
+        {(target === 'ball' || target === 'quickPanel') && <option value="inherit">跟随事务岛</option>}
+        {surfaceMaterialIds.map(material => <option key={material} value={material}>{surfaceMaterials[material].label}</option>)}
+      </PaperSelect>
+    </label>
+    <IslandSizeSetting id={`appearance-${target}-opacity`} label={`${name}不透明度`} visibleLabel="不透明度"
+      resetLabel={`恢复${name}材质默认不透明度`} unit="%" range={{ ...surfaceOpacityRange, default: recommended }} value={value}
+      onPreview={onPreview} onSave={onSave} />
+    {target === 'workbench' && <p className="island-setting-hint">事务中心最大化时会提高底色不透明度，便于阅读。</p>}
+    <p className="island-setting-hint island-opacity-system-hint">系统已减少透明效果，当前使用实底。</p>
+  </section>;
+}
+
+function IslandSizeSetting({ id, label, visibleLabel = label, resetLabel, range, value, unit = '像素', onPreview, onSave }: {
+  id: string; label: string; visibleLabel?: string; resetLabel: string; range: { min: number; max: number; default: number };
   value: number; unit?: '像素' | '%'; onPreview: (value: number) => void; onSave: (value: number) => void;
 }) {
   const slider = useRef<HTMLInputElement>(null);
@@ -77,11 +106,11 @@ function IslandSizeSetting({ id, label, resetLabel, range, value, unit = '像素
 
   return <div className="island-width-setting">
     <div className="island-width-label">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{visibleLabel}</label>
       <small className="sr-only" id={`${id}-hint`}>{min} 至 {max}{valueUnit}，默认 {range.default}{valueUnit}</small>
     </div>
     <div className="island-width-track">
-      <input id={id} ref={slider} type="range" min={min} max={max} value={value} style={fill}
+      <input id={id} ref={slider} type="range" min={min} max={max} value={value} style={fill} aria-label={label}
         aria-describedby={`${id}-hint`} onChange={event => onPreview(event.currentTarget.valueAsNumber)} />
     </div>
     <div className="island-width-actions">
@@ -118,28 +147,28 @@ export default function IslandAppearanceSettings({ settings, categories, default
   systemReduced: boolean;
   update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
 }) {
-  const [surface, setSurface] = useState<'island' | 'ball'>(settings.dock === 'float' ? 'ball' : 'island');
+  const [surface, setSurface] = useState<AppearancePage>(settings.dock === 'float' ? 'ball' : 'island');
   const [chosenPreview, setChosenPreview] = useState<IslandDock | null>(null);
   const [islandMode, setIslandMode] = useState<PreviewMode>('peek');
   const [ballMode, setBallMode] = useState<PreviewMode>('compact');
+  const [quickPanelMode, setQuickPanelMode] = useState<PreviewMode>('peek');
+  const [draftOpacity, setDraftOpacity] = useState<{ target: AppearanceSurface; value: number } | null>(null);
   const [backdrop, setBackdrop] = useState<'light' | 'dark'>('dark');
   const [playback, setPlayback] = useState(0);
   const isBall = surface === 'ball';
-  const mode = isBall ? ballMode : islandMode;
-  const setMode = isBall ? setBallMode : setIslandMode;
+  const isQuickPanel = surface === 'quickPanel';
+  const mode = isBall ? ballMode : isQuickPanel ? quickPanelMode : islandMode;
+  const setMode = isBall ? setBallMode : isQuickPanel ? setQuickPanelMode : setIslandMode;
   const savedWidth = settings.islandWidth ?? islandWidthRange.default;
   const savedSideLength = settings.islandSideLength ?? islandSideLengthRange.default;
   const savedPanelHeight = settings.islandPanelHeight ?? islandPanelHeightRange.default;
-  const savedCompactOpacity = settings.islandCompactOpacity ?? islandOpacityRange.default;
-  const savedPanelOpacity = settings.islandPanelOpacity ?? islandOpacityRange.default;
   const savedBallSize = settings.floatingIslandSize ?? floatingIslandSizeRange.default;
   const ballStyle = settings.floatingIslandStyle ?? 'paper';
+  const ballDisplay = settings.floatingIslandDisplay ?? 'smart';
   const categoryNameLimit = settings.categoryNameLimit ?? categoryNameLengthRange.default;
   const [width, setWidth] = useState<number>(savedWidth);
   const [sideLength, setSideLength] = useState<number>(savedSideLength);
   const [panelHeight, setPanelHeight] = useState<number>(savedPanelHeight);
-  const [compactOpacity, setCompactOpacity] = useState<number>(savedCompactOpacity);
-  const [panelOpacity, setPanelOpacity] = useState<number>(savedPanelOpacity);
   const [ballSize, setBallSize] = useState<number>(savedBallSize);
   const preview = useRef<HTMLDivElement>(null);
   const previousPreviewMode = useRef(mode);
@@ -172,17 +201,49 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const compactCaption = summary ? (focusedPreview ? '专注中' : previewSummary) : previewRows[0].title;
   const compactTimer = (summary ? focusedPreview : Boolean(previewRows[0].time)) ? '24:15' : undefined;
   const ballPreviewActivity = !compactTimer ? undefined : summary ? 'focus' : 'deadline';
+  const previewTarget = mode === 'compact' ? isBall ? 'ball' : 'island' : 'quickPanel';
+  const appearance = (target: AppearanceSurface) => {
+    const saved = getSurfaceAppearance(settings, target);
+    return { material: saved.material, opacity: draftOpacity?.target === target ? draftOpacity.value : saved.opacity };
+  };
+  const { material: previewMaterial, opacity: previewOpacity } = appearance(previewTarget);
+  const ballAppearance = appearance('ball');
+  const workbenchAppearance = appearance('workbench');
+  const ballPreviewStyle = {
+    ...islandThemeStyle(theme, themeColors, ballAppearance.opacity),
+    '--material-alpha': `${ballAppearance.opacity}%`,
+  } as CSSProperties;
   const previewStyle = {
-    ...islandThemeStyle(theme, themeColors, mode === 'compact' ? compactOpacity : mode === 'peek' ? panelOpacity : 100),
+    ...islandThemeStyle(theme, themeColors, previewOpacity),
+    '--material-alpha': `${previewOpacity}%`,
     '--preview-capsule-width': `${width / islandWidthRange.max * 96}%`,
     '--preview-side-length': `${sideLength / islandSideLengthRange.max * 60}%`,
     '--preview-panel-height': `${48 + (panelHeight - islandPanelHeightRange.min) / (islandPanelHeightRange.max - islandPanelHeightRange.min) * 46}%`,
-    '--island-compact-opacity': `${compactOpacity}%`,
-    '--island-panel-opacity': `${panelOpacity}%`,
     '--preview-ball-size': `${ballSize}px`,
-    '--ball-progress': '220deg',
   } as CSSProperties;
-  const customOpacity = compactOpacity < islandOpacityRange.default;
+
+  const materialControl = (target: AppearanceSurface) => {
+    const field = target === 'island' ? 'islandSurface' : target === 'ball' ? 'floatingIslandSurface' :
+      target === 'quickPanel' ? 'quickPanelSurface' : 'workbenchSurface';
+    const selection = settings[field] ?? (target === 'island' || target === 'workbench' ? 'paper' : 'inherit');
+    const { material, opacity } = appearance(target);
+    const showTarget = () => {
+      if (target === 'island') setIslandMode('compact');
+      if (target === 'ball') setBallMode('compact');
+    };
+    return <MaterialControl target={target} selection={selection} value={opacity} recommended={surfaceMaterials[material].opacity}
+      onMaterial={next => {
+        showTarget();
+        setDraftOpacity(null);
+        update(current => {
+          const surfaceOpacities = { ...current.surfaceOpacities };
+          delete surfaceOpacities[target];
+          return { [field]: next === 'inherit' ? undefined : next, surfaceOpacities };
+        });
+      }}
+      onPreview={value => { showTarget(); setDraftOpacity({ target, value }); }}
+      onSave={value => update(current => ({ surfaceOpacities: { ...current.surfaceOpacities, [target]: value } }))} />;
+  };
 
   function changeThemeColor(key: keyof IslandPalette, color: string) {
     update(current => ({ islandPalette: { ...current.islandPalette,
@@ -203,14 +264,16 @@ export default function IslandAppearanceSettings({ settings, categories, default
     const modeChanged = previousPreviewMode.current !== mode;
     previousPreviewMode.current = mode;
     if (preview.current && (!compact || modeChanged)) return playIslandMotion(preview.current, effectiveMotion, dock, previewSpeed, compact);
-  }, [mode, effectiveMotion, dock, playback, previewSpeed]);
+  }, [surface, mode, effectiveMotion, dock, playback, previewSpeed]);
 
   useEffect(() => setWidth(savedWidth), [savedWidth]);
   useEffect(() => setSideLength(savedSideLength), [savedSideLength]);
   useEffect(() => setPanelHeight(savedPanelHeight), [savedPanelHeight]);
-  useEffect(() => setCompactOpacity(savedCompactOpacity), [savedCompactOpacity]);
-  useEffect(() => setPanelOpacity(savedPanelOpacity), [savedPanelOpacity]);
   useEffect(() => setBallSize(savedBallSize), [savedBallSize]);
+  const savedDraftOpacity = draftOpacity && getSurfaceAppearance(settings, draftOpacity.target).opacity;
+  useEffect(() => {
+    if (draftOpacity && savedDraftOpacity === draftOpacity.value) setDraftOpacity(null);
+  }, [draftOpacity, savedDraftOpacity]);
 
   const stepCategoryNameLimit = (step: number) => update(current => ({
     categoryNameLimit: Math.max(categoryNameLengthRange.min, Math.min(categoryNameLengthRange.max,
@@ -218,7 +281,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   }));
 
   const previewStates = <div className="island-settings-segments" aria-label="预览状态" role="group">
-    {(Object.keys(previewModes) as PreviewMode[]).map(state => <button type="button" key={state} aria-label={`预览${previewModes[state]}`}
+    {(Object.keys(previewModes) as PreviewMode[]).filter(state => !isQuickPanel || state !== 'compact').map(state => <button type="button" key={state} aria-label={`预览${previewModes[state]}`}
       aria-pressed={mode === state} onClick={() => setMode(state)}>{previewModes[state]}</button>)}
   </div>;
   const previewBackdrop = <div className="island-settings-segments" role="group" aria-label="预览桌面">
@@ -226,13 +289,18 @@ export default function IslandAppearanceSettings({ settings, categories, default
     <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>深色桌面</button>
   </div>;
 
-  const visualPreview = <div className="island-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={themeTone}
-    data-category-placement={placement} data-dock={dock} data-state={mode}
-    data-compact-translucent={customOpacity || undefined} data-panel-translucent={panelOpacity < islandOpacityRange.default || undefined}
+  const visualPreview = <div className="island-preview appearance-desktop-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={themeTone}
+    data-category-placement={placement} data-dock={dock} data-state={mode} data-display={isBall ? ballDisplay : undefined}
+    data-surface={previewMaterial} data-preview-object={previewTarget} data-surface-translucent={previewOpacity < 100 || undefined}
     data-backdrop={backdrop} aria-hidden="true">
     {mode === 'compact' && dock === 'float' ? <div className="island-preview-ball island-ball-surface" data-island-motion-part
-      data-ball-style={ballStyle} data-activity={ballPreviewActivity}>
-      <FloatingBallFace kind={ballPreviewActivity} value={ballPreviewActivity === 'deadline' ? '3时08分' : compactTimer ?? previewRows.length} />
+      data-ball-style={ballStyle} data-surface={ballAppearance.material} data-activity={ballDisplay === 'count' ? undefined : ballPreviewActivity} data-display={ballDisplay}>
+      <FloatingBallFace kind={ballDisplay === 'count' ? undefined : ballPreviewActivity}
+        value={ballDisplay === 'count' ? previewRows.length : ballPreviewActivity === 'deadline' ? '3时08分' : compactTimer ?? previewRows.length}
+        progress={ballDisplay === 'count' ? 0 : .61}
+        display={ballDisplay}
+        label={ballDisplay === 'count' ? '待办' : ballPreviewActivity === 'focus' ? '专注' : ballPreviewActivity === 'deadline' ? '截止' : '待办'}
+        subject={ballDisplay === 'title' ? '校对纸张色样' : undefined} />
     </div> : mode === 'compact' ? <div className="island-preview-capsule" data-island-motion-part>
       <i />
       {dock !== 'top' ? <>
@@ -244,7 +312,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {!summary && !categoryIsNotes && <b>完成</b>}
       </>}
     </div> : <div className="island-preview-expanded" data-island-motion-surface>
-      <header data-island-motion-part><i /><span>{mode === 'capture' ? '快记' : focusedPreview ? '专注中 · 番茄钟' : '悬笺 · 事务岛'}</span><Icon name="pin" size={12} /><Icon name="down" size={12} /></header>
+      <header data-island-motion-part><i /><span>{mode === 'capture' ? '快记' : '快捷面板'}</span><Icon name="pin" size={12} /><Icon name="down" size={12} /></header>
       <div className="island-preview-workspace">
         {mode === 'peek' && <div className="island-preview-tabs" data-island-motion-part>
           <span data-selected={!selectedCategory || undefined}>全部</span>
@@ -271,8 +339,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
 
   const islandSettings = <div className="island-appearance-pane">
     <div className="island-appearance-form">
+      {materialControl('island')}
       <fieldset className="island-appearance-row">
-        <legend>事务岛主题<small>{base.label} · {customOpacity ? '半透明纸面' : '纸面'}</small></legend>
+        <legend>主题配色<small>{base.label} · 应用于四处界面</small></legend>
         <div className="island-theme-swatches">
           {islandThemeIds.map(id => {
             const sample = islandThemes[id];
@@ -300,7 +369,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <p className="island-setting-hint">字色对比不足时自动调整。</p>
       </section>
       <section className="island-appearance-options island-content-options" aria-label="显示和收起内容">
-        <AppearanceOptions legend="显示内容" hint="用于收起与展开" options={contentOptions} value={content}
+        <AppearanceOptions legend="显示内容" hint="用于事务岛与快捷面板" options={contentOptions} value={content}
           onChange={islandContent => update(islandContent === 'category'
             ? { islandContent, islandCategoryId: selectedCategory?.id ?? explicitCategory?.id ?? null }
             : { islandContent })} />
@@ -317,7 +386,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           value={placement} onChange={islandCategoryPlacement => update({ islandCategoryPlacement })} />
         <div className="island-category-limit-setting">
           <span><label htmlFor="category-name-limit">分类名称字数上限</label>
-            <small id="category-name-limit-tip">{categoryNameLengthRange.min}–{categoryNameLengthRange.max} 字，仅用于新建和改名</small>
+            <small id="category-name-limit-tip">{categoryNameLengthRange.min}–{categoryNameLengthRange.max} 字，仅用于新建和重命名</small>
           </span>
           <div className="island-category-stepper">
             <button type="button" aria-label="减少分类名称字数上限" disabled={categoryNameLimit <= categoryNameLengthRange.min}
@@ -338,18 +407,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </div>
         <AppearanceOptions inline legend="收起内容" options={[[ 'detail', '事项与提醒' ], [ 'summary', '仅显示概况' ]]}
           value={summary ? 'summary' : 'detail'} onChange={islandCompactContent => update({ islandCompactContent })} />
-      </section>
-      <section className="island-appearance-options island-dimension-settings" aria-labelledby="island-opacity-title">
-        <h2 id="island-opacity-title">纸面不透明度</h2>
-        <IslandSizeSetting id="island-compact-opacity" label="收起岛不透明度" resetLabel="恢复收起不透明度" unit="%"
-          range={islandOpacityRange} value={compactOpacity}
-          onPreview={value => { setCompactOpacity(value); setMode('compact'); }}
-          onSave={islandCompactOpacity => update({ islandCompactOpacity })} />
-        <IslandSizeSetting id="island-panel-opacity" label="展开面板不透明度" resetLabel="恢复面板不透明度" unit="%"
-          range={islandOpacityRange} value={panelOpacity}
-          onPreview={value => { setPanelOpacity(value); setMode('peek'); }}
-          onSave={islandPanelOpacity => update({ islandPanelOpacity })} />
-        <p className="island-setting-hint island-opacity-system-hint">系统偏好实底，当前预览使用实底。</p>
       </section>
     </div>
     <div className="island-appearance-aside">
@@ -383,7 +440,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <IslandSizeSetting id="island-width" label="顶部胶囊宽度" resetLabel="恢复默认宽度" range={islandWidthRange} value={width}
           onPreview={value => { setWidth(value); setChosenPreview('top'); setMode('compact'); }}
           onSave={islandWidth => update({ islandWidth })} />
-        <IslandSizeSetting id="island-panel-height" label="展开面板高度" resetLabel="恢复默认面板高度" range={islandPanelHeightRange} value={panelHeight}
+        <IslandSizeSetting id="island-panel-height" label="快捷面板高度" resetLabel="恢复快捷面板默认高度" range={islandPanelHeightRange} value={panelHeight}
           onPreview={value => { setPanelHeight(value); setMode('peek'); }}
           onSave={islandPanelHeight => update({ islandPanelHeight })} />
         <IslandSizeSetting id="island-side-length" label="侧边收起条长度" resetLabel="恢复默认侧边长度" range={islandSideLengthRange} value={sideLength}
@@ -393,12 +450,82 @@ export default function IslandAppearanceSettings({ settings, categories, default
     </div>
   </div>;
 
-  return <div className="island-appearance-page">
+  const quickPanelSettings = <div className="island-appearance-pane quick-panel-appearance">
+    {materialControl('quickPanel')}
+    <section className="island-preview-settings" aria-label="快捷面板预览">
+      <div className="island-preview-header">
+        <strong>快捷面板预览</strong>
+        <div className="island-preview-controls">{previewStates}</div>
+      </div>
+      {visualPreview}
+      <div className="island-preview-footer">{previewBackdrop}</div>
+    </section>
+  </div>;
+
+  const workbenchSettings = <div className="island-appearance-pane workbench-material-settings">
+    {materialControl('workbench')}
+    <section className="island-preview-settings" aria-label="事务中心预览">
+      <div className="island-preview-header">
+        <strong>事务中心预览</strong>
+      </div>
+      <div className="workbench-material-preview appearance-desktop-preview" data-surface={workbenchAppearance.material}
+        data-preview-object="workbench" data-surface-translucent={workbenchAppearance.opacity < 100 || undefined}
+        data-backdrop={backdrop} aria-hidden="true"
+        style={{ ...islandThemeStyle(theme, themeColors, workbenchAppearance.opacity),
+          '--material-alpha': `${workbenchAppearance.opacity}%` } as CSSProperties}>
+        <div className="workbench-material-sample">
+          <header><i />悬笺 EdgeNote</header>
+          <div className="workbench-material-sample-body">
+            <div className="workbench-material-sample-nav">事项分类<strong><Icon name="note" size={12} />全部事项</strong></div>
+            <div className="workbench-material-sample-list">
+              <strong>今日事务</strong>
+              <div><Icon name="check" size={12} /><span>核对纸笺色阶</span><small>16:00</small></div>
+              <div><Icon name="check" size={12} /><span>整理接口评审记录</span><small>20:30</small></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="island-preview-footer">{previewBackdrop}</div>
+    </section>
+  </div>;
+
+  return <div className="island-appearance-page" data-surface={surface}>
     <div className="island-surface-picker" role="group" aria-label="外观对象">
-      <button type="button" aria-pressed={!isBall} onClick={() => setSurface('island')}><i aria-hidden="true" />事务岛</button>
-      <button type="button" aria-pressed={isBall} onClick={() => setSurface('ball')}><i aria-hidden="true" />悬浮球</button>
+      {appearancePages.map(page => <button key={page} type="button" data-object={page} aria-pressed={surface === page}
+        onClick={() => { setSurface(page); setDraftOpacity(null); }}>
+        {page === 'quickPanel' || page === 'workbench' ? <Icon name={page === 'quickPanel' ? 'list' : 'board'} size={16} />
+          : <span className="appearance-object-mark" aria-hidden="true">{page === 'typography' ? 'Aa' : null}</span>}
+        {appearanceNames[page]}
+      </button>)}
     </div>
     {isBall ? <div className="island-appearance-pane island-ball-appearance">
+      <div className="island-appearance-form">
+      <section className="island-appearance-options island-ball-controls" aria-labelledby="island-ball-title">
+        <h2 id="island-ball-title">桌面悬浮球</h2>
+        <fieldset className="island-appearance-row">
+          <legend>球面样式</legend>
+          <div className="island-ball-style-options" data-tone={themeTone} style={ballPreviewStyle}>
+            {floatingIslandStyles.map(([key, label]) => <label className="island-ball-style-choice" key={key}>
+              <input type="radio" className="sr-only" name="球面样式" value={key} checked={ballStyle === key}
+                onClick={ballStyle === key ? () => setBallMode('compact') : undefined}
+                onChange={() => { setBallMode('compact'); update({ floatingIslandStyle: key }); }} />
+              <span className="island-ball-style-sample island-ball-surface" data-ball-style={key} data-surface={ballAppearance.material} data-activity="deadline" aria-hidden="true">
+                <FloatingBallFace kind="deadline" value="24:15" progress={.61} />
+              </span>
+              <span>{label}</span>
+            </label>)}
+          </div>
+        </fieldset>
+        <AppearanceOptions legend="球面内容" options={floatingIslandDisplays} value={ballDisplay}
+          hint={ballDisplay === 'smart' ? '悬停查看事项' : undefined}
+          onChange={floatingIslandDisplay => { setBallMode('compact'); update({ floatingIslandDisplay }); }} />
+        <IslandSizeSetting id="floating-island-size" label="悬浮球大小" resetLabel="恢复默认球大小" range={floatingIslandSizeRange}
+          value={ballSize} onPreview={value => { setBallSize(value); setBallMode('compact'); }}
+          onSave={floatingIslandSize => update({ floatingIslandSize })} />
+        <p className="island-setting-hint">单击打开快捷面板，滚轮调整大小，右键打开快捷菜单。</p>
+      </section>
+      {materialControl('ball')}
+      </div>
       <section className="island-appearance-options island-preview-settings island-ball-preview-settings" aria-label="悬浮球预览">
         <div className="island-preview-header">
           <strong>悬浮球预览</strong>
@@ -407,27 +534,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {visualPreview}
         <div className="island-preview-footer">{previewBackdrop}<small>位置与状态仅供预览</small></div>
       </section>
-      <section className="island-appearance-options island-ball-controls" aria-labelledby="island-ball-title">
-        <h2 id="island-ball-title">桌面悬浮球</h2>
-        <fieldset className="island-appearance-row">
-          <legend>球面样式</legend>
-          <div className="island-ball-style-options" data-tone={themeTone} style={previewStyle}>
-            {floatingIslandStyles.map(([key, label]) => <label className="island-ball-style-choice" key={key}>
-              <input type="radio" className="sr-only" name="球面样式" value={key} checked={ballStyle === key}
-                onClick={ballStyle === key ? () => setBallMode('compact') : undefined}
-                onChange={() => { setBallMode('compact'); update({ floatingIslandStyle: key }); }} />
-              <span className="island-ball-style-sample island-ball-surface" data-ball-style={key} data-activity="deadline" aria-hidden="true">
-                <FloatingBallFace kind="deadline" value="24:15" />
-              </span>
-              <span>{label}</span>
-            </label>)}
-          </div>
-        </fieldset>
-        <IslandSizeSetting id="floating-island-size" label="悬浮球大小" resetLabel="恢复默认球大小" range={floatingIslandSizeRange}
-          value={ballSize} onPreview={value => { setBallSize(value); setBallMode('compact'); }}
-          onSave={floatingIslandSize => update({ floatingIslandSize })} />
-        <p className="island-setting-hint">桌面球面支持滚轮缩放，右键打开快捷操作。</p>
-      </section>
-    </div> : islandSettings}
+    </div> : surface === 'typography' ? <TypographySettings settings={settings} update={update} />
+      : surface === 'workbench' ? workbenchSettings : isQuickPanel ? quickPanelSettings : islandSettings}
   </div>;
 }

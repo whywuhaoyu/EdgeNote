@@ -40,7 +40,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     return frame && frame.width === Math.round(576 * frame.dpi / 96) && await app().getAttribute('data-mode') === 'peek' ? frame : null;
   }, '悬浮球展开为事务面板');
   const closePanel = async () => {
-    await main.getByRole('button', { name: '收起事务岛', exact: true }).click();
+    await main.getByRole('button', { name: '收起快捷面板', exact: true }).click();
     return compact();
   };
   const coversBall = (expanded, anchor) => {
@@ -51,9 +51,13 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   };
 
   await bench.getByRole('tab', { name: '停靠', exact: true }).click();
-  await select('仅点击展开');
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings,
+    islandExpandTrigger: 'hover', islandExpandSpeed: 'slow' } });
   await select('桌面悬浮球');
   await wait(async () => (await state()).data.settings.dock === 'float' && await ball().isVisible(), '设置浮球');
+  assert.equal((await state()).data.settings.islandExpandTrigger, 'hover', '切换到悬浮球时保留贴边悬停偏好');
+  await bench.getByText('单击悬浮球打开面板', { exact: false }).waitFor();
+  assert.equal(await bench.getByRole('radio', { name: '悬停展开', exact: true }).count(), 0);
   const before = await compact();
   const work = probe('monitor-work', before.hwnd);
   const inset = Math.round(16 * before.dpi / 96);
@@ -69,17 +73,35 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   pass('悬浮球为真圆形原生窗口，圆外不拦截桌面，默认定位在工作区右下角');
 
   const displays = await invoke(main, 'get_monitors');
-  const choose = bench.getByRole('combobox', { name: '目标显示器' });
-  await wait(async () => await choose.locator('option').count() === displays.length + 1, '设置列出 Windows 识别的所有显示器');
-  const options = await choose.locator('option').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.value, node.textContent])));
-  assert.match(options[''], /主显示器/);
+  const choose = bench.getByRole('button', { name: '目标显示器', exact: true });
+  const list = bench.getByRole('listbox', { name: '目标显示器' });
+  const monitorName = display => display ? `${display.name}${display.primary ? '（主屏）' : ''}` : '跟随主显示器';
+  const pickMonitor = async display => {
+    await choose.click();
+    await list.getByRole('option', { name: monitorName(display), exact: true }).click();
+  };
+  await choose.press('ArrowDown');
+  await wait(async () => await list.getByRole('option').count() === displays.length + 1, '设置列出 Windows 识别的所有显示器');
+  assert.equal(await choose.getAttribute('aria-expanded'), 'true');
+  assert.ok(await list.getByRole('option', { name: '跟随主显示器', exact: true }).isVisible());
+  await bench.keyboard.press('End');
+  const last = displays.at(-1);
+  assert.match(await bench.locator('.settings-monitor-popup-detail').innerText(), new RegExp(`${last.width} × ${last.height}`));
   assert.equal(new Set(displays.map(display => display.id)).size, displays.length);
   for (const display of displays) {
     assert(Number.isInteger(display.width) && display.width > 0 && Number.isInteger(display.height) && display.height > 0);
     assert(display.scaleFactor > 0);
-    assert(options[display.id].includes(`${display.width} × ${display.height}`));
-    assert(options[display.id].includes(`${Math.round(display.scaleFactor * 100)}%`));
+    const option = list.getByRole('option', { name: monitorName(display), exact: true });
+    assert.equal(await option.locator('span').first().innerText(), monitorName(display));
+    await option.hover();
+    assert.equal(await bench.locator('.settings-monitor-popup-detail').innerText(), `${display.width} × ${display.height} · ${Math.round(display.scaleFactor * 100)}%`);
   }
+  await bench.keyboard.press('Escape');
+  assert.equal(await choose.getAttribute('aria-expanded'), 'false');
+  assert.ok(await choose.evaluate(node => node === document.activeElement));
+  const monitorBounds = await choose.boundingBox();
+  const switchBounds = await bench.getByRole('switch', { name: '全屏时避让' }).boundingBox();
+  assert.ok(Math.abs(monitorBounds.x + monitorBounds.width - switchBounds.x - switchBounds.width) < 2, '显示器控件与其他控件右侧对齐');
   const other = displays.find(display => !display.primary);
   if (other) {
     const aligned = (name, size) => wait(async () => {
@@ -97,7 +119,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
         Math.abs(web.height - frame.height / web.scale) <= 1 && Math.abs(web.width - frame.width / web.scale) <= 1
         ? { ...frame, area, web } : null;
     }, `${name} 显示器原生窗口与 WebView 尺寸和 DPI 同步`);
-    await choose.selectOption(other.id);
+    await pickMonitor(other);
     const ballOther = await aligned('secondary', 56);
     assert.equal(ballOther.web.scale, other.scaleFactor);
     assert.equal(ballOther.width, ballOther.height);
@@ -108,22 +130,34 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     const panelOther = await aligned('secondary', 510);
     coversBall(panelOther, ballOther);
     await closePanel();
-    await choose.selectOption('');
+    await ball().click({ button: 'right' });
+    const menuOther = await aligned('secondary', 120);
+    assert.equal(await app().getAttribute('data-mode'), 'floatMenu');
+    assert.ok(Math.abs(menuOther.width - Math.round(216 * menuOther.dpi / 96)) <= 1);
+    coversBall(menuOther, ballOther);
+    await shot(main, 'floating-island-shortcuts-secondary-dpi');
+    await main.keyboard.press('Escape');
+    await compact();
+    await main.mouse.move(-4, -4);
+    await pickMonitor();
     const ballPrimary = await aligned('primary', 56);
+    // 跨屏尺寸断言只测顶部收起态，避免浏览器保留的右键坐标触发悬停展开。
+    await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandExpandTrigger: 'click' } });
     await select('顶部中央');
     await wait(async () => (await state()).data.settings.dock === 'top', '顶部停靠生效');
-    await choose.selectOption(other.id);
+    await pickMonitor(other);
     const topOther = await aligned('secondary', 42);
     const topOtherRegion = probe('region', topOther.hwnd);
     assert.deepEqual(topOtherRegion.corners, [false, false, false, false]);
     if (topOtherRegion.backdrop !== null) assert.equal(topOtherRegion.backdrop, 1, '高 DPI 顶部胶囊没有系统矩形底材');
     await shot(main, 'top-island-secondary-dpi');
-    await choose.selectOption('');
+    await pickMonitor();
     const topPrimary = await aligned('primary', 42);
     await select('桌面悬浮球');
     await ball().waitFor();
-    report.floatingIsland.displays = { ballOther, ballPrimary, panelOther, topOther, topPrimary, otherRim, topOtherRegion };
-    pass('悬浮球和顶部岛在两块显示器间往返，原生轮廓和 WebView 物理尺寸与目标 DPI 一致');
+    await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandExpandTrigger: 'hover' } });
+    report.floatingIsland.displays = { ballOther, ballPrimary, panelOther, menuOther, topOther, topPrimary, otherRim, topOtherRegion };
+    pass('悬浮球、快捷菜单和顶部岛在两块显示器间往返，原生轮廓和 WebView 物理尺寸与目标 DPI 一致');
   } else {
     report.floatingIsland.displays = { skipped: '当前只有一个显示器' };
     await select('顶部中央');
@@ -142,13 +176,13 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   }
   const disconnected = 'edgenote-isolated-no-such-display';
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, monitor: disconnected } });
-  await wait(async () => /断开|未连接/.test(await choose.locator('option:checked').textContent()), '目标屏断开时说明回退');
+  await wait(async () => /断开|未连接/.test(await choose.textContent()), '目标屏断开时说明回退');
   const fallback = await compact();
   assert.deepEqual(probe('monitor-work', fallback.hwnd), work);
   assert.equal((await state()).data.settings.monitor, disconnected, '回退时保留目标显示器');
-  await choose.selectOption('');
+  await pickMonitor();
   await wait(async () => (await state()).data.settings.monitor === null, '随 Windows 主屏的选择持久化');
-  pass('列出系统识别的屏幕及分辨率、缩放，所选屏不可用时回到主屏并保留原选项');
+  pass('显示器选择右对齐，悬停或键盘聚焦时才显示分辨率和缩放，断开时保留原选项并回到主屏');
 
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
   const floatAppearance = bench.locator('.island-surface-picker').getByRole('button', { name: '悬浮球', exact: true });
@@ -160,9 +194,9 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await wait(async () => await app().getAttribute('data-theme') === 'rice' && await preview.getAttribute('data-theme') === 'rice', '按参考图的生宣纸面验收三种球面');
   const surfaceStyle = locator => locator.evaluate(node => {
     const style = getComputedStyle(node);
-    const ring = getComputedStyle(node, '::before');
+    const ring = getComputedStyle(node.querySelector('.island-ball-ring'));
     return { background: style.backgroundColor, border: style.borderTopColor, radius: style.borderRadius,
-      inset: ring.inset, mask: ring.maskImage, track: style.getPropertyValue('--ball-track') };
+      inset: ring.inset, stroke: ring.stroke, strokeWidth: ring.strokeWidth };
   });
   await main.mouse.move(-4, -4);
   for (const [label, style] of [['微光', 'glow'], ['轮廓', 'outline'], ['纸签', 'paper']]) {
@@ -175,22 +209,36 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   }
   await shot(bench, 'floating-island-style-reference');
   pass('纸签、微光、轮廓逐款与设置样例对照，桌面球复用同样的纸面、边线和进度环样式');
-  const resize = async (deltaY, previous, next) => {
-    await compact(previous);
-    const hit = await ball().boundingBox();
-    await main.mouse.move(hit.width / 2, hit.height / 2);
+  await ball().hover();
+  const hoverStarted = Date.now();
+  await wait(async () => {
+    assert.equal(await app().getAttribute('data-mode'), 'compact', '悬浮球停留超过贴边悬停延时后仍收起');
+    return Date.now() - hoverStarted >= 650;
+  }, '鼠标静置在悬浮球上');
+  assert.equal(await app().getAttribute('data-expand-trigger'), 'click');
+  const resize = async (deltaY, next) => {
+    const alreadyAtLimit = (await state()).data.settings.floatingIslandSize === next;
     await main.mouse.wheel(0, deltaY);
+    if (alreadyAtLimit) {
+      // 给最后一格滚轮留出批处理时间，再用相反方向滚动。
+      await main.evaluate(() => new Promise(resolve => setTimeout(resolve, 150)));
+    }
     await wait(async () => (await state()).data.settings.floatingIslandSize === next, '滚轮大小保存');
     return compact(next);
   };
-  report.floatingIsland.small = await resize(120, 56, 52);
-  await resize(120, 52, 48);
-  await resize(120, 48, 48);
+  report.floatingIsland.small = await resize(120, 52);
+  await resize(120, 48);
+  await resize(120, 48);
+  await resize(-120, 52);
+  await resize(-120, 56);
+  pass('贴边偏好为悬停展开时，鼠标仍可停在球面持续滚轮缩放，面板保持收起且大小即时保存');
   const sizeInput = bench.getByRole('spinbutton', { name: '悬浮球大小数值' });
   await sizeInput.fill('92');
   await sizeInput.press('Enter');
-  await resize(-120, 92, 96);
-  report.floatingIsland.large = await resize(-120, 96, 96);
+  await compact(92);
+  await ball().hover();
+  await resize(-120, 96);
+  report.floatingIsland.large = await resize(-120, 96);
   await bench.getByRole('button', { name: '恢复默认球大小' }).click();
   await compact();
   pass('三种球面即时同步预览和实际窗口，鼠标滚轮缩放在 48 到 96 之间，设置可恢复到 56');
@@ -203,37 +251,91 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await bench.getByRole('tab', { name: '停靠', exact: true }).click();
   pass('现有外观可预览浮球，快记预览独立于事项清单');
 
+  const shortcuts = main.getByRole('menu', { name: '悬浮球快捷操作', exact: true });
+  const command = name => shortcuts.getByRole('menuitem', { name, exact: true });
+  const focused = locator => locator.evaluate(node => node === document.activeElement);
+  const shortcutFrame = () => wait(async () => {
+    const frame = native();
+    if (!frame || await app().getAttribute('data-mode') !== 'floatMenu' || !await shortcuts.isVisible()) return null;
+    const scale = frame.dpi / 96;
+    const web = await main.evaluate(() => ({ width: innerWidth, height: innerHeight, scale: devicePixelRatio }));
+    return Math.abs(frame.width - Math.round(216 * scale)) <= 1 && Math.abs(frame.height - Math.round(120 * scale)) <= 1 &&
+      Math.abs(web.width * scale - frame.width) <= 1 && Math.abs(web.height * scale - frame.height) <= 1 &&
+      Math.abs(web.scale - scale) < .01 ? frame : null;
+  }, '悬浮球快捷菜单显示为独立小窗口');
+  const menuAnchor = await compact();
   await ball().click({ button: 'right' });
-  const shortcuts = main.getByRole('group', { name: '悬浮球快捷操作' });
-  await shortcuts.waitFor();
-  assert(await shortcuts.getByRole('button', { name: '便签看板' }).isVisible());
+  const menuFrame = await shortcutFrame();
+  const menuWork = probe('monitor-work', menuFrame.hwnd);
+  coversBall(menuFrame, menuAnchor);
+  assert(menuFrame.left >= menuWork.left && menuFrame.top >= menuWork.top &&
+    menuFrame.left + menuFrame.width <= menuWork.right && menuFrame.top + menuFrame.height <= menuWork.bottom,
+  '快捷菜单完整位于当前显示器工作区内');
+  assert.equal(await main.locator('.island-feed-head').count(), 0, '右键不渲染事务面板标题栏');
+  assert.equal(await main.getByTestId('island-feed').count(), 0, '右键不渲染分类和事项列表');
+  for (const name of ['快记', '完成首项', '偏好设置']) assert(await command(name).isVisible(), `快捷操作「${name}」可见`);
+  report.floatingIsland.shortcutFrame = menuFrame;
   await shot(main, 'floating-island-shortcuts');
-  await shortcuts.getByRole('button', { name: '快记' }).click();
+  await command('快记').click();
   await main.getByRole('region', { name: '快记编辑器' }).waitFor();
+  await wait(() => focused(main.getByRole('textbox', { name: '快记内容', exact: true })), '菜单快记打开后可直接输入');
+  assert.equal(await shortcuts.count(), 0, '打开快记后菜单退出');
   await main.keyboard.press('Escape');
   await closePanel();
   await ball().focus();
   await main.keyboard.press('Shift+F10');
-  await shortcuts.waitFor();
+  await shortcutFrame();
+  await wait(() => focused(command('快记')), '键盘打开快捷菜单后聚焦首项');
+  const nextCommand = await command('完成首项').isEnabled() ? '完成首项' : '偏好设置';
+  await main.keyboard.press('ArrowDown');
+  await wait(() => focused(command(nextCommand)), '方向键向下切换快捷操作');
+  await main.keyboard.press('ArrowUp');
+  await wait(() => focused(command('快记')), '方向键向上切回首项');
   await main.keyboard.press('Escape');
   await compact();
-  assert(await ball().evaluate(node => document.activeElement === node));
-  pass('右键和键盘都能进入快捷操作，能打开快记，Esc 收起后焦点回到悬浮球');
+  await wait(() => focused(ball()), 'Esc 后焦点回到悬浮球');
+  pass('悬浮球右键只打开独立小菜单，快记可打开，方向键可切换，Esc 恢复悬浮球和焦点');
+
+  await ball().click({ button: 'right' });
+  await shortcutFrame();
+  // 不切换输入桌面，在隔离 WebView 里验证失焦处理。
+  await main.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
+  const afterBlur = await compact();
+  assert.deepEqual([afterBlur.left, afterBlur.top], [menuAnchor.left, menuAnchor.top], '菜单失焦后返回原球位置');
+  pass('快捷菜单收到窗口失焦事件后收起，悬浮球位置不变');
+
+  const firstId = 'floating-menu-first-check';
+  const firstTitle = '快捷菜单完成首项验收';
+  const oldOrder = (await state()).workspace.islandOrder ?? [];
+  await change(main, { type: 'saveEntry', id: firstId, expectedRevision: null, kind: 'task', text: firstTitle, categoryId: null, schedule: null });
+  await change(main, { type: 'setIslandOrder', ids: [firstId, ...oldOrder], expectedIds: oldOrder });
+  await ball().click({ button: 'right' });
+  await shortcutFrame();
+  await wait(async () => await command('完成首项').getAttribute('title') === firstTitle, '快捷菜单展示实际待处理首项');
+  await command('完成首项').click();
+  await compact();
+  assert.ok((await state()).data.items.find(item => item.id === firstId)?.done, '完成首项写入选中的事项');
+  await change(main, { type: 'setIslandOrder', ids: oldOrder, expectedIds: [firstId, ...oldOrder] });
+  await change(main, { type: 'setTrashed', id: firstId, trashed: true });
+  pass('快捷菜单可以完成当前首项，保存后恢复悬浮球');
+
+  const settingsTabs = bench.getByRole('tablist', { name: '偏好设置分类', exact: true });
+  await invoke(bench, 'open_workbench', { section: 'all' });
+  await settingsTabs.waitFor({ state: 'hidden' });
+  await ball().click({ button: 'right' });
+  await shortcutFrame();
+  await command('偏好设置').click();
+  await settingsTabs.waitFor();
+  await compact();
+  pass('快捷菜单的偏好设置入口可用，打开设置后恢复悬浮球');
 
   await ball().click();
   const clicked = await panel();
   coversBall(clicked, before);
+  assert.equal(await shortcuts.count(), 0, '左键面板不渲染右键快捷菜单');
   await shot(main, 'floating-island-expanded');
   await closePanel();
-  await select('悬停展开');
-  await wait(async () => (await state()).data.settings.islandExpandTrigger === 'hover' && await app().getAttribute('data-expand-trigger') === 'hover', '悬停偏好生效');
-  await main.mouse.move(-8, -8);
-  await ball().hover();
-  coversBall(await panel(), before);
-  await closePanel();
-  await select('仅点击展开');
-  await wait(async () => await app().getAttribute('data-expand-trigger') === 'click', '点击展开偏好生效');
-  pass('点击与悬停都可展开同一个事务面板，展开布局覆盖原球位置');
+  pass('单击悬浮球直接展开事务面板，展开布局覆盖原球位置');
 
   const box = await ball().boundingBox();
   assert(box);

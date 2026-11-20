@@ -375,7 +375,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       {activeSelection.length > 0 && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中便签操作">
         <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
         {desktopSelection && <button type="button" className="plain-button" onClick={() => onOpenDesktop(desktopSelection)}>
-          <Icon name="launch" size={14} />桌面便签
+          编辑正文
         </button>}
         {groupable && <><input value={groupName} aria-label="分组名称" placeholder="分组名称" maxLength={24} onChange={event => setGroupName(event.target.value)} />
           <button className="plain-button" onClick={createGroup}>分组</button></>}
@@ -390,7 +390,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           <div><dt>摆放与编辑</dt><dd>拖卡片移动，拖右下角调大小。点右上角的笔形按钮编辑。</dd></div>
           <div><dt>多选与整理</dt><dd>拖空白框选，按住 <kbd>Shift</kbd> 点选增减卡片。选中后可分组或左对齐。</dd></div>
           <div><dt>移动与找回</dt><dd>打开「平移画布」，也可按住 <kbd>Alt</kbd> 或鼠标中键拖动。<kbd>Ctrl</kbd> 加滚轮缩放，「适应全部」查看当前范围。</dd></div>
-          <div><dt>键盘操作</dt><dd>画布聚焦时用 <kbd>Ctrl</kbd> + <kbd>A</kbd> 全选，方向键移动选中项，<kbd>+</kbd> / <kbd>−</kbd> 缩放。选中一张后按 <kbd>F4</kbd> 打开桌面便签，<kbd>Esc</kbd> 取消拖动或清除选择。</dd></div>
+          <div><dt>键盘操作</dt><dd>画布聚焦时用 <kbd>Ctrl</kbd> + <kbd>A</kbd> 全选，方向键移动选中项，<kbd>+</kbd> / <kbd>−</kbd> 缩放。选中一张后按 <kbd>F4</kbd> 编辑正文，<kbd>Esc</kbd> 取消拖动或清除选择。</dd></div>
         </dl>
       </section>}
     </div>

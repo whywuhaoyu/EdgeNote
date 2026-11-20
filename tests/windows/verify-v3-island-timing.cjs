@@ -42,15 +42,10 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
       });
       const timeout = setTimeout(() => { finish(); reject(new Error(`未进入 ${mode}`)); }, 5000);
       observer.observe(root, { attributes: true, attributeFilter: ['data-mode'] });
-      if (type === 'pointerover') {
-        const { x, y, width, height } = control.getBoundingClientRect();
-        control.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse', clientX: x + width / 2, clientY: y + height / 2 }));
-      } else {
-        control.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: null }));
-      }
+      control.dispatchEvent(new MouseEvent(type, { bubbles: true, relatedTarget: null }));
     });
   }, { target, type, mode });
-  const hoverExpand = (target = compactControl, type = 'mouseover') => timed(target, type, 'peek');
+  const hoverExpand = () => timed(compactControl, 'mouseover', 'peek');
   const autoCollapse = () => timed(island, 'mouseout', 'compact');
 
   const timing = report.islandTiming = {};
@@ -157,19 +152,25 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   assert(side.milliseconds >= 350 && side.durations.includes(165));
   await autoCollapse();
   await setDock('桌面悬浮球', 'float');
-  timing.floatingExpand = await hoverExpand('[data-testid=floating-island-ball]', 'pointerover');
-  assert(timing.floatingExpand.milliseconds >= 390 && timing.floatingExpand.durations.includes(165));
+  assert.equal(await app().getAttribute('data-expand-trigger'), 'click');
+  timing.floatingExpand = await timed('[data-testid=floating-island-ball]', 'click', 'peek');
+  assert(side.milliseconds - timing.floatingExpand.milliseconds >= 150, '悬浮球单击展开跳过贴边悬停等待');
+  assert(timing.floatingExpand.durations.includes(165), '悬浮球继续使用选中的展开动效速度');
   await autoCollapse();
   main = await restart();
   await main.getByTestId('floating-island-ball').waitFor();
   assert.equal((await state()).data.settings.islandExpandSpeed, 'slow');
   assert.equal((await state()).data.settings.islandCollapseSpeed, 'fast');
+  assert.equal((await state()).data.settings.islandExpandTrigger, 'hover');
   await invoke(main, 'open_workbench', { section: 'settings' });
   bench = await getPage('workbench');
   await tab('停靠').click();
   assert.equal(await speed('展开速度').inputValue(), 'slow');
   assert.equal(await speed('收起速度').inputValue(), 'fast');
-  pass('侧边停靠与悬浮球使用相同速度档位，重新启动保留两项速度和界面选值');
+  await setDock('屏幕左侧', 'left');
+  await hoverExpand();
+  await autoCollapse();
+  pass('悬浮球单击打开并沿用动画速度，重启后保留速度，切回侧边时恢复原悬停偏好');
 
   await invoke(main, 'open_workbench', { entryId: 'pending' });
   const editor = bench.locator('form.workbench-editor');

@@ -212,6 +212,9 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     window.hide_fullscreen = settings.hide_fullscreen;
     let current = window.clone();
     drop(window);
+    if let Some(workbench) = app.get_webview_window("workbench") {
+        windowing::apply_workbench_backdrop(&workbench, settings.workbench_surface);
+    }
     if (changed || reposition) && !current.suppressed {
         if let Some(window) = app.get_webview_window("main") {
             if let Err(message) = current.arrange(&window, false) {
@@ -514,6 +517,9 @@ fn set_island_mode(
     if !matches!(dock.as_str(), "top" | "left" | "right" | "float") {
         return Err("不支持的停靠位置".to_string());
     }
+    if mode == IslandMode::FloatMenu && dock != "float" {
+        return Err("只有桌面悬浮球可以打开快捷菜单。".into());
+    }
     let (current, changed) = {
         let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
         let changed = state.mode != mode || state.dock != dock || state.suppressed;
@@ -591,8 +597,8 @@ fn get_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorChoice>, String> {
 
 #[tauri::command]
 async fn choose_capture_file(source: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    if source.label() != "main" {
-        return Err("请从事务岛快记选择文件。".into());
+    if !matches!(source.label(), "main" | "workbench") {
+        return Err("请从事务岛快记或事务中心选择文件。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let owner = source.hwnd().map_err(|error| error.to_string())?.0;
@@ -612,7 +618,7 @@ async fn open_entry_reference(
     generation: u64,
 ) -> Result<(), String> {
     if source.label() != "workbench" {
-        return Err("请从工作台事项打开引用。".into());
+        return Err("请从事务中心事项打开引用。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();
@@ -660,7 +666,7 @@ async fn export_backup(
 #[tauri::command]
 async fn export_trial_package(source: tauri::WebviewWindow) -> Result<Option<String>, String> {
     if source.label() != "workbench" {
-        return Err("请从工作台的设置导出部署包。".into());
+        return Err("请从事务中心的设置导出部署包。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let owner = source.hwnd().map_err(|_| "无法打开部署包保存窗口。")?.0;
@@ -801,7 +807,7 @@ fn replace_data(
     let mut workbench_request = runtime
         .workbench_request
         .lock()
-        .map_err(|_| "工作台请求暂不可用")?;
+        .map_err(|_| "事务中心请求暂不可用")?;
     let (mut snapshot, entry_edits) = {
         let mut claims = runtime.entry_edit_claims.lock().map_err(|_| "编辑状态暂不可用")?;
         let snapshot = change(&runtime)?;
@@ -854,7 +860,7 @@ fn set_autostart(
     runtime: State<'_, Runtime>,
 ) -> Result<native_io::AutostartStatus, String> {
     if source.label() != "workbench" {
-        return Err("请在工作台设置开机启动。".into());
+        return Err("请在事务中心设置开机启动。".into());
     }
     native_io::set_autostart(&runtime.directory, enabled)
 }
@@ -1197,7 +1203,7 @@ pub fn run() {
                 };
             }
             let open = MenuItem::with_id(app, "open", "快速记录", true, None::<&str>)?;
-            let workbench = MenuItem::with_id(app, "workbench", "打开工作台", true, None::<&str>)?;
+            let workbench = MenuItem::with_id(app, "workbench", "打开事务中心", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出悬笺", true, None::<&str>)?;
             let calendar = MenuItem::with_id(app, "calendar", "打开月历", true, None::<&str>)?;
             let reminder = MenuItem::with_id(app, "reminders", "待处理提醒", true, None::<&str>)?;

@@ -1,11 +1,14 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { hasWorkCalendar, parseDay } from './calendar-utils';
+import { Icon } from './icons';
 import type { Repeat, Schedule } from './types';
 import './advanced-schedule.css';
 
 const frequencies: [Repeat, string][] = [['daily', '每天'], ['workday', '工作日'], ['weekly', '每周'], ['monthly', '每月'], ['yearly', '每年']];
 const weekdays = ['一', '二', '三', '四', '五', '六', '日'];
 const units = { daily: '天', weekly: '周', monthly: '月', yearly: '年' };
+const minimumInterval = 1;
+const maximumInterval = 365;
 
 function selectedWeekdays(schedule: Schedule) {
   return schedule.weekdays?.length ? schedule.weekdays : [parseDay(schedule.date)?.getDay() || 7];
@@ -34,6 +37,46 @@ export function ScheduleSwitch({ label, description, checked, onChange, disabled
       <span aria-hidden="true" />
     </span>
   </label>;
+}
+
+function RepeatInterval({ interval, unit, onChange }: { interval: number; unit: string; onChange: (value: number) => void }) {
+  const id = useId();
+  const unitId = useId();
+  const [input, setInput] = useState<string>();
+  const step = (amount: number) => {
+    setInput(undefined);
+    const next = Math.max(minimumInterval, Math.min(maximumInterval, interval + amount));
+    if (next !== interval) onChange(next);
+  };
+  return <div className="rule-interval">
+    <label htmlFor={id}>重复间隔</label>
+    <div className="rule-interval-control">
+      <div className="rule-interval-stepper">
+        <button type="button" aria-label="减少重复间隔" disabled={interval <= minimumInterval} onClick={() => step(-1)}><Icon name="collapse" size={13} /></button>
+        <input id={id} type="number" inputMode="numeric" aria-describedby={unitId} min={minimumInterval} max={maximumInterval} step={1}
+          value={input ?? interval} onBlur={() => setInput(undefined)}
+          onChange={event => {
+            const { value, valueAsNumber } = event.currentTarget;
+            setInput(value);
+            if (Number.isInteger(valueAsNumber) && valueAsNumber >= minimumInterval && valueAsNumber <= maximumInterval && valueAsNumber !== interval) {
+              onChange(valueAsNumber);
+            }
+          }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              event.currentTarget.blur();
+            } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+              event.preventDefault();
+              step(event.key === 'ArrowUp' ? 1 : -1);
+            }
+          }} />
+        <button type="button" aria-label="增加重复间隔" disabled={interval >= maximumInterval} onClick={() => step(1)}><Icon name="plus" size={13} /></button>
+      </div>
+      <span id={unitId}>{unit}</span>
+    </div>
+  </div>;
 }
 
 export default function AdvancedSchedule({ schedule, onChange, readOnly = false }: {
@@ -68,14 +111,8 @@ export default function AdvancedSchedule({ schedule, onChange, readOnly = false 
               key={label} onClick={() => toggleDay(index + 1)}>{label}</button>)}
           </div>
         </div>}
-        {repeat !== 'workday' && <label className="rule-interval"><span>每隔</span>
-          <input type="number" aria-label="重复间隔" min={1} max={365} value={schedule.interval || 1}
-            onChange={event => {
-              const value = event.target.valueAsNumber;
-              if (Number.isInteger(value) && value >= 1 && value <= 365) onChange({ interval: value });
-            }} />
-          <span>{units[repeat]}重复一次</span>
-        </label>}
+        {repeat !== 'workday' && <RepeatInterval key={repeat} interval={schedule.interval || minimumInterval}
+          unit={units[repeat]} onChange={interval => onChange({ interval })} />}
         {repeat === 'workday' ? <small>按中国内地工作日排期，包含周末补班。</small> :
           <ScheduleSwitch label="遇休息日自动顺延" checked={Boolean(schedule.shiftHolidays)}
             onChange={checked => onChange({ shiftHolidays: checked })} disabled={readOnly} />}

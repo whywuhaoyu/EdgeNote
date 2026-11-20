@@ -227,7 +227,7 @@ module.exports = async function verifyLibraryHistory({
   assert.deepEqual((await state()).data.defaultCategories, defaults);
   assert.equal((await entry('legacy-other')).categoryId, defaults.note);
   assert.equal((await entry('legacy-uncategorized-task')).categoryId, defaults.task);
-  await button('返回工作台').click();
+  await button('返回事务中心').click();
   await openHistory('legacy-other');
   await historyDialog().getByText('暂无修改历史', { exact: true }).waitFor();
   assert.equal(await historyDialog().getByTestId('history-version').count(), 0);
@@ -312,7 +312,7 @@ module.exports = async function verifyLibraryHistory({
   await restart();
   await showData();
   await checkDirectory(legacy.directory);
-  await button('返回工作台').click();
+  await button('返回事务中心').click();
   await openHistory(review.id);
   await wait(async () => await historyDialog().getByTestId('history-version').count() === 4, '重启后历史记录仍在');
   await button('关闭', historyDialog()).last().click();

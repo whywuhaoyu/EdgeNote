@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { isolatedSnapshotPath, withSnapshotSharingFailure } = require('./verify-v3-paper.cjs');
+const { assertPickerMotion } = require('./verify-v3-caret-motion.cjs');
 
 function testPdf() {
   const objects = [
@@ -95,9 +96,9 @@ async function readSettingsColors(bench) {
     }
     for (const tab of tabs) label(tab.textContent + '页签',tab);
     label('自动保存',one('.settings-save-state'));
-    const monitor = one('.settings-monitor-select select');
+    const monitor = one('.settings-monitor-trigger');
     const monitorGroup = one('.settings-dock-details');
-    label('目标显示器标签',monitor.closest('label').querySelector('span'));
+    label('目标显示器标签',one('#target-monitor-label'));
     label('目标显示器选项',monitor);
     edge('显示器选择框边线对填色',monitor,fill(monitor));
     edge('显示器选择框边线对面板',monitor,fill(monitorGroup));
@@ -212,7 +213,7 @@ module.exports = async function verifyQuickCapture({
   for (const name of ['外观','运行','数据与备份','停靠']) {
     await tab(name).click();
     await wait(async () => await tab(name).getAttribute('aria-selected') === 'true', '切换设置页签 ' + name);
-    const frame = await nativeFrame('悬笺 · 工作台',1060,720);
+    const frame = await nativeFrame('悬笺 · 事务中心',1060,720);
     assert.ok(!await bench.locator('.category-rail').isVisible(), name + ' 不出现工作台分类栏');
     const paneStart = await settings.evaluate(node => node.getBoundingClientRect().left);
     assert.ok(paneStart <= 4, name + ' 设置区从内容窗口左边开始，未给分类栏留白');
@@ -288,11 +289,11 @@ module.exports = async function verifyQuickCapture({
   await collapse();
   await onlyClick.evaluate(node => node.click());
   await wait(async () => await app.getAttribute('data-expand-trigger') === 'click', '切回仅点击展开');
-  await bench.getByRole('button', { name: '返回工作台', exact: true }).click();
+  await bench.getByRole('button', { name: '返回事务中心', exact: true }).click();
   await bench.locator('.workbench[data-view=list]').waitFor();
   assert.ok(await bench.locator('.category-rail').isVisible(), '返回后恢复工作台分类');
-  await nativeFrame('悬笺 · 工作台',1060,720);
-  pass('顶部和两侧仅点击展开，清单快记入口可用，切回悬停即时生效，设置可返回工作台');
+  await nativeFrame('悬笺 · 事务中心',1060,720);
+  pass('顶部和两侧仅点击展开，清单快记入口可用，切回悬停即时生效，设置可返回事务中心');
 
   await openCapture();
   const original = '明早九点提醒我提交报价';
@@ -406,7 +407,9 @@ module.exports = async function verifyQuickCapture({
   }
   const {task:taskCategory} = (await state()).data.defaultCategories;
   await button('快记分类').click();
-  await main.getByRole('combobox',{name:'选择快记分类',exact:true}).selectOption(taskCategory);
+  const quickCategory = main.getByRole('combobox',{name:'选择快记分类',exact:true});
+  await assertPickerMotion(quickCategory, main.keyboard, wait, '快记分类');
+  await quickCategory.selectOption(taskCategory);
   await button('存入纸笺').click();
   const referenceTask = await findSaved(title,'链接和文件共同写入待办');
   assert.equal(referenceTask.categoryId,taskCategory);
@@ -471,7 +474,7 @@ module.exports = async function verifyQuickCapture({
     const fifth = main.getByRole('button',{name:laterTitle,exact:true});
     await fifth.waitFor();
     await fifth.scrollIntoViewIfNeeded();
-    await main.getByRole('button',{name:'打开便签看板',exact:true}).click();
+    await main.locator('header.island-feed-head').getByRole('button',{name:'打开事务中心',exact:true}).click();
     await bench.getByRole('heading',{name:'全部事项',exact:true}).waitFor();
     assert.equal(await search.inputValue(),'','看板入口清除旧筛选');
     await bench.locator('[data-entry-id="today-fifth-test"]').getByRole('button',{name:laterTitle,exact:true}).waitFor();
@@ -519,6 +522,20 @@ module.exports = async function verifyQuickCapture({
     const thursday = button('周四');
     await thursday.click();
     await wait(async () => await thursday.getAttribute('aria-pressed') === 'true','快记选择周四');
+    const interval = main.getByRole('spinbutton',{name:'重复间隔',exact:true});
+    const decrease = button('减少重复间隔');
+    const increase = button('增加重复间隔');
+    assert.equal(await decrease.isDisabled(),true);
+    await increase.click();
+    await interval.press('ArrowUp');
+    assert.equal(await interval.inputValue(),'3','加号和键盘上方向键都能增加重复间隔');
+    await decrease.click();
+    await interval.fill('365');
+    assert.equal(await increase.isDisabled(),true,'重复间隔上限为 365');
+    await interval.fill('2');
+    await interval.fill('0');
+    await interval.press('Enter');
+    assert.equal(await interval.inputValue(),'2','无效间隔恢复到上一个有效值');
     await date.fill(day(2));
     await time.fill('16:45');
     await main.getByRole('checkbox',{name:'到时提醒',exact:true}).check();
@@ -549,14 +566,52 @@ module.exports = async function verifyQuickCapture({
     const saved = await findSaved(title,'快记保存重复任务、标签及文字颜色');
     assert.equal(saved.kind,'task');
     assert.deepEqual(saved.tags,['迭代发版','周期任务','需复核']);
-    assert.deepEqual([saved.schedule.date,saved.schedule.time,saved.schedule.repeat,saved.schedule.weekdays,saved.schedule.remind],
-      [day(2),'16:45','weekly',[4],true]);
+    assert.deepEqual([saved.schedule.date,saved.schedule.time,saved.schedule.repeat,saved.schedule.weekdays,saved.schedule.remind,saved.schedule.interval],
+      [day(2),'16:45','weekly',[4],true,2]);
     assert.equal(saved.textStyles.length,1);
     assert.deepEqual([saved.textStyles[0].start,saved.textStyles[0].end,saved.textStyles[0].color],[0,3,'red']);
     await waitMode('peek');
     await collapse();
-    pass((surface === 'inline' ? '事务面板内快记' : '独立快记') + '可逐个添加和移除标签，直接设置每周四，编辑区原地显示选中文字颜色');
+    pass((surface === 'inline' ? '事务面板内快记' : '独立快记') + '可逐个添加和移除标签，设置每隔两周的周四，编辑区原地显示选中文字颜色');
   }
+  const beforeNarrow = await state();
+  const setDock = async settings => {
+    const { generation } = await state();
+    const result = await invoke(main,'apply_operation',{generation,operation:{type:'setSettings',settings}});
+    assert.ok(result.applied);
+    await wait(async () => (await app.getAttribute('class')).includes('dock-' + settings.dock), '应用快记窗口停靠');
+  };
+  await setDock({...beforeNarrow.data.settings,dock:'left',islandPanelHeight:320});
+  await openCapture();
+  const back = button('返回事项');
+  assert.equal((await back.innerText()).trim(),'返回事项','返回按钮具有可见操作标签');
+  await back.click();
+  await field.waitFor({state:'hidden'});
+  await quickAction();
+  await field.fill('窄面板周期快记验收');
+  await button('快记截止').click();
+  await main.getByRole('switch',{name:'重复事项',exact:true}).check();
+  const shift = main.getByRole('switch',{name:'遇休息日自动顺延',exact:true});
+  await shift.scrollIntoViewIfNeeded();
+  const bounds = await shift.evaluate(control => {
+    const editor = control.closest('.island-capture-editor');
+    const body = editor.querySelector('.island-capture-body');
+    const footer = editor.querySelector('.island-actions');
+    return {
+      clipped: body.scrollHeight > body.clientHeight && body.scrollTop > 0,
+      fits: body.scrollWidth <= body.clientWidth + 1 &&
+        body.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top + 1 &&
+        control.closest('.schedule-switch').getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1 &&
+        footer.getBoundingClientRect().bottom <= innerHeight + 1,
+    };
+  });
+  assert.ok(bounds.clipped && bounds.fits,'最小高度的侧边面板可滚到重复规则底部，操作栏始终占独立空间');
+  await shot(main,'quick-capture-narrow-repeat');
+  await button('存入纸笺').click();
+  await findSaved('窄面板周期快记验收','窄面板可直接保存重复事项');
+  await collapse();
+  await setDock(beforeNarrow.data.settings);
+  pass('窄侧边面板的返回入口、重复规则滚动和底部保存均可用');
   const diskFile = isolatedSnapshotPath();
   const retry = button('重试保存');
   for (const surface of ['inline','standalone']) {
@@ -583,7 +638,7 @@ module.exports = async function verifyQuickCapture({
       assert.equal(onDisk().data.drafts['island-capture'].text,title);
       assert.equal(await field.inputValue(),title);
       assert.equal(await field.getAttribute('readonly'),'');
-      assert.equal(await button('收起事务岛').isDisabled(),true);
+      assert.equal(await button(surface === 'inline' ? '收起快捷面板' : '收起快记').isDisabled(),true);
       await field.press('Control+a');
       await field.press('Control+b');
       await sleep(350);

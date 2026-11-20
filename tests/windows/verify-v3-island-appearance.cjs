@@ -244,8 +244,9 @@ module.exports = async function verifyIslandAppearance({
   assert.deepEqual(await getSettings(),firstBallSettings,'仅进入悬浮球外观不更改设置');
   const styleSamples = await bench.locator('.island-ball-style-sample').evaluateAll(samples => samples.map(sample => {
     const { backgroundColor,borderTopStyle,borderTopWidth } = getComputedStyle(sample);
+    const ring = sample.querySelector('.island-ball-progress');
     return { style:sample.dataset.ballStyle, backgroundColor,borderTopStyle,borderTopWidth,
-      ring:getComputedStyle(sample,'::before').backgroundImage };
+      ring:ring ? getComputedStyle(ring).stroke : 'none' };
   }));
   assert.deepEqual(styleSamples.map(sample => sample.style),['paper','glow','outline']);
   for (const sample of styleSamples) {
@@ -268,6 +269,8 @@ module.exports = async function verifyIslandAppearance({
   await shot(bench,'03-floating-ball-default-dark');
   await wait(async () => (await measureBallLayout()).scrollbarWidth === 0, '进入悬浮球页后旧滚动条收回');
   const layoutBefore = await measureBallLayout();
+  const ballControls = await bench.locator('.island-ball-controls').boundingBox();
+  assert.ok(ballControls && ballControls.x + ballControls.width <= layoutBefore.x, '球面样式放在预览左侧');
   assert.ok(Math.abs(layoutBefore.sphereWidth-firstBallSettings.floatingIslandSize) <= 1,'预览以保存的球面尺寸显示');
   assert.ok(layoutBefore.height <= 380,'悬浮球预览采用紧凑的画板');
   assert.ok(layoutBefore.y >= 0 && layoutBefore.y + layoutBefore.height <= layoutBefore.viewportHeight &&
@@ -321,14 +324,14 @@ module.exports = async function verifyIslandAppearance({
   assert.equal(await preview.getAttribute('data-backdrop'),'light');
   await button('预览展开').click();
   assert.equal(await preview.getAttribute('data-state'),'peek');
-  assert.equal(await foldDirection(),'matrix(-1, 0, 0, -1, 0, 0)','悬浮球展开预览的收起箭头与实际窗口一致');
+  await wait(async () => await foldDirection() === 'matrix(-1, 0, 0, -1, 0, 0)', '悬浮球展开预览的收起箭头与实际窗口一致');
   assert.deepEqual(await previewSize(),fixedPreviewSize,'预览展开时不撑高画板');
   await shot(bench,'03-floating-ball-expanded');
   const normalExpandedRows = await expandedRowsFit();
   assert.ok(normalExpandedRows.fit,`展开预览的两条示例事项完整可见：${JSON.stringify(normalExpandedRows)}`);
   await button('预览快记').click();
   assert.equal(await preview.getAttribute('data-state'),'capture');
-  assert.equal(await foldDirection(),'matrix(-1, 0, 0, -1, 0, 0)','独立快记预览的收起箭头始终朝上');
+  await wait(async () => await foldDirection() === 'matrix(-1, 0, 0, -1, 0, 0)', '独立快记预览的收起箭头转为朝上');
   assert.deepEqual(await previewSize(),fixedPreviewSize,'预览快记时不撑高画板');
   assert.equal(await preview.locator('.island-preview-tabs').count(),0,'独立快记预览保留正文空间');
   assert.ok(await preview.locator('.island-preview-capture-actions > b').evaluate(button => {
@@ -352,12 +355,18 @@ module.exports = async function verifyIslandAppearance({
     await wait(() => bench.evaluate(() => innerWidth === 700), '检查最小工作台宽度');
     assert.ok(await bench.locator('.island-appearance-pane').evaluate(pane => pane.scrollWidth <= pane.clientWidth + 1),
       '最小窗口宽度下设置不产生横向溢出');
+    await shot(bench,'03-floating-ball-narrow');
     narrowBall = await measureBallLayout();
     assert.ok(narrowBall.y >= 0 && narrowBall.y + narrowBall.height <= narrowBall.viewportHeight &&
       narrowBall.sliderY >= 0 && narrowBall.sliderBottom <= narrowBall.viewportHeight,
-    '最小工作台下预览和滑杆完整可见');
-    assert.ok(narrowBall.scrollHeight <= narrowBall.visibleHeight + 1,'最小工作台下悬浮球设置无需滚动');
-    await bench.screenshot({path:path.join(path.dirname(dataDir),'03-floating-ball-narrow.png'), animations:'disabled'});
+    '最小事务中心下球面预览和大小滑杆完整可见');
+    const opacity = bench.getByRole('slider', { name:'悬浮球不透明度', exact:true });
+    await opacity.scrollIntoViewIfNeeded();
+    assert.ok(await opacity.evaluate(input => {
+      const { top, bottom, left, right } = input.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight && left >= 0 && right <= innerWidth;
+    }), '新增的悬浮球材质卡在窄窗口也可以滚动到达');
+    await preview.scrollIntoViewIfNeeded();
     await button('预览展开').click();
     await bench.screenshot({path:path.join(path.dirname(dataDir),'03-floating-ball-narrow-expanded.png'), animations:'disabled'});
     const narrowExpandedRows = await expandedRowsFit();
@@ -367,13 +376,25 @@ module.exports = async function verifyIslandAppearance({
     await browserWindow.send('Emulation.clearDeviceMetricsOverride');
     await browserWindow.detach();
   }
+  for (const [label, display, selector, sample] of [
+    ['当前事项', 'title', '.island-ball-caption', '校对纸张色样'],
+    ['待办数量', 'count', '.island-ball-count-label', '待办'],
+  ]) {
+    await bench.locator('label').filter({ has:ballStyle(label) }).click();
+    await wait(async () => await ball.getAttribute('data-display') === display &&
+      (await getSettings()).floatingIslandDisplay === display, label + '即时预览并保存');
+    assert.ok(await ball.locator(selector).isVisible());
+    assert.ok((await ball.locator(selector).textContent()).includes(sample));
+  }
+  await change(main,{type:'setSettings',settings:firstBallSettings});
+  await wait(async () => isDeepStrictEqual(await getSettings(),firstBallSettings), '恢复原球面显示方式');
   await surfacePicker.getByRole('button', { name:'事务岛', exact:true }).click();
   assert.equal(await preview.getAttribute('data-dock'),'right');
   assert.equal(await preview.getAttribute('data-state'),'compact');
   assert.equal(await radio('暖白').isVisible(),true);
   assert.equal((await getSettings()).dock,'top');
   report.appearance.floatingBallLayout = { initial:layoutBefore, largest:largestBall, narrow:narrowBall };
-  pass('悬浮球样式、尺寸和预览可就地调整，切换时画板与滚动位置稳定，切回事务岛保留预览');
+  pass('左侧调整悬浮球样式、内容和尺寸，右侧即时预览，窄窗可操作且切回事务岛保留预览');
 
   await wait(async () => (await capsule.locator('.island-capsule-text').textContent()) === '评审纪要', '详情显示截止倒序的首项');
   assert.equal(await capsule.getAttribute('title'),null);
@@ -549,7 +570,7 @@ module.exports = async function verifyIslandAppearance({
   assert.equal(await preview.getAttribute('data-state'),'capture');
   for (const location of ['预览左侧', '预览右侧']) {
     await button(location).click();
-    assert.equal(await foldDirection(),'matrix(-1, 0, 0, -1, 0, 0)',`${location}独立快记的收起箭头仍朝上`);
+    await wait(async () => await foldDirection() === 'matrix(-1, 0, 0, -1, 0, 0)', `${location}独立快记的收起箭头转为朝上`);
   }
   await button('预览顶部').click();
   await button('预览展开').click();

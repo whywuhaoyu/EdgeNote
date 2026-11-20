@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertPickerMotion, pickerIndicator } = require('./verify-v3-caret-motion.cjs');
 
 function isolatedSnapshotPath() {
   assert.match(process.env.EDGENOTE_QA_DESKTOP ?? '', /^EdgeNoteQA\d+$/);
@@ -99,7 +100,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
   const restored = name => bench.getByRole('button', { name: '还原：' + name });
   const openMore = async name => card(name).locator('summary.entry-menu-trigger, .entry-more summary').click();
   const list = () => bench.getByRole('button', { name: '列表', exact: true }).click();
-  const geometry = () => windowFor('悬笺 · 桌面便签');
+  const geometry = () => windowFor('悬笺 · 正文编辑');
   const noteBody = page => page.getByRole('textbox', { name: '正文', exact: true });
   const noteReader = page => page.locator('.note-body-reader');
   const noteFor = id => wait(() => bench.context().pages().find(page => {
@@ -109,17 +110,17 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
   let note;
   try {
     await bench.getByRole('button', { name: '便签看板', exact: true }).click();
-    const pin = bench.getByRole('button', { name: '工作台置顶' });
+    const pin = bench.getByRole('button', { name: '事务中心置顶' });
     const pinBackground = await pin.evaluate(node => getComputedStyle(node).backgroundColor);
     assert.equal(await pin.getAttribute('aria-pressed'), 'false');
     await pin.click();
-    await wait(() => (probe('info', windowFor('悬笺 · 工作台').hwnd).exStyle & 8) !== 0, '工作台原生窗口置顶');
+    await wait(() => (probe('info', windowFor('悬笺 · 事务中心').hwnd).exStyle & 8) !== 0, '工作台原生窗口置顶');
     await wait(async () => await pin.getAttribute('aria-pressed') === 'true', '同步显示已置顶');
     assert.equal(await pin.getAttribute('title'), '取消置顶');
     assert.notEqual(await pin.evaluate(node => getComputedStyle(node).backgroundColor), pinBackground);
     if (visual) await shot(bench, 'workbench-pin-active');
     await pin.click();
-    await wait(() => (probe('info', windowFor('悬笺 · 工作台').hwnd).exStyle & 8) === 0, '取消原生工作台置顶');
+    await wait(() => (probe('info', windowFor('悬笺 · 事务中心').hwnd).exStyle & 8) === 0, '取消原生事务中心置顶');
     await wait(async () => await pin.getAttribute('aria-pressed') === 'false', '同步回到未置顶');
     await bench.getByRole('button', { name: '全部事项', exact: true }).click();
     for (const date of [day(-1), day()]) await change(bench, { type: 'setDone', id: 'repeat-two', date, done: false });
@@ -349,34 +350,21 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.ok(archiveColors.size >= 3, '归档选中背景随主题变化');
     const sort = bench.getByRole('combobox', { name: '排序', exact: true });
     assert.ok(await sort.evaluate(node => {
-      const style = getComputedStyle(node);
-      return style.appearance === 'none' && style.backgroundImage.includes('image/svg+xml') && style.backgroundSize === '18px 18px';
+      const arrow = getComputedStyle(node.previousElementSibling);
+      return getComputedStyle(node).appearance === 'none' && arrow.backgroundImage.includes('image/svg+xml') && arrow.width === '18px';
     }),
       '中间列表继续使用带纸面风格箭头的排序');
-    const indicator = () => sort.evaluate(node => ({ open: node.matches(':open'), image: getComputedStyle(node).backgroundImage }));
     await sort.selectOption('date');
-    const closed = await indicator();
-    assert.equal(closed.open, false);
     if (visual) await shot(bench, 'workbench-sort-closed');
-    const expectOpen = () => wait(async () => {
-      const actual = await indicator();
-      return actual.open && actual.image !== closed.image && actual.image !== 'none';
-    }, '实际打开排序列表时切换箭头');
-    const expectClosed = () => wait(async () => {
-      const actual = await indicator();
-      return !actual.open && actual.image === closed.image;
-    }, '实际收起排序列表后恢复箭头');
-    await sort.click();
-    await expectOpen();
-    if (visual) await shot(bench, 'workbench-sort-open');
-    await bench.keyboard.press('Escape');
-    await expectClosed();
-    assert.equal(await sort.inputValue(), 'date', '取消原生排序菜单不会改变已选排序');
+    await assertPickerMotion(sort, bench.keyboard, wait, '排序', visual ? () => shot(bench, 'workbench-sort-open') : undefined);
     await sort.press('Alt+ArrowDown');
-    await expectOpen();
+    await wait(async () => (await pickerIndicator(sort)).open, '键盘实际打开原生排序列表');
     await bench.keyboard.press('ArrowDown');
     await bench.keyboard.press('Enter');
-    await expectClosed();
+    await wait(async () => {
+      const indicator = await pickerIndicator(sort);
+      return !indicator.open && indicator.angle === 'none';
+    }, '键盘选择后收起排序列表并恢复箭头');
     assert.equal(await sort.inputValue(), 'new');
     await sort.selectOption('date');
     await archive.click();
@@ -399,7 +387,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     } finally {
       if (originalSettings.islandContent !== 'category') await change(bench, { type: 'setSettings', settings: originalSettings });
     }
-    await bench.getByRole('button', { name: '返回工作台', exact: true }).click();
+    await bench.getByRole('button', { name: '返回事务中心', exact: true }).click();
     pass('纸墨预设和事务岛展示分类的箭头随展开、收起切换，取消后保留选项');
     await search.fill('#讨论');
     const canvasCategory = 'visual-canvas';
@@ -468,10 +456,10 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     pass('画布适应全部按分组外沿留出边距，组名和边框完整可见');
     await list();
     await search.fill('#讨论');
-    const desktopAction = card(title).getByRole('button', { name: '贴到桌面：' + title, exact: true });
+    const desktopAction = card(title).getByRole('button', { name: '编辑正文：' + title, exact: true });
     await desktopAction.waitFor({ state: 'visible' });
     await desktopAction.scrollIntoViewIfNeeded();
-    await wait(async () => (await desktopAction.textContent())?.trim() === '桌面便签', '桌面便签入口显示用户可读名称');
+    await wait(async () => (await desktopAction.textContent())?.trim() === '编辑正文', '正文入口显示用户可读名称');
     assert.equal(await desktopAction.getAttribute('aria-keyshortcuts'), 'F4');
     assert.match(await desktopAction.getAttribute('title'), /F4/);
     await search.press('F4');
@@ -479,37 +467,42 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await showItem(title);
     const benchEditText = originalText + '\n工作台已补充验收记录';
     await richDraft.fill(benchEditText);
-    await wait(async () => (await state()).data.drafts?.main?.text === benchEditText, '工作台未保存正文已留在草稿中');
-    await card(title).press('F4');
-    note = await getPage('note');
-    assert.equal(new URL(note.url()).searchParams.get('id'), 'paper-a');
-    const editNote = note.getByRole('button', { name: '编辑正文', exact: true });
-    const draftCheck = note.getByRole('checkbox', { name: checkText });
-    await editNote.waitFor();
-    await wait(async () => await editNote.isDisabled() && await draftCheck.isDisabled(),
-      '工作台拥有该事项时桌面正文和清单只读');
-    assert.match(await note.locator('.note-ownership').innerText(), /正在工作台编辑/);
-    assert.equal(await noteBody(note).count(), 0);
-    assert.equal(await note.getByRole('textbox', { name: '便签标题', exact: true }).count(), 0);
-    assert.doesNotMatch(await noteReader(note).innerText(), /工作台已补充验收记录/);
+    await wait(async () => (await state()).data.drafts?.main?.text === benchEditText, '事务中心未保存内容已留在草稿中');
+    const bodyBlocked = bench.getByRole('alertdialog', { name: '暂时无法编辑正文', exact: true });
+    for (const [index, open] of [() => desktopAction.click(), () => card(title).press('F4')].entries()) {
+      await open();
+      await bodyBlocked.waitFor();
+      assert.match(await bodyBlocked.innerText(), /请先保存或取消/);
+      assert.equal(geometry(), undefined, '同一事项已有编辑权时，不显示正文窗口');
+      assert.equal(bench.context().pages().some(page => new URL(page.url()).searchParams.get('view') === 'note'), false,
+        '被拦截时也不创建隐藏的正文 WebView');
+      if (index === 0) await shot(bench, '08-body-open-blocked');
+      await bodyBlocked.getByRole('button', { name: '知道了', exact: true }).click();
+    }
+    const { generation: blockGeneration } = await state();
+    await assert.rejects(() => invoke(bench, 'open_note_window', { id: 'paper-a', generation: blockGeneration }), /正在事务中心编辑/);
     assert.equal((await entry('paper-a')).text, originalText);
-    await shot(note, '09-note-workbench-editing');
-    await note.getByRole('button', { name: '在工作台编辑', exact: true }).click();
     assert.equal(await richDraft.inputValue(), benchEditText);
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await editor.waitFor({ state: 'hidden' });
-    await wait(async () => await editNote.isEnabled() && await draftCheck.isEnabled() &&
-      (await noteReader(note).innerText()).includes('工作台已补充验收记录'), '工作台保存后便签刷新并可继续编辑');
-    pass('工作台 F4 打开所选事项，搜索框不响应 F4；桌面便签默认阅读，当前工作台草稿受保护');
+    pass('事务中心编辑同一事项时，正文按钮、F4 和原生命令均拦截打开，草稿不受影响');
 
+    await card(title).press('F4');
+    note = await noteFor('paper-a');
+    const editNote = note.getByRole('button', { name: '编辑正文', exact: true });
+    const draftBody = noteBody(note);
+    const draftCheck = note.getByRole('checkbox', { name: checkText });
+    await draftBody.waitFor();
+    assert.match(await draftBody.inputValue(), /工作台已补充验收记录/);
     assert.equal(await note.getByRole('textbox', { name: '新清单项', exact: true }).count(), 0);
     assert.equal(await note.getByRole('button', { name: /^移除清单项/ }).count(), 0);
     assert.equal(await draftCheck.isChecked(), false);
     await draftCheck.click();
-    await wait(() => card(title).getByRole('checkbox', { name: checkText }).isChecked(), '独立便签勾选同步工作台');
+    await note.getByRole('button', { name: '保存内容', exact: true }).click();
+    await wait(() => card(title).getByRole('checkbox', { name: checkText }).isChecked(), '正文窗口勾选同步事务中心');
+    await editNote.waitFor();
     await shot(note, '09-note-reading');
     await editNote.click();
-    const draftBody = noteBody(note);
     await draftBody.fill('已记录讨论要点');
     await wait(async () => await card(title).getByRole('checkbox', { name: checkText }).isDisabled(),
       '桌面便签编辑时工作台同事项清单不可勾选');
@@ -520,11 +513,11 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       checklist: lockedEntry.checklist.map(row => row.text === checkText ? { ...row, done: !row.done } : row),
     } });
     assert.equal(blockedChecklist.applied, false);
-    assert.match(blockedChecklist.error, /正在桌面便签编辑/);
+    assert.match(blockedChecklist.error, /正在编辑正文/);
     assert.deepEqual((await entry('paper-a')).checklist, lockedEntry.checklist, '原生拦截保留已保存清单');
     assert.equal((await entry('paper-a')).revision, lockedEntry.revision);
     await assert.rejects(() => invoke(note, 'claim_entry_edit', { id: 'paper-b', generation: editGeneration }),
-      /请在该事项的桌面便签或工作台中编辑/);
+      /请在该事项的正文窗口或事务中心中编辑/);
     const activeOwners = await invoke(bench, 'get_entry_edit_owners');
     assert.equal(activeOwners.owners['paper-a'], 'note');
     assert.equal(activeOwners.owners['paper-b'], undefined, '桌面便签不能占用其它事项');
@@ -552,6 +545,8 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       await shot(note, '09-note-focused');
       await draftBody.blur();
     }
+    assert.ok(await note.locator('.note-content').evaluate(content => content.scrollHeight <= content.clientHeight + 2),
+      '默认正文窗口的书写区和一条清单可同屏显示');
     await shot(note, '09-note');
     const saveStatus = note.locator('.note-save-status');
     await wait(async () => (await saveStatus.innerText()) === '草稿已保留', '便签正文草稿先完成落盘');
@@ -570,7 +565,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       return row?.done === false && saved.savedRevision >= saved.revision && (await saveStatus.innerText()) === '草稿已保留';
     }, '独立便签清单草稿落盘后才显示保留');
     await draftCheck.click();
-    await note.getByRole('button', { name: '收起便签' }).click();
+    await note.getByRole('button', { name: '收起窗口' }).click();
     const work = await probe('monitor-work', beforeFold.hwnd);
     let lastGeometry;
     const folded = await wait(async () => {
@@ -583,7 +578,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     });
     assert.ok(folded.width < beforeFold.width / 3);
     await shot(note, '09-note-folded');
-    await note.getByRole('button', { name: /展开便签/ }).click();
+    await note.getByRole('button', { name: /展开窗口/ }).click();
     await wait(async () => {
       const rect = await geometry();
       return rect && ['left', 'top', 'width', 'height'].every(key => Math.abs(rect[key] - beforeFold[key]) <= 2);
@@ -597,13 +592,15 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await editNote.waitFor();
     assert.match(await noteReader(note).innerText(), /并补充最终结论/);
     await wait(() => card(title).getByRole('checkbox', { name: checkText }).isEnabled(), '桌面保存后还回同事项的工作台编辑权');
-    await showItem(title);
+    await note.locator('.note-footer').getByRole('button', { name: '编辑事项', exact: true }).click();
+    await editor.waitFor();
     assert.match(await richDraft.inputValue(), /并补充最终结论/);
     await editor.getByRole('button', { name: '关闭编辑', exact: true }).click();
     await editor.waitFor({ state: 'hidden' });
-    await editNote.click();
+    await desktopAction.click();
+    await body.waitFor();
     await body.fill('关闭窗口前保留的桌面草稿');
-    await note.getByRole('button', { name: '关闭便签' }).click();
+    await note.getByRole('button', { name: '关闭窗口' }).click();
     await wait(async () => !geometry() &&
       (await state()).data.drafts?.['note-paper-a']?.text === title + '\n关闭窗口前保留的桌面草稿',
     '关闭独立便签先持久化未保存正文');
@@ -611,11 +608,9 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.match(await richDraft.inputValue(), /并补充最终结论/);
     await editor.getByRole('button', { name: '关闭编辑', exact: true }).click();
     await editor.waitFor({ state: 'hidden' });
-    await card(title).getByRole('button', { name: '贴到桌面：' + title, exact: true }).click();
+    await card(title).getByRole('button', { name: '编辑正文：' + title, exact: true }).click();
     await wait(geometry, '点击桌面便签按钮打开同一独立窗口');
-    assert.equal(await body.count(), 0);
-    const resumeNote = note.getByRole('button', { name: '继续编辑草稿', exact: true });
-    await resumeNote.click();
+    await body.waitFor();
     assert.equal(await body.inputValue(), '关闭窗口前保留的桌面草稿');
     const cancelEdit = note.getByRole('button', { name: '取消编辑', exact: true });
     await cancelEdit.click();
@@ -629,10 +624,10 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await wait(async () => !(await state()).data.drafts?.['note-paper-a'] && await body.count() === 0,
       '确认放弃后只清除便签草稿并恢复阅读');
     assert.match((await entry('paper-a')).text, /并补充最终结论/);
-    await note.getByRole('button', { name: '关闭便签' }).click();
+    await note.getByRole('button', { name: '关闭窗口' }).click();
     note = undefined;
     pass('独立便签可贴边收起，展开仍保留编辑，保存后工作台读取新正文和原日期');
-    pass('关闭独立便签保留草稿并释放同事项编辑权，重开默认阅读，确认放弃才删除草稿');
+    pass('关闭独立便签保留草稿并释放同事项编辑权，重开直接继续编辑，确认放弃才删除草稿');
 
     await wait(() => !geometry(), '关闭独立便签后再打开旧草稿');
     const savedEntry = await entry('paper-a');
@@ -643,12 +638,9 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     } });
     await card(title).press('F4');
     note = await getPage('note');
-    // 关闭便签只是隐藏同一个 WebView，重新加载才能从磁盘快照读取旧草稿。
+    // 模拟首次载入数据库中已存在的旧草稿，保持本次显式编辑权。
     await note.reload();
-    const legacyResume = note.getByRole('button', { name: '继续编辑草稿', exact: true });
-    await legacyResume.waitFor();
-    assert.equal(await noteBody(note).count(), 0, '旧草稿仍需选择继续编辑');
-    await legacyResume.click();
+    await noteBody(note).waitFor();
     await wait(async () => (await noteBody(note).inputValue()).includes('旧草稿中的补充'),
       '独立便签读取存量草稿');
     await note.getByRole('checkbox',{name:checkText}).waitFor();
@@ -658,7 +650,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.deepEqual((await entry('paper-a')).checklist,savedEntry.checklist,'旧正文草稿不会覆盖原清单');
     await note.getByRole('button',{name:'编辑正文',exact:true}).waitFor();
     assert.match(await noteReader(note).innerText(), /旧草稿中的补充/);
-    await note.getByRole('button',{name:'关闭便签'}).click();
+    await note.getByRole('button',{name:'关闭窗口'}).click();
     note = undefined;
     pass('旧版独立便签的纯正文草稿重开、保存后保留原有清单');
 
@@ -673,16 +665,25 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await search.fill(titleOnly);
     await card(titleOnly).press('F4');
     note = await noteFor(titleOnlyId);
-    const createBody = note.getByRole('button', { name: '添加正文', exact: true });
-    await createBody.waitFor();
-    assert.equal(await noteBody(note).count(), 0, '仅标题的事项以阅读态打开');
-    assert.equal(await note.getByRole('region', { name: '纸笺清单', exact: true }).count(), 0, '空清单不占用桌面便签空间');
-    await wait(geometry, '仅标题事项的原生独立窗口');
-    await shot(note, '09-note-body-read-empty');
-    await createBody.click();
     const emptyBody = noteBody(note);
     await emptyBody.waitFor();
-    assert.equal(await note.getByRole('textbox', { name: '便签标题', exact: true }).inputValue(), titleOnly);
+    assert.equal(await note.getByRole('region', { name: '待办清单', exact: true }).count(), 0, '空清单不占用正文窗口空间');
+    assert.equal(await note.locator('.note-heading-title').textContent(), titleOnly);
+    const savedSettings = (await state()).data.settings;
+    const themes = ['rice', 'graphite'];
+    const noteColors = [];
+    for (const islandTheme of themes) {
+      await change(bench, { type: 'setSettings', settings: { ...savedSettings, islandTheme } });
+      const frame = note.locator('.note-window');
+      await wait(async () => await frame.getAttribute('data-theme') === islandTheme, '正文窗口实时跟随纸墨主题');
+      noteColors.push(await emptyBody.evaluate(field => [
+        getComputedStyle(field.closest('.note-window')).backgroundColor, getComputedStyle(field).backgroundColor,
+        getComputedStyle(field).color,
+      ]));
+      await shot(note, '09-note-body-' + islandTheme);
+    }
+    assert.ok(noteColors[0].every((color, i) => color !== noteColors[1][i]), '窗口、正文底色和文字颜色均随主题切换');
+    await change(bench, { type: 'setSettings', settings: savedSettings });
     await emptyBody.blur();
     assert.equal(await emptyBody.inputValue(), '', '仅标题的事项打开时正文为空');
     const emptyStyle = await emptyBody.evaluate(input => {
@@ -692,7 +693,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     });
     assert.equal(emptyStyle.tag, 'TEXTAREA');
     assert.equal(emptyStyle.focused, false);
-    assert.ok(emptyStyle.height >= 84, '多行空正文有足够的点击区域');
+    assert.ok(emptyStyle.height >= 180, '空正文提供宽敞的多行书写区');
     assert.equal(emptyStyle.border, 'solid');
     assert.ok(emptyStyle.borderWidth >= 1 && !['transparent', 'rgba(0, 0, 0, 0)'].includes(emptyStyle.borderColor),
       '空正文即使没有焦点也能看见边框');
@@ -722,18 +723,15 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.equal(noteStyle.end, noteStyle.start + firstLine.length);
     await wait(() => card(titleOnly).locator('.entry-summary', { hasText: firstLine }).isVisible(),
       '正文同步到工作台同一张卡片');
-    await note.getByRole('button', { name: '关闭便签' }).click();
+    await note.getByRole('button', { name: '关闭窗口' }).click();
     await wait(() => !geometry(), '关闭已保存正文的独立窗口');
     await card(titleOnly).press('F4');
     await wait(geometry, '重新打开同一事项的独立窗口');
-    await note.getByRole('button', { name: '编辑正文', exact: true }).waitFor();
-    assert.equal(await emptyBody.count(), 0);
-    assert.equal(await noteReader(note).textContent(), enteredBody);
-    assert.equal(await noteReader(note).locator('[data-text-color=blue]').textContent(), firstLine);
-    await shot(note, '09-note-body-reopened');
-    await note.getByRole('button', { name: '编辑正文', exact: true }).click();
+    await emptyBody.waitFor();
+    assert.equal(await emptyBody.inputValue(), enteredBody);
     await assertInlineFormat(emptyBody, '[data-text-color=blue]', firstLine, wait);
-    await note.getByRole('button', { name: '关闭便签' }).click();
+    await shot(note, '09-note-body-reopened');
+    await note.getByRole('button', { name: '关闭窗口' }).click();
     note = undefined;
     pass('只有标题的事项按 F4 可录入多行正文并原位着色，颜色随正文保存，重开可继续编辑');
 
@@ -805,8 +803,8 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
 
     await card(title).press('F4');
     note = await noteFor('paper-a');
-    const noteRetryText = benchRetryText + '\n桌面便签重试后写入的正文';
-    await note.getByRole('button', { name: '编辑正文', exact: true }).click();
+    const noteRetryText = benchRetryText + '\n重试后写入的正文';
+    await noteBody(note).waitFor();
     await noteBody(note).fill(noteRetryText.slice(title.length + 1));
     await draftPersisted('note-paper-a', noteRetryText);
     const retryNote = note.locator('.note-footer').getByRole('button', { name: '重试保存', exact: true });
@@ -829,7 +827,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await note.getByRole('button', { name: '编辑正文', exact: true }).waitFor();
     await waitForSaveRecovery('note-paper-a', noteRetryText);
     assert.equal(await noteReader(note).textContent(), noteRetryText.slice(title.length + 1));
-    await note.getByRole('button', { name: '关闭便签', exact: true }).click();
+    await note.getByRole('button', { name: '关闭窗口', exact: true }).click();
     note = undefined;
     if (await diskFailureAlert.isVisible()) await diskFailureAlert.getByRole('button', { name: '知道了', exact: true }).click();
     pass('桌面便签写盘失败保留正文和编辑权，明确待保存，重试成功才回到阅读态并解锁');

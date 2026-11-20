@@ -1,4 +1,5 @@
 use crate::repository::FloatingIslandPosition;
+use crate::storage::SurfaceMaterial;
 use std::mem::size_of;
 use std::ptr::null_mut;
 use tauri::{Manager, Monitor, WebviewWindow};
@@ -19,6 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub enum IslandMode {
     Compact,
     Peek,
+    FloatMenu,
     Capture,
     CaptureSchedule,
     CaptureReferences,
@@ -60,6 +62,28 @@ pub fn configure_app_frame(window: &WebviewWindow) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+pub fn apply_workbench_backdrop(window: &WebviewWindow, surface: SurfaceMaterial) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+    };
+    let Ok(handle) = window.hwnd() else { return };
+    let wanted = match surface {
+        SurfaceMaterial::Frosted | SurfaceMaterial::Acrylic => DWMSBT_TRANSIENTWINDOW,
+        _ => DWMSBT_NONE,
+    };
+    let mut current = DWMSBT_NONE;
+    unsafe {
+        let attribute = DWMWA_SYSTEMBACKDROP_TYPE as u32;
+        let bytes = size_of::<i32>() as u32;
+        // 较旧的 Windows 使用同一套 WebView 纸面配方。岛的原生圆角区域继续关闭系统背景。
+        if DwmGetWindowAttribute(handle.0, attribute, (&mut current as *mut i32).cast(), bytes) >= 0
+            && current != wanted
+        {
+            DwmSetWindowAttribute(handle.0, attribute, (&wanted as *const i32).cast(), bytes);
+        }
+    }
 }
 
 pub fn monitor_id(monitor: &Monitor) -> String {
@@ -238,6 +262,7 @@ fn arrange_island_on_ui(
     let (width, height) = match mode {
         IslandMode::Peek if matches!(dock, "top" | "float") => (576.0, f64::from(island_panel_height)),
         IslandMode::Peek => (360.0, f64::from(island_panel_height)),
+        IslandMode::FloatMenu => (216.0, 120.0),
         IslandMode::Capture => (576.0, 104.0),
         IslandMode::CaptureSchedule => (576.0, 146.0),
         IslandMode::CaptureReferences => (576.0, 150.0),

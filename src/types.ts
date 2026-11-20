@@ -72,6 +72,15 @@ export const islandOpacityRange = { min: 80, max: 100, default: 100 } as const;
 export const floatingIslandSizeRange = { min: 48, max: 96, default: 56 } as const;
 export const floatingIslandStyles = [['paper', '纸签'], ['glow', '微光'], ['outline', '轮廓']] as const;
 export type FloatingIslandStyle = typeof floatingIslandStyles[number][0];
+export const floatingIslandDisplays = [['smart', '智能摘要'], ['title', '当前事项'], ['count', '待办数量']] as const;
+export type FloatingIslandDisplay = typeof floatingIslandDisplays[number][0];
+export const chineseFonts = [['notoSans', '思源黑体'], ['yahei', '微软雅黑'], ['notoSerif', '思源宋体']] as const;
+export const englishFonts = [['inter', 'Inter'], ['workSans', 'Work Sans'], ['segoe', 'Segoe UI']] as const;
+export const uiFontScaleRange = { min: 90, max: 120, step: 5, default: 100 } as const;
+export const surfaceMaterialIds = ['paper', 'frosted', 'clear', 'acrylic', 'gradient'] as const;
+export type SurfaceMaterial = typeof surfaceMaterialIds[number];
+export type AppearanceSurface = 'island' | 'ball' | 'quickPanel' | 'workbench';
+export const surfaceOpacityRange = { min: 60, max: 100, default: 100 } as const;
 export const categoryNameLengthRange = { min: 1, max: 32, default: 16 } as const;
 export const islandMotionIds = ['system', 'soft', 'swift', 'spring', 'reveal', 'cascade', 'halo', 'off'] as const;
 export type IslandMotion = typeof islandMotionIds[number];
@@ -97,8 +106,17 @@ export interface Settings {
   islandPanelHeight?: number;
   islandCompactOpacity?: number;
   islandPanelOpacity?: number;
+  islandSurface?: SurfaceMaterial;
+  floatingIslandSurface?: SurfaceMaterial;
+  quickPanelSurface?: SurfaceMaterial;
+  workbenchSurface?: SurfaceMaterial;
+  surfaceOpacities?: Partial<Record<AppearanceSurface, number>>;
   floatingIslandSize?: number;
   floatingIslandStyle?: FloatingIslandStyle;
+  floatingIslandDisplay?: FloatingIslandDisplay;
+  chineseFont?: typeof chineseFonts[number][0];
+  englishFont?: typeof englishFonts[number][0];
+  uiFontScale?: number;
   islandCategoryId?: string | null;
   islandMotion?: IslandMotion;
   islandExpandTrigger?: IslandExpandTrigger;
@@ -266,9 +284,21 @@ export function validateData(value: unknown): AppData {
       data.settings.islandPanelHeight < islandPanelHeightRange.min || data.settings.islandPanelHeight > islandPanelHeightRange.max)) ||
     [data.settings.islandCompactOpacity, data.settings.islandPanelOpacity].some(value => value !== undefined &&
       (!Number.isInteger(value) || value < islandOpacityRange.min || value > islandOpacityRange.max)) ||
+    [data.settings.islandSurface, data.settings.floatingIslandSurface, data.settings.quickPanelSurface, data.settings.workbenchSurface]
+      .some(value => value !== undefined && !surfaceMaterialIds.includes(value)) ||
+    (data.settings.surfaceOpacities !== undefined && (!data.settings.surfaceOpacities ||
+      typeof data.settings.surfaceOpacities !== 'object' || Array.isArray(data.settings.surfaceOpacities) ||
+      Object.values(data.settings.surfaceOpacities).some(value => !Number.isInteger(value) ||
+        value < surfaceOpacityRange.min || value > surfaceOpacityRange.max))) ||
     (data.settings.floatingIslandSize !== undefined && (!Number.isInteger(data.settings.floatingIslandSize) ||
       data.settings.floatingIslandSize < floatingIslandSizeRange.min || data.settings.floatingIslandSize > floatingIslandSizeRange.max)) ||
     (data.settings.floatingIslandStyle !== undefined && !floatingIslandStyles.some(([style]) => style === data.settings.floatingIslandStyle)) ||
+    (data.settings.floatingIslandDisplay !== undefined && !floatingIslandDisplays.some(([display]) => display === data.settings.floatingIslandDisplay)) ||
+    (data.settings.chineseFont !== undefined && !chineseFonts.some(([font]) => font === data.settings.chineseFont)) ||
+    (data.settings.englishFont !== undefined && !englishFonts.some(([font]) => font === data.settings.englishFont)) ||
+    (data.settings.uiFontScale !== undefined && (!Number.isInteger(data.settings.uiFontScale) ||
+      data.settings.uiFontScale < uiFontScaleRange.min || data.settings.uiFontScale > uiFontScaleRange.max ||
+      data.settings.uiFontScale % uiFontScaleRange.step !== 0)) ||
     (data.settings.categoryNameLimit !== undefined && (!Number.isInteger(data.settings.categoryNameLimit) ||
       data.settings.categoryNameLimit < categoryNameLengthRange.min || data.settings.categoryNameLimit > categoryNameLengthRange.max)) ||
     (data.settings.islandMotion != null && !islandMotionIds.includes(data.settings.islandMotion)) ||

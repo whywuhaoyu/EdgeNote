@@ -140,7 +140,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   const extra = weekdays.locator('button[aria-pressed=false]').first();
   await extra.click();
   const interval = dialog.getByRole('spinbutton', { name: '重复间隔' });
-  await interval.fill('2');
+  await dialog.getByRole('button', { name: '增加重复间隔', exact: true }).click();
   await weekly.click();
   assert.equal(await interval.inputValue(), '2');
   await dialog.getByRole('switch', { name: '遇休息日自动顺延' }).click();
@@ -154,7 +154,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
     return { width: node.getBoundingClientRect().width, lines: range.getClientRects().length, intervalWidth: interval.getBoundingClientRect().width,
       fits: node.scrollWidth <= node.clientWidth && node.querySelector('.editor-scroll').scrollWidth <= node.querySelector('.editor-scroll').clientWidth };
   });
-  assert.equal(layout.width, 486);
+  assert.ok(Math.abs(layout.width - 486) < 1, '保留规则窗口宽度，允许 DPI 换算时的亚像素差异');
   assert.equal(layout.lines, 1);
   assert.ok(layout.intervalWidth <= 60, '重复间隔用紧凑数字框');
   assert.ok(layout.fits, '周期设置窗口不能溢出');

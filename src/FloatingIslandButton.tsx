@@ -1,14 +1,32 @@
 import { useEffect, useRef } from 'react';
-import type { CSSProperties, PointerEvent } from 'react';
+import type { PointerEvent } from 'react';
 import { dragFloatingIsland, isDesktop } from './api';
 import { Icon } from './icons';
-import type { FloatingIslandStyle } from './types';
+import type { FloatingIslandDisplay, FloatingIslandStyle, SurfaceMaterial } from './types';
 
-export function FloatingBallFace({ value, kind }: { value: string | number; kind?: 'focus' | 'deadline' }) {
-  return <span className="island-ball-face" aria-hidden="true">
-    <Icon name={kind === 'focus' ? 'hourglass' : kind === 'deadline' ? 'clock' : 'note'} size={kind ? 12 : 20} />
-    <span data-wide={String(value).length > 4 || undefined}>{value}</span>
-  </span>;
+export function FloatingBallFace({ value, kind, progress = 0, subject, label, display = 'smart' }: {
+  value: string | number;
+  kind?: 'focus' | 'deadline';
+  progress?: number;
+  subject?: string;
+  label?: string;
+  display?: FloatingIslandDisplay;
+}) {
+  const showTitle = Boolean(subject && display !== 'count');
+  const ring = display === 'count' ? 0 : Math.max(0, Math.min(1, progress)) * 100;
+  return <>
+    <svg className="island-ball-ring" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="48" />
+      {ring > 0 && <circle className="island-ball-progress" cx="50" cy="50" r="48" pathLength="100"
+        strokeDasharray={`${ring} 100`} transform="rotate(-90 50 50)" />}
+    </svg>
+    <span className="island-ball-face" data-has-title={showTitle || undefined} aria-hidden="true">
+      <Icon name={kind === 'focus' ? 'hourglass' : kind === 'deadline' ? 'clock' : 'note'} size={kind ? 12 : 20} />
+      <span data-wide={String(value).length > 4 || undefined}>{value}</span>
+      {showTitle && <strong className="island-ball-caption"><small>{label || '事项'}</small><b>{subject}</b></strong>}
+      {display === 'count' && <small className="island-ball-count-label">待办</small>}
+    </span>
+  </>;
 }
 
 type Offset = { x: number; y: number; commit: boolean };
@@ -22,14 +40,15 @@ type Gesture = {
   pending?: Offset;
 };
 
-export default function FloatingIslandButton({ count, activity, subject, skin, hoverDelay, generation, onExpand, onQuickActions, onResize, onError }: {
+export default function FloatingIslandButton({ count, activity, subject, material, skin, display, generation, onExpand, onQuickActions, onResize, onError }: {
   count: number;
-  activity?: { kind: 'focus' | 'deadline'; title: string; compactValue: string; progress?: number; urgent?: boolean };
+  activity?: { kind: 'focus' | 'deadline'; title: string; label: string; compactValue: string; progress?: number; urgent?: boolean };
   subject?: string;
+  material: SurfaceMaterial;
   skin: FloatingIslandStyle;
-  hoverDelay?: number;
+  display: FloatingIslandDisplay;
   generation?: number;
-  onExpand: (activate: boolean) => void;
+  onExpand: () => void;
   onQuickActions: () => void;
   onResize: (steps: number) => void;
   onError: (reason: unknown) => void;
@@ -37,12 +56,9 @@ export default function FloatingIslandButton({ count, activity, subject, skin, h
   const gesture = useRef<Gesture>();
   const button = useRef<HTMLButtonElement>(null);
   const suppressClick = useRef(false);
-  const hover = useRef<ReturnType<typeof setTimeout>>();
-  const suppressHoverUntil = useRef(0);
+  const shownActivity = display === 'count' ? undefined : activity;
   const resize = useRef(onResize);
   resize.current = onResize;
-  const clearHover = () => { clearTimeout(hover.current); hover.current = undefined; };
-  useEffect(() => clearHover, [hoverDelay]);
   useEffect(() => {
     const element = button.current;
     if (!isDesktop || !element) return;
@@ -51,8 +67,6 @@ export default function FloatingIslandButton({ count, activity, subject, skin, h
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || !event.deltaY || gesture.current) return;
       event.preventDefault();
-      clearHover();
-      suppressHoverUntil.current = performance.now() + 450;
       steps = Math.max(-12, Math.min(12, steps - Math.sign(event.deltaY)));
       if (adjustment !== undefined) return;
       adjustment = setTimeout(() => {
@@ -68,17 +82,6 @@ export default function FloatingIslandButton({ count, activity, subject, skin, h
       element.removeEventListener('wheel', onWheel);
     };
   }, []);
-
-  const hoverCenter = (event: PointerEvent<HTMLButtonElement>) => {
-    if (hoverDelay === undefined || event.pointerType !== 'mouse' || event.buttons || gesture.current || performance.now() < suppressHoverUntil.current) return;
-    const {left, top, width, height} = event.currentTarget.getBoundingClientRect();
-    // 圆边留给慢速抓取，鼠标在球心停留才展开。
-    if (Math.hypot(event.clientX - left - width / 2, event.clientY - top - height / 2) > width / 3) {
-      clearHover();
-      return;
-    }
-    if (!hover.current) hover.current = setTimeout(() => { hover.current = undefined; if (!gesture.current) onExpand(false); }, hoverDelay);
-  };
 
   const sendOffset = async (active: Gesture, offset: Offset) => {
     active.pending = offset;
@@ -114,32 +117,27 @@ export default function FloatingIslandButton({ count, activity, subject, skin, h
   };
 
   return <button ref={button} type="button" className="island-floating-ball" data-testid="floating-island-ball" data-island-motion-part
-    aria-label={['悬浮球', subject, activity?.title ?? `未完成 ${count} 项`, '展开事务岛'].filter(Boolean).join('，')}
+    aria-label={['悬浮球', display === 'count' ? undefined : subject, shownActivity?.title ?? `未完成 ${count} 项`, '展开快捷面板'].filter(Boolean).join('，')}
+    aria-haspopup="menu"
     aria-keyshortcuts="Shift+F10 ContextMenu"
-    style={{ '--ball-progress': `${Math.max(0, Math.min(1, activity?.progress ?? 0)) * 360}deg` } as CSSProperties}
-    onPointerEnter={hoverCenter} onPointerLeave={clearHover}
-    onContextMenu={event => { event.preventDefault(); clearHover(); if (!gesture.current?.moved) onQuickActions(); }}
+    onContextMenu={event => { event.preventDefault(); if (!gesture.current?.moved) onQuickActions(); }}
     onKeyDown={event => {
       if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
         event.preventDefault();
-        clearHover();
         onQuickActions();
       } else if (event.key === '+' || event.key === '-') {
         event.preventDefault();
-        clearHover();
         onResize(event.key === '+' ? 1 : -1);
       }
     }}
     onPointerDown={event => {
-      clearHover();
       if (event.button !== 0 || !event.isPrimary || gesture.current || !isDesktop || generation === undefined) return;
       suppressClick.current = false;
       gesture.current = { pointer: event.pointerId, screenX: event.screenX, screenY: event.screenY, moved: false, ended: false, sending: false };
       event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerMove={event => {
       const active = gesture.current;
-      if (!active) { hoverCenter(event); return; }
-      if (active.pointer !== event.pointerId || active.ended) return;
+      if (!active || active.pointer !== event.pointerId || active.ended) return;
       const x = event.screenX - active.screenX;
       const y = event.screenY - active.screenY;
       if (!active.moved && Math.hypot(x, y) < 5) return;
@@ -149,10 +147,11 @@ export default function FloatingIslandButton({ count, activity, subject, skin, h
     }} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)} onLostPointerCapture={event => end(event, true)}
     onClick={event => {
       if (suppressClick.current && event.detail > 0) return;
-      if (!gesture.current?.moved) onExpand(true);
+      if (!gesture.current?.moved) onExpand();
     }}>
-    <span className="island-ball-surface" data-ball-style={skin} data-activity={activity?.kind} data-urgent={activity?.urgent || undefined}>
-      <FloatingBallFace kind={activity?.kind} value={activity ? activity.compactValue : count > 99 ? '99+' : count} />
+    <span className="island-ball-surface" data-surface={material} data-ball-style={skin} data-display={display} data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
+      <FloatingBallFace kind={shownActivity?.kind} value={shownActivity ? shownActivity.compactValue : count > 99 ? '99+' : count}
+        progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label} />
     </span>
   </button>;
 }

@@ -319,6 +319,46 @@ fn default_island_side_length() -> u16 { DEFAULT_ISLAND_SIDE_LENGTH }
 fn default_island_panel_height() -> u16 { DEFAULT_ISLAND_PANEL_HEIGHT }
 fn default_floating_island_size() -> u16 { DEFAULT_FLOATING_ISLAND_SIZE }
 fn default_category_name_limit() -> u16 { DEFAULT_CATEGORY_NAME_LIMIT }
+fn default_ui_font_scale() -> u8 { 100 }
+fn is_default_ui_font_scale(value: &u8) -> bool { *value == default_ui_font_scale() }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SurfaceMaterial {
+    #[default]
+    Paper,
+    Frosted,
+    Clear,
+    Acrylic,
+    Gradient,
+}
+
+impl SurfaceMaterial {
+    fn is_paper(&self) -> bool { *self == Self::Paper }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceOpacities {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ball: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_panel: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workbench: Option<u8>,
+}
+
+impl SurfaceOpacities {
+    fn values(&self) -> [Option<u8>; 4] {
+        [self.island, self.ball, self.quick_panel, self.workbench]
+    }
+
+    fn is_empty(&self) -> bool {
+        self.values().into_iter().all(|value| value.is_none())
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -384,10 +424,28 @@ pub struct Settings {
     pub island_compact_opacity: u8,
     #[serde(default = "default_island_opacity")]
     pub island_panel_opacity: u8,
+    #[serde(default, skip_serializing_if = "SurfaceMaterial::is_paper")]
+    pub island_surface: SurfaceMaterial,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floating_island_surface: Option<SurfaceMaterial>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_panel_surface: Option<SurfaceMaterial>,
+    #[serde(default, skip_serializing_if = "SurfaceMaterial::is_paper")]
+    pub workbench_surface: SurfaceMaterial,
+    #[serde(default, skip_serializing_if = "SurfaceOpacities::is_empty")]
+    pub surface_opacities: SurfaceOpacities,
     #[serde(default = "default_floating_island_size")]
     pub floating_island_size: u16,
     #[serde(default)]
     pub floating_island_style: FloatingIslandStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floating_island_display: Option<FloatingIslandDisplay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chinese_font: Option<ChineseFont>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub english_font: Option<EnglishFont>,
+    #[serde(default = "default_ui_font_scale", skip_serializing_if = "is_default_ui_font_scale")]
+    pub ui_font_scale: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub island_category_id: Option<String>,
     // 旧数据缺少事务岛动效时，继续沿用全局减少动效设置。
@@ -411,6 +469,18 @@ pub enum FloatingIslandStyle {
     Glow,
     Outline,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FloatingIslandDisplay { Smart, Title, Count }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChineseFont { NotoSans, Yahei, NotoSerif }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EnglishFont { Inter, WorkSans, Segoe }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -494,8 +564,17 @@ impl Default for AppData {
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
                 island_compact_opacity: DEFAULT_ISLAND_OPACITY,
                 island_panel_opacity: DEFAULT_ISLAND_OPACITY,
+                island_surface: SurfaceMaterial::Paper,
+                floating_island_surface: None,
+                quick_panel_surface: None,
+                workbench_surface: SurfaceMaterial::Paper,
+                surface_opacities: SurfaceOpacities::default(),
                 floating_island_size: DEFAULT_FLOATING_ISLAND_SIZE,
                 floating_island_style: FloatingIslandStyle::default(),
+                floating_island_display: None,
+                chinese_font: None,
+                english_font: None,
+                ui_font_scale: default_ui_font_scale(),
                 island_category_id: None,
                 island_motion: Some(IslandMotion::System),
                 island_expand_trigger: IslandExpandTrigger::Hover,
@@ -606,7 +685,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         return Err("侧边收起条长度应为 88 至 360 像素。".into());
     }
     if !ISLAND_PANEL_HEIGHT_RANGE.contains(&data.settings.island_panel_height) {
-        return Err("展开面板高度应为 320 至 900 像素。".into());
+        return Err("快捷面板高度应为 320 至 900 像素。".into());
     }
     if !FLOATING_ISLAND_SIZE_RANGE.contains(&data.settings.floating_island_size) {
         return Err("悬浮球大小应为 48 至 96 像素。".into());
@@ -616,8 +695,14 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     {
         return Err("事务岛纸面不透明度应为 80% 至 100%。".into());
     }
+    if data.settings.surface_opacities.values().into_iter().flatten().any(|value| !(60..=100).contains(&value)) {
+        return Err("界面不透明度应为 60% 至 100%。".into());
+    }
     if !(1..=32).contains(&data.settings.category_name_limit) {
         return Err("分类名称字数上限应为 1 至 32。".into());
+    }
+    if !(90..=120).contains(&data.settings.ui_font_scale) || data.settings.ui_font_scale % 5 != 0 {
+        return Err("界面字号应为 90% 至 120%，每档相差 5%。".into());
     }
     for palette in data.settings.island_palette.values() {
         for color in [&palette.paper, &palette.ink, &palette.button, &palette.button_text].into_iter().flatten() {
@@ -762,7 +847,50 @@ mod tests {
         assert!(saved["settings"].get("islandCategoryId").is_none());
         assert_eq!(saved["settings"]["islandExpandTrigger"], "hover");
         assert!(saved["settings"].get("islandMotion").is_none());
+        assert_eq!(data.settings.island_surface, SurfaceMaterial::Paper);
+        assert_eq!(data.settings.workbench_surface, SurfaceMaterial::Paper);
+        assert_eq!(data.settings.ui_font_scale, 100);
+        for key in ["islandSurface", "floatingIslandSurface", "quickPanelSurface", "workbenchSurface", "surfaceOpacities", "uiFontScale"] {
+            assert!(saved["settings"].get(key).is_none(), "{key}");
+        }
         assert!(validate(&data).is_ok());
+    }
+
+    #[test]
+    fn surface_materials_and_font_scale_round_trip_independently() {
+        let mut data = AppData::default();
+        data.settings.island_surface = SurfaceMaterial::Gradient;
+        data.settings.floating_island_surface = Some(SurfaceMaterial::Clear);
+        data.settings.quick_panel_surface = Some(SurfaceMaterial::Paper);
+        data.settings.workbench_surface = SurfaceMaterial::Frosted;
+        data.settings.surface_opacities = SurfaceOpacities { island: Some(60), ball: Some(75), quick_panel: Some(90), workbench: Some(100) };
+        data.settings.ui_font_scale = 115;
+        assert!(validate(&data).is_ok());
+        let persisted = serde_json::to_value(&data).unwrap();
+        assert_eq!(persisted["settings"]["islandSurface"], "gradient");
+        assert_eq!(persisted["settings"]["floatingIslandSurface"], "clear");
+        assert_eq!(persisted["settings"]["quickPanelSurface"], "paper");
+        assert_eq!(persisted["settings"]["workbenchSurface"], "frosted");
+        assert_eq!(persisted["settings"]["surfaceOpacities"], serde_json::json!({
+            "island": 60, "ball": 75, "quickPanel": 90, "workbench": 100
+        }));
+        assert_eq!(persisted["settings"]["uiFontScale"], 115);
+        let mut restored: AppData = serde_json::from_value(persisted).unwrap();
+        assert_eq!(restored.settings.island_surface, SurfaceMaterial::Gradient);
+        assert_eq!(restored.settings.floating_island_surface, Some(SurfaceMaterial::Clear));
+        assert_eq!(restored.settings.quick_panel_surface, Some(SurfaceMaterial::Paper));
+        assert_eq!(restored.settings.workbench_surface, SurfaceMaterial::Frosted);
+        assert_eq!(restored.settings.surface_opacities.values(), [Some(60), Some(75), Some(90), Some(100)]);
+        assert_eq!(restored.settings.ui_font_scale, 115);
+        for bad_opacity in [59, 101] {
+            restored.settings.surface_opacities.quick_panel = Some(bad_opacity);
+            assert!(validate(&restored).is_err());
+        }
+        restored.settings.surface_opacities.quick_panel = Some(90);
+        for bad_scale in [85, 93, 125] {
+            restored.settings.ui_font_scale = bad_scale;
+            assert!(validate(&restored).is_err());
+        }
     }
 
     #[test]

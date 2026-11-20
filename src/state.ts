@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyOperation, getFocus, loadSnapshot, onNative } from './api';
+import { uiFontScaleRange } from './types';
 import type { Snapshot, V2Operation } from './types';
 
 export function useSnapshot(watchFocus = false) {
@@ -11,7 +12,14 @@ export function useSnapshot(watchFocus = false) {
     if (prior && (next.generation < prior.generation ||
       (next.generation === prior.generation && next.revision < prior.revision))) return;
     current.current = next;
-    document.documentElement.dataset.paper = next.data.settings.paperPreset ?? 'warm';
+    const root = document.documentElement;
+    root.dataset.paper = next.data.settings.paperPreset ?? 'warm';
+    root.dataset.fontZh = next.data.settings.chineseFont ?? 'notoSans';
+    root.dataset.fontEn = next.data.settings.englishFont ?? 'inter';
+    const fontScale = next.data.settings.uiFontScale ?? uiFontScaleRange.default;
+    root.style.setProperty('--ui-font-scale', String(fontScale / 100));
+    root.toggleAttribute('data-large-font', fontScale > uiFontScaleRange.default);
+    root.dataset.reducedMotion = next.data.settings.reducedMotion ? 'true' : 'false';
     setSnapshot(next);
   }, []);
 

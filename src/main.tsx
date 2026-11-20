@@ -8,6 +8,7 @@ import Workbench from './Workbench';
 import { AppConfirmation } from './AppConfirmation';
 import { isDesktop } from './api';
 import './styles.css';
+import './window-materials.css';
 
 const query = new URLSearchParams(location.search);
 const view = query.get('view');

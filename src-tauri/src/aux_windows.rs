@@ -49,7 +49,7 @@ pub async fn open_workbench(
     };
     tauri::async_runtime::spawn_blocking(move || open_workbench_inner(&app, request))
         .await
-        .map_err(|error| format!("无法打开工作台：{error}"))?
+        .map_err(|error| format!("无法打开事务中心：{error}"))?
 }
 
 pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Result<(), String> {
@@ -60,7 +60,7 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
         *runtime
             .workbench_request
             .lock()
-            .map_err(|_| "工作台请求暂不可用")? = Some(request);
+            .map_err(|_| "事务中心请求暂不可用")? = Some(request);
     }
     let window = match app.get_webview_window("workbench") {
         Some(window) => window,
@@ -70,18 +70,20 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
                 "workbench",
                 WebviewUrl::App("index.html?view=workbench".into()),
             )
-            .title("悬笺 · 工作台")
+            .title("悬笺 · 事务中心")
             .inner_size(1060.0, 720.0)
             .min_inner_size(700.0, 520.0)
             .decorations(false)
             .resizable(true)
             // Tao 在无装饰且无系统阴影时保留完整的边缘与对角缩放命中。
             .shadow(false)
+            .transparent(true)
             .center()
             .visible(false)
             .build()
             .map_err(|error| error.to_string())?;
             windowing::configure_app_frame(&window)?;
+            windowing::apply_workbench_backdrop(&window, runtime.store.load_snapshot()?.data.settings.workbench_surface);
             window
         }
     };
@@ -117,7 +119,7 @@ pub fn aux_window_control(source: WebviewWindow, action: AuxWindowAction) -> Res
                 .try_lock()
                 .map_err(|_| "请等待月历设置更新。")?,
         ),
-        _ => return Err("请从工作台或月历标题栏操作窗口。".into()),
+        _ => return Err("请从事务中心或月历标题栏操作窗口。".into()),
     };
     let hwnd = source.hwnd().map_err(|error| error.to_string())?.0;
     if source.label() == "calendar" && unsafe { crate::calendar_window::has_embedded_parent(hwnd) }
@@ -127,7 +129,7 @@ pub fn aux_window_control(source: WebviewWindow, action: AuxWindowAction) -> Res
     let command = match action {
         AuxWindowAction::ToggleTopmost => {
             if source.label() != "workbench" {
-                return Err("请在工作台中操作置顶。".into());
+                return Err("请在事务中心中操作置顶。".into());
             }
             let enable = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST == 0;
             let order = if enable { HWND_TOPMOST } else { HWND_NOTOPMOST };
@@ -161,13 +163,13 @@ pub fn take_workbench_request(
     app: AppHandle,
 ) -> Result<Option<WorkbenchRequest>, String> {
     if source.label() != "workbench" {
-        return Err("请在工作台打开事项。".into());
+        return Err("请在事务中心打开事项。".into());
     }
     let runtime = app.state::<Runtime>();
     let mut request = runtime
         .workbench_request
         .lock()
-        .map_err(|_| "工作台请求暂不可用")?;
+        .map_err(|_| "事务中心请求暂不可用")?;
     Ok(request.take())
 }
 
@@ -237,7 +239,6 @@ fn note_window(
     app: &AppHandle,
     id: &str,
     layout: Option<&NoteWindow>,
-    activate: bool,
 ) -> Result<WebviewWindow, String> {
     let label = label_for_note(id);
     let url_id = tauri::Url::parse("http://local/")
@@ -256,7 +257,7 @@ fn note_window(
             &label,
             WebviewUrl::App(format!("index.html?view=note&{url_id}").into()),
         )
-        .title("悬笺 · 桌面便签")
+        .title("悬笺 · 正文编辑")
         .inner_size(420.0, 530.0)
         .min_inner_size(236.0, 180.0)
         .decorations(false)
@@ -271,9 +272,6 @@ fn note_window(
         windowing::place_note(&window, layout)?;
     }
     windowing::set_visible(&window, true)?;
-    if activate {
-        windowing::activate_window(&window)?;
-    }
     Ok(window)
 }
 
@@ -285,37 +283,82 @@ pub async fn open_note_window(
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();
-        let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
-        crate::ensure_not_restoring(&runtime)?;
-        let snapshot = runtime.store.load_snapshot()?;
-        if generation.is_some_and(|value| value != snapshot.generation) {
-            return Err("数据已恢复，请重新打开便签。".into());
-        }
-        if !active_note(&snapshot, &id) {
-            return Err("这张便签已归档或不存在。".into());
-        }
-        if let Some(window) = app.get_webview_window(&label_for_note(&id)) {
-            if windowing::window_visible(&window) {
-                return windowing::activate_window(&window);
+        let creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
+        let label = label_for_note(&id);
+        let (snapshot, claimed) = {
+            let mut claims = runtime
+                .entry_edit_claims
+                .lock()
+                .map_err(|_| "编辑状态暂不可用")?;
+            crate::ensure_not_restoring(&runtime)?;
+            let snapshot = runtime.store.load_snapshot()?;
+            if generation.is_some_and(|value| value != snapshot.generation) {
+                return Err("数据已恢复，请重新打开事项。".into());
             }
+            if !active_note(&snapshot, &id) {
+                return Err("此事项已归档或不存在。".into());
+            }
+            // 在原生窗口创建、显示或聚焦前取得同一事项的独占编辑权。
+            let claimed = claims
+                .claim(snapshot.generation, &id, &label)
+                .map_err(|_| "此事项正在事务中心编辑。请先保存或取消。")?;
+            (snapshot, claimed)
+        };
+        let result = show_note_editor(&app, &runtime, &id, &label, &snapshot);
+        let owners = if result.is_err() && claimed.is_some() {
+            edit_claims::release_window_edits(&app, &label)
+        } else {
+            claimed
+        };
+        drop(creation);
+        if let Some(owners) = owners {
+            edit_claims::emit_owners(&app, owners);
         }
-        let layout = snapshot.workspace.windows.get(&id);
-        let window = note_window(&app, &id, layout, true)?;
-        let mut patch = geometry(&window, &layout.cloned().unwrap_or_default())?;
-        patch.visible = Some(true);
-        let mutation = runtime
-            .store
-            .patch_note_window(snapshot.generation, &id, patch);
-        if !mutation
-            .as_ref()
-            .is_ok_and(|result| result.applied || result.error.is_none())
-        {
-            let _ = windowing::set_visible(&window, false);
-        }
-        crate::publish_mutation(&app, mutation)
+        result
     })
     .await
-    .map_err(|error| format!("无法打开桌面便签：{error}"))?
+    .map_err(|error| format!("无法打开正文编辑：{error}"))?
+}
+
+fn show_note_editor(
+    app: &AppHandle,
+    runtime: &Runtime,
+    id: &str,
+    label: &str,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    let previous = snapshot.workspace.windows.get(id);
+    let folded = previous.is_some_and(|layout| layout.collapsed);
+    let visible_window = app
+        .get_webview_window(label)
+        .filter(windowing::window_visible);
+    if let Some(window) = visible_window.as_ref().filter(|_| !folded) {
+        return windowing::activate_window(window);
+    }
+
+    let layout = previous.cloned().map(|mut layout| {
+        layout.collapsed = false;
+        layout
+    });
+    let window = note_window(app, id, layout.as_ref())?;
+    let result = (|| {
+        let mut patch = geometry(&window, &layout.unwrap_or_default())?;
+        patch.visible = Some(true);
+        patch.collapsed = folded.then_some(false);
+        crate::publish_mutation(
+            app,
+            runtime.store.patch_note_window(snapshot.generation, id, patch),
+        )
+    })();
+    if result.is_err() {
+        if let Some(previous) = previous.filter(|_| visible_window.is_some()) {
+            let _ = windowing::place_note(&window, previous);
+        } else {
+            let _ = windowing::set_visible(&window, false);
+        }
+        return result;
+    }
+    windowing::activate_window(&window)
 }
 
 fn geometry(window: &WebviewWindow, old: &NoteWindow) -> Result<NoteWindowPatch, String> {
@@ -343,17 +386,17 @@ pub async fn set_note_window(
     collapsed: Option<bool>,
     generation: Option<u64>,
 ) -> Result<(), String> {
-    let id = note_for_label(source.label()).ok_or("请在桌面便签中调整窗口。")?;
+    let id = note_for_label(source.label()).ok_or("请在正文编辑窗口中调整窗口。")?;
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();
         let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
         crate::ensure_not_restoring(&runtime)?;
         let snapshot = runtime.store.load_snapshot()?;
         if generation.is_some_and(|value| value != snapshot.generation) {
-            return Err("数据已恢复，请重新打开便签。".into());
+            return Err("数据已恢复，请重新打开事项。".into());
         }
         if !active_note(&snapshot, &id) {
-            return Err("此便签已归档。".into());
+            return Err("此事项已归档。".into());
         }
         let mut layout = snapshot
             .workspace
@@ -399,7 +442,7 @@ pub async fn set_note_window(
         crate::publish_mutation(&app, mutation)
     })
     .await
-    .map_err(|error| format!("无法调整桌面便签：{error}"))?
+    .map_err(|error| format!("无法调整正文编辑窗口：{error}"))?
 }
 
 pub fn hide_aux_window(
@@ -415,7 +458,7 @@ pub fn hide_aux_window(
                 let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
                 if let Some(generation) = generation {
                     if runtime.store.load_snapshot()?.generation != generation {
-                        return Err("数据已恢复，请重新确认工作台状态。".into());
+                        return Err("数据已恢复，请重新确认事务中心状态。".into());
                     }
                 }
                 windowing::set_visible(source, false)?;
@@ -436,7 +479,7 @@ pub fn hide_aux_window(
     crate::ensure_not_restoring(&runtime)?;
     let snapshot = runtime.store.load_snapshot()?;
     if generation.is_some_and(|value| value != snapshot.generation) {
-        return Err("数据已恢复，请重新确认便签状态。".into());
+        return Err("数据已恢复，请重新确认事项状态。".into());
     }
     let mut patch = geometry(
         source,
@@ -509,7 +552,7 @@ pub fn restore_notes(app: &AppHandle, reposition: bool) -> Result<(), String> {
                         .get_webview_window(&label_for_note(id))
                         .is_none_or(|window| !windowing::window_visible(&window)))
             {
-                note_window(app, id, Some(layout), false)?;
+                note_window(app, id, Some(layout))?;
             }
         }
         Ok(())

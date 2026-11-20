@@ -1,18 +1,21 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as api from './api';
 import { OrderGrip, useOrderDrag } from './OrderControls';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, scheduleForOccurrence, upcomingOccurrence } from './calendar-utils';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
-import { previewCategoryIcon, resolveCategoryIcons } from './category-icons';
+import { resolveCategoryIcons } from './category-icons';
+import CategoryDialog from './CategoryDialog';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
 import { CalendarView, calendarCreateFormId } from './Calendar';
 import IslandAppearanceSettings from './IslandAppearanceSettings';
-import { islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone } from './island-appearance';
+import MonitorPicker from './MonitorPicker';
+import PaperSelect from './PaperSelect';
+import { getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone } from './island-appearance';
 import LibrarySettings from './LibrarySettings';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
@@ -28,20 +31,27 @@ import './schedule-editor.css';
 import AdvancedSchedule, { ScheduleSwitch } from './AdvancedSchedule';
 import { DateField, TimeField } from './ScheduleFields';
 
-function EntryReferences({ references, entryId, dragging, onOpen, onRemove }: {
+function EntryReferences({ references, entryId, dragging, choosing, onChoose, onOpen, onRemove }: {
   references: CaptureReference[];
   entryId?: string;
   dragging?: boolean;
+  choosing?: boolean;
+  onChoose?: () => void;
   onOpen?: (reference: CaptureReference, index: number) => void;
   onRemove?: (index: number) => void;
 }) {
-  if (!references.length) return null;
+  if (!references.length && !onChoose) return null;
   const labels = captureReferenceLabels(references);
-  return <section className="editor-references" aria-label="引用与附件" data-reference-entry={entryId} data-dragging={dragging || undefined}>
+  return <section className="editor-references" aria-label="引用与附件" data-reference-entry={entryId}
+    data-dragging={dragging || undefined} data-editable={Boolean(onChoose) || undefined}>
     <div className="editor-references-heading">
-      <span><OutlineIcon name="paperclip" size={13} />引用与附件 ({references.length})</span>
-      {entryId && api.isDesktop && <small>支持拖拽加入</small>}
+      <span><OutlineIcon name="paperclip" size={13} />{onChoose ? '附件' : '引用与附件'}{references.length > 0 && ` (${references.length})`}</span>
+      {onChoose ? <button type="button" className="plain-button editor-reference-add" onClick={onChoose}
+        disabled={choosing || !api.isDesktop} aria-label="添加附件">
+        <Icon name="plus" size={14} />{choosing ? '正在选择…' : '添加附件'}
+      </button> : entryId && api.isDesktop && <small>支持拖拽加入</small>}
     </div>
+    {onChoose && !references.length && <p className="editor-references-empty">选择文件后，事项会保留其本机位置。</p>}
     {references.map((reference, index) => {
       const { name, detail } = labels[index];
       return <div className="editor-references-row" data-reference-kind={reference.kind} key={JSON.stringify([reference.kind, reference.target, index])}>
@@ -63,15 +73,15 @@ function EntryReferences({ references, entryId, dragging, onOpen, onRemove }: {
 const dockLabels: Record<Dock, string> = { top: '顶部中央', left: '屏幕左侧', right: '屏幕右侧', float: '桌面悬浮球' };
 const islandSpeedLabels: Record<IslandSpeed, string> = { fast: '快', standard: '标准', slow: '慢' };
 type WorkbenchFilter = 'all' | 'today' | 'agenda' | 'overdue' | 'done' | 'archive' | 'trash';
-const settingsSections = [['dock', '停靠'], ['appearance', '外观'], ['runtime', '运行'], ['data', '数据与备份']] as const;
+const settingsSections = [
+  ['dock', '停靠', 'pin'],
+  ['appearance', '外观', 'layers'],
+  ['runtime', '运行', 'play'],
+  ['data', '数据与备份', 'drive'],
+] as const;
 const draftId = 'main';
 type EditorClaim = { id: string; generation: number };
 const updatedDate = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-
-function displayLabel(monitor: Monitor) {
-  const scale = Math.round(monitor.scaleFactor * 100);
-  return `${monitor.name}${monitor.primary ? '（主屏）' : ''} · ${monitor.width} × ${monitor.height} · ${scale}%`;
-}
 
 function hasDraftContent(draft: Draft) {
   return Boolean(draft.text.trim() || draft.schedule || draft.references?.length || draft.tags?.length ||
@@ -140,7 +150,9 @@ export default function Workbench() {
   const openingEditor = useRef(false);
   const [draggingReferenceEntry, setDraggingReferenceEntry] = useState<string | null>(null);
   const [focusMinutes, setFocusMinutes] = useState('25');
-  const [categoryForm, setCategoryForm] = useState<{ id: string; name: string } | null>(null);
+  const [categoryForm, setCategoryForm] = useState<{ id: string; name: string; trigger: HTMLButtonElement } | null>(null);
+  const [choosingAttachment, setChoosingAttachment] = useState(false);
+  const attachmentPickerOpen = useRef(false);
   const [categoryOrderSaving, setCategoryOrderSaving] = useState(false);
   const [notice, writeNotice] = useState('');
   const [operationFailure, setOperationFailure] = useState<{ message: string }>();
@@ -181,7 +193,6 @@ export default function Workbench() {
   const categoryIcons = useMemo(() => resolveCategoryIcons(snapshot?.data.categories ?? [], defaultCategories),
     [snapshot?.data.categories, defaultCategories]);
   const categoryNameLimit = snapshot?.data.settings.categoryNameLimit ?? categoryNameLengthRange.default;
-  const categoryFormLength = [...(categoryForm?.name.trim() ?? '')].length;
   const moveCategory = async (id: string, targetId: string, after: boolean) => {
     if (!snapshot || categoryOrderSaving) return;
     setCategoryOrderSaving(true);
@@ -212,6 +223,20 @@ export default function Workbench() {
   const announce = (reason: unknown) => {
     writeNotice('');
     setOperationFailure({ message: reason instanceof Error ? reason.message : String(reason) });
+  };
+  const openBodyEditor = async (item: Entry) => {
+    const generation = snapshotRef.current?.generation;
+    if (generation === undefined) return;
+    const alert = (message: string) => showAlert({
+      title: '暂时无法编辑正文', message, tone: 'warning', action: '知道了',
+    });
+    const claim = editorClaimRef.current;
+    if (claim?.id === item.id && claim.generation === generation) {
+      alert('此事项正在事务中心编辑。请先保存或取消。');
+      return;
+    }
+    try { await api.openNoteWindow(item.id, generation); }
+    catch (reason) { alert(reason instanceof Error ? reason.message : String(reason)); }
   };
   const setClaim = (claim: EditorClaim | null) => {
     editorClaimRef.current = claim;
@@ -440,6 +465,7 @@ export default function Workbench() {
       setDraft(stored);
       setPreview(null);
       setHistory(undefined);
+      setCategoryForm(null);
     }
     const accept = () => { void api.takeWorkbenchRequest().then(request => { if (alive) requestRef.current(request); }).catch(announce); };
     for (const [name, callback] of [['workbench-request', accept], ['request-aux-close', () => { void closeRef.current(); }]] as const) {
@@ -482,6 +508,26 @@ export default function Workbench() {
       next = { ...next, categoryId: defaultCategories?.[next.kind] ?? null };
     }
     draftRef.current = next; setDraft(next); stage(next);
+  };
+  const chooseEditorAttachment = async () => {
+    const initial = draftRef.current;
+    const baseline = draftBaseline.current;
+    const generation = snapshotRef.current?.generation;
+    if (!api.isDesktop || busy || !ownsDraft || attachmentPickerOpen.current || !initial || generation === undefined) return;
+    attachmentPickerOpen.current = true;
+    setChoosingAttachment(true);
+    try {
+      const target = await api.chooseCaptureFile();
+      const active = draftRef.current;
+      const latest = snapshotRef.current;
+      if (!target || !active || latest?.generation !== generation || draftBaseline.current !== baseline ||
+        active.editingId !== initial.editingId || (active.editingId && editorClaimRef.current?.id !== active.editingId)) return;
+      const references = active.references ?? latest.data.items.find(item => item.id === active.editingId)?.references ?? [];
+      if (references.some(reference => reference.kind === 'file' &&
+        reference.target.toLowerCase() === target.toLowerCase())) return;
+      fillDraft({ ...active, references: [...references, { kind: 'file', target }] });
+    } catch (reason) { announce(reason); }
+    finally { attachmentPickerOpen.current = false; setChoosingAttachment(false); }
   };
   const editEntryReferences = (item: Entry, references: CaptureReference[], generation: number) => {
     const activeDraft = draftRef.current;
@@ -637,20 +683,26 @@ export default function Workbench() {
     setNotice('草稿已保留，确认内容后再保存。');
   };
 
-  const renameCategory = (existing?: { id: string; name: string }) => setCategoryForm(existing ?? { id: crypto.randomUUID(), name: '' });
-  const saveCategory = async (event: FormEvent) => {
-    event.preventDefault();
-    if (categoryForm && categoryFormLength > 0 && categoryFormLength <= categoryNameLimit &&
-      await mutate({ type: 'saveCategory', id: categoryForm.id, name: categoryForm.name.trim() })) {
-      setGroup(categoryForm.id); setCategoryForm(null);
+  const openCategoryDialog = (trigger: HTMLButtonElement, existing?: Category) => {
+    if (snapshot && !busy && !composing.current) setCategoryForm({ ...(existing ?? { id: crypto.randomUUID(), name: '' }), trigger });
+  };
+  const saveCategory = async (id: string, name: string) => {
+    if (!snapshot) throw new Error('请等数据载入后再操作。');
+    try {
+      const result = await dispatch({ type: 'saveCategory', id, name }, snapshot.generation);
+      if (result.saveError) throw new Error(result.saveError);
+    } catch (reason) {
+      clearError();
+      throw reason;
     }
+    setGroup(id); setCategoryForm(null);
   };
   const deleteCategory = async (category: Category) => {
     const generation = snapshot?.generation;
     if (generation === undefined || busy || composing.current) return;
     const archived = items.some(item => item.categoryId === category.id && item.archived);
     if (!await confirm({ title: `删除分类「${category.name}」`,
-      message: archived ? '归档事项仍可在归档索引中查看。日后移出归档时会放入默认分类。' : '分类将从工作台和事务岛移除。',
+      message: archived ? '归档事项仍可在归档索引中查看。日后移出归档时会放入默认分类。' : '分类将从事务中心和快捷面板移除。',
       action: '删除分类' })) return;
     try {
       const flushed = await flush();
@@ -802,12 +854,15 @@ export default function Workbench() {
   const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories]);
 
   const selectedCategory = categories.find(category => category.id === group);
-  const isCustomCategory = Boolean(selectedCategory && selectedCategory.id !== defaultCategories?.note && selectedCategory.id !== defaultCategories?.task);
-  const categoryDeleteReason = selectedCategory && (items.some(item => item.categoryId === selectedCategory.id && !item.archived)
-    ? '此分类仍有未归档事项，含废纸篓中的事项。'
-    : [draft, snapshot?.data.draft, ...Object.values(snapshot?.data.drafts ?? {})].some(value =>
-        value?.categoryId === selectedCategory.id && (value.editingId || hasDraftContent(value)))
-      ? '此分类仍有草稿，请先更换草稿分类或清除草稿。' : undefined);
+  const draftCategories = new Set([draft, snapshot?.data.draft, ...Object.values(snapshot?.data.drafts ?? {})]
+    .flatMap(value => value?.categoryId && (value.editingId || hasDraftContent(value)) ? [value.categoryId] : []));
+  const occupiedCategories = useMemo(() => new Set(items.flatMap(item =>
+    item.categoryId && !item.archived ? [item.categoryId] : [])), [items]);
+  const getCategoryDeleteReason = (id: string) => {
+    if (id === defaultCategories?.note || id === defaultCategories?.task) return '系统分类不可删除。';
+    if (occupiedCategories.has(id)) return '请先移动或归档未归档事项，并检查废纸篓。';
+    if (draftCategories.has(id)) return '请先移动或清除该分类的草稿。';
+  };
   const categoryTitle = selectedCategory?.name ?? (group === 'uncategorized' ? '未分类' : '全部事项');
   const selectedTitle = filter === 'agenda' ? '今日与逾期' : filter === 'today' ? '今日事务' : filter === 'trash' ? '废纸篓' : filter === 'archive' ? '归档' : categoryTitle;
   const statusScope = filter === 'done' ? '已完成' : filter === 'overdue' ? '逾期' : null;
@@ -816,18 +871,11 @@ export default function Workbench() {
     ? hasSearch ? `没有匹配的${statusScope}事项` : `当前范围没有${statusScope}事项`
     : hasSearch ? '没有匹配的内容' : filter === 'trash' ? '废纸篓为空' : filter === 'archive' ? '暂无归档' : '当前没有事项';
   const settings = snapshot?.data.settings;
-  const preferredMonitorId = settings?.monitor ?? '';
-  const preferredMonitor = monitors?.find(monitor => monitor.id === preferredMonitorId);
-  const effectiveMonitor = preferredMonitor ?? monitors?.find(monitor => monitor.primary) ?? monitors?.[0];
-  const monitorFallback = Boolean(monitors && preferredMonitorId && !preferredMonitor);
-  const monitorHint = !monitors ? '正在识别显示器…' : !effectiveMonitor ? '暂未检测到可用显示器' :
-    monitorFallback ? `当前使用 ${displayLabel(effectiveMonitor)}。原选显示器重连后自动返回。` :
-      !preferredMonitorId ? `当前使用 ${displayLabel(effectiveMonitor)}` : undefined;
   const islandExpandTrigger = settings?.islandExpandTrigger ?? 'hover';
-  const expandOnHover = islandExpandTrigger === 'hover';
+  const floatingDock = settings?.dock === 'float';
+  const expandOnHover = !floatingDock && islandExpandTrigger === 'hover';
   const islandMotionEnabled = !systemReduced && !settings?.reducedMotion && settings?.islandMotion !== 'off';
-  const expandTiming = islandSpeedTiming[settings?.islandExpandSpeed ?? 'standard'];
-  const expandDelay = settings?.dock === 'float' ? expandTiming.floatingExpandDelay : expandTiming.expandDelay;
+  const expandDelay = islandSpeedTiming[settings?.islandExpandSpeed ?? 'standard'].expandDelay;
   const collapseDelay = islandSpeedTiming[settings?.islandCollapseSpeed ?? 'standard'].collapseDelay;
   const expandSpeedHint = expandOnHover ? `悬停 ${expandDelay / 1000} 秒后展开`
     : islandMotionEnabled ? '点击立即响应，此项调整展开动画' : '点击立即展开，动效已关闭';
@@ -849,7 +897,7 @@ export default function Workbench() {
   const activeFocus = snapshot?.focus && snapshot.focus.status !== 'finished';
   const sharedFailure = snapshot?.saveError || error || (view === 'settings' && settingsFailure);
   const failure = sharedFailure || operationFailure?.message || '';
-  const failureTitle = snapshot?.saveError ? '内容尚未写入磁盘' : !snapshot ? '无法读取工作台' : '操作未完成';
+  const failureTitle = snapshot?.saveError ? '内容尚未写入磁盘' : !snapshot ? '无法读取事务中心' : '操作未完成';
   const failureAttempt = sharedFailure ? undefined : operationFailure;
   const saveFailed = Boolean(snapshot?.saveError);
   useEffect(() => {
@@ -901,35 +949,35 @@ export default function Workbench() {
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
     <div className="workbench-entry-properties">
       <label><span>归属分类</span>
-        {editing?.archived ? <output className="entry-archive-category">归档</output> : <select disabled={busy} value={draft.categoryId ?? ''}
+        {editing?.archived ? <output className="entry-archive-category">归档</output> : <PaperSelect disabled={busy} value={draft.categoryId ?? ''}
           onChange={event => fillDraft({ ...draft, categoryId: event.target.value || null })}>
           {!draft.categoryId && <option value="">未分类</option>}
           {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-        </select>}
+        </PaperSelect>}
       </label>
-      <label><span>优先级</span>
-        <select value={entryPriority(draft)} disabled={busy} onChange={event => {
+      <label className="editor-priority-field" data-priority={entryPriority(draft)}><span>优先级</span>
+        <PaperSelect value={entryPriority(draft)} disabled={busy} onChange={event => {
           const level = priorityLevels[event.target.selectedIndex];
           fillDraft({ ...draft, priorityLevel: level, priority: level === 'urgent' });
         }}>
           {priorityLevels.map(level => <option key={level} value={level}>{priorityLabels[level]}</option>)}
-        </select>
+        </PaperSelect>
       </label>
     </div>
   </>;
   const entryExtras = draft && snapshot && <EditorDisclosure key={'extras-' + editorKey} icon="tag"
-    title={editing || editorReferences.length ? '标签、清单与附件' : '标签与清单'} status={editorDetailsStatus || '未设置'}>
+    title="标签、清单与附件" status={editorDetailsStatus || '未设置'}>
     <fieldset className="entry-editor-extra-fields" disabled={busy}>
       <PaperTags tags={editorTags} disabled={busy} onChange={tags => fillDraft({ ...draft, tags })} />
       <PaperChecklist edit rows={checklist} disabled={busy} onChange={rows => fillDraft({ ...draft, checklist: rows })}
         hint={draftRepeats ? '各期共用清单，完成某一期仍需勾选事项。' : undefined} />
-      {editorReferences.length > 0 && <EntryReferences references={editorReferences}
+      <EntryReferences references={editorReferences} choosing={choosingAttachment} onChoose={() => { void chooseEditorAttachment(); }}
         onOpen={editing ? reference => {
           const index = editing.references?.findIndex(saved => saved.kind === reference.kind && saved.target === reference.target) ?? -1;
           if (index === -1) { announce('请先保存后再打开引用。'); return; }
           void api.openEntryReference(editing.id, index, reference.target, snapshot.generation).catch(announce);
         } : undefined}
-        onRemove={index => fillDraft({ ...draft, references: editorReferences.filter((_reference, at) => at !== index) })} />}
+        onRemove={index => fillDraft({ ...draft, references: editorReferences.filter((_reference, at) => at !== index) })} />
     </fieldset>
   </EditorDisclosure>;
   const focusDuration = Number(focusMinutes);
@@ -952,21 +1000,26 @@ export default function Workbench() {
   const workbenchTheme = settings?.islandTheme ?? 'warm';
   const workbenchPalette = settings?.islandPalette?.[workbenchTheme];
   const workbenchTone = islandThemeTone(workbenchTheme, workbenchPalette);
+  const { material: workbenchMaterial, opacity: preferredOpacity } = getSurfaceAppearance(settings, 'workbench');
+  // 最大化时压低其他应用的文字干扰，用户保存的不透明度在还原窗口后继续生效。
+  const workbenchOpacity = settingsOpen ? 100 : maximized ? Math.max(94, preferredOpacity) : preferredOpacity;
   useLayoutEffect(() => {
     const root = document.documentElement;
-    const colors = Object.entries(islandThemeStyle(workbenchTheme, workbenchPalette));
+    const colors = Object.entries(islandThemeStyle(workbenchTheme, workbenchPalette, workbenchOpacity));
     root.dataset.workbenchTone = workbenchTone;
     for (const [name, value] of colors) root.style.setProperty(name, String(value));
     return () => {
       delete root.dataset.workbenchTone;
       for (const [name] of colors) root.style.removeProperty(name);
     };
-  }, [workbenchTheme, workbenchPalette, workbenchTone]);
+  }, [workbenchTheme, workbenchPalette, workbenchTone, workbenchOpacity]);
   const settingsSaving = settingsWrites > 0 || Boolean(snapshot && snapshot.savedRevision < snapshot.revision);
   const settingsSaveState = sharedFailure ? 'error' : settingsSaving ? 'pending' : 'ready';
 
   return <main className={`workbench ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-view={view} data-theme={workbenchTheme} data-tone={workbenchTone}
-    data-settings-section={settingsOpen ? islandSettingsSection : undefined} aria-label="悬笺工作台"
+    data-settings-section={settingsOpen ? islandSettingsSection : undefined} aria-label="悬笺事务中心"
+    data-maximized={maximized || undefined} data-surface={workbenchMaterial}
+    data-surface-translucent={workbenchOpacity < 100 || undefined} style={{ '--material-alpha': `${workbenchOpacity}%` } as CSSProperties}
     onKeyDown={event => {
       if (event.key === 'Escape' && categoryDrag.active) { event.preventDefault(); categoryDrag.end(); return; }
       if (!editorModal && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
@@ -976,8 +1029,11 @@ export default function Workbench() {
       }
     }}>
     <header className="workbench-titlebar">
-      <div className="workbench-brand" data-tauri-drag-region><i className="paper-mark" aria-hidden="true" />{settingsOpen ? '悬笺 / 偏好设置' : '悬笺 EdgeNote'}</div>
-      <nav className="workbench-tabs" aria-label="工作台导航">
+      <div className="workbench-brand" data-tauri-drag-region>
+        <i className="paper-mark" aria-hidden="true" />
+        <span data-tauri-drag-region>{settingsOpen ? '悬笺 / 偏好设置' : <>悬笺<span className="workbench-brand-suffix" data-tauri-drag-region> / 事务中心</span></>}</span>
+      </div>
+      <nav className="workbench-tabs" aria-label="事务中心导航">
         <button aria-pressed={view === 'list' && isToday} onClick={() => openListScope('today')}>今日事务</button>
         <button aria-pressed={(view === 'list' || view === 'canvas') && !isToday && !['archive', 'trash'].includes(filter)} onClick={() => openListScope('all')}>便签看板</button>
         <button aria-pressed={view === 'list' && filter === 'archive'} onClick={() => openListScope('archive')}>归档索引</button>
@@ -996,17 +1052,17 @@ export default function Workbench() {
         if (filter === 'archive' || filter === 'trash') setFilter('all');
         openEditor(undefined, { categoryId: selectedCategory?.id });
       }}><Icon name="plus" size={14} /><span>新建纸笺</span></button>
-      <button className="plain-button workbench-pin" disabled={!api.isDesktop} aria-label="工作台置顶" title={topmost ? '取消置顶' : '置顶工作台'} aria-pressed={topmost}
+      <button className="plain-button workbench-pin" disabled={!api.isDesktop} aria-label="事务中心置顶" title={topmost ? '取消置顶' : '置顶事务中心'} aria-pressed={topmost}
         onClick={() => { void api.auxWindowControl('toggleTopmost').then(setTopmost).catch(announce); }}><Icon name="pin" size={14} /><span>{topmost ? '已置顶' : '置顶'}</span></button>
-      {settingsOpen && <button type="button" className="text-button island-settings-return" aria-label="返回工作台"
-        onClick={() => setView('list')}>返回工作台<Icon name="arrow" size={14} /></button>}
+      {settingsOpen && <button type="button" className="text-button island-settings-return" aria-label="返回事务中心"
+        onClick={() => setView('list')}>返回事务中心<Icon name="arrow" size={14} /></button>}
       <div className="workbench-window-controls" role="group" aria-label="窗口操作">
-        <button className="icon-button" type="button" aria-label="最小化工作台" title="最小化工作台"
+        <button className="icon-button" type="button" aria-label="最小化事务中心" title="最小化事务中心"
           onClick={() => { void api.auxWindowControl('minimize').catch(announce); }}><Icon name="collapse" size={15} /></button>
-        <button className="icon-button" type="button" aria-label={maximized ? '还原工作台' : '最大化工作台'} title={maximized ? '还原工作台' : '最大化工作台'}
+        <button className="icon-button" type="button" aria-label={maximized ? '还原事务中心' : '最大化事务中心'} title={maximized ? '还原事务中心' : '最大化事务中心'}
           onClick={() => { void api.auxWindowControl('toggleMaximize').then(setMaximized).catch(announce); }}>
           <span className={`window-maximize-glyph${maximized ? ' restored' : ''}`} aria-hidden="true" /></button>
-        <button className="icon-button workbench-close-button" type="button" aria-label="隐藏工作台" title="隐藏工作台" onClick={() => { void close(); }}><Icon name="close" size={15} /></button>
+        <button className="icon-button workbench-close-button" type="button" aria-label="隐藏事务中心" title="隐藏事务中心" onClick={() => { void close(); }}><Icon name="close" size={15} /></button>
       </div>
     </header>
     <div className="workbench-body">
@@ -1037,29 +1093,23 @@ export default function Workbench() {
               <span className="category-label">{category.name}</span>
               <span className="category-count" id={`category-count-${index}`}>{count}<span className="sr-only">{isToday ? ' 项今日待办' : statusScope ? ` 项${statusScope}事项` : ' 条事项'}</span></span>
             </button>;
-            if (!api.isDesktop || categories.length < 2 || index < 1 || index > categories.length) return choice;
-            return <div key={category.id} className="category-order-row" {...categoryDrag.row(category.id)}>
+            if (index < 1 || index > categories.length) return choice;
+            const sortable = api.isDesktop && categories.length > 1;
+            return <div key={category.id} className="category-order-row" {...(sortable ? categoryDrag.row(category.id) : {})}>
               {choice}
-              <OrderGrip id={category.id} name={category.name} before={categories[index - 2]?.id}
-                after={categories[index]?.id} saving={categoryOrderSaving} drag={categoryDrag} move={moveCategory} />
+              {sortable && <OrderGrip id={category.id} name={category.name} before={categories[index - 2]?.id}
+                after={categories[index]?.id} saving={categoryOrderSaving} drag={categoryDrag} move={moveCategory} />}
+              <CategoryRowActions category={category} disabled={busy} deleteReason={getCategoryDeleteReason(category.id)}
+                onRename={trigger => openCategoryDialog(trigger, category)} onDelete={() => { void deleteCategory(category); }} />
             </div>;
           })}
-          <button type="button" className="category-create" aria-label="新建分类" onClick={() => renameCategory()}><Icon name="plus" size={15} />添加分类</button>
+          <button type="button" className="category-create" aria-label="新建分类" aria-haspopup="dialog" disabled={!snapshot || busy}
+            onClick={event => openCategoryDialog(event.currentTarget)}><Icon name="plus" size={15} />添加分类</button>
           <button className="category-choice agenda-choice" aria-label="今日与逾期" aria-pressed={filter === 'agenda'} data-has-items={agenda.length > 0 || undefined} onClick={() => openListScope('agenda')}>
             <Icon name="clock" size={17} /><span className="category-label">今日与逾期</span><span className="category-count">{agenda.length}</span></button>
           <button className="category-choice trash-choice" aria-pressed={filter === 'trash'} onClick={() => openListScope('trash')}>
             <Icon name="trash" size={17} /><span className="category-label">废纸篓</span><span className="category-count">{trashCount}</span></button>
         </div>
-        {categoryForm && <form className="category-form" onSubmit={event => { void saveCategory(event); }}>
-          <div className="category-name-field">
-            <OutlineIcon name={previewCategoryIcon(categories, defaultCategories, categoryForm.name, categoryForm.id)} size={15} />
-            <input aria-label="分类名称" aria-describedby="category-form-length" aria-invalid={categoryFormLength > categoryNameLimit || undefined}
-              value={categoryForm.name} autoFocus onChange={event => setCategoryForm({ ...categoryForm, name: event.target.value })} />
-          </div>
-          <small id="category-form-length" className="category-name-length" data-invalid={categoryFormLength > categoryNameLimit || undefined}>{categoryFormLength} / {categoryNameLimit} 字</small>
-          <button type="button" className="plain-button" onClick={() => setCategoryForm(null)}>取消</button>
-          <button type="submit" className="primary-button" disabled={!categoryFormLength || categoryFormLength > categoryNameLimit}>保存</button>
-        </form>}
         <div className="rail-bottom">
           <label className="rail-action rail-theme-select">
             <Icon name="note" size={17} /><span>纸墨预设 · {islandThemes[workbenchTheme].label}</span><i className="paper-select-indicator" aria-hidden="true" />
@@ -1080,7 +1130,7 @@ export default function Workbench() {
         {error && <button className="plain-button" onClick={() => { setIslandSettingsSection('data'); setView('settings'); }}>数据与备份</button>}
       </section> : view === 'settings' ? <section className="workbench-settings" aria-labelledby="settings-title"><div className="settings-panel" data-section={islandSettingsSection}>
         <header className="settings-header">
-          <h1 id="settings-title">事务岛与外观</h1>
+          <h1 id="settings-title">全局设置</h1>
           <nav className="island-settings-tabs" role="tablist" aria-label="偏好设置分类"
             onKeyDown={event => {
               if (!snapshot || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -1093,10 +1143,10 @@ export default function Workbench() {
               setIslandSettingsSection(next);
               event.currentTarget.querySelector<HTMLButtonElement>(`#island-tab-${next}`)?.focus();
             }}>
-            {settingsSections.map(([section, title]) => <button type="button" id={`island-tab-${section}`} key={section}
+            {settingsSections.map(([section, title, icon]) => <button type="button" id={`island-tab-${section}`} key={section}
               role="tab" aria-selected={islandSettingsSection === section} aria-controls="island-settings-content"
               disabled={!snapshot && section !== 'data'}
-              tabIndex={islandSettingsSection === section ? 0 : -1} onClick={() => setIslandSettingsSection(section)}>{title}</button>)}
+              tabIndex={islandSettingsSection === section ? 0 : -1} onClick={() => setIslandSettingsSection(section)}><OutlineIcon name={icon} size={15} />{title}</button>)}
           </nav>
           <div className="settings-header-actions">
             {islandSettingsSection === 'appearance' && snapshot && <button type="button" className="text-button island-appearance-reset"
@@ -1104,8 +1154,10 @@ export default function Workbench() {
                 islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
                 islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
                 islandCompactOpacity: islandOpacityRange.default, islandPanelOpacity: islandOpacityRange.default,
+                islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: undefined,
+                quickPanelSurface: undefined, surfaceOpacities: undefined,
                 floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper',
-                categoryNameLimit: categoryNameLengthRange.default })}>恢复默认</button>}
+                floatingIslandDisplay: undefined, categoryNameLimit: categoryNameLengthRange.default })}>恢复默认</button>}
             <span className="settings-save-state" data-state={settingsSaveState} role="status">
               {settingsSaveState === 'error' ? '保存未完成' : settingsSaveState === 'pending' ? '正在保存…' : '自动保存'}
             </span>
@@ -1130,54 +1182,41 @@ export default function Workbench() {
                 <span className="settings-dock-label">{dockLabels[value]}</span>
               </label>)}
             </div>
-            {settings?.dock === 'float' && <p className="settings-floating-island-hint">按住收起的悬浮球可在选定显示器上拖动，松开后记住位置。</p>}
+            {floatingDock && <p className="settings-floating-island-hint">按住收起的悬浮球可在选定显示器上拖动，松开后记住位置。</p>}
           </fieldset>
           <fieldset className="settings-expand-trigger">
             <legend>展开方式</legend>
-            <div className="settings-trigger-options">
-              {([['hover', '悬停展开', '鼠标移入时显示事项面板'], ['click', '仅点击展开', '单击时显示事项面板']] as const).map(([value, label, hint]) => <label key={value}>
+            {floatingDock ? <p className="settings-floating-island-hint">单击悬浮球打开面板，滚动鼠标滚轮调整大小。</p> : <div className="settings-trigger-options">
+              {([['hover', '悬停展开', '鼠标移入时打开快捷面板'], ['click', '仅点击展开', '单击时打开快捷面板']] as const).map(([value, label, hint]) => <label key={value}>
                 <input type="radio" className="sr-only" name="island-expand-trigger" value={value} checked={islandExpandTrigger === value}
                   aria-label={label} aria-describedby={`trigger-hint-${value}`}
                   onChange={() => updateSettings({ islandExpandTrigger: value })} />
                 <span className="settings-trigger-copy"><strong>{label}</strong><small id={`trigger-hint-${value}`}>{hint}</small></span>
               </label>)}
-            </div>
+            </div>}
             <div className="settings-speed-options">
               {([
                 ['islandExpandSpeed', '展开速度', expandSpeedHint, !expandOnHover && !islandMotionEnabled],
                 ['islandCollapseSpeed', '收起速度', collapseSpeedHint, false],
               ] as const).map(([key, label, hint, disabled]) => <label className="settings-row" key={key}>
                 <span>{label}<small id={`${key}-hint`}>{hint}</small></span>
-                <span className="settings-speed-select">
-                  <select aria-label={label} aria-describedby={`${key}-hint`} value={settings?.[key] ?? 'standard'} disabled={disabled}
-                    onChange={event => updateSettings({ [key]: event.target.value as IslandSpeed })}>
-                    {islandSpeedIds.map(speed => <option key={speed} value={speed}>{islandSpeedLabels[speed]}</option>)}
-                  </select>
-                </span>
+                <PaperSelect containerClassName="settings-speed-select" aria-label={label} aria-describedby={`${key}-hint`}
+                  value={settings?.[key] ?? 'standard'} disabled={disabled} onChange={event => updateSettings({ [key]: event.target.value as IslandSpeed })}>
+                  {islandSpeedIds.map(speed => <option key={speed} value={speed}>{islandSpeedLabels[speed]}</option>)}
+                </PaperSelect>
               </label>)}
             </div>
-            <p className="settings-quick-guide">面板内点「＋」快记。按 <kbd>Ctrl+Alt+N</kbd> 或从托盘选「快速记录」，可直接打开快记。</p>
+            <p className="settings-quick-guide">在快捷面板点「＋」快记。按 <kbd>Ctrl+Alt+N</kbd> 或从托盘选「快速记录」，可直接打开快记。</p>
           </fieldset>
           <div className="settings-dock-details">
-            <label className="settings-row settings-monitor-row">
-              <span>目标显示器{monitorHint && <small id="target-monitor-hint" aria-live="polite">{monitorHint}</small>}</span>
-              <span className="settings-monitor-select">
-                <select aria-label="目标显示器" aria-describedby={monitorHint ? 'target-monitor-hint' : undefined}
-                  disabled={!settings || !monitors?.length} value={preferredMonitorId}
-                  onChange={event => updateSettings({ monitor: event.target.value || null })}>
-                  <option value="">跟随主显示器</option>
-                  {preferredMonitorId && !preferredMonitor && <option value={preferredMonitorId} disabled>
-                    {monitors ? '原选显示器已断开' : '正在识别显示器'}
-                  </option>}
-                  {monitors?.map(monitor => <option value={monitor.id} key={monitor.id}>{displayLabel(monitor)}</option>)}
-                </select>
-              </span>
-            </label>
+            <MonitorPicker available={monitors ?? undefined} preferredId={settings?.monitor ?? ''} disabled={!settings}
+              onChange={monitor => updateSettings({ monitor: monitor || null })} />
             <label className="settings-row"><span>全屏时避让</span><input type="checkbox" role="switch" aria-label="全屏时避让" checked={settings?.hideFullscreen ?? true} onChange={event => updateSettings({ hideFullscreen: event.target.checked })} /></label>
             <label className="settings-row"><span>减少动效</span><input type="checkbox" role="switch" aria-label="减少动效" checked={settings?.reducedMotion ?? false} onChange={event => updateSettings({ reducedMotion: event.target.checked })} /></label>
           </div>
         </section>}
         {islandSettingsSection === 'runtime' && <section className="settings-section settings-runtime-page" aria-label="运行设置">
+          <h2>启动与桌面</h2>
           <div className="settings-runtime-options">
             <div className="settings-row settings-runtime-option">
               <span><strong><Icon name="launch" size={16} />开机启动</strong>
@@ -1195,10 +1234,17 @@ export default function Workbench() {
                 onClick={() => { void api.openDesktopCalendar(true).catch(reason => setSettingsFailure(String(reason))); }}>调整月历透明度</button>
             </div>
           </div>
+          <section className="settings-runtime-shortcuts" aria-labelledby="runtime-shortcut-heading">
+            <h2 id="runtime-shortcut-heading">快捷键</h2>
+            <dl>
+              <div><dt>快速记录</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>N</kbd></dd></div>
+              <div><dt>编辑选中事项的正文</dt><dd><kbd>F4</kbd></dd></div>
+            </dl>
+          </section>
           <div className="settings-row settings-runtime-exit">
+            <span><strong>结束运行</strong><small id="settings-exit-hint">退出前会保存草稿</small></span>
             <button type="button" className="plain-button settings-exit" aria-describedby="settings-exit-hint"
               onClick={() => { void flush().then(() => api.exit()).catch(announce); }}><Icon name="close" size={15} />退出应用</button>
-            <small id="settings-exit-hint">退出前会保存草稿</small>
           </div>
         </section>}
         {islandSettingsSection === 'data' && <LibrarySettings busy={busy} onChanged={async () => {
@@ -1225,24 +1271,18 @@ export default function Workbench() {
           <div className="workbench-heading-title"><h1 title={selectedTitle}>{selectedTitle}</h1>
             {statusScope && <span className="workbench-scope-label">{statusScope}</span>}
             <small>共 {visible.length}{isToday ? ' 项待办' : ' 项'}{filter === 'all' && completedRows.length > 0 && ` · ${visible.length - completedRows.length} 项未完成`}{!isToday && !statusScope && overdueCount > 0 && <button type="button" className="workbench-overdue-count" aria-label="筛选逾期事项" onClick={() => { setFilter('overdue'); setView('list'); }}> · {overdueCount} 项逾期</button>}</small>
-            {selectedCategory && !isToday && filter !== 'archive' && <>
-              <button className="plain-button" onClick={() => renameCategory(selectedCategory)}>改名</button>
-              {isCustomCategory && <button className="plain-button category-delete" type="button" aria-label={`删除分类：${selectedCategory.name}`}
-                aria-disabled={Boolean(categoryDeleteReason) || busy} title={categoryDeleteReason || '删除分类'}
-                onClick={() => { if (!categoryDeleteReason) void deleteCategory(selectedCategory); }}>删除</button>}
-            </>}
           </div>
           {isToday ? <div className="workbench-view-tools workbench-today-sort">
             <Icon name="clock" size={15} />
-            <select aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}>
+            <PaperSelect aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}>
               <option value="date">按时间排序</option><option value="new">按更新</option><option value="title">按标题</option>
-            </select>
+            </PaperSelect>
           </div> : <div className="workbench-view-tools">
             {filter === 'all' && <div className="workbench-view-switch" role="group" aria-label="显示方式">
               <button className="plain-button" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" size={15} />列表</button>
               <button className="plain-button" aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}><Icon name="board" size={15} />画布</button>
             </div>}
-            {view === 'list' && <select aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="date">截止时间</option><option value="new">按更新</option><option value="title">按标题</option></select>}
+            {view === 'list' && <PaperSelect aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="date">截止时间</option><option value="new">按更新</option><option value="title">按标题</option></PaperSelect>}
             {view === 'list' && filter !== 'trash' && filter !== 'archive' &&
             <details className="workbench-filter-menu" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
               onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
@@ -1260,7 +1300,7 @@ export default function Workbench() {
           onChecklist={(item, checklist) => { void mutate({ type: 'setChecklist', id: item.id, checklist, expectedRevision: item.revision ?? 0 }, snapshot.generation); }}
           editingId={draft?.editingId} onEdit={item => openEditor(item)}
           onCreate={() => openEditor(undefined, { categoryId: selectedCategory?.id })}
-          onOpenDesktop={item => { void api.openNoteWindow(item.id, snapshot.generation).catch(announce); }}
+          onOpenDesktop={openBodyEditor}
           onNodes={nodes => { void mutate({ type: 'setNodes', nodes }, snapshot.generation); }}
           onGroups={(groups, nodes) => { void mutate({ type: 'setGroups', groups, nodes }, snapshot.generation); }}
           onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /> :
@@ -1298,7 +1338,7 @@ export default function Workbench() {
                 (draft.occurrenceDate ?? null) === (occurrence?.originalDate ?? null);
               const metadata = <div className="entry-metadata">
                 {beingEdited && <span className="entry-editing-mark" id="workbench-entry-editing"><Icon name="edit" size={12} />编辑中</span>}
-                {entryEditOwners[item.id] === 'note' && <span className="entry-editing-mark"><Icon name="edit" size={12} />桌面便签编辑中</span>}
+                {entryEditOwners[item.id] === 'note' && <span className="entry-editing-mark"><Icon name="edit" size={12} />正文编辑中</span>}
                 {overdue && due && <span className={featured ? 'entry-overdue-tag' : 'entry-overdue-text'}>逾期 {overdueAge(due.date, due.time, clock)}</span>}
                 {done && deadline && <time className="entry-due" title="原截止时间" dateTime={`${deadline.date}${deadline.time ? `T${deadline.time}` : ''}`}>
                   原截止 {deadline.date}{deadline.time ? ` ${deadline.time}` : ''}
@@ -1318,7 +1358,7 @@ export default function Workbench() {
                 tabIndex={canOperate ? 0 : undefined} onKeyDown={event => {
                   if (event.key !== 'F4' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing || !canOperate) return;
                   if ((event.target as Element).closest('input, textarea, select, [contenteditable=true]')) return;
-                  event.preventDefault(); if (!event.repeat) void api.openNoteWindow(item.id, snapshot.generation).catch(announce);
+                  event.preventDefault(); if (!event.repeat) void openBodyEditor(item);
                 }}>
                 <div className="entry-topline">
                   {canOperate && <button type="button" className="entry-check" role="checkbox" aria-checked={done}
@@ -1368,7 +1408,7 @@ export default function Workbench() {
                 {!featured && <footer className="entry-footer">
                   {metadata}
                   <span className="entry-updated"><Icon name="clock" size={15} />更新 <time dateTime={item.updatedAt}>{Number.isNaN(modified.getTime()) ? item.updatedAt : updatedDate.format(modified)}</time><span className="entry-word-count">{[...item.text].length} 字</span></span>
-                  {canOperate && <button className="text-button entry-desktop" aria-keyshortcuts="F4" aria-label={`贴到桌面：${title}`} title="打开桌面便签（F4）" onClick={() => { void api.openNoteWindow(item.id, snapshot.generation).catch(announce); }}>桌面便签</button>}
+                  {canOperate && <button className="text-button entry-desktop" aria-keyshortcuts="F4" aria-label={`编辑正文：${title}`} title="编辑正文（F4）" onClick={() => void openBodyEditor(item)}>编辑正文</button>}
                 </footer>}
                 </div>
               </article></Fragment>;
@@ -1502,7 +1542,7 @@ export default function Workbench() {
         <header><h2 id="workbench-editor-title">待续草稿</h2></header>
         <div className="editor-scroll">
           <p role="status">{draft.editingId && entryEditOwners[draft.editingId] === 'note'
-            ? '此事项正在桌面便签编辑。工作台草稿已保留。' : '草稿已保留，可以继续编辑。'}</p>
+            ? '此事项正在编辑正文。事务中心草稿已保留。' : '草稿已保留，可以继续编辑。'}</p>
         </div>
         <div className="editor-buttons entry-editor-actions">
           <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
@@ -1514,6 +1554,8 @@ export default function Workbench() {
       <span role="status" data-error={Boolean(failure) || undefined} aria-live={failure ? 'off' : 'polite'} title={toast}>{toast || (snapshot ? '已保存在本机' : '')}</span>
       {storageRecoveryActions}
     </footer>}
+    {categoryForm && <CategoryDialog key={categoryForm.id} category={categoryForm} categories={categories} defaults={defaultCategories}
+      nameLimit={categoryNameLimit} onClose={() => setCategoryForm(null)} onSave={saveCategory} />}
     {history && snapshot?.generation === history.generation && <EntryHistory entry={history.entry} generation={history.generation}
       onClose={() => setHistory(undefined)} onRestore={async revision => {
         const result = await dispatch({ type: 'restoreEntryHistory', id: history.entry.id, revision,
@@ -1531,6 +1573,95 @@ export default function Workbench() {
           <button type="button" className="primary-button" disabled={busy} onClick={() => { void restore(); }}>确认恢复</button></div>
     </dialog>}
   </main>;
+}
+
+function CategoryRowActions({ category, disabled, deleteReason, onRename, onDelete }: {
+  category: Category;
+  disabled: boolean;
+  deleteReason?: string;
+  onRename: (trigger: HTMLButtonElement) => void;
+  onDelete: () => void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useLayoutEffect(() => {
+    const anchor = trigger.current;
+    const menu = popup.current;
+    if (!open || !anchor || !menu) return;
+
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const gap = 6;
+      const width = menu.offsetWidth;
+      const height = menu.offsetHeight;
+      const above = rect.top - height - gap;
+      menu.style.left = `${Math.max(gap, Math.min(rect.right - width, innerWidth - width - gap))}px`;
+      menu.style.top = `${rect.bottom + gap + height <= innerHeight - gap ? rect.bottom + gap : Math.max(gap, above)}px`;
+    };
+    menu.setAttribute('popover', 'manual');
+    menu.showPopover();
+    place();
+    menu.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true });
+    const dismissOutside = (event: PointerEvent | FocusEvent) => {
+      const target = event.target as Node;
+      if (!anchor.contains(target) && !menu.contains(target)) setOpen(false);
+    };
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('focusin', dismissOutside);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+      document.removeEventListener('pointerdown', dismissOutside, true);
+      document.removeEventListener('focusin', dismissOutside);
+    };
+  }, [open]);
+
+  const selectAction = (action?: (element: HTMLButtonElement) => void) => {
+    const anchor = trigger.current;
+    setOpen(false);
+    if (!anchor) return;
+    anchor.focus({ preventScroll: true });
+    action?.(anchor);
+  };
+  return <>
+    <button ref={trigger} type="button" className="category-row-menu-trigger" aria-label={`分类操作：${category.name}`}
+      aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
+      onClick={() => setOpen(!open)}
+      onKeyDown={event => {
+        if (event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        setOpen(true);
+      }}><Icon name="more" size={16} /></button>
+    {open && <div ref={popup} id={id} className="category-row-menu" role="menu" aria-label={`${category.name}的分类操作`}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          selectAction();
+        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+          event.preventDefault();
+          const actions = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]')];
+          const current = actions.indexOf(event.target as HTMLButtonElement);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? actions.length - 1
+            : (current + (event.key === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length;
+          actions[next]?.focus();
+        }
+      }}>
+      <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" aria-disabled={disabled || undefined}
+        onClick={() => { if (!disabled) selectAction(onRename); }}><OutlineIcon name="pencil" size={15} />重命名</button>
+      <button type="button" role="menuitem" tabIndex={-1} className="category-delete" aria-label="删除分类"
+        aria-disabled={Boolean(deleteReason) || disabled || undefined} aria-describedby={deleteReason ? `${id}-delete` : undefined}
+        onClick={() => { if (!deleteReason && !disabled) selectAction(onDelete); }}>
+        <OutlineIcon name="trash" size={15} />
+        <span>删除分类{deleteReason && <small id={`${id}-delete`}>{deleteReason}</small>}</span>
+      </button>
+    </div>}
+  </>;
 }
 
 function EditorDisclosure({ icon, title, status, initiallyOpen, children }: {

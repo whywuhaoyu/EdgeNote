@@ -25,6 +25,7 @@ const PACKAGE_FILES: &[(&str, &[u8])] = &[
     ("第三方许可/tauri-LICENSE-APACHE.txt", include_bytes!("../../docs/third-party/tauri-LICENSE-APACHE.txt")),
     ("第三方许可/tauri-LICENSE-MIT.txt", include_bytes!("../../docs/third-party/tauri-LICENSE-MIT.txt")),
     ("第三方许可/work-sans-OFL.txt", include_bytes!("../../docs/third-party/work-sans-OFL.txt")),
+    ("第三方许可/inter-OFL.txt", include_bytes!("../../docs/third-party/inter-OFL.txt")),
     ("第三方许可/zip-LICENSE.txt", include_bytes!("../../docs/third-party/zip-LICENSE.txt")),
 ];
 

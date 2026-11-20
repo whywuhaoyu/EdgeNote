@@ -11,6 +11,7 @@
 | Chrono | 0.4.45 | https://github.com/chronotope/chrono | MIT / Apache-2.0 |
 | zip | 2.4.2 | https://github.com/zip-rs/zip2 | [MIT](zip-LICENSE.txt) |
 | Work Sans | Google Fonts v24，Latin 可变子集 | [Google Fonts](https://fonts.google.com/specimen/Work+Sans) | [SIL OFL 1.1](work-sans-OFL.txt) |
+| Inter | 4.1，常规和斜体可变 WOFF2 | [Inter 官方发行](https://rsms.me/inter/) | [SIL OFL 1.1](inter-OFL.txt) |
 | JetBrains Mono | Google Fonts v24，Latin 可变子集 | [Google Fonts](https://fonts.google.com/specimen/JetBrains+Mono) | [SIL OFL 1.1](jetbrains-mono-OFL.txt) |
 | Newsreader | Google Fonts Latin 可变字体，正体与斜体 | [Google Fonts](https://fonts.google.com/specimen/Newsreader) | [SIL OFL 1.1](newsreader-OFL.txt) |
 | Noto Sans SC | Google Fonts 可变字体，完整字库 | [Google Fonts 资源](https://github.com/google/fonts/tree/main/ofl/notosanssc) | [SIL OFL 1.1](noto-sans-sc-OFL.txt) |

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as api from './api';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
@@ -8,6 +8,7 @@ import { FormattedTextarea, StyledText } from './TextFormatting';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import { remapTextStyles, sameTextStyles } from './text-styles';
 import { useAppConfirmation } from './AppConfirmation';
+import { islandThemeStyle, islandThemeTone } from './island-appearance';
 import type { Draft } from './types';
 import './main-panel.css';
 import './note-edge.css';
@@ -37,6 +38,7 @@ export default function NoteWindow({ id }: { id: string }) {
   const [notice, setNotice] = useState('');
   const composing = useRef(false);
   const bodyInput = useRef<HTMLTextAreaElement>(null);
+  const bodyFocused = useRef(false);
   const sinceGeneration = useRef<number>();
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
   const draftRef = useRef(draft); draftRef.current = draft;
@@ -44,17 +46,40 @@ export default function NoteWindow({ id }: { id: string }) {
   const category = snapshot?.data.categories.find(item => item.id === entry?.categoryId);
   const layout = snapshot?.workspace.windows[id];
   const collapsed = layout?.collapsed ?? false;
+  const settings = snapshot?.data.settings;
+  const theme = settings?.islandTheme ?? 'warm';
+  const palette = settings?.islandPalette?.[theme];
+  const tone = islandThemeTone(theme, palette);
   const owners = useEntryEditOwners(snapshot?.generation);
   const workbenchOwns = owners[id] === 'workbench';
-  const editing = editorGeneration !== null && editorGeneration === snapshot?.generation &&
-    !workbenchOwns && layout?.visible !== false;
+  const editing = (api.isDesktop ? owners[id] === 'note' : editorGeneration === snapshot?.generation) &&
+    layout?.visible !== false && Boolean(entry && !entry.archived && !entry.trashed);
   const pendingCommit = pendingCommitGeneration !== null && pendingCommitGeneration === snapshot?.generation;
   const draftId = `note-${id}`;
   const { stage, flush } = useDraftPersistence(dispatch, draftId, snapshot?.generation);
   const announce = (reason: unknown) => setNotice(String(reason));
 
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const colors = Object.entries(islandThemeStyle(theme, palette));
+    root.dataset.noteTone = tone;
+    for (const [name, value] of colors) root.style.setProperty(name, String(value));
+    return () => {
+      delete root.dataset.noteTone;
+      for (const [name] of colors) root.style.removeProperty(name);
+    };
+  }, [theme, palette, tone]);
+
+  useEffect(() => {
+    if (!editing || collapsed) bodyFocused.current = false;
+    else if (!busy && !pendingCommit && !bodyFocused.current && bodyInput.current) {
+      bodyInput.current.focus();
+      bodyFocused.current = true;
+    }
+  }, [busy, collapsed, editing, pendingCommit]);
+
   useNativeDraftFlush(async () => {
-    if (composing.current || busy) throw new Error('请先完成当前便签输入。');
+    if (composing.current || busy) throw new Error('请先完成当前正文输入。');
     dismissConfirmation();
     const result = await flush();
     const saveError = result ? result.saveError : snapshotRef.current?.saveError;
@@ -116,9 +141,8 @@ export default function NoteWindow({ id }: { id: string }) {
     setNotice('');
     try {
       await api.claimEntryEdit(id, generation);
-      if (snapshotRef.current?.generation === generation) {
+      if (!api.isDesktop && snapshotRef.current?.generation === generation) {
         setEditorGeneration(generation);
-        requestAnimationFrame(() => bodyInput.current?.focus());
       }
     } catch (reason) { announce(reason); }
     finally { setBusy(false); }
@@ -221,7 +245,7 @@ export default function NoteWindow({ id }: { id: string }) {
     finally { setBusy(false); }
   };
   const setLayout = async (topmost?: boolean, folded?: boolean) => {
-    if (busy || composing.current) { setNotice('请先结束当前便签输入。'); return; }
+    if (busy || composing.current) { setNotice('请先完成当前正文输入。'); return; }
     dismissConfirmation();
     try {
       const result = await flush();
@@ -245,7 +269,7 @@ export default function NoteWindow({ id }: { id: string }) {
   const titleBreak = text.indexOf('\n');
   const title = titleBreak < 0 ? text : text.slice(0, titleBreak);
   const body = titleBreak < 0 ? '' : text.slice(titleBreak + 1);
-  const entryTitle = title.trim() || '桌面便签';
+  const entryTitle = title.trim() || '未命名事项';
   const savedTime = entry?.updatedAt ? new Date(entry.updatedAt) : null;
   const savedStatus = savedTime && Number.isFinite(savedTime.getTime()) ? `${noteTime.format(savedTime)} 已保存` : '已保存';
   const savedDraft = snapshot?.data.drafts?.[draftId];
@@ -255,29 +279,30 @@ export default function NoteWindow({ id }: { id: string }) {
   const editAction = currentDraft ? '继续编辑草稿' : body.trim() ? '编辑正文' : '添加正文';
   const failure = snapshot?.saveError || error;
 
-  if (collapsed) return <main className="note-window folded note-edge-slip" aria-label="已收起的桌面便签">
-    <button className="note-edge-open" type="button" aria-label="展开便签" title={notice || `展开便签 · ${entryTitle}（Alt+M）`}
+  if (collapsed) return <main className="note-window folded note-edge-slip" data-theme={theme} data-tone={tone} aria-label="已收起的正文窗口">
+    <button className="note-edge-open" type="button" aria-label="展开窗口" title={notice || `展开正文窗口 · ${entryTitle}（Alt+M）`}
       onClick={() => { void setLayout(undefined, false); }}>
       <Icon name="down" size={16} /><i className="note-edge-rule" aria-hidden="true" />
       <span className="note-edge-title">{entryTitle}</span>
     </button>
   </main>;
 
-  return <main className={`note-window ${snapshot?.data.settings.reducedMotion ? 'motion-reduced' : ''}`}
-    aria-label="桌面便签">
+  return <main className={`note-window ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-theme={theme} data-tone={tone}
+    aria-label="正文编辑">
     <header className="note-titlebar">
-      <div data-tauri-drag-region aria-label="拖动便签" title="拖动便签" className="note-drag">
-        <Icon name="pin" size={16} />
-        <strong data-tauri-drag-region>{entryTitle}</strong>
+      <div data-tauri-drag-region className="note-drag">
+        <Icon name="edit" size={18} />
+        <strong data-tauri-drag-region>正文编辑</strong>
       </div>
-      <button className="icon-button small note-pin" aria-pressed={layout?.topmost ?? false} aria-label="便签置顶" title="便签置顶" onClick={() => { void setLayout(!layout?.topmost); }}>
-        <Icon name="pinTop" size={15} />
+      <button className="icon-button small note-pin" aria-pressed={layout?.topmost ?? false} aria-label="窗口置顶"
+        title={layout?.topmost ? '取消置顶' : '窗口置顶'} onClick={() => { void setLayout(!layout?.topmost); }}>
+        <Icon name="pin" size={16} />
       </button>
-      <button className="icon-button small" aria-label="收起便签" title="收起到屏幕右侧（Alt+M）"
-        onClick={() => { void setLayout(undefined, true); }}><Icon name="arrow" size={15} /></button>
-      <button className="icon-button small" aria-label="关闭便签" title="关闭便签" onClick={() => { void close(); }}><Icon name="close" size={15} /></button>
+      <button className="icon-button small" aria-label="收起窗口" title="收起到屏幕右侧（Alt+M）"
+        onClick={() => { void setLayout(undefined, true); }}><Icon name="arrow" size={16} /></button>
+      <button className="icon-button small" aria-label="关闭窗口" title="关闭窗口" onClick={() => { void close(); }}><Icon name="close" size={16} /></button>
     </header>
-    {!collapsed && <>{!entry || entry.archived || entry.trashed ? <p className="note-status" role="status">{error || (entry?.trashed ? '这张便签已移入废纸篓' : snapshot ? '这张便签已归档或不存在' : '正在读取…')}</p> : <>
+    {!entry || entry.archived || entry.trashed ? <p className="note-status" role="status">{error || (entry?.trashed ? '此事项已移入废纸篓' : snapshot ? '此事项已归档或不存在' : '正在读取…')}</p> : <>
       <div className="note-content" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={event => {
           if (editing && event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !composing.current) {
@@ -285,35 +310,35 @@ export default function NoteWindow({ id }: { id: string }) {
           }
         }}>
         <div className="note-heading">
-          {editing ? <textarea className="note-heading-text" aria-label="便签标题" rows={1} value={title}
-            maxLength={Math.max(0, 20000 - (body ? body.length + 1 : 0))} disabled={busy || pendingCommit}
-            onChange={event => change(noteText(event.target.value.replace(/\r?\n/g, ' '), body))} />
-            : <h1 className="note-heading-title">{entryTitle}</h1>}
-          {(category || Boolean(entry.tags?.length)) && <small className="note-category"><i aria-hidden="true" />{[category?.name, ...(entry.tags ?? [])].filter(Boolean).join(' / ')}</small>}
+          <h1 className="note-heading-title">{title.trim() ? <StyledText text={text} textStyles={textStyles} end={title.length} /> : entryTitle}</h1>
+          {(category || Boolean(entry.tags?.length)) && <small className="note-category"><i aria-hidden="true" /><span>
+            {[category?.name, ...(entry.tags ?? [])].filter(Boolean).join(' / ')}</span></small>}
         </div>
         {failure && <aside className="note-save-error" role="alert"><Icon name="info" size={16} /><span>{failure}</span>
           {snapshot?.saveError && !pendingCommit &&
             <button className="text-button" type="button" disabled={busy} onClick={() => { void retrySave(); }}>重试</button>}
         </aside>}
-        {workbenchOwns && <p className="note-ownership" role="status">此事项正在工作台编辑。</p>}
-        <div className="note-body-heading">
-          {editing ? <label className="note-body-label" htmlFor="note-body">正文</label>
-            : <h2 className="note-body-label">正文</h2>}
-          {!editing && body.trim() && <button type="button" className="text-button note-edit-action" disabled={busy || workbenchOwns}
-            onClick={() => { void startEditing(); }}>{editAction}</button>}
-        </div>
-        {editing ? <FormattedTextarea key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" placeholder="写下正文…"
-          value={body} text={text} textStyles={textStyles} start={title.length + 1}
-          maxLength={Math.max(0, 19999 - title.length)} disabled={busy || pendingCommit} writeText={value => noteText(title, value)}
-          onEdit={(value, formatting) => change(value, undefined, rows, formatting)} />
-          : body.trim() ? <div className="note-body-reader"><StyledText text={text} textStyles={textStyles} start={title.length + 1} /></div>
-          : <button type="button" className="note-body-empty" disabled={busy || workbenchOwns}
-            onClick={() => { void startEditing(); }}><Icon name="plus" size={15} />{editAction}</button>}
-        {rows.length > 0 && <>
-          <div className="note-check-heading"><span>待办核验项</span><span>{rows.filter(row => row.done).length} / {rows.length} 完成</span></div>
+        {workbenchOwns && <p className="note-ownership" role="status">此事项正在事务中心编辑。</p>}
+        <section className="note-writing" aria-labelledby="note-body-label">
+          <div className="note-body-heading">
+            {editing ? <label id="note-body-label" className="note-body-label" htmlFor="note-body">正文</label>
+              : <h2 id="note-body-label" className="note-body-label">正文</h2>}
+            {!editing && body.trim() && <button type="button" className="text-button note-edit-action" disabled={busy || workbenchOwns}
+              onClick={() => { void startEditing(); }}>{editAction}</button>}
+          </div>
+          {editing ? <FormattedTextarea key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" placeholder="写下正文…"
+            value={body} text={text} textStyles={textStyles} start={title.length + 1}
+            maxLength={Math.max(0, 19999 - title.length)} disabled={busy || pendingCommit} writeText={value => noteText(title, value)}
+            onEdit={(value, formatting) => change(value, undefined, rows, formatting)} />
+            : body.trim() ? <div className="note-body-reader"><StyledText text={text} textStyles={textStyles} start={title.length + 1} /></div>
+            : <button type="button" className="note-body-empty" disabled={busy || workbenchOwns}
+              onClick={() => { void startEditing(); }}><Icon name="plus" size={17} />{editAction}</button>}
+        </section>
+        {rows.length > 0 && <section className="note-checks" aria-labelledby="note-check-label">
+          <div className="note-check-heading"><h2 id="note-check-label">待办清单</h2><span>{rows.filter(row => row.done).length} / {rows.length} 完成</span></div>
           <PaperChecklist rows={rows} onChange={updateChecklist}
             disabled={busy || pendingCommit || workbenchOwns || conflict || (!editing && Boolean(currentDraft))} />
-        </>}
+        </section>}
       </div>
       {editing && conflict && <section className="note-conflict" aria-label="编辑冲突" role="alert">此事项已有更新，当前草稿已保留。
         <details className="conflict-preview"><summary className="paper-disclosure">查看已保存内容</summary><p><StyledText text={entry.text} textStyles={entry.textStyles} /></p></details>
@@ -321,14 +346,14 @@ export default function NoteWindow({ id }: { id: string }) {
           <button type="button" className="plain-button" disabled={busy} onClick={() => { void keepDraft(); }}>保留此稿</button></div></section>}
       <footer className="note-footer">
         <div className="note-footer-status">
-          <small className="note-count">{[...text].length} 字</small>
+          <small className="note-count">{[...body].length} 字</small>
           <span className="note-save-status" data-notice={Boolean(failure || notice || pendingCommit)} role="status" title={failure || notice}>
             {failure || pendingCommit ? '待保存' : notice || (currentDraft ? draftStatus : editing ? '正在编辑' : savedStatus)}
           </span>
         </div>
         <div className="note-footer-actions">
           {(!editing || !currentDraft) && !pendingCommit && <button type="button" className="text-button note-workbench-action" disabled={busy}
-            onClick={() => { void openInWorkbench(); }}>在工作台编辑 <Icon name="launch" size={13} /></button>}
+            onClick={() => { void openInWorkbench(); }}>编辑事项 <Icon name="launch" size={13} /></button>}
           {pendingCommit ? <button type="button" className="primary-button" disabled={busy}
             onClick={() => { void retrySave(); }}>重试保存</button> : editing && <>
             <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatest(); }}>取消编辑</button>
@@ -337,6 +362,6 @@ export default function NoteWindow({ id }: { id: string }) {
           </>}
         </div>
       </footer>
-    </>}</>}
+    </>}
   </main>;
 }

@@ -55,6 +55,13 @@ elif cmd == 'window-state':
     print(json.dumps(dict(hwnd=hwnd.value,title=title.value,visible=bool(u.IsWindowVisible(hwnd)),minimized=bool(u.IsIconic(hwnd)),
                           topmost=bool(u.GetWindowLongW(hwnd,-20) & 8),left=rect.left,top=rect.top,
                           width=rect.right-rect.left,height=rect.bottom-rect.top,style=u.GetWindowLongW(hwnd,-16)),ensure_ascii=False))
+elif cmd == 'backdrop':
+    hwnd = w.HWND(int(sys.argv[2]))
+    value = ctypes.c_int()
+    dwm = ctypes.windll.dwmapi.DwmGetWindowAttribute
+    dwm.argtypes = [w.HWND, w.DWORD, ctypes.POINTER(ctypes.c_int), w.DWORD]
+    result = dwm(hwnd, 38, ctypes.byref(value), ctypes.sizeof(value))
+    print(json.dumps({'systemBackdrop': value.value if result >= 0 else None}))
 elif cmd == 'resize':
     hwnd, width, height = (int(value) for value in sys.argv[2:])
     if not u.IsWindowVisible(w.HWND(hwnd)):

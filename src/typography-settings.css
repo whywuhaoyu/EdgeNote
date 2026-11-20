@@ -1,0 +1,16 @@
+.typography-settings { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: start; gap: 16px; }
+.typography-settings > div { min-width: 0; padding: 14px; border: 1px solid var(--settings-line); border-radius: 6px; }
+.typography-options { background: var(--settings-paper); }
+.typography-options header, .typography-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.typography-settings h2 { margin: 0; color: var(--settings-ink); font: var(--workbench-section-font); }
+.typography-options button { min-height: 28px; }
+.typography-option { margin-top: 11px; }
+.typography-option .paper-select { width: min(100%, 190px); }
+.typography-option select { background-color: var(--settings-table); border-color: var(--settings-outline); }
+.typography-size { display: grid; gap: 6px; padding-top: 2px; }
+.typography-size > button { justify-self: end; }
+.typography-preview { min-height: 156px; background: var(--settings-table); overflow-wrap: anywhere; }
+.typography-preview strong { display: block; margin-top: 15px; color: var(--settings-ink); font-size: 2.1rem; }
+.typography-preview p { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 6px 0 0; color: var(--settings-muted); }
+.typography-preview kbd { padding: 2px 6px; border: 1px solid var(--settings-line); border-radius: 4px; }
+@media (max-width: 720px) { .typography-settings { grid-template-columns: 1fr; } }

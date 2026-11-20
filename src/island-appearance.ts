@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { Dock, IslandMotion, IslandPalette, IslandSpeed, IslandTheme } from './types';
+import type { AppearanceSurface, Dock, IslandMotion, IslandPalette, IslandSpeed, IslandTheme, Settings, SurfaceMaterial } from './types';
 
 export const islandThemes = {
   warm: { label: '暖白', paper: '#F8F5EB', ink: '#252A25', accent: '#765424', muted: '#666458', onAccent: '#FFFFFF', solid: false },
@@ -13,6 +13,31 @@ export const islandThemes = {
   blueprint: { label: '蓝图', paper: '#162B47', ink: '#F0F5FF', accent: '#83BBFF', muted: '#BDCCE3', onAccent: '#16263C', solid: true },
   custom: { label: '自定义', paper: '#F8F5EB', ink: '#252A25', accent: '#765424', muted: '#666458', onAccent: '#FFFFFF', solid: true },
 } satisfies Record<IslandTheme, { label: string; paper: string; ink: string; accent: string; muted: string; onAccent: string; solid: boolean }>;
+
+export const surfaceMaterials = {
+  paper: { label: '实底纸面', opacity: 100 },
+  frosted: { label: '磨砂玻璃', opacity: 84 },
+  clear: { label: '清透玻璃', opacity: 76 },
+  acrylic: { label: '亚克力', opacity: 90 },
+  gradient: { label: '渐变玻璃', opacity: 86 },
+} satisfies Record<SurfaceMaterial, { label: string; opacity: number }>;
+
+export function surfaceOpacity(material: SurfaceMaterial, paperOpacity = 100): number {
+  if (material === 'paper') return paperOpacity;
+  // 玻璃使用较窄的纸色浓度区间。保留透明度调节，并给文字留出足够的对比度。
+  return Math.round(surfaceMaterials[material].opacity - (100 - paperOpacity) / 5);
+}
+
+export function getSurfaceAppearance(settings: Settings | undefined, target: AppearanceSurface): { material: SurfaceMaterial; opacity: number } {
+  const islandMaterial = settings?.islandSurface ?? 'paper';
+  const material = target === 'workbench' ? settings?.workbenchSurface ?? 'paper' :
+    target === 'ball' ? settings?.floatingIslandSurface ?? islandMaterial :
+    target === 'quickPanel' ? settings?.quickPanelSurface ?? islandMaterial : islandMaterial;
+  // 旧库只保存纸色浓度。沿用旧配方换算实际不透明度，直到用户为该界面单独调整。
+  const legacyOpacity = target === 'quickPanel' ? settings?.islandPanelOpacity :
+    target === 'workbench' ? undefined : settings?.islandCompactOpacity;
+  return { material, opacity: settings?.surfaceOpacities?.[target] ?? surfaceOpacity(material, legacyOpacity) };
+}
 
 function luminance(hex: string): number {
   const linear = (offset: number) => {
@@ -65,10 +90,10 @@ export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette, pa
 }
 
 export const islandSpeedTiming = {
-  fast: { expandDelay: 100, floatingExpandDelay: 140, collapseDelay: 250, durationScale: .65 },
-  standard: { expandDelay: 200, floatingExpandDelay: 240, collapseDelay: 550, durationScale: 1 },
-  slow: { expandDelay: 400, floatingExpandDelay: 440, collapseDelay: 900, durationScale: 1.5 },
-} satisfies Record<IslandSpeed, { expandDelay: number; floatingExpandDelay: number; collapseDelay: number; durationScale: number }>;
+  fast: { expandDelay: 100, collapseDelay: 250, durationScale: .65 },
+  standard: { expandDelay: 200, collapseDelay: 550, durationScale: 1 },
+  slow: { expandDelay: 400, collapseDelay: 900, durationScale: 1.5 },
+} satisfies Record<IslandSpeed, { expandDelay: number; collapseDelay: number; durationScale: number }>;
 
 export function playIslandMotion(root: HTMLElement, motion: IslandMotion, dock: Dock, speed: IslandSpeed, compact: boolean): () => void {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');

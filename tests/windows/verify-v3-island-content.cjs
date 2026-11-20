@@ -1,5 +1,133 @@
 const assert = require('node:assert/strict');
 
+const boardButton = (name, page) => page.getByRole('button', {name, exact:true});
+const categoryIcon = control => control.locator(':scope > svg.glyph > path').getAttribute('d');
+
+async function verifyStandaloneCategoryTags({ main, invoke, state, wait, shot, pass, report, day }) {
+  const defaults = (await state()).data.defaultCategories;
+  await invoke(main, 'plugin:event|emit', {event:'request-open', payload:null});
+  await wait(async () => await main.getByTestId('app').getAttribute('data-mode') === 'capture', '打开独立快记');
+  const title = '记录快记分类归档验证';
+  const field = main.getByRole('textbox', {name:'快记内容', exact:true});
+  await field.fill(title);
+  const categoryButton = boardButton('快记分类',main);
+  assert.equal(await categoryButton.innerText(),'便签','新建事项默认第一个便签分类');
+  await categoryButton.click();
+  const newCategoryDialog = main.getByRole('dialog', {name:'新建分类', exact:true});
+  const categoryInput = newCategoryDialog.getByRole('textbox', {name:'分类名称', exact:true});
+  const saveCategory = boardButton('保存',newCategoryDialog);
+  await main.getByTestId('capture-category').getByRole('button', {name:'新建分类',exact:true}).click();
+  await categoryInput.fill('便签');
+  await newCategoryDialog.getByText('已有同名分类。',{exact:true}).waitFor();
+  assert(!(await saveCategory.isEnabled()),'同名分类不能提交');
+  const categoryName = '验收资料';
+  await categoryInput.fill(categoryName);
+  const newCategoryIcon = await categoryIcon(newCategoryDialog.locator('.category-name-field'));
+  await shot(main,'island-content-08-capture-category');
+  await saveCategory.click();
+  await newCategoryDialog.waitFor({state:'hidden'});
+  const added = await wait(async () => {
+    const data = (await state()).data;
+    return data.categories.find(category => category.name === categoryName);
+  }, '快记新分类已落盘');
+  assert.equal(await field.inputValue(),title,'新增分类后保留快记标题');
+  await wait(async () => (await categoryButton.innerText()).includes(categoryName), '新增分类自动选中');
+  assert.equal(await categoryIcon(categoryButton), newCategoryIcon, '快记分类新增时即时显示的图标与保存后相同');
+  if (await categoryButton.getAttribute('aria-expanded') !== 'true') await categoryButton.click();
+  const categorySelect = main.getByRole('combobox', {name:'选择快记分类', exact:true});
+  await categorySelect.selectOption(defaults.note);
+  await categorySelect.selectOption(added.id);
+  await wait(async () => (await categoryButton.innerText()).includes(categoryName), '选择已有分类');
+
+  await boardButton('快记截止',main).click();
+  const captureDate = main.getByLabel('快记截止日期',{exact:true});
+  const captureTime = main.getByLabel('快记截止时间',{exact:true});
+  await captureDate.fill(day(2));
+  await captureTime.fill('14:30');
+  report.captureDateTimeFocus = [];
+  for (const field of [captureDate, captureTime]) {
+    await field.focus();
+    const style = await field.evaluate(element => {
+      const {borderWidth,borderColor,outlineStyle,boxShadow} = getComputedStyle(element);
+      return {type:element.closest('.schedule-field').dataset.kind, focusVisible:element.matches(':focus-visible'), borderWidth,borderColor,outlineStyle,boxShadow};
+    });
+    assert.equal(style.focusVisible,true);
+    assert.equal(style.borderWidth,'1px');
+    assert.equal(style.borderColor,'rgb(118, 84, 36)');
+    assert.equal(style.outlineStyle,'none');
+    assert.equal(style.boxShadow,'none');
+    report.captureDateTimeFocus.push(style);
+    await shot(main,'island-content-17-capture-' + style.type + '-focus');
+  }
+  await main.getByRole('checkbox',{name:'到时提醒',exact:true}).setChecked(true);
+  await shot(main,'island-content-15-capture-deadline');
+  await boardButton('设置快记标签',main).click();
+  const tagInput = main.getByRole('textbox', {name:'快记标签', exact:true});
+  await tagInput.focus();
+  const focusLine = await tagInput.evaluate(element => {
+    const group = element.closest('.paper-add-field');
+    const style = getComputedStyle(group);
+    const inputStyle = getComputedStyle(element);
+    return {
+      border:style.borderTopStyle === 'none' || style.borderTopColor === 'rgba(0, 0, 0, 0)' ? 0 : parseFloat(style.borderTopWidth),
+      outline:style.outlineStyle === 'none' || style.outlineColor === 'rgba(0, 0, 0, 0)' ? 0 : parseFloat(style.outlineWidth),
+      offset:parseFloat(style.outlineOffset),
+      inputBorder:parseFloat(inputStyle.borderTopWidth), inputOutline:inputStyle.outlineStyle,
+      inputShadow:inputStyle.boxShadow, embeddedButton:Boolean(group.querySelector('.paper-add-button')),
+    };
+  });
+  assert.ok(focusLine.border || focusLine.outline,'快记标签键盘焦点保留可见边线');
+  assert.ok(!focusLine.border || !focusLine.outline ||
+    (focusLine.offset <= 0 && -focusLine.offset - focusLine.outline <= focusLine.border),
+  '焦点描边和控件边线连续，没有分离的第二层边框');
+  assert.equal(focusLine.inputBorder,0);
+  assert.equal(focusLine.inputOutline,'none');
+  assert.equal(focusLine.inputShadow,'none');
+  assert.equal(focusLine.embeddedButton,true);
+  report.captureTagFocusLine = focusLine;
+  await shot(main,'island-content-09-tag-focus');
+  await tagInput.fill('交付，验收');
+  await boardButton('确认添加标签',main).click();
+  await tagInput.fill('提醒');
+  await tagInput.press('Enter');
+  const addTag = boardButton('确认添加标签',main);
+  await tagInput.fill('重点');
+  await tagInput.press('Tab');
+  await wait(async () => await addTag.evaluate(node => document.activeElement === node), 'Tab 到添加按钮');
+  assert.equal(await addTag.isEnabled(),true,'同组切换焦点时保留待提交标签');
+  await addTag.press('Enter');
+  await wait(async () => await tagInput.evaluate(node => document.activeElement === node), '添加后焦点回到标签输入框');
+  await boardButton('设置快记标签',main).click();
+  await boardButton('存入纸笺',main).click();
+  await wait(async () => {
+    const snapshot = await state();
+    return snapshot.savedRevision === snapshot.revision
+      && snapshot.data.items.some(item => item.text === title && item.categoryId === added.id
+        && item.schedule?.date === day(2) && item.schedule.time === '14:30' && item.schedule.remind
+        && item.tags?.join('|') === '交付|验收|提醒|重点');
+  }, '快记正文、分类、截止与提醒同时保存');
+  pass('快记默认便签分类，分类新建与选择保留正文，任意分类可设截止与提醒，标签焦点单边线');
+}
+
+async function verifySidebarCreate({ main, wait, shot, pass }) {
+  const newCategoryDialog = main.getByRole('dialog', {name:'新建分类', exact:true});
+  const categoryInput = newCategoryDialog.getByRole('textbox', {name:'分类名称', exact:true});
+  const saveCategory = boardButton('保存',newCategoryDialog);
+  const field = main.getByRole('textbox', {name:'快记内容', exact:true});
+  await boardButton('新建分类',main).click();
+  await categoryInput.fill('会议排期');
+  assert.ok(await newCategoryDialog.evaluate(dialog => {
+    const rect = dialog.getBoundingClientRect();
+    return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+  }),'从分类栏打开时弹窗完整留在事务岛内');
+  await shot(main,'island-feed-category-dialog');
+  await saveCategory.click();
+  await main.getByRole('tab',{name:'会议排期',exact:true,selected:true}).waitFor();
+  await field.waitFor({state:'hidden'});
+  await wait(async () => await boardButton('新建分类',main).evaluate(node => document.activeElement === node), '新建分类后焦点回到分类栏');
+  pass('分类栏直接新建分类，仍留在事务列表，焦点回到入口');
+}
+
 module.exports = async function verifyIslandContent({
   main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report, day,
 }) {
@@ -22,9 +150,10 @@ module.exports = async function verifyIslandContent({
     }
     await mode('compact');
   };
-  const peek = async () => {
+  const peek = async (activation = 'hover') => {
     await collapse();
-    await capsule().dispatchEvent('mouseover', {relatedTarget:null});
+    if (activation === 'click') await capsule().dispatchEvent('click');
+    else await capsule().dispatchEvent('mouseover', {relatedTarget:null});
     await mode('peek');
   };
   const assertFrame = async (height, layout, dock = 'top') => {
@@ -226,9 +355,9 @@ module.exports = async function verifyIslandContent({
     elements.map(element => +element.getBoundingClientRect().left.toFixed(2)));
   assert.equal(checkboxLefts.length,2);
   assert.equal(checkboxLefts[0],checkboxLefts[1],'有日期和无日期的其他待办复选框对齐');
-  const boardLink = main.getByRole('button', {name:'打开便签看板', exact:true});
-  await boardLink.hover();
-  assert.ok(!(await boardLink.evaluate(element => getComputedStyle(element).textDecorationLine)).includes('underline'),
+  const boardLink = () => main.locator('header.island-feed-head').getByRole('button', {name:'打开事务中心', exact:true});
+  await boardLink().hover();
+  assert.ok(!(await boardLink().evaluate(element => getComputedStyle(element).textDecorationLine)).includes('underline'),
     '看板入口悬停没有下划线');
   await shot(main,'island-content-06-task-list');
   await selectFeed('项目跟进');
@@ -243,7 +372,7 @@ module.exports = async function verifyIslandContent({
   await complete('撤销完成','确认今日交付').click();
   await feed().getByLabel('未完成',{exact:true}).getByRole('button',{name:'确认今日交付',exact:true}).waitFor();
   assert.equal(await completed().count(),0);
-  await main.getByRole('button',{name:'打开便签看板',exact:true}).click();
+  await boardLink().click();
   await mode('compact');
   await bench.getByRole('heading',{name:'项目跟进',exact:true}).waitFor();
   assert.equal(await cards().count(),1);
@@ -269,11 +398,22 @@ module.exports = async function verifyIslandContent({
   await selectContent('指定分类','category');
   await bench.getByRole('combobox',{name:'事务岛展示分类',exact:true}).selectOption(defaults.note);
   await wait(async () => (await state()).data.settings.islandCategoryId === defaults.note, '指定显示便签分类已保存');
+  const widthSettings = (await state()).data.settings;
+  await change(main, {type:'setSettings', settings:{...widthSettings, islandExpandTrigger:'click'}});
+  await collapse();
   const sizeSlider = () => bench.getByRole('slider',{name:'顶部胶囊宽度',exact:true});
-  const compactWidth = width => wait(async () => {
-    const frame = windowFor('悬笺 EdgeNote');
-    return frame && frame.width === Math.round(width * frame.dpi / 96) && await app().getAttribute('data-mode') === 'compact';
-  }, '原生顶部胶囊宽度 ' + width);
+  const compactWidth = async width => {
+    let actual;
+    try {
+      await wait(async () => {
+        const frame = windowFor('悬笺 EdgeNote');
+        actual = { frame, mode: await app().getAttribute('data-mode') };
+        return frame && frame.width === Math.round(width * frame.dpi / 96) && actual.mode === 'compact';
+      }, '原生顶部胶囊宽度 ' + width);
+    } catch (error) {
+      throw Error(`${error.message}，实测 ${JSON.stringify(actual)}`, { cause: error });
+    }
+  };
   for (const width of [360,880]) {
     await sizeSlider().fill(String(width));
     await wait(async () => {
@@ -282,7 +422,7 @@ module.exports = async function verifyIslandContent({
     }, '胶囊宽度保存 ' + width);
     await compactWidth(width);
   }
-  for (const [label, key, value] of [['侧边收起条长度数值','islandSideLength',164], ['展开面板高度数值','islandPanelHeight',620]]) {
+  for (const [label, key, value] of [['侧边收起条长度数值','islandSideLength',164], ['快捷面板高度数值','islandPanelHeight',620]]) {
     const input = bench.getByRole('spinbutton',{name:label,exact:true});
     await input.fill(String(value));
     await input.press('Enter');
@@ -300,7 +440,7 @@ module.exports = async function verifyIslandContent({
   await shot(main,'island-content-18-side-length');
   await selectDock('top');
   await wait(async () => /便签|最终报告归档|补充纪要/u.test(await capsule().innerText()), '指定便签分类胶囊');
-  await peek();
+  await peek('click');
   await assertFrame(620,'current');
   await main.getByRole('button', {name:'发布回顾摘要',exact:true}).waitFor();
   await feedEntry('未排期的接口验收').waitFor();
@@ -314,7 +454,7 @@ module.exports = async function verifyIslandContent({
   assert.equal(restarted.islandSideLength,164);
   assert.equal(restarted.islandPanelHeight,620);
   await compactWidth(880);
-  await peek();
+  await peek('click');
   await assertFrame(620,'current');
   await main.getByRole('button', {name:'发布回顾摘要',exact:true}).waitFor();
   await invoke(main, 'open_workbench', {section:'settings'});
@@ -325,82 +465,10 @@ module.exports = async function verifyIslandContent({
   pass('顶部胶囊宽度、侧边收起长度与展开高度均驱动原生窗口，指定分类和三项尺寸在重启后保留');
 
   await collapse();
-  await invoke(main, 'plugin:event|emit', {event:'request-open', payload:null});
-  await mode('capture');
-  const title = '记录快记分类归档验证';
+  await change(main, {type:'setSettings', settings:{...(await state()).data.settings, islandExpandTrigger:widthSettings.islandExpandTrigger ?? 'hover'}});
+  await verifyStandaloneCategoryTags({ main, invoke, state, wait, shot, pass, report, day });
   const field = main.getByRole('textbox', {name:'快记内容', exact:true});
-  await field.fill(title);
   const categoryButton = boardButton('快记分类',main);
-  assert.equal(await categoryButton.innerText(),'便签','新建事项默认第一个便签分类');
-  await categoryButton.click();
-  const categoryInput = main.getByRole('textbox', {name:'输入分类名称', exact:true});
-  if (!await categoryInput.isVisible()) await boardButton('新建分类',main).click();
-  const categoryName = '验收资料';
-  await categoryInput.fill(categoryName);
-  const newCategoryIcon = await categoryIcon(main.getByTestId('capture-category'));
-  await shot(main,'island-content-08-capture-category');
-  await boardButton('添加',main).click();
-  const added = await wait(async () => {
-    const data = (await state()).data;
-    return data.categories.find(category => category.name === categoryName);
-  }, '快记新分类已落盘');
-  assert.equal(await field.inputValue(),title,'新增分类后保留快记标题');
-  await wait(async () => (await categoryButton.innerText()).includes(categoryName), '新增分类自动选中');
-  assert.equal(await categoryIcon(categoryButton), newCategoryIcon, '快记分类新增时即时显示的图标与保存后相同');
-  if (await categoryButton.getAttribute('aria-expanded') !== 'true') await categoryButton.click();
-  const categorySelect = main.getByRole('combobox', {name:'选择快记分类', exact:true});
-  await categorySelect.selectOption(defaults.note);
-  await categorySelect.selectOption(added.id);
-  await wait(async () => (await categoryButton.innerText()).includes(categoryName), '选择已有分类');
-
-  await boardButton('快记截止',main).click();
-  const captureDate = main.getByLabel('快记截止日期',{exact:true});
-  const captureTime = main.getByLabel('快记截止时间',{exact:true});
-  await captureDate.fill(day(2));
-  await captureTime.fill('14:30');
-  report.captureDateTimeFocus = [];
-  for (const field of [captureDate, captureTime]) {
-    await field.focus();
-    const style = await field.evaluate(element => {
-      const {borderWidth,borderColor,outlineStyle,boxShadow} = getComputedStyle(element);
-      return {type:element.closest('.schedule-field').dataset.kind, focusVisible:element.matches(':focus-visible'), borderWidth,borderColor,outlineStyle,boxShadow};
-    });
-    assert.equal(style.focusVisible,true);
-    assert.equal(style.borderWidth,'1px');
-    assert.equal(style.borderColor,'rgb(118, 84, 36)');
-    assert.equal(style.outlineStyle,'none');
-    assert.equal(style.boxShadow,'none');
-    report.captureDateTimeFocus.push(style);
-    await shot(main,'island-content-17-capture-' + style.type + '-focus');
-  }
-  await main.getByRole('checkbox',{name:'到时提醒',exact:true}).setChecked(true);
-  await shot(main,'island-content-15-capture-deadline');
-  await boardButton('设置快记标签',main).click();
-  const tagInput = main.getByRole('textbox', {name:'快记标签', exact:true});
-  await tagInput.focus();
-  const focusLine = await tagInput.evaluate(element => {
-    const style = getComputedStyle(element);
-    return {
-      border:style.borderTopStyle === 'none' || style.borderTopColor === 'rgba(0, 0, 0, 0)' ? 0 : parseFloat(style.borderTopWidth),
-      outline:style.outlineStyle === 'none' || style.outlineColor === 'rgba(0, 0, 0, 0)' ? 0 : parseFloat(style.outlineWidth),
-      offset:parseFloat(style.outlineOffset),
-    };
-  });
-  assert.ok(focusLine.border || focusLine.outline,'快记标签键盘焦点保留可见边线');
-  assert.ok(!focusLine.border || !focusLine.outline ||
-    (focusLine.offset <= 0 && -focusLine.offset - focusLine.outline <= focusLine.border),
-  '焦点描边和控件边线连续，没有分离的第二层边框');
-  report.captureTagFocusLine = focusLine;
-  await shot(main,'island-content-09-tag-focus');
-  await boardButton('设置快记标签',main).click();
-  await boardButton('存入纸笺',main).click();
-  await wait(async () => {
-    const snapshot = await state();
-    return snapshot.savedRevision === snapshot.revision
-      && snapshot.data.items.some(item => item.text === title && item.categoryId === added.id
-        && item.schedule?.date === day(2) && item.schedule.time === '14:30' && item.schedule.remind);
-  }, '快记正文、分类、截止与提醒同时保存');
-  pass('快记默认便签分类，分类新建与选择保留正文，任意分类可设截止与提醒，标签焦点单边线');
 
   const upcoming = new Date(Date.now() + 45 * 60_000);
   const upcomingDay = upcoming.getDate() === new Date().getDate() ? day() : day(1);
@@ -432,6 +500,7 @@ module.exports = async function verifyIslandContent({
     assert.equal(await feed().getByRole('tablist').getAttribute('aria-orientation'),orientation);
     await shot(main,'island-category-'+placement);
   }
+  await verifySidebarCreate({ main, wait, shot, pass });
   await selectFeed('待办');
   const futureEntry = feedEntry('下周安排部署');
   await futureEntry.waitFor();
@@ -456,7 +525,7 @@ module.exports = async function verifyIslandContent({
   await boardButton('快记截止',main).click();
   assert.equal(await draftDate.inputValue(),day(2));
   assert.equal(await draftTime.inputValue(),'16:20');
-  await boardButton('清除',main).click();
+  await boardButton('清除安排',main).click();
   await boardButton('存入纸笺',main).click();
   const inlineEntry = feedEntry('分类内快记验证');
   await inlineEntry.waitFor();
@@ -471,7 +540,7 @@ module.exports = async function verifyIslandContent({
   }), '正文浮层不得越过事务面板');
   await shot(main,'island-body-preview');
   await main.getByRole('button',{name:'关闭正文预览',exact:true}).click();
-  await boardButton('打开便签看板',main).click();
+  await boardLink().click();
   await mode('compact');
   pass('分类位置可切换，快记独立显示并保留草稿；正文预览不越界，打开看板自动收起');
 
@@ -657,7 +726,7 @@ module.exports = async function verifyIslandContent({
   report.islandOrderAfterRestart = { categoryIds:savedCategoryOrder, itemTitles:expectedPending,
     countdownBeforeRestart, countdownAfterRestart, separateReminder:reminderTitle };
   await shot(main,'island-content-28-event-order-restarted');
-  await boardButton('事务岛工具',main).click();
+  await boardButton('快捷面板工具',main).click();
   await boardButton('恢复默认排序',main).click();
   await wait(async () => (await pendingTitles())[0] === '新建的远期部署', '恢复后远期事项重新按截止倒序');
   await wait(async () => !(await state()).workspace.islandOrder?.length, '恢复默认持久化');
@@ -699,13 +768,20 @@ module.exports = async function verifyIslandContent({
   const createdCategory = await wait(async () => (await state()).data.categories.find(value => value.name === '研测分类'), '四字分类已创建');
   assert.equal(await categoryIcon(category('研测分类')), previewIcon, '工作台分类实时图标与保存后相同');
   pass('工作台和快记的分类图标随输入显示，保存后沿用相同图标');
-  const deleteCategory = boardButton('删除分类：研测分类');
+  const categoryActions = boardButton('分类操作：研测分类');
+  await categoryActions.click();
+  const deleteCategory = bench.getByRole('menu',{name:'研测分类的分类操作',exact:true})
+    .getByRole('menuitem',{name:'删除分类',exact:true});
   await deleteCategory.waitFor();
-  assert.equal(await deleteCategory.getAttribute('aria-disabled'),'false','空分类可以删除');
+  assert(await deleteCategory.isEnabled(),'空分类可以删除');
+  await bench.keyboard.press('Escape');
   await seedEntry('archived-category-entry','归档分类切换验收','note',null,createdCategory.id);
-  await wait(async () => await deleteCategory.getAttribute('aria-disabled') === 'true','尚有未归档事项时不能删分类');
+  await categoryActions.click();
+  await wait(() => deleteCategory.isDisabled(),'尚有未归档事项时不能删分类');
+  await bench.keyboard.press('Escape');
   await change(main,{type:'setArchived',id:'archived-category-entry',archived:true});
-  await wait(async () => await deleteCategory.getAttribute('aria-disabled') === 'false','分类只剩归档事项时可删除');
+  await categoryActions.click();
+  await wait(() => deleteCategory.isEnabled(),'分类只剩归档事项时可删除');
   await deleteCategory.click();
   await bench.getByRole('dialog',{name:'删除分类「研测分类」',exact:true}).getByRole('button',{name:'删除分类',exact:true}).click();
   await wait(async () => !(await categoryOrder()).includes(createdCategory.id),'分类已删除');
@@ -719,4 +795,21 @@ module.exports = async function verifyIslandContent({
   await change(main,{type:'setArchived',id:'archived-category-entry',archived:false});
   assert.equal((await state()).data.items.find(item => item.id === 'archived-category-entry').categoryId,defaults.note);
   pass('分类设置名称长度、长名称单行省略、删除空分类与归档归属固定均验证');
+};
+
+module.exports.verifyCategoryTags = async function verifyCategoryTags(context) {
+  const { main, bench, state, change, wait, pass, shot } = context;
+  const { data: { settings } } = await state();
+  await change(main, { type: 'setSettings', settings: { ...settings, dock: 'right', islandExpandTrigger: 'click' } });
+  const app = main.getByTestId('app');
+  await wait(async () => (await app.getAttribute('class')).includes('dock-right'), '事务岛停靠右侧');
+  await verifyStandaloneCategoryTags(context);
+  await wait(async () => await app.getAttribute('data-mode') === 'peek', '保存快记后打开事务列表');
+  await verifySidebarCreate(context);
+  const boardLink = main.locator('header.island-feed-head').getByRole('button', { name: '打开事务中心', exact: true });
+  await shot(main, 'island-feed-panel-header');
+  await boardLink.click();
+  await wait(async () => await app.getAttribute('data-mode') === 'compact', '打开事务中心时收起快捷面板');
+  await bench.getByRole('heading', { name: '会议排期', exact: true }).waitFor();
+  pass('事务岛标题栏的事务面板按钮打开所选分类');
 };

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { CSSProperties } from 'react';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandOpacityRange, priorityLabels, priorityLevels } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, priorityLabels, priorityLevels } from './types';
 import type { CaptureReference, Draft, Entry, Schedule } from './types';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrencesOn, parseDay, upcomingOccurrence } from './calendar-utils';
 import type { Occurrence } from './calendar-utils';
@@ -11,8 +11,9 @@ import * as api from './api';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { Icon, StitchIcon } from './icons';
-import { previewCategoryIcon, resolveCategoryIcons } from './category-icons';
-import { islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } from './island-appearance';
+import { resolveCategoryIcons } from './category-icons';
+import CategoryDialog from './CategoryDialog';
+import { getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } from './island-appearance';
 import { parseQuickReminder } from './quick-reminder';
 import { captureReferenceLabels } from './capture-references';
 import { FormattedTextarea, StyledText } from './TextFormatting';
@@ -22,10 +23,11 @@ import { fillOrderSlots, moveInOrder, prioritizeOrder } from './order-model';
 import { DateField, TimeField } from './ScheduleFields';
 import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
+import PaperSelect from './PaperSelect';
 import './island.css';
 import './island-activity.css';
 
-type IslandMode = 'compact' | 'peek' | 'capture';
+type IslandMode = 'compact' | 'peek' | 'capture' | 'floatMenu';
 const deadlineLabels = { overdue: '已逾期', soon: '即将到期', today: '今日' } as const;
 type DeadlineStatus = keyof typeof deadlineLabels;
 type FeedRow = { item: Entry; occurrence: Occurrence | null; deadline?: DeadlineStatus };
@@ -112,7 +114,7 @@ function hourMinuteLabel(minutes: number) {
 }
 
 export default function Island() {
-  const { snapshot, error, mutate, dispatch, reload } = useSnapshot(true);
+  const { snapshot, error, mutate, dispatch, reload, clearError } = useSnapshot(true);
   const [status, setStatus] = useState('');
   const [mode, setMode] = useState<IslandMode>(api.isDesktop ? 'compact' : 'peek');
   const [feedCategory, setFeedCategory] = useState<string | null>();
@@ -124,8 +126,8 @@ export default function Island() {
   const [schedulePickerOpen, setSchedulePickerOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
-  const [categoryPanel, setCategoryPanel] = useState<'select' | 'new' | null>(null);
-  const [categoryName, setCategoryName] = useState('');
+  const [categoryPanel, setCategoryPanel] = useState(false);
+  const [categoryForm, setCategoryForm] = useState<{ id: string; name: string; trigger: HTMLButtonElement; fromCapture: boolean } | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
   const [review, setReview] = useState<ReminderReview | null>(null);
   const [candidate, setCandidate] = useState<ReminderTime | null>(null);
@@ -133,9 +135,9 @@ export default function Island() {
   const [dropActive, setDropActive] = useState(false);
   const [tagText, setTagText] = useState('');
   const pendingTag = useRef('');
+  const tagField = useRef<HTMLInputElement>(null);
   const [pinned, setPinned] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [floatActions, setFloatActions] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [countdownNow, setCountdownNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
@@ -160,18 +162,17 @@ export default function Island() {
   const settings = snapshot?.data.settings;
   const dock = settings?.dock ?? 'top';
   useLayoutEffect(() => {
-    if (mode === 'peek' && dock === 'float' && floatActions) firstFloatAction.current?.focus({ preventScroll: true });
-  }, [mode, dock, floatActions]);
+    if (mode === 'floatMenu') firstFloatAction.current?.focus({ preventScroll: true });
+  }, [mode]);
   const islandTheme = settings?.islandTheme ?? 'warm';
   const islandPalette = settings?.islandPalette?.[islandTheme];
   const categoryPlacement = settings?.islandCategoryPlacement ?? 'left';
   const compactContent = settings?.islandCompactContent ?? 'detail';
   const content = settings?.islandContent ?? 'auto';
-  const expandTrigger = settings?.islandExpandTrigger ?? 'hover';
+  const expandTrigger = dock === 'float' ? 'click' : settings?.islandExpandTrigger ?? 'hover';
   const expandSpeed = settings?.islandExpandSpeed ?? 'standard';
   const collapseSpeed = settings?.islandCollapseSpeed ?? 'standard';
-  const expandTiming = islandSpeedTiming[expandSpeed];
-  const expandDelay = dock === 'float' ? expandTiming.floatingExpandDelay : expandTiming.expandDelay;
+  const expandDelay = islandSpeedTiming[expandSpeed].expandDelay;
   const collapseDelay = islandSpeedTiming[collapseSpeed].collapseDelay;
   const islandMotion = settings?.reducedMotion ? 'off' : settings?.islandMotion ?? 'system';
   const islandSurface = useRef<HTMLElement>(null);
@@ -191,17 +192,17 @@ export default function Island() {
   const sidePeek = mode === 'peek' && (dock === 'left' || dock === 'right');
   const summaryCompact = compactContent === 'summary';
   const technologyStyle = islandThemes[islandTheme].solid;
-  const compactOpacity = settings?.islandCompactOpacity ?? islandOpacityRange.default;
-  const panelOpacity = settings?.islandPanelOpacity ?? islandOpacityRange.default;
-  const compactTranslucent = compactOpacity < islandOpacityRange.default;
-  const panelTranslucent = panelOpacity < islandOpacityRange.default;
+  const compactSurface = dock === 'float' ? 'ball' : 'island';
+  const surface = mode === 'compact' ? compactSurface : 'quickPanel';
+  const { material, opacity } = getSurfaceAppearance(settings, surface);
+  const paintMaterial = mode === 'floatMenu' ? 'paper' : material;
+  const paintOpacity = mode === 'floatMenu' ? 100 : opacity;
   const references = draft.references ?? [];
   const categories = snapshot?.data.categories ?? [];
   const defaults = snapshot?.data.defaultCategories;
   const categoryIcons = useMemo(() => resolveCategoryIcons(snapshot?.data.categories ?? [], defaults),
     [snapshot?.data.categories, defaults]);
   const categoryNameLimit = settings?.categoryNameLimit ?? categoryNameLengthRange.default;
-  const categoryNameLength = [...categoryName.trim()].length;
   const draftCategory = categories.some(category => category.id === draft.categoryId) ? draft.categoryId : defaults?.[draft.kind] ?? null;
   const selectedCategory = categories.find(category => category.id === draftCategory);
   const selectedCategoryIcon = selectedCategory ? categoryIcons.get(selectedCategory.id) ?? 'folder' : 'folder';
@@ -214,13 +215,16 @@ export default function Island() {
   useLayoutEffect(() => {
     if (mode === 'peek') feedTablist.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [mode, activeCategory]);
+  useLayoutEffect(() => {
+    if (mode === 'peek' && captureInPanel) editor.current?.focus({ preventScroll: true });
+  }, [mode, captureInPanel]);
   const referenceLabels = captureReferenceLabels(references);
   const candidateTime = candidate?.date && candidate.time ? candidate : null;
   const customTime = candidateTime && !review?.choices.some(choice => choice.date === candidateTime.date && choice.time === candidateTime.time);
   const unresolvedTime = review?.choices.length === 0 && !candidateTime;
   const scheduleCaption = draft.schedule && timeCaption({ date: draft.schedule.date, time: draft.schedule.time ?? '' });
   const repeats = Boolean(draft.schedule && draft.schedule.repeat !== 'none');
-  const captureLayout = schedulePickerOpen || scheduleOpen && repeats || tagsOpen && Boolean(review || references.length)
+  const captureLayout = categoryForm || schedulePickerOpen || scheduleOpen && repeats || tagsOpen && Boolean(review || references.length)
     ? 'capturePicker' : scheduleOpen || tagsOpen || formatOpen ? 'captureDetails' : review
       ? (references.length || reviewEditing || categoryPanel ? 'captureDetails' : 'captureReview')
       : categoryPanel ? (references.length ? 'captureDetails' : 'captureSchedule') : references.length ? 'captureReferences' : 'capture';
@@ -230,7 +234,9 @@ export default function Island() {
 
   useLayoutEffect(() => {
     if (animatedMode.current === mode || !islandSurface.current) return;
+    const fromMenu = animatedMode.current === 'floatMenu';
     animatedMode.current = mode;
+    if (mode === 'floatMenu' || (mode === 'compact' && fromMenu)) return;
     const { dock, motion, expandSpeed, collapseSpeed } = appearance.current;
     const compact = mode === 'compact';
     const cancel = playIslandMotion(islandSurface.current, motion, dock, compact ? collapseSpeed : expandSpeed, compact);
@@ -256,6 +262,7 @@ export default function Island() {
     if (saveError) throw new Error(saveError);
   }, reload, report);
   const switchMode = (next: IslandMode, activate = false) => {
+    if (savingCategory && next !== modeRef.current) return;
     if (captureLocked && (next === 'compact' || (captureInPanel && next === 'capture'))) {
       report(captureSavePending ? pendingCaptureMessage : '快记正在保存。');
       return;
@@ -277,9 +284,9 @@ export default function Island() {
         if (modeRef.current !== 'capture') setStatus('');
       }
       if (next === 'compact') setPinned(false);
+      if (next !== modeRef.current) setCategoryForm(null);
       if (next !== 'peek') {
         setCaptureInPanel(false);
-        setFloatActions(false);
       }
       clearTimeout(previewTimer.current);
       setBodyPreview(null);
@@ -291,6 +298,14 @@ export default function Island() {
   };
   const switchRef = useRef(switchMode);
   switchRef.current = switchMode;
+  useEffect(() => {
+    if (mode !== 'floatMenu') return;
+    const dismiss = () => {
+      if (requestedMode.current === 'floatMenu' && !openingWorkbench.current) switchRef.current('compact');
+    };
+    window.addEventListener('blur', dismiss);
+    return () => window.removeEventListener('blur', dismiss);
+  }, [mode]);
 
   useLayoutEffect(() => {
     if (mode === 'capture' && requestedMode.current === 'capture' && captureLayout !== appliedCaptureLayout.current) {
@@ -339,8 +354,8 @@ export default function Island() {
     setReview(null);
     setCandidate(null);
     setReviewEditing(false);
-    setCategoryPanel(null);
-    setCategoryName('');
+    setCategoryPanel(false);
+    setCategoryForm(null);
     setCaptureInPanel(false);
     setCaptureSavePending(false);
     clearTimeout(previewTimer.current);
@@ -350,7 +365,7 @@ export default function Island() {
   useEffect(() => {
     if (dock === previousDock.current) return;
     previousDock.current = dock;
-    switchRef.current(modeRef.current);
+    switchRef.current(modeRef.current === 'floatMenu' ? 'compact' : modeRef.current);
   }, [dock]);
 
   const changeDraft = (next: Draft) => {
@@ -395,27 +410,16 @@ export default function Island() {
       changeDraft({ ...draftRef.current, categoryId: id });
     }
   };
-  const openInlineCapture = (createCategory = false) => {
+  const openInlineCapture = () => {
     if (captureLocked || savingCategory || composing.current) return;
     closeBodyPreview();
     clearTimeout(leave.current);
-    setFloatActions(false);
     setStatus('');
     if (activeCategory && activeCategory !== draftRef.current.categoryId && !hasCaptureContent(draftRef.current)) {
       changeDraft({ ...draftRef.current, categoryId: activeCategory });
     }
     setCaptureInPanel(true);
-    if (createCategory) {
-      clearReview();
-      commitPendingTags();
-      setTagsOpen(false);
-      setScheduleOpen(false);
-      setFormatOpen(false);
-      setCategoryName('');
-      setCategoryPanel('new');
-    }
     switchMode('peek', true);
-    if (!createCategory) requestAnimationFrame(() => editor.current?.focus());
   };
   const closeInlineCapture = async () => {
     if (captureLocked || savingCategory || composing.current) return;
@@ -428,8 +432,7 @@ export default function Island() {
       setScheduleOpen(false);
       setTagsOpen(false);
       setFormatOpen(false);
-      setCategoryPanel(null);
-      setCategoryName('');
+      setCategoryPanel(false);
       islandSurface.current?.querySelector<HTMLButtonElement>('[data-capture-toggle]')?.focus();
     } catch (reason) { report(reason); }
   };
@@ -474,36 +477,42 @@ export default function Island() {
   };
 
   const closeCategory = () => {
-    setCategoryPanel(null);
-    setCategoryName('');
+    setCategoryPanel(false);
     editor.current?.focus();
   };
-  const openCategory = () => {
+  const openCategoryDialog = (trigger: HTMLButtonElement, fromCapture: boolean) => {
+    if (!snapshot || captureLocked || savingCategory || composing.current) return;
+    closeBodyPreview();
+    clearTimeout(leave.current);
+    if (mode === 'peek') switchMode('peek', true);
+    setCategoryForm({ id: crypto.randomUUID(), name: '', trigger, fromCapture });
+  };
+  const openCategory = (trigger: HTMLButtonElement) => {
     if (categoryPanel) { closeCategory(); return; }
     commitPendingTags();
     setScheduleOpen(false);
     setTagsOpen(false);
     setFormatOpen(false);
     setReviewEditing(false);
-    setCategoryPanel(categories.length ? 'select' : 'new');
+    if (categories.length) setCategoryPanel(true);
+    else openCategoryDialog(trigger, true);
   };
-  const saveCategory = async () => {
-    const name = categoryName.trim();
+  const saveCategory = async (id: string, name: string) => {
     const generation = snapshot?.generation;
-    if (!name || categoryNameLength > categoryNameLimit || generation === undefined || savingCategory || composing.current) return;
+    if (generation === undefined) throw new Error('请等数据载入后再操作。');
     setSavingCategory(true);
     setStatus('');
     try {
-      const id = crypto.randomUUID();
       const result = await dispatch({ type: 'saveCategory', id, name }, generation);
       if (result.saveError) throw new Error(result.saveError);
       if (currentState.current?.generation !== generation) return;
-      changeDraft({ ...draftRef.current, categoryId: id });
-      if (captureInPanel) setFeedCategory(id);
-      setCategoryName('');
-      setCategoryPanel(panel => panel === 'new' ? 'select' : panel);
-    } catch (reason) { report(reason); }
-    finally { setSavingCategory(false); }
+      if (categoryForm?.fromCapture) changeDraft({ ...draftRef.current, categoryId: id });
+      if (mode === 'peek') setFeedCategory(id);
+      setCategoryForm(null);
+    } catch (reason) {
+      clearError();
+      throw reason;
+    } finally { setSavingCategory(false); }
   };
 
   const closeCaptureOptions = () => {
@@ -511,8 +520,7 @@ export default function Island() {
     setScheduleOpen(false);
     setTagsOpen(false);
     setFormatOpen(false);
-    setCategoryPanel(null);
-    setCategoryName('');
+    setCategoryPanel(false);
   };
   const finishCaptureSave = () => {
     const next = { text: '', kind: 'note' as const, categoryId: draftCategory };
@@ -572,7 +580,7 @@ export default function Island() {
         setScheduleOpen(false);
         setTagsOpen(false);
         setFormatOpen(false);
-        setCategoryPanel(null);
+        setCategoryPanel(false);
         return;
       }
     }
@@ -688,7 +696,7 @@ export default function Island() {
     return saveIslandOrder(fillOrderSlots(savedOrder, allPending));
   };
   const schedulePeekCollapse = () => {
-    if (requestedMode.current !== 'peek' || pinned || captureInPanel || floatActions || openingWorkbench.current) return;
+    if (requestedMode.current !== 'peek' || pinned || captureInPanel || categoryForm || openingWorkbench.current) return;
     clearTimeout(leave.current);
     leave.current = setTimeout(() => {
       if (requestedMode.current === 'peek' && !openingWorkbench.current) switchRef.current('compact');
@@ -809,26 +817,26 @@ export default function Island() {
     setScheduleOpen(open);
     setTagsOpen(false);
     setFormatOpen(false);
-    setCategoryPanel(null);
+    setCategoryPanel(false);
   };
   const openTags = () => {
     commitPendingTags();
     setTagsOpen(!tagsOpen); setScheduleOpen(false); setFormatOpen(false);
     setReviewEditing(false);
-    setCategoryPanel(null);
+    setCategoryPanel(false);
   };
   const toggleFormat = () => {
     commitPendingTags();
     setFormatOpen(!formatOpen);
     setScheduleOpen(false);
     setTagsOpen(false);
-    setCategoryPanel(null);
+    setCategoryPanel(false);
   };
 
   const focusTools = <div className="island-tools" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setToolsOpen(false); }}>
-    <button type="button" className="island-focus-status" aria-label="事务岛工具" aria-expanded={toolsOpen} title="事务岛工具" disabled={captureLocked} onClick={() => setToolsOpen(!toolsOpen)}>
+    <button type="button" className="island-focus-status" aria-label="快捷面板工具" aria-expanded={toolsOpen} title="快捷面板工具" disabled={captureLocked} onClick={() => setToolsOpen(!toolsOpen)}>
       <i className="island-status-dot" aria-hidden="true" />
-      事务岛 <small>{feedCount} 项</small></button>
+      快捷面板 <small>{feedCount} 项</small></button>
     {toolsOpen && <div className="island-tool-menu">{focusActive ? <>
       <button type="button" onClick={() => { focusAction(focus?.status === 'running' ? 'pause' : 'resume'); setToolsOpen(false); }}><Icon name={focus?.status === 'running' ? 'pause' : 'play'} size={15} />{focus?.status === 'running' ? '暂停专注' : '继续专注'}</button>
       <button type="button" onClick={() => { focusAction('finish'); setToolsOpen(false); }}><Icon name="stop" size={15} />结束专注</button>
@@ -844,9 +852,9 @@ export default function Island() {
     </div>}
   </div>;
   const pinAction = <button type="button" className="icon-button small island-pin" aria-pressed={pinned} title={pinned ? '恢复自动收起' : '固定展开'} aria-label={pinned ? '恢复自动收起' : '固定展开'} onClick={() => { clearTimeout(leave.current); setPinned(!pinned); }}>
-    {sidePeek ? <StitchIcon name="pin" size={16} /> : <Icon name="pin" size={16} />}
+    <Icon name="pin" size={16} />
   </button>;
-  const foldAction = <button className="icon-button island-fold" type="button" aria-label="收起事务岛" title="收起事务岛" data-direction={sidePeek ? dock : undefined} disabled={captureLocked} onClick={() => switchMode('compact')}>
+  const foldAction = <button className="icon-button island-fold" type="button" aria-label="收起快捷面板" title="收起快捷面板" data-direction={sidePeek ? dock : undefined} disabled={captureLocked} onClick={() => switchMode('compact')}>
     {sidePeek ? <StitchIcon name="down" size={16} /> : <Icon name="down" size={16} />}
   </button>;
   const showBodyPreview = (anchor: HTMLElement, item: Entry, originalDate?: string, context = '') => {
@@ -940,19 +948,18 @@ export default function Island() {
         after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
     </div>;
   }
-  const boardLink = <button className="text-button island-feed-link" type="button" onClick={() => {
-    void handoffToWorkbench(() => api.openWorkbenchSection('all', activeCategory ?? undefined));
-  }}>打开便签看板 <span aria-hidden="true">›</span></button>;
   return <main ref={islandSurface} data-island-motion-surface className={`island ${mode} dock-${dock}${sidePeek ? ' island-side-peek' : ''} ${islandMotion === 'off' ? 'motion-reduced' : ''}`}
     data-drop-active={dropActive || undefined} data-capture-layout={mode === 'capture' ? captureLayout : undefined}
     data-peek-layout={mode === 'peek' ? peekLayout : undefined} data-island-content={content}
     data-review-no-time={unresolvedTime || undefined}
-    style={{ ...islandThemeStyle(islandTheme, islandPalette, mode === 'compact' ? compactOpacity : mode === 'peek' ? panelOpacity : 100),
-      '--island-compact-opacity': `${compactOpacity}%`, '--island-panel-opacity': `${panelOpacity}%`,
+    style={{ ...islandThemeStyle(islandTheme, islandPalette, paintOpacity), '--material-alpha': `${paintOpacity}%`,
       '--island-ball-size': `${settings?.floatingIslandSize ?? floatingIslandSizeRange.default}px` } as CSSProperties}
-    data-compact-translucent={compactTranslucent || undefined} data-panel-translucent={panelTranslucent || undefined}
+    data-surface-translucent={paintOpacity < 100 || undefined}
     data-theme={islandTheme} data-tone={islandThemeTone(islandTheme, islandPalette)} data-compact-content={compactContent} data-motion={islandMotion} data-expand-trigger={expandTrigger}
-    aria-label="悬笺事务岛" data-testid="app" data-expanded={mode !== 'compact'} data-mode={mode} data-material="paper" data-material-reason="native-backdrop-disabled"
+    aria-label={mode === 'peek' ? '悬笺快捷面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺悬浮球' : '悬笺事务岛'}
+    data-testid="app" data-expanded={mode === 'peek' || mode === 'capture'} data-mode={mode}
+    data-surface-target={mode === 'floatMenu' ? undefined : surface}
+    data-surface={paintMaterial} data-material={paintMaterial} data-material-reason="native-backdrop-disabled"
     onMouseEnter={() => clearTimeout(leave.current)}
     onMouseLeave={() => {
       clearTimeout(hover.current);
@@ -960,7 +967,7 @@ export default function Island() {
       if (!eventDrag.active) schedulePeekCollapse();
     }}
     onKeyDown={event => {
-      if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+      if (event.key === 'Escape' && !event.nativeEvent.isComposing && !categoryForm) {
         event.preventDefault();
         if (captureSavePending) { report(pendingCaptureMessage); return; }
         if (eventDrag.active) { eventDrag.end(); return; }
@@ -968,24 +975,24 @@ export default function Island() {
         if (bodyPreview) { closeBodyPreview(); return; }
         if (categoryPanel && !savingCategory) { closeCategory(); return; }
         if (captureInPanel) { void closeInlineCapture(); return; }
-        if (dock === 'float' && floatActions) restoreBallFocus.current = true;
+        if (mode === 'floatMenu') restoreBallFocus.current = true;
         switchMode('compact');
       }
     }}>
     {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton count={compactPending.length} activity={glanceActivity}
       subject={summaryCompact || !compactSubject ? undefined : compactText}
-      skin={settings?.floatingIslandStyle ?? 'paper'} onResize={resizeBall}
+      material={paintMaterial} skin={settings?.floatingIslandStyle ?? 'paper'} display={settings?.floatingIslandDisplay ?? 'smart'} onResize={resizeBall}
       onQuickActions={() => {
         if (requestedMode.current !== 'compact' || openingWorkbench.current) return;
-        setFloatActions(true);
-        switchMode('peek', true);
+        setStatus('');
+        switchMode('floatMenu', true);
       }}
-      hoverDelay={expandTrigger === 'hover' ? expandDelay : undefined} generation={snapshot?.generation} onError={report}
-      onExpand={activate => {
-        if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current) switchMode('peek', activate);
+      generation={snapshot?.generation} onError={report}
+      onExpand={() => {
+        if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current) switchMode('peek', true);
       }} /> : <div className="island-compact-surface">
       <button className="island-capsule" type="button" data-testid="capsule" aria-expanded={false}
-        aria-label={`${capsuleLabel}，展开事务岛`}
+        aria-label={`${capsuleLabel}，展开快捷面板`}
         onMouseEnter={() => {
           if (requestedMode.current !== 'compact' || openingWorkbench.current || expandTrigger !== 'hover') return;
           clearTimeout(hover.current);
@@ -1023,28 +1030,49 @@ export default function Island() {
         onClick={() => { void toggleRowDone(compactSubject, compactOccurrence); }}>
         <Icon name="check" size={13} /><span>{compactDone ? '已完成' : '完成'}</span>
       </button>}
+    </div> : mode === 'floatMenu' ? <div className="island-float-menu" role="menu" aria-label="悬浮球快捷操作"
+      onKeyDown={event => {
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const actions = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+        const current = actions.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? actions.length - 1 :
+          (current + (event.key === 'ArrowUp' ? -1 : 1) + actions.length) % actions.length;
+        actions[next]?.focus();
+      }}>
+      <button ref={firstFloatAction} type="button" role="menuitem" tabIndex={-1} onClick={openInlineCapture}><Icon name="plus" size={15} />快记</button>
+      <button type="button" role="menuitem" tabIndex={-1} title={compactSubject?.text.split('\n')[0]}
+        disabled={!canComplete || compactDone} onClick={async () => {
+          if (!compactSubject || requestedMode.current !== 'floatMenu') return;
+          if (await toggleRowDone(compactSubject, compactOccurrence) && requestedMode.current === 'floatMenu') {
+            restoreBallFocus.current = true;
+            switchMode('compact');
+          }
+        }}><Icon name="check" size={15} />完成首项</button>
+      <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={15} />偏好设置</button>
+      {showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
     </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}>
       {mode === 'peek' &&
         <header className="island-feed-head" data-island-motion-part>
           {focusTools}
-          <button className="icon-button small" type="button" aria-label={captureInPanel ? '返回事项' : '快记'} title={captureInPanel ? '返回事项' : '快记'}
+          <button className={captureInPanel ? 'island-capture-back' : 'icon-button small'} type="button"
+            aria-label={captureInPanel ? '返回事项' : '快记'} title={captureInPanel ? undefined : '快记'}
             data-capture-toggle aria-expanded={captureInPanel} disabled={captureLocked}
-            onClick={() => { if (captureInPanel) void closeInlineCapture(); else openInlineCapture(); }}><Icon name={captureInPanel ? 'back' : 'plus'} size={16} /></button>
+            onClick={() => { if (captureInPanel) void closeInlineCapture(); else openInlineCapture(); }}>
+            {captureInPanel ? <><Icon name="list" size={14} /><span>返回事项</span></> : <Icon name="plus" size={16} />}
+          </button>
+          {!captureInPanel && <button className="island-feed-link" type="button" aria-label="打开事务中心" title="打开事务中心"
+            onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('all', activeCategory ?? undefined)); }}>
+            <Icon name="board" size={14} /><span>打开事务中心</span>
+          </button>}
           {pinAction}
           <button className="icon-button small" type="button" aria-label="设置" title="偏好设置"
             disabled={captureLocked} onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
           {foldAction}
         </header>}
-      {mode === 'peek' && dock === 'float' && floatActions && !captureInPanel && <div className="island-float-shortcuts" role="group" aria-label="悬浮球快捷操作">
-        <button ref={firstFloatAction} type="button" onClick={() => openInlineCapture()}><Icon name="plus" size={15} />快记</button>
-        <button type="button" onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('all', activeCategory ?? undefined)); }}><Icon name="board" size={15} />便签看板</button>
-        {canComplete && !compactDone && compactSubject && <button type="button" title={compactSubject.text.split('\n')[0]} onClick={async () => {
-          if (await toggleRowDone(compactSubject, compactOccurrence)) firstFloatAction.current?.focus({ preventScroll: true });
-        }}><Icon name="check" size={15} />完成首项</button>}
-        <button type="button" onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={15} />偏好设置</button>
-      </div>}
       <div className={mode === 'peek' ? 'island-feed-layout' : 'island-capture-layout'} data-category-placement={mode === 'peek' ? categoryPlacement : undefined}>
-      {mode === 'peek' && <div className="island-feed-nav" data-island-motion-part><span className="island-feed-nav-title">分类</span><div className="island-feed-tabs" ref={feedTablist} role="tablist" aria-orientation={categoryPlacement === 'top' ? 'horizontal' : 'vertical'} aria-label="事务岛分类"
+      {mode === 'peek' && <div className="island-feed-nav" data-island-motion-part><span className="island-feed-nav-title">分类</span><div className="island-feed-tabs" ref={feedTablist} role="tablist" aria-orientation={categoryPlacement === 'top' ? 'horizontal' : 'vertical'} aria-label="快捷面板分类"
           onKeyDown={event => {
             const [previous, next] = categoryPlacement === 'top' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
             if (![previous, next, 'Home', 'End'].includes(event.key)) return;
@@ -1061,12 +1089,13 @@ export default function Island() {
             <Icon name={id ? categoryIcons.get(id) ?? 'folder' : 'board'} size={13} />
             <span className="island-category-name">{name}</span><small aria-hidden="true">{id ? categoryCounts.get(id) ?? 0 : totalRows}</small>
           </button>)}
-        </div><button type="button" className="island-feed-add-category" aria-label="新建分类" disabled={!snapshot || captureLocked || savingCategory}
-          onClick={() => openInlineCapture(true)}><Icon name="plus" size={13} /><span>新分类</span></button></div>}
+        </div><button type="button" className="island-feed-add-category" aria-label="新建分类" disabled={!snapshot || captureLocked}
+          onClick={event => openCategoryDialog(event.currentTarget, captureInPanel)}><Icon name="plus" size={13} /><span>新建分类</span></button></div>}
       <div className={mode === 'peek' ? 'island-feed-content' : 'island-capture-content'}
         {...(mode === 'peek' ? { role: 'tabpanel', id: 'island-feed-panel', 'aria-labelledby': `island-feed-tab-${activeCategoryIndex}` } : {})}
         onScroll={() => { if (bodyPreview) closeBodyPreview(); }}>
       {(mode === 'capture' || captureInPanel) && <section className={`island-capture-editor${captureInPanel ? ' inline' : ''}`} aria-label="快记编辑器">
+        <div className="island-capture-body">
         {captureInPanel && <header className="island-capture-heading">
           <span className="island-capture-mark"><Icon name="note" size={15} /></span><h2>快记</h2>
         </header>}
@@ -1086,7 +1115,7 @@ export default function Island() {
           }} onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) { event.preventDefault(); void save(); }
-          }} />{!captureInPanel && <button className="icon-button island-fold" type="button" aria-label="收起事务岛" title="收起事务岛" disabled={captureLocked} onClick={() => switchMode('compact')}><Icon name="down" size={16} /></button>}</div>
+          }} />{!captureInPanel && <button className="icon-button island-fold" type="button" aria-label="收起快记" title="收起快记" disabled={captureLocked} onClick={() => switchMode('compact')}><Icon name="down" size={16} /></button>}</div>
         {references.length > 0 && <div className="island-reference-chips" aria-label="已收录引用">
           {references.map((reference, index) => {
             const { name, detail } = referenceLabels[index];
@@ -1103,11 +1132,11 @@ export default function Island() {
           {(unresolvedTime || technologyStyle) && <span className="island-review-icon"><Icon name="clock" size={16} /></span>}
           <div className="island-review-info">
             <div className="island-review-time"><strong>{unresolvedTime ? '未识别提醒时间' : customTime ? '提醒时间' : '识别到的提醒'}</strong>
-              {!reviewEditing && (review.choices.length > 1 && !customTime ? <select aria-label="提醒时间候选" value={candidateTime ? `${candidateTime.date}T${candidateTime.time}` : ''}
+              {!reviewEditing && (review.choices.length > 1 && !customTime ? <PaperSelect aria-label="提醒时间候选" value={candidateTime ? `${candidateTime.date}T${candidateTime.time}` : ''}
                 onChange={event => setCandidate(review.choices.find(value => `${value.date}T${value.time}` === event.target.value) ?? null)}>
                 <option value="">选择具体时间</option>
                 {review.choices.map(choice => <option key={`${choice.date}T${choice.time}`} value={`${choice.date}T${choice.time}`}>{timeCaption(choice)}</option>)}
-              </select> : candidateTime && <time dateTime={`${candidateTime.date}T${candidateTime.time}`}>{timeCaption(candidateTime)}</time>)}
+              </PaperSelect> : candidateTime && <time dateTime={`${candidateTime.date}T${candidateTime.time}`}>{timeCaption(candidateTime)}</time>)}
             </div>
             {reviewEditing && <div className="island-inline-schedule">
               <DateField label="确认提醒日期" autoFocus={!candidate?.date} value={candidate?.date ?? ''} min={today}
@@ -1118,10 +1147,15 @@ export default function Island() {
             <p title={review.title}><span>事项</span>{review.title}</p>
           </div>
           {!reviewEditing && <button type="button" className="text-button" onClick={() => {
-            commitPendingTags(); setTagsOpen(false); setFormatOpen(false); setCategoryPanel(null); setReviewEditing(true);
+            commitPendingTags(); setTagsOpen(false); setFormatOpen(false); setCategoryPanel(false); setReviewEditing(true);
           }}>{unresolvedTime ? '选时间' : '改时间'}</button>}
         </section>}
-        {scheduleOpen && !review && <section className="island-capture-schedule" aria-label="快记安排">
+        {scheduleOpen && !review && <section id="capture-schedule" className="island-capture-schedule" aria-label="快记安排">
+          <div className="island-capture-schedule-heading">
+            <strong>截止与提醒</strong>
+            {draft.schedule && <button className="text-button" type="button" disabled={saving}
+              onClick={() => { changeDraft({ ...draftRef.current, schedule: null }); openSchedule(false); }}>清除安排</button>}
+          </div>
           <div className="island-inline-schedule island-deadline-field">
             <DateField label="快记截止日期" value={draft.schedule?.date ?? ''} allowClear={!repeats} disabled={saving}
               onPickerOpenChange={setSchedulePickerOpen} onChange={date => quickSchedule({ date })} />
@@ -1129,8 +1163,6 @@ export default function Island() {
               onPickerOpenChange={setSchedulePickerOpen} onChange={time => quickSchedule({ time: time || null })} />
             <label className="island-remind-toggle"><input type="checkbox" checked={Boolean(draft.schedule?.remind)} disabled={saving || !draft.schedule?.time}
               onChange={event => quickSchedule({ remind: event.target.checked })} />到时提醒</label>
-            {draft.schedule && <button className="text-button" type="button" disabled={saving}
-              onClick={() => { changeDraft({ ...draftRef.current, schedule: null }); openSchedule(false); }}>清除</button>}
           </div>
           <AdvancedSchedule schedule={draft.schedule ?? emptyCaptureSchedule} onChange={quickSchedule} readOnly={saving} />
         </section>}
@@ -1145,64 +1177,52 @@ export default function Island() {
                 }}><Icon name="close" size={12} /></button>
             </li>)}
           </ul>}
-          <div className="island-tag-entry">
-            <input autoFocus aria-label="快记标签" placeholder="输入标签，回车添加" value={tagText} disabled={saving}
+          <div className="paper-add-field" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget) && !composing.current) commitPendingTags();
+          }}>
+            <input ref={tagField} autoFocus aria-label="快记标签" placeholder="输入标签，多个用逗号隔开" value={tagText} disabled={saving}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={event => { composing.current = false; editPendingTag(event.currentTarget.value); }}
-              onBlur={() => { if (!composing.current) commitPendingTags(); }}
               onChange={event => editPendingTag(event.currentTarget.value)}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) {
                   event.preventDefault(); commitPendingTags();
                 }
               }} />
-            <button type="button" className="plain-button" disabled={saving || !tagText.trim()}
-              onPointerDown={event => event.preventDefault()} onClick={commitPendingTags}>添加标签</button>
+            <button type="button" className="paper-add-button" aria-label="确认添加标签" disabled={saving || !tagText.trim()}
+              onPointerDown={event => event.preventDefault()} onClick={() => {
+                if (composing.current) return;
+                commitPendingTags();
+                tagField.current?.focus();
+              }}>
+              <Icon name="plus" size={14} />添加
+            </button>
           </div>
         </div>}
         {categoryPanel && <div className="island-category-field" id="capture-category" data-testid="capture-category">
-          <Icon name={categoryPanel === 'new' ? previewCategoryIcon(categories, defaults, categoryName) : selectedCategoryIcon} size={15} />
-          {categoryPanel === 'select' ? <>
-            <select aria-label="选择快记分类" value={draftCategory ?? ''} onChange={event => {
-              const id = event.target.value || null;
-              changeDraft({ ...draftRef.current, categoryId: id });
-              if (captureInPanel) setFeedCategory(id);
-            }}>
-              {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-            </select>
-            <button type="button" className="plain-button" onClick={() => { setCategoryName(''); setCategoryPanel('new'); }}>
-              <Icon name="plus" size={14} />新建分类
-            </button>
-          </> : <>
-            <input type="text" aria-label="输入分类名称" placeholder="输入分类名称" aria-describedby="island-category-name-length"
-              aria-invalid={categoryNameLength > categoryNameLimit || undefined} value={categoryName} autoFocus disabled={savingCategory}
-              onChange={event => setCategoryName(event.target.value)}
-              onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
-              onKeyDown={event => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing && !composing.current) {
-                  event.preventDefault();
-                  void saveCategory();
-                }
-              }} />
-            <small id="island-category-name-length" className="island-category-name-limit" data-invalid={categoryNameLength > categoryNameLimit || undefined}>{categoryNameLength}/{categoryNameLimit}</small>
-            <button type="button" className="primary-button" disabled={savingCategory || !categoryNameLength || categoryNameLength > categoryNameLimit} onClick={() => { void saveCategory(); }}>添加</button>
-            <button type="button" className="icon-button" aria-label="取消新建分类" disabled={savingCategory} onClick={() => {
-              setCategoryName('');
-              if (categories.length) setCategoryPanel('select');
-              else closeCategory();
-            }}><Icon name="close" size={14} /></button>
-          </>}
+          <Icon name={selectedCategoryIcon} size={15} />
+          <PaperSelect containerClassName="island-category-select" aria-label="选择快记分类" value={draftCategory ?? ''} onChange={event => {
+            const id = event.target.value || null;
+            changeDraft({ ...draftRef.current, categoryId: id });
+            if (captureInPanel) setFeedCategory(id);
+          }}>
+            {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+          </PaperSelect>
+          <button type="button" className="plain-button" onClick={event => openCategoryDialog(event.currentTarget, true)}>
+            <Icon name="plus" size={14} />新建分类
+          </button>
         </div>}
+        </div>
         {captureInPanel && showFeedback && <p className="island-message" role={feedbackRole} title={snapshot?.saveError ?? undefined}>{showFeedback}</p>}
         <div className="island-actions" data-island-motion-part>
           {!review && <button className="plain-button island-secondary capture-reminder" type="button" aria-label="快记截止" disabled={captureLocked}
             title={scheduleCaption ? `${scheduleCaption}${repeats ? ' · 重复事项' : ''}` : '设置截止、提醒和重复'}
-            aria-expanded={scheduleOpen} onClick={() => openSchedule(!scheduleOpen)}>
+            aria-expanded={scheduleOpen} aria-controls={scheduleOpen ? 'capture-schedule' : undefined} onClick={() => openSchedule(!scheduleOpen)}>
             <Icon name="clock" size={14} /><span>{scheduleCaption || '截止/重复'}</span>{repeats && <small>重复</small>}
           </button>}
           <button type="button" className="plain-button island-category" aria-label="快记分类" aria-expanded={Boolean(categoryPanel)}
-            aria-controls={categoryPanel ? 'capture-category' : undefined} data-selected={Boolean(selectedCategory)} disabled={!snapshot || captureLocked || savingCategory}
-            title={selectedCategory?.name} onClick={openCategory}><Icon name={selectedCategoryIcon} size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
+            aria-controls={categoryPanel ? 'capture-category' : undefined} data-selected={Boolean(selectedCategory)} disabled={!snapshot || captureLocked}
+            title={selectedCategory?.name} onClick={event => openCategory(event.currentTarget)}><Icon name={selectedCategoryIcon} size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
           <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，')} aria-label="设置快记标签" disabled={captureLocked}
             onClick={openTags}><Icon name="tag" size={14} /><span>标签</span>{draftTags.length > 0 && <small>{draftTags.length}</small>}</button>
           <button type="button" className="plain-button island-secondary" aria-label="快记格式" aria-expanded={formatOpen}
@@ -1239,9 +1259,8 @@ export default function Island() {
       {mode === 'capture' && showFeedback && <p role={feedbackRole} title={snapshot?.saveError ?? undefined} className="island-message">{showFeedback}</p>}
       </div>
       </div>
-        {mode === 'peek' && !captureInPanel && <footer className="island-feed-footer">
-          {showFeedback && <span className="island-message" role={error || snapshot?.saveError ? 'alert' : 'status'} title={showFeedback}>{showFeedback}</span>}
-          {boardLink}
+        {mode === 'peek' && !captureInPanel && showFeedback && <footer className="island-feed-footer">
+          <span className="island-message" role={feedbackRole} title={showFeedback}>{showFeedback}</span>
         </footer>}
       {mode === 'peek' && bodyPreview && previewItem && <aside className="island-body-preview" aria-label="事项正文预览"
         style={{ left: bodyPreview.left, top: bodyPreview.top, maxHeight: bodyPreview.above ? bodyPreview.top - 8 : innerHeight - bodyPreview.top - 8 }}
@@ -1256,5 +1275,7 @@ export default function Island() {
         <footer><button type="button" className="text-button" onClick={() => openWorkbench(previewItem.id)}>在编辑器打开 <span aria-hidden="true">›</span></button></footer>
       </aside>}
     </section>}
+    {categoryForm && mode !== 'compact' && <CategoryDialog key={categoryForm.id} category={categoryForm} categories={categories}
+      defaults={defaults} nameLimit={categoryNameLimit} onClose={() => setCategoryForm(null)} onSave={saveCategory} />}
   </main>;
 }

@@ -1374,11 +1374,12 @@ fn change(
             if name == "归档" {
                 return Err("「归档」是系统分类，请换一个名称。".into());
             }
+            let name_key = name.to_lowercase();
             if snapshot
                 .data
                 .categories
                 .iter()
-                .any(|category| category.name == name && category.id != id)
+                .any(|category| category.id != id && category.name.trim().to_lowercase() == name_key)
             {
                 return Err("已有同名分类。".into());
             }
@@ -1852,6 +1853,30 @@ mod tests {
             checklist: None,
             references: None,
         }
+    }
+
+    #[test]
+    fn category_names_reject_duplicates_on_create_and_rename() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("category-name-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        let store = Repository::new(directory);
+        let generation = store.load_snapshot().unwrap().generation;
+        let save = |id: &str, name: &str| store.apply(generation, Operation::SaveCategory {
+            id: id.into(), name: name.into(),
+        }).unwrap();
+
+        assert!(save("first", "  复盘 Équipe  ").applied);
+        assert!(save("other", "工作记录").applied);
+        for id in ["duplicate", "other"] {
+            let duplicate = save(id, "复盘 équipe");
+            assert!(!duplicate.applied);
+            assert_eq!(duplicate.error.as_deref(), Some("已有同名分类。"));
+        }
+        assert!(save("first", "复盘 équipe").applied);
+        let saved = store.load_snapshot().unwrap();
+        assert!(saved.data.categories.iter().any(|category| category.id == "first" && category.name == "复盘 équipe"));
+        assert!(saved.data.categories.iter().any(|category| category.id == "other" && category.name == "工作记录"));
     }
 
     #[test]

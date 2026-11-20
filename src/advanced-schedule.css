@@ -18,7 +18,7 @@
 .schedule-switch[data-disabled] { cursor: default; }
 .schedule-switch-copy { display: grid; min-width: 0; gap: 1px; line-height: 1.4; }
 .schedule-switch-copy > span { font-weight: 600; }
-.schedule-switch-copy > small, .rule-detail small { color: var(--muted); font-size: 11px; }
+.schedule-switch-copy > small, .rule-detail small { color: var(--muted); font-size: 1.1rem; }
 .schedule-switch-control { position: relative; display: grid; flex: none; width: 34px; height: 20px; }
 .schedule-switch .schedule-switch-control > input {
   position: absolute;
@@ -53,7 +53,7 @@
 .schedule-switch-control input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .schedule-switch[data-disabled] .schedule-switch-control { opacity: .7; }
 .rule-frequencies, .rule-week-days { display: grid; gap: 4px; }
-.rule-frequencies { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rule-frequencies { grid-template-columns: repeat(auto-fit, minmax(min(100%, 39px), 1fr)); }
 .rule-week-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .rule-frequencies button, .rule-week-days button {
   min-width: 0;
@@ -63,7 +63,7 @@
   border-radius: 3px;
   background: var(--paper);
   color: var(--ink);
-  font-size: 12px;
+  font-size: 1.2rem;
   font-variant-numeric: tabular-nums;
 }
 .rule-frequencies button[aria-pressed=true], .rule-week-days button[aria-pressed=true] {
@@ -84,10 +84,31 @@
 .rule-detail > * + * { padding-top: 6px; border-top: 1px solid var(--line); }
 .rule-week { display: grid; gap: 5px; }
 .rule-week-heading { display: flex; justify-content: space-between; gap: 8px; }
-.rule-week-heading > span { color: var(--ink); font-size: 12px; }
-.schedule-rule .rule-interval { display: flex; justify-content: flex-start; align-items: center; min-height: 0; font-size: 12px; white-space: nowrap; }
-.editor-scroll .schedule-rule .rule-interval > input { min-width: 42px; width: 52px; min-height: 26px; text-align: center; }
-.rule-detail .schedule-switch { font-size: 12px; }
+.rule-week-heading > span { color: var(--ink); font-size: 1.2rem; }
+.rule-interval, .rule-interval-control { display: flex; align-items: center; }
+.rule-interval { justify-content: space-between; flex-wrap: wrap; gap: 5px 10px; color: var(--ink); font-size: 1.2rem; }
+.rule-interval-control { gap: 7px; color: var(--muted); }
+.rule-interval-stepper {
+  display: flex; align-items: stretch; flex: none;
+  border: 1px solid var(--workbench-control-line, var(--line)); border-radius: 5px;
+  background: var(--paper); color: var(--ink);
+}
+.schedule-rule .rule-interval-stepper > :is(button, input) { height: 28px; min-height: 0; border: 0; }
+.rule-interval-stepper > button {
+  display: grid; place-items: center; width: 29px; flex: none; padding: 0;
+  color: var(--island-brass, var(--accent)); border-radius: 4px;
+}
+.rule-interval-stepper > button:disabled { opacity: .45; }
+.rule-interval-stepper > button:not(:disabled):hover { background: var(--island-tint, var(--soft)); }
+.schedule-rule .rule-interval-stepper > input {
+  appearance: textfield; width: 42px; min-width: 0; padding: 0 3px; text-align: center;
+  border-inline: 1px solid var(--workbench-control-line, var(--line)); border-radius: 0;
+  background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums;
+}
+.rule-interval-stepper > input::-webkit-inner-spin-button,
+.rule-interval-stepper > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.rule-interval-stepper > :is(button, input):focus-visible { outline-offset: -2px; }
+.rule-detail .schedule-switch { font-size: 1.2rem; }
 .rule-detail .schedule-switch-copy > span { font-weight: 500; }
 .rule-dialog-content .schedule-rule { border-color: var(--schedule-rule); }
 .rule-dialog-content .rule-detail { border-color: var(--schedule-rule); background: var(--schedule-paper); }

@@ -13,7 +13,7 @@ pub(crate) struct EntryEditClaims {
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum EditorKind {
+pub(crate) enum EditorKind {
     Workbench,
     Note,
 }
@@ -37,8 +37,8 @@ impl EditorKind {
 
     fn occupied_message(self) -> String {
         match self {
-            Self::Workbench => "这项正在工作台编辑，请先在那里保存或退出编辑。".into(),
-            Self::Note => "这项正在桌面便签编辑，请先在那里保存或退出编辑。".into(),
+            Self::Workbench => "这项正在事务中心编辑，请先在那里保存或退出编辑。".into(),
+            Self::Note => "这项正在编辑正文，请先在正文窗口保存或退出编辑。".into(),
         }
     }
 }
@@ -75,6 +75,24 @@ impl EntryEditClaims {
             .filter(|current| current.as_str() != source)
             .map(|label| EditorKind::for_label(label))
     }
+
+    pub(crate) fn claim(
+        &mut self,
+        generation: u64,
+        id: &str,
+        label: &str,
+    ) -> Result<Option<EntryEditOwners>, EditorKind> {
+        self.sync_generation(generation);
+        if let Some(kind) = self.conflict(generation, id, label) {
+            return Err(kind);
+        }
+        if self.labels.contains_key(id) {
+            return Ok(None);
+        }
+        self.labels.insert(id.to_owned(), label.to_owned());
+        self.revision += 1;
+        Ok(Some(self.snapshot()))
+    }
 }
 
 pub(crate) fn emit_owners(app: &AppHandle, owners: EntryEditOwners) {
@@ -94,7 +112,7 @@ pub(crate) async fn claim_entry_edit(
         if label != "workbench"
             && aux_windows::note_for_label(label).as_deref() != Some(id.as_str())
         {
-            return Err("请在该事项的桌面便签或工作台中编辑。".into());
+            return Err("请在该事项的正文窗口或事务中心中编辑。".into());
         }
         let changed = {
             // 与原生显隐共用窗口序列，避免隐藏后才接受在途的编辑申请。
@@ -116,17 +134,9 @@ pub(crate) async fn claim_entry_edit(
             }) {
                 return Err("这条事项当前不可编辑。".into());
             }
-            claims.sync_generation(generation);
-            if let Some(kind) = claims.conflict(generation, &id, label) {
-                return Err(kind.occupied_message());
-            }
-            if claims.labels.contains_key(&id) {
-                None
-            } else {
-                claims.labels.insert(id, label.to_owned());
-                claims.revision += 1;
-                Some(claims.snapshot())
-            }
+            claims
+                .claim(generation, &id, label)
+                .map_err(EditorKind::occupied_message)?
         };
         if let Some(owners) = changed {
             emit_owners(&app, owners);

@@ -6,7 +6,9 @@
 .category-order-row > .row-order-controls {
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 8px;
+  inset-inline-end: var(--category-control-column);
+  width: var(--category-count-width);
+  justify-content: center;
 }
 .row-order-controls {
   display: inline-flex;
@@ -44,7 +46,7 @@
 [data-order-dragging] > .row-order-controls,
 .island-event > .row-order-controls:hover,
 .row-order-controls:has(.order-grip:focus-visible) { opacity: 1; pointer-events: auto; }
-.category-order-row:is(:hover, [data-order-dragging], :has(.order-grip:focus-visible)) .category-count { opacity: 0; }
+.category-order-row:has(> .row-order-controls):is(:hover, [data-order-dragging], :has(.order-grip:focus-visible)) .category-count { opacity: 0; }
 [data-order-dragging] { opacity: .65; }
 [data-sort-drop] { position: relative; }
 [data-sort-drop]::after {
