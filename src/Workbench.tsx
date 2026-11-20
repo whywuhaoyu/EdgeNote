@@ -129,6 +129,7 @@ export default function Workbench() {
     initialSection === 'settings' || initialSection === 'calendar' ? initialSection : 'list');
   const [calendarMounted, setCalendarMounted] = useState(initialSection === 'calendar');
   const [calendarQuery, setCalendarQuery] = useState('');
+  const [calendarEditorVisible, setCalendarEditorVisible] = useState(false);
   const [filter, setFilter] = useState<WorkbenchFilter>(() =>
     initialSection === 'today' ? 'today' : 'all');
   const [sort, setSort] = useState<'date' | 'new' | 'title'>('date');
@@ -275,7 +276,7 @@ export default function Workbench() {
   };
 
   const openEditor = async (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null;
-    categoryId?: string | null; adjustOccurrence?: boolean } = {}) => {
+    categoryId?: string | null; adjustOccurrence?: boolean; fromCalendar?: boolean } = {}) => {
     if (busy || composing.current || openingEditor.current) return;
     if (editorSavePending) { setNotice('请先重试保存当前事项。'); return; }
     const originalDate = options.occurrenceDate ?? (item ? displayOccurrence(item, today)?.originalDate : null) ?? null;
@@ -286,7 +287,9 @@ export default function Workbench() {
     if (!sameView && previous && draftIsDirty(previous)) {
       showAlert({ title: '请先处理当前编辑', message: '请保存或取消当前编辑后，再新建或打开其他事项。',
         tone: 'warning', action: '继续编辑', onDismiss: () => {
-          if (draftRef.current === previous) textarea.current?.focus({ preventScroll: true });
+          if (draftRef.current !== previous) return;
+          if (options.fromCalendar) setCalendarEditorVisible(true);
+          else textarea.current?.focus({ preventScroll: true });
         } });
       return;
     }
@@ -309,6 +312,7 @@ export default function Workbench() {
         return;
       } finally { openingEditor.current = false; }
     }
+    if (options.fromCalendar) setCalendarEditorVisible(true);
     if (sameView) {
       requestAnimationFrame(() => textarea.current?.focus());
       return;
@@ -359,6 +363,7 @@ export default function Workbench() {
   };
 
   const openCalendarView = () => {
+    setCalendarEditorVisible(false);
     setCalendarMounted(true);
     setView('calendar');
   };
@@ -420,6 +425,7 @@ export default function Workbench() {
       priorGeneration.current = value.generation;
       setClaim(null);
       setEditorSavePending(false);
+      setCalendarEditorVisible(false);
       const persisted = value.data.drafts?.[draftId];
       const original = persisted && value.data.items.find(item => item.id === persisted.editingId);
       const stored = persisted ? { ...persisted,
@@ -830,7 +836,8 @@ export default function Workbench() {
   const originalSchedule = editing && draft?.occurrenceDate ? scheduleForOccurrence(editing, draft.occurrenceDate) : null;
   const canEditOccurrence = canAdjustOccurrence(editing, draft?.occurrenceDate ?? null);
   const showOccurrenceEditor = Boolean(draft?.occurrenceEdit && canEditOccurrence);
-  const editorModal = showOccurrenceEditor ? 'rule' : draft && !draft.editingId ? 'create' :
+  const editorVisible = view !== 'settings' && (view !== 'calendar' || calendarEditorVisible);
+  const editorModal = !editorVisible ? null : showOccurrenceEditor ? 'rule' : draft && !draft.editingId ? 'create' :
     draft && view === 'calendar' ? 'calendar-edit' : null;
   const now = new Date();
   const exceptionPresets = showOccurrenceEditor ? [
@@ -1005,8 +1012,8 @@ export default function Workbench() {
     <div className="workbench-body">
       {calendarMounted && <CalendarView model={{ snapshot, dispatch, mutate, error }} inline={{
         active: calendarOpen, query: calendarQuery, setQuery: setCalendarQuery,
-        onEdit: (item, occurrenceDate, adjustOccurrence) => openEditor(item, { occurrenceDate, adjustOccurrence }),
-        onCreate: (date, categoryId) => openEditor(undefined, { date, categoryId }),
+        onEdit: (item, occurrenceDate, adjustOccurrence) => openEditor(item, { occurrenceDate, adjustOccurrence, fromCalendar: true }),
+        onCreate: (date, categoryId) => openEditor(undefined, { date, categoryId, fromCalendar: true }),
         status: toast ? <>
           <span className="calendar-inline-status" role="status" data-error={Boolean(failure) || undefined}
             aria-live={failure ? 'off' : 'polite'} title={toast}>{toast}</span>
@@ -1369,7 +1376,7 @@ export default function Workbench() {
           </section>}
       </section>)}
 
-      {draft && snapshot && view !== 'settings' && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
+      {draft && snapshot && editorVisible && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
       {editorSavePending ? <section className="workbench-editor" aria-labelledby="workbench-editor-title">
         <header><h2 id="workbench-editor-title">事项待保存</h2></header>
         <div className="editor-scroll">

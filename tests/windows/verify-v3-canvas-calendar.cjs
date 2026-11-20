@@ -1,6 +1,36 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function verifyCanvasCalendar({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, report }) {
+  const storedDraftText = '隔离验收：保留中的事项草稿';
+  const initial = await state();
+  assert.equal(initial.data.drafts?.main, undefined, '隔离资料没有既有工作台草稿');
+  const draftEntry = initial.data.items.find(item => item.id === 'paper-b');
+  assert.ok(draftEntry, '隔离资料包含用于恢复草稿的事项');
+  await change(main, { type: 'saveDraft', id: 'main', draft: {
+    text: storedDraftText, kind: draftEntry.kind, editingId: draftEntry.id, baseRevision: draftEntry.revision,
+    categoryId: draftEntry.categoryId ?? null, schedule: draftEntry.schedule ?? null,
+  } });
+  const persistedDraft = (await state()).data.drafts.main;
+  try {
+    await bench.reload();
+    const restoredEditor = bench.getByRole('form', { name: '编辑事项', exact: true });
+    await restoredEditor.waitFor();
+    assert.equal(await restoredEditor.locator('textarea').first().inputValue(), storedDraftText);
+    await invoke(main, 'open_workbench', { section: 'calendar' });
+    const calendar = bench.getByTestId('calendar-app');
+    await calendar.waitFor();
+    assert.equal(await bench.locator('dialog[open]').count(), 0, '托盘使用的月历路由不弹出已有草稿');
+    await calendar.getByTestId('calendar-today').click();
+    assert.deepEqual((await state()).data.drafts.main, persistedDraft, '使用月历不清除或改写工作台草稿');
+    await bench.getByRole('button', { name: '便签看板', exact: true }).click();
+    await restoredEditor.waitFor();
+    assert.equal(await restoredEditor.locator('textarea').first().inputValue(), storedDraftText);
+    pass('从有已保存编辑草稿的工作台进入月历时无阻挡弹窗，返回看板仍可续写原草稿');
+  } finally {
+    await change(main, { type: 'saveDraft', id: 'main', draft: null });
+    await bench.reload();
+  }
+
   const openCalendar = bench.getByRole('navigation', { name: '工作台导航' }).getByRole('button', { name: '月历', exact: true });
   await openCalendar.click();
   const inlineCalendar = bench.getByTestId('calendar-app');
