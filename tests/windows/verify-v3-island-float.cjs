@@ -5,6 +5,29 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   const native = () => windowFor(windowName);
   const app = () => main.getByTestId('app');
   const ball = () => main.locator('.island-floating-ball');
+  const ballSurface = () => ball().locator('.island-ball-surface');
+  const verifyRim = async frame => {
+    const rim = await wait(async () => {
+      const box = await ball().boundingBox();
+      const surface = await ballSurface().boundingBox();
+      const web = await main.evaluate(() => {
+        const { width, height } = document.documentElement.getBoundingClientRect();
+        return { width, height, scale: devicePixelRatio };
+      });
+      report.floatRimObservation = { box, surface, web, frame };
+      const scale = frame.dpi / 96;
+      return box && surface && Math.abs(web.scale - scale) < .01 &&
+        Math.abs(web.width * scale - frame.width) <= 2.01 && Math.abs(web.height * scale - frame.height) <= 2.01
+        ? { box, surface, web } : null;
+    }, '悬浮球 WebView 已完成物理尺寸同步');
+    const { box, surface, web } = rim;
+    assert.ok(Math.abs(box.width - web.width) <= .02 && Math.abs(box.height - web.height) <= .02, '可点击区域占满原有圆形窗口');
+    const [left, top] = [(surface.x - box.x) * web.scale, (surface.y - box.y) * web.scale];
+    const [right, bottom] = [frame.width - left - surface.width * web.scale, frame.height - top - surface.height * web.scale];
+    assert.ok(Math.min(left, top, right, bottom) >= 1, '抗锯齿保留在原生边界内');
+    assert.ok(Math.abs(left - right) <= .55 && Math.abs(top - bottom) <= .55, '球面相对原生窗口居中');
+    return rim;
+  };
   const select = name => bench.getByRole('radio', { name, exact: true }).evaluate(input => input.click());
   const compact = (size = 56) => wait(async () => {
     const frame = native();
@@ -40,7 +63,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert.equal(region.shapeType, 3);
   assert.deepEqual(region.corners, [false, false, false, false]);
   assert(region.center && region.edges.every(Boolean));
-  report.floatingIsland = { before, work, region };
+  report.floatingIsland = { before, work, region, rim: await verifyRim(before) };
   await shot(bench, 'floating-island-settings');
   await shot(main, 'floating-island-compact');
   pass('悬浮球为真圆形原生窗口，圆外不拦截桌面，默认定位在工作区右下角');
@@ -79,6 +102,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     assert.equal(ballOther.web.scale, other.scaleFactor);
     assert.equal(ballOther.width, ballOther.height);
     assert.deepEqual(probe('region', ballOther.hwnd).corners, [false, false, false, false]);
+    const otherRim = await verifyRim(ballOther);
     await shot(main, 'floating-island-secondary-dpi');
     await ball().click();
     const panelOther = await aligned('secondary', 510);
@@ -90,15 +114,31 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     await wait(async () => (await state()).data.settings.dock === 'top', '顶部停靠生效');
     await choose.selectOption(other.id);
     const topOther = await aligned('secondary', 42);
+    const topOtherRegion = probe('region', topOther.hwnd);
+    assert.deepEqual(topOtherRegion.corners, [false, false, false, false]);
+    if (topOtherRegion.backdrop !== null) assert.equal(topOtherRegion.backdrop, 1, '高 DPI 顶部胶囊没有系统矩形底材');
     await shot(main, 'top-island-secondary-dpi');
     await choose.selectOption('');
     const topPrimary = await aligned('primary', 42);
     await select('桌面悬浮球');
     await ball().waitFor();
-    report.floatingIsland.displays = { ballOther, ballPrimary, panelOther, topOther, topPrimary };
+    report.floatingIsland.displays = { ballOther, ballPrimary, panelOther, topOther, topPrimary, otherRim, topOtherRegion };
     pass('悬浮球和顶部岛在两块显示器间往返，原生轮廓和 WebView 物理尺寸与目标 DPI 一致');
   } else {
     report.floatingIsland.displays = { skipped: '当前只有一个显示器' };
+    await select('顶部中央');
+    const topFrame = await wait(async () => {
+      const frame = native();
+      return frame && frame.height === Math.round(42 * frame.dpi / 96) &&
+        await app().evaluate(node => node.classList.contains('dock-top')) ? frame : null;
+    }, '顶部胶囊回到原生收起尺寸');
+    const topRegion = probe('region', topFrame.hwnd);
+    assert.deepEqual(topRegion.corners, [false, false, false, false]);
+    if (topRegion.backdrop !== null) assert.equal(topRegion.backdrop, 1, '顶部胶囊没有系统矩形底材');
+    report.floatingIsland.topFrame = { frame: topFrame, region: topRegion };
+    await shot(main, 'top-island-without-system-backdrop');
+    await select('桌面悬浮球');
+    await compact();
   }
   const disconnected = 'edgenote-isolated-no-such-display';
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, monitor: disconnected } });
@@ -116,14 +156,25 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await bench.getByRole('button', { name: '预览收起', exact: true }).click();
   const preview = bench.locator('.island-preview[data-dock=float]');
   assert(await preview.locator('.island-preview-ball').isVisible());
-  await select('微光');
-  await wait(async () => await ball().getAttribute('data-ball-style') === 'glow', '微光样式生效');
-  assert.equal(await preview.locator('.island-preview-ball').getAttribute('data-ball-style'), 'glow');
-  await shot(main, 'floating-island-glow');
-  await select('轮廓');
-  await wait(async () => await ball().getAttribute('data-ball-style') === 'outline', '轮廓样式生效');
-  await select('纸签');
-  await wait(async () => await ball().getAttribute('data-ball-style') === 'paper', '恢复纸签样式');
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'rice', paperPreset: 'rice' } });
+  await wait(async () => await app().getAttribute('data-theme') === 'rice' && await preview.getAttribute('data-theme') === 'rice', '按参考图的生宣纸面验收三种球面');
+  const surfaceStyle = locator => locator.evaluate(node => {
+    const style = getComputedStyle(node);
+    const ring = getComputedStyle(node, '::before');
+    return { background: style.backgroundColor, border: style.borderTopColor, radius: style.borderRadius,
+      inset: ring.inset, mask: ring.maskImage, track: style.getPropertyValue('--ball-track') };
+  });
+  await main.mouse.move(-4, -4);
+  for (const [label, style] of [['微光', 'glow'], ['轮廓', 'outline'], ['纸签', 'paper']]) {
+    await select(label);
+    await wait(async () => await ballSurface().getAttribute('data-ball-style') === style &&
+      await preview.locator('.island-preview-ball').getAttribute('data-ball-style') === style, label + '样式同步');
+    const sample = bench.locator(`.island-ball-style-sample[data-ball-style="${style}"]`);
+    assert.deepEqual(await surfaceStyle(ballSurface()), await surfaceStyle(sample), label + '球面和设置示例配色及环形几何一致');
+    await shot(main, 'floating-island-' + style);
+  }
+  await shot(bench, 'floating-island-style-reference');
+  pass('纸签、微光、轮廓逐款与设置样例对照，桌面球复用同样的纸面、边线和进度环样式');
   const resize = async (deltaY, previous, next) => {
     await compact(previous);
     const hit = await ball().boundingBox();
@@ -238,7 +289,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   const timer = ball().locator('.island-ball-face > span');
   const waitForTick = async (activity, label) => {
     const original = await wait(async () => {
-      if (await ball().getAttribute('data-activity') !== activity) return;
+      if (await ballSurface().getAttribute('data-activity') !== activity) return;
       const value = await timer.innerText();
       return /^\d{2}:\d{2}$/.test(value) && value;
     }, label);
@@ -255,6 +306,11 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert.match(await ball().getAttribute('aria-label'), /浮球首项截止验收，距截止还有/);
   assert.doesNotMatch(await ball().getAttribute('aria-label'), /专注中|准备周五需求评审/);
   await shot(main, 'floating-island-countdown');
+  for (const style of ['glow', 'outline', 'paper']) {
+    await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, floatingIslandStyle: style } });
+    await wait(async () => await ballSurface().getAttribute('data-ball-style') === style, '倒计时球面 ' + style);
+    await shot(main, 'floating-island-countdown-' + style);
+  }
   pass('悬浮球收起时按秒更新首项截止倒计时，另一事项专注不混入当前明细');
 
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandCompactContent: 'summary' } });
@@ -290,7 +346,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await compact(72);
   main = await restart();
   await compact(72);
-  assert.equal(await ball().getAttribute('data-ball-style'), 'outline');
+  assert.equal(await ballSurface().getAttribute('data-ball-style'), 'outline');
   report.floatingIsland.restoredSize = (await state()).data.settings.floatingIslandSize;
   assert.equal(report.floatingIsland.restoredSize, 72);
   pass('重启后悬浮球大小与球面样式继续生效');

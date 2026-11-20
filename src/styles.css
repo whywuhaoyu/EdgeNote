@@ -92,18 +92,21 @@ input, select, textarea { color: inherit; border: 1px solid #b2a99b; border-radi
 input, select { min-height: 32px; padding: 3px 6px; }
 :root {
   --paper-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect width='18' height='18' rx='4' fill='%236b573a' fill-opacity='.10'/%3E%3Cpath d='m5.5 7.5 3.5 3 3.5-3' fill='none' stroke='%236b573a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --paper-caret-open: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect width='18' height='18' rx='4' fill='%236b573a' fill-opacity='.18'/%3E%3Cpath d='m5.5 10.5 3.5-3 3.5 3' fill='none' stroke='%236b573a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 [data-tone=dark] {
   --paper-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect width='18' height='18' rx='4' fill='%23dedbea' fill-opacity='.12'/%3E%3Cpath d='m5.5 7.5 3.5 3 3.5-3' fill='none' stroke='%23dedbea' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --paper-caret-open: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect width='18' height='18' rx='4' fill='%23dedbea' fill-opacity='.22'/%3E%3Cpath d='m5.5 10.5 3.5-3 3.5 3' fill='none' stroke='%23dedbea' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 select:where(:not([multiple], [size], .rail-theme-select > select, .island-content-target select)) {
   appearance: none;
   padding-inline-end: 29px;
-  background-image: var(--paper-caret);
+  background-image: var(--paper-select-state, var(--paper-caret));
   background-repeat: no-repeat;
   background-position: right 5px center;
   background-size: 18px 18px;
 }
+select:where(:open) { --paper-select-state: var(--paper-caret-open); }
 select:where(:not(:disabled, [multiple], [size])) { cursor: pointer; }
 .paper-select-indicator, .paper-disclosure::after {
   flex: none;
@@ -113,7 +116,8 @@ select:where(:not(:disabled, [multiple], [size])) { cursor: pointer; }
   margin-inline-start: auto;
   background: var(--paper-caret) center / contain no-repeat;
 }
-.paper-select-indicator { pointer-events: none; }
+.paper-select-indicator { pointer-events: none; transition: transform 150ms ease; }
+.paper-select-indicator:has(+ select:open) { transform: rotate(180deg); }
 .paper-disclosure {
   display: flex;
   align-items: center;

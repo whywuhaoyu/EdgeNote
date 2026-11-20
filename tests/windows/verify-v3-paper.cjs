@@ -71,6 +71,26 @@ finally { $file.Dispose() }`;
   assert.equal(exitCode, 0, errors || '隔离文件句柄已正常释放');
 }
 
+async function assertOverlayPicker(picker, keyboard, wait, label) {
+  const indicator = () => picker.evaluate(node => ({
+    open: node.matches(':open'),
+    angle: getComputedStyle(node.previousElementSibling).transform,
+  }));
+  const initial = await picker.inputValue();
+  assert.deepEqual(await indicator(), { open: false, angle: 'none' }, label + '初始箭头朝下');
+  await picker.click();
+  await wait(async () => {
+    const actual = await indicator();
+    return actual.open && actual.angle === 'matrix(-1, 0, 0, -1, 0, 0)';
+  }, label + '展开后箭头朝上');
+  await keyboard.press('Escape');
+  await wait(async () => {
+    const actual = await indicator();
+    return !actual.open && actual.angle === 'none';
+  }, label + '收起后箭头恢复朝下');
+  assert.equal(await picker.inputValue(), initial, label + '取消后保留已选项');
+}
+
 module.exports = async function verifyPaper({ bench, invoke, state, change, day, wait, shot, pass, getPage, probe, windowFor, visual }) {
   const search = bench.getByRole('searchbox', { name: '搜索事项和便签' });
   const entry = async id => (await state()).data.items.find(item => item.id === id);
@@ -174,7 +194,15 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       await bench.evaluate(() => window.releaseEditorFrames());
     }
     assert.ok(await tags.evaluate(node => node === document.activeElement),'编辑器的延迟聚焦不应抢走已聚焦的标签框');
-    await wait(() => extras.locator('summary').evaluate(node => getComputedStyle(node, '::after').transform === 'matrix(1, 0, 0, 1, 0, 0)'), '展开时箭头朝下');
+    const summary = extras.locator('summary');
+    const disclosureArrow = () => summary.evaluate(node => getComputedStyle(node, '::after').transform);
+    await wait(async () => await disclosureArrow() === 'matrix(1, 0, 0, 1, 0, 0)', '展开时箭头朝下');
+    await summary.click();
+    await wait(async () => await disclosureArrow() === 'matrix(0, -1, 1, 0, 0, 0)', '点击收起后箭头恢复朝右');
+    assert.equal(await extras.getAttribute('open'), null);
+    await summary.press('Enter');
+    await wait(async () => await disclosureArrow() === 'matrix(1, 0, 0, 1, 0, 0)', '再次展开时箭头朝下');
+    await tags.focus();
     assert.deepEqual(await tags.evaluate(node => ({
       border: getComputedStyle(node).borderTopWidth, inputOutline: getComputedStyle(node).outlineStyle,
       fieldOutline: getComputedStyle(node.parentElement).outlineStyle,
@@ -301,6 +329,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     const archive = bench.getByRole('button', { name: '归档', exact: true });
     const before = (await state()).data.settings.islandTheme || 'warm';
     assert.equal(await preset.locator('option').count(), 10);
+    await assertOverlayPicker(preset, bench.keyboard, wait, '纸墨预设');
     await archive.click();
     await wait(async () => await archive.getAttribute('aria-pressed') === 'true', '侧栏归档选中');
     const archiveColors = new Set();
@@ -324,12 +353,54 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       return style.appearance === 'none' && style.backgroundImage.includes('image/svg+xml') && style.backgroundSize === '18px 18px';
     }),
       '中间列表继续使用带纸面风格箭头的排序');
+    const indicator = () => sort.evaluate(node => ({ open: node.matches(':open'), image: getComputedStyle(node).backgroundImage }));
     await sort.selectOption('date');
-    await sort.press('ArrowDown');
+    const closed = await indicator();
+    assert.equal(closed.open, false);
+    if (visual) await shot(bench, 'workbench-sort-closed');
+    const expectOpen = () => wait(async () => {
+      const actual = await indicator();
+      return actual.open && actual.image !== closed.image && actual.image !== 'none';
+    }, '实际打开排序列表时切换箭头');
+    const expectClosed = () => wait(async () => {
+      const actual = await indicator();
+      return !actual.open && actual.image === closed.image;
+    }, '实际收起排序列表后恢复箭头');
+    await sort.click();
+    await expectOpen();
+    if (visual) await shot(bench, 'workbench-sort-open');
+    await bench.keyboard.press('Escape');
+    await expectClosed();
+    assert.equal(await sort.inputValue(), 'date', '取消原生排序菜单不会改变已选排序');
+    await sort.press('Alt+ArrowDown');
+    await expectOpen();
+    await bench.keyboard.press('ArrowDown');
+    await bench.keyboard.press('Enter');
+    await expectClosed();
     assert.equal(await sort.inputValue(), 'new');
     await sort.selectOption('date');
     await archive.click();
-    pass('归档选中随主题变化，事项排序下拉保留键盘操作，置顶与窗口状态同步');
+    pass('归档选中随主题变化，排序箭头随鼠标打开、键盘取消和选择切换，置顶与窗口状态同步');
+
+    const originalSettings = (await state()).data.settings;
+    await bench.getByRole('button', { name: '设置', exact: true }).click();
+    await bench.getByRole('tab', { name: '外观', exact: true }).click();
+    await bench.getByRole('group', { name: '外观对象', exact: true }).getByRole('button', { name: '事务岛', exact: true }).click();
+    try {
+      const categoryMode = bench.getByRole('radio', { name: '指定分类', exact: true });
+      if (!await categoryMode.isChecked()) await categoryMode.evaluate(node => node.click());
+      const categorySettings = await wait(async () => {
+        const snapshot = await state();
+        return snapshot.data.settings.islandContent === 'category' && snapshot.savedRevision === snapshot.revision && snapshot.data.settings;
+      }, '选择指定分类并等待设置保存');
+      const picker = bench.getByRole('combobox', { name: '事务岛展示分类', exact: true });
+      await assertOverlayPicker(picker, bench.keyboard, wait, '事务岛展示分类');
+      assert.deepEqual((await state()).data.settings, categorySettings, '打开和取消分类列表不写入设置');
+    } finally {
+      if (originalSettings.islandContent !== 'category') await change(bench, { type: 'setSettings', settings: originalSettings });
+    }
+    await bench.getByRole('button', { name: '返回工作台', exact: true }).click();
+    pass('纸墨预设和事务岛展示分类的箭头随展开、收起切换，取消后保留选项');
     await search.fill('#讨论');
     const canvasCategory = 'visual-canvas';
     await change(bench, { type: 'saveCategory', id: canvasCategory, name: '画布走查' });

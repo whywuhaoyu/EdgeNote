@@ -82,11 +82,10 @@ module.exports = async function verifyIslandAppearance({
   const preview = bench.locator('.island-preview');
   const tab = name => bench.getByRole('tab',{name,exact:true});
   const radio = name => bench.getByRole('radio',{name,exact:true});
-  const materialRadio = name => bench.getByRole('group',{name:'顶部材质',exact:true}).getByRole('radio',{name,exact:true});
   const button = name => bench.getByRole('button',{name,exact:true});
   const getSettings = async () => (await state()).data.settings;
   const select = async (label, key, value) => {
-    const option = key === 'solidIslandFallback' ? materialRadio(label) : radio(label);
+    const option = radio(label);
     await option.evaluate(node => node.click());
     await wait(async () => await option.isChecked(), label + ' 选中');
     await wait(async () => ((await getSettings())[key] ?? false) === value, label + ' 保存');
@@ -118,6 +117,7 @@ module.exports = async function verifyIslandAppearance({
     assert.equal(region.center,true);
     assert.deepEqual(region.edges,[true,true,true,true]);
     assert.deepEqual(region.corners,corners[side]);
+    if (region.backdrop !== null) assert.equal(region.backdrop, 1, '原生窗口不绘制矩形系统底材');
     report.appearance.frames.push({side,mode,theme:await app.getAttribute('data-theme'),native,region});
   };
   const checkPaper = async (theme, mode = 'compact') => {
@@ -163,7 +163,7 @@ module.exports = async function verifyIslandAppearance({
   await tab('外观').click();
   await wait(async () => await app.getAttribute('data-theme') === 'warm', '旧设置使用暖白纸色');
   assert.equal(await radio('暖白').isChecked(),true);
-  assert.equal(await radio('实底').isChecked(),true);
+  assert.equal((await getSettings()).solidIslandFallback,true);
   assert.equal(await radio('事项与提醒').isChecked(),true);
   assert.equal(await radio('关闭').isChecked(),true);
   assert.equal(await app.getAttribute('data-motion'),'off');
@@ -201,17 +201,21 @@ module.exports = async function verifyIslandAppearance({
   }
   const warm = await radio('暖白').elementHandle();
   const mist = await radio('雾青').elementHandle();
-  const auto = await materialRadio('自动').elementHandle();
-  await bench.evaluate(([mist,warm,auto]) => { mist.click(); warm.click(); auto.click(); },[mist,warm,auto]);
-  await wait(async () => !(await getSettings()).solidIslandFallback, '连点时最后一项写入');
+  const beforeThemeSwitch = (await state()).revision;
+  await bench.evaluate(([mist,warm]) => { mist.click(); warm.click(); },[mist,warm]);
+  await wait(async () => {
+    const current = await state();
+    return current.revision >= beforeThemeSwitch + 2 && current.savedRevision >= current.revision && current.data.settings.islandTheme === 'warm';
+  }, '连点时两次主题更新均完成保存');
   assert.equal((await getSettings()).islandTheme,'warm','快速切回原纸色应保留最后一次意图');
-  pass('快速切换时按点击顺序保存纸色和材质');
-  await select('自动','solidIslandFallback',false);
-  await select('实底','solidIslandFallback',true);
+  pass('快速切换时按点击顺序保存纸色');
+  await change(main,{type:'setSettings',settings:{...(await getSettings()),solidIslandFallback:false}});
   assert.equal(await app.getAttribute('data-material'),'paper');
+  assert.equal(await app.getAttribute('data-material-reason'),'native-backdrop-disabled');
+  await checkPaper('warm');
   await checkFrame('top','compact');
   await shot(main,'02-top-detail');
-  pass('暖白、生宣、雾青反映到正式 Windows 窗口，实底设置保留同色且无 CSS 外边框');
+  pass('暖白、生宣、雾青反映到 Windows 窗口，原自动材质设置下使用同色纸面且没有系统矩形背景');
 
   await button('预览左侧').click();
   await button('预览展开').click();
@@ -302,6 +306,7 @@ module.exports = async function verifyIslandAppearance({
   await shot(bench,'03-floating-ball-appearance');
   const beforePreviewOnly = await getSettings();
   const previewSize = () => preview.evaluate(el => [el.clientWidth,el.clientHeight]);
+  const foldDirection = () => preview.locator('header .glyph:last-child').evaluate(el => getComputedStyle(el).transform);
   const expandedRowsFit = () => preview.locator('.island-preview-list').evaluate(list => {
     const rows = [...list.querySelectorAll('.island-preview-agenda > div')];
     const bounds = list.getBoundingClientRect();
@@ -316,12 +321,14 @@ module.exports = async function verifyIslandAppearance({
   assert.equal(await preview.getAttribute('data-backdrop'),'light');
   await button('预览展开').click();
   assert.equal(await preview.getAttribute('data-state'),'peek');
+  assert.equal(await foldDirection(),'matrix(-1, 0, 0, -1, 0, 0)','悬浮球展开预览的收起箭头与实际窗口一致');
   assert.deepEqual(await previewSize(),fixedPreviewSize,'预览展开时不撑高画板');
   await shot(bench,'03-floating-ball-expanded');
   const normalExpandedRows = await expandedRowsFit();
   assert.ok(normalExpandedRows.fit,`展开预览的两条示例事项完整可见：${JSON.stringify(normalExpandedRows)}`);
   await button('预览快记').click();
   assert.equal(await preview.getAttribute('data-state'),'capture');
+  assert.equal(await foldDirection(),'matrix(-1, 0, 0, -1, 0, 0)','独立快记预览的收起箭头始终朝上');
   assert.deepEqual(await previewSize(),fixedPreviewSize,'预览快记时不撑高画板');
   assert.equal(await preview.locator('.island-preview-tabs').count(),0,'独立快记预览保留正文空间');
   assert.ok(await preview.locator('.island-preview-capture-actions > b').evaluate(button => {
@@ -522,10 +529,8 @@ module.exports = async function verifyIslandAppearance({
   await button('预览收起').click();
   await shot(bench,'07-default-appearance');
 
-  await select('自动','solidIslandFallback',false);
   await select('石墨','islandTheme','graphite');
-  assert.ok(await radio('实底').isChecked() && await radio('实底').isDisabled(), '科技风设置明确显示实际生效的实底');
-  assert.equal((await getSettings()).solidIslandFallback,false,'设置显示生效值而保留纸色的自动偏好');
+  assert.equal((await getSettings()).solidIslandFallback,false,'切换主题保留旧版资料中的材质偏好');
   await select('轻弹','islandMotion','spring');
   await observeMotion(bench);
   await bench.emulateMedia({reducedMotion:'no-preference'});
@@ -542,6 +547,11 @@ module.exports = async function verifyIslandAppearance({
   report.appearance.previewDesktops = previewVariants;
   await button('预览快记').click();
   assert.equal(await preview.getAttribute('data-state'),'capture');
+  for (const location of ['预览左侧', '预览右侧']) {
+    await button(location).click();
+    assert.equal(await foldDirection(),'matrix(-1, 0, 0, -1, 0, 0)',`${location}独立快记的收起箭头仍朝上`);
+  }
+  await button('预览顶部').click();
   await button('预览展开').click();
   const beforePreview = await getSettings();
   for (let replay=0; replay<2; replay++) {
@@ -641,7 +651,7 @@ module.exports = async function verifyIslandAppearance({
   assert.equal(await capsule.locator('.island-capsule-meta').count(), 0, '其他事项的专注不增加第二个计时');
   for (const theme of ['graphite','aurora','ice','amber','berry','blueprint']) {
     await select(palette[theme].label,'islandTheme',theme);
-    assert.equal((await getSettings()).solidIslandFallback,false,'科技风保留用户所选顶部材质');
+    assert.equal((await getSettings()).solidIslandFallback,false,'科技风保留旧版资料中的材质偏好');
     await checkPaper(theme);
     await wait(async () => await app.getAttribute('data-material') === 'paper',theme + ' 同色实底');
     await checkFrame('top','compact');

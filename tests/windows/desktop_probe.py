@@ -113,7 +113,11 @@ elif cmd == 'region':
         corners = [bool(gdi.PtInRegion(shape, x, y)) for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))]
         edges = [bool(gdi.PtInRegion(shape, x, y)) for x, y in (
             (width // 2, 0), (0, height // 2), (width - 1, height // 2), (width // 2, height - 1))]
+        backdrop = ctypes.c_int()
+        # DWMWA_SYSTEMBACKDROP_TYPE，较早的 Windows 不支持此查询。
+        result = ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 38, ctypes.byref(backdrop), ctypes.sizeof(backdrop))
         print(json.dumps({'shapeType': shape_type, 'corners': corners, 'edges': edges,
-                          'center': bool(gdi.PtInRegion(shape, width // 2, height // 2))}))
+                          'center': bool(gdi.PtInRegion(shape, width // 2, height // 2)),
+                          'backdrop': backdrop.value if result >= 0 else None}))
     finally:
         gdi.DeleteObject(shape)

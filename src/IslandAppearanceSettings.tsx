@@ -182,8 +182,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
     '--preview-ball-size': `${ballSize}px`,
     '--ball-progress': '220deg',
   } as CSSProperties;
-  const solid = !!settings.solidIslandFallback;
-  const fixedSolid = base.solid;
   const customOpacity = compactOpacity < islandOpacityRange.default;
 
   function changeThemeColor(key: keyof IslandPalette, color: string) {
@@ -231,7 +229,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const visualPreview = <div className="island-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={themeTone}
     data-category-placement={placement} data-dock={dock} data-state={mode}
     data-compact-translucent={customOpacity || undefined} data-panel-translucent={panelOpacity < islandOpacityRange.default || undefined}
-    data-backdrop={backdrop} data-material={solid || fixedSolid || customOpacity ? 'solid' : 'auto'} aria-hidden="true">
+    data-backdrop={backdrop} aria-hidden="true">
     {mode === 'compact' && dock === 'float' ? <div className="island-preview-ball island-ball-surface" data-island-motion-part
       data-ball-style={ballStyle} data-activity={ballPreviewActivity}>
       <FloatingBallFace kind={ballPreviewActivity} value={ballPreviewActivity === 'deadline' ? '3时08分' : compactTimer ?? previewRows.length} />
@@ -274,7 +272,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const islandSettings = <div className="island-appearance-pane">
     <div className="island-appearance-form">
       <fieldset className="island-appearance-row">
-        <legend>事务岛主题<small>{base.label} · {customOpacity ? '可调纸面' : solid || fixedSolid ? '实底' : '自动材质'}</small></legend>
+        <legend>事务岛主题<small>{base.label} · {customOpacity ? '半透明纸面' : '纸面'}</small></legend>
         <div className="island-theme-swatches">
           {islandThemeIds.map(id => {
             const sample = islandThemes[id];
@@ -301,7 +299,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </div>
         <p className="island-setting-hint">字色对比不足时自动调整。</p>
       </section>
-      <section className="island-appearance-options island-content-options" aria-label="显示、材质和收起内容">
+      <section className="island-appearance-options island-content-options" aria-label="显示和收起内容">
         <AppearanceOptions legend="显示内容" hint="用于收起与展开" options={contentOptions} value={content}
           onChange={islandContent => update(islandContent === 'category'
             ? { islandContent, islandCategoryId: selectedCategory?.id ?? explicitCategory?.id ?? null }
@@ -338,9 +336,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
               onClick={() => stepCategoryNameLimit(1)}><Icon name="plus" size={14} /></button>
           </div>
         </div>
-        <AppearanceOptions inline legend="顶部材质" hint={customOpacity ? '使用自定义不透明度' : undefined}
-          disabled={fixedSolid || customOpacity} options={[[ 'auto', '自动' ], [ 'solid', '实底' ]]} value={solid || fixedSolid ? 'solid' : 'auto'}
-          onChange={material => update({ solidIslandFallback: material === 'solid' })} />
         <AppearanceOptions inline legend="收起内容" options={[[ 'detail', '事项与提醒' ], [ 'summary', '仅显示概况' ]]}
           value={summary ? 'summary' : 'detail'} onChange={islandCompactContent => update({ islandCompactContent })} />
       </section>

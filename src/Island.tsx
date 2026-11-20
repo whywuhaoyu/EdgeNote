@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { CSSProperties } from 'react';
-import { categoryNameLengthRange, entryPriority, islandOpacityRange, priorityLabels, priorityLevels } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandOpacityRange, priorityLabels, priorityLevels } from './types';
 import type { CaptureReference, Draft, Entry, Schedule } from './types';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrencesOn, parseDay, upcomingOccurrence } from './calendar-utils';
 import type { Occurrence } from './calendar-utils';
@@ -136,7 +136,6 @@ export default function Island() {
   const [pinned, setPinned] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [floatActions, setFloatActions] = useState(false);
-  const [material, setMaterial] = useState('unobservable');
   const [now, setNow] = useState(() => new Date());
   const [countdownNow, setCountdownNow] = useState(Date.now);
   const [saving, setSaving] = useState(false);
@@ -196,8 +195,6 @@ export default function Island() {
   const panelOpacity = settings?.islandPanelOpacity ?? islandOpacityRange.default;
   const compactTranslucent = compactOpacity < islandOpacityRange.default;
   const panelTranslucent = panelOpacity < islandOpacityRange.default;
-  const paperSurface = technologyStyle || Boolean(settings?.solidIslandFallback) || compactTranslucent;
-  const acrylic = mode === 'compact' && dock === 'top' && !paperSurface && material === 'verified';
   const references = draft.references ?? [];
   const categories = snapshot?.data.categories ?? [];
   const defaults = snapshot?.data.defaultCategories;
@@ -355,22 +352,6 @@ export default function Island() {
     previousDock.current = dock;
     switchRef.current(modeRef.current);
   }, [dock]);
-
-  useEffect(() => {
-    if (!api.isDesktop || snapshot?.generation === undefined) return;
-    let active = true;
-    const contrast = window.matchMedia('(forced-colors: active)');
-    const transparency = window.matchMedia('(prefers-reduced-transparency: reduce)');
-    const sync = () => {
-      void invoke<string>('sync_island_material', { solidFallback: paperSurface || contrast.matches || transparency.matches })
-        .then(value => { if (active) setMaterial(value); }).catch(() => { if (active) setMaterial('unobservable'); });
-    };
-    sync();
-    contrast.addEventListener('change', sync);
-    transparency.addEventListener('change', sync);
-    const subscription = api.onNative('monitors-changed', sync);
-    return () => { active = false; contrast.removeEventListener('change', sync); transparency.removeEventListener('change', sync); void subscription.then(off => off()).catch(report); };
-  }, [mode, dock, snapshot?.generation, paperSurface, settings?.islandWidth, settings?.monitor]);
 
   const changeDraft = (next: Draft) => {
     if (next.categoryId && next.categoryId === draftRef.current.categoryId && snapshot &&
@@ -967,10 +948,11 @@ export default function Island() {
     data-peek-layout={mode === 'peek' ? peekLayout : undefined} data-island-content={content}
     data-review-no-time={unresolvedTime || undefined}
     style={{ ...islandThemeStyle(islandTheme, islandPalette, mode === 'compact' ? compactOpacity : mode === 'peek' ? panelOpacity : 100),
-      '--island-compact-opacity': `${compactOpacity}%`, '--island-panel-opacity': `${panelOpacity}%` } as CSSProperties}
+      '--island-compact-opacity': `${compactOpacity}%`, '--island-panel-opacity': `${panelOpacity}%`,
+      '--island-ball-size': `${settings?.floatingIslandSize ?? floatingIslandSizeRange.default}px` } as CSSProperties}
     data-compact-translucent={compactTranslucent || undefined} data-panel-translucent={panelTranslucent || undefined}
     data-theme={islandTheme} data-tone={islandThemeTone(islandTheme, islandPalette)} data-compact-content={compactContent} data-motion={islandMotion} data-expand-trigger={expandTrigger}
-    aria-label="悬笺事务岛" data-testid="app" data-expanded={mode !== 'compact'} data-mode={mode} data-material={acrylic ? 'acrylic' : 'paper'} data-material-reason={material}
+    aria-label="悬笺事务岛" data-testid="app" data-expanded={mode !== 'compact'} data-mode={mode} data-material="paper" data-material-reason="native-backdrop-disabled"
     onMouseEnter={() => clearTimeout(leave.current)}
     onMouseLeave={() => {
       clearTimeout(hover.current);

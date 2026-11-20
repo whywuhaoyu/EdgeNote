@@ -213,26 +213,34 @@
 .island:not(.compact) { background: var(--island-paper); border-radius: 12px; }
 .island.dock-left:not(.compact) { border-radius: 0 12px 12px 0; }
 .island.dock-right:not(.compact) { border-radius: 12px 0 0 12px; }
-.island.dock-float.compact { border-radius: 50%; }
 .island-floating-ball {
-  width: 100%; height: 100%;
+  display: grid; place-items: center; width: 100%; height: 100%; padding: 0;
   cursor: grab; user-select: none; touch-action: none;
+}
+.island-floating-ball > .island-ball-surface {
+  /* 高 DPI 下 WebView 视口可能比 Win32 圆形窗口多出一到两个物理像素。 */
+  place-self: start; margin: 1.25px;
+  width: calc(min(100%, var(--island-ball-size)) - 2.5px);
+  height: calc(min(100%, var(--island-ball-size)) - 2.5px);
+  pointer-events: none;
 }
 .island-ball-surface {
   --ball-accent: var(--island-brass);
   --ball-paper: var(--island-paper);
   --ball-readout: var(--island-ink);
+  --ball-track: color-mix(in srgb, var(--island-brass) 14%, var(--island-paper));
+  --ball-outline: color-mix(in srgb, var(--island-paper) 81%, var(--island-ink));
   --ball-ring-width: 2px;
   position: relative; box-sizing: border-box; display: grid; place-items: center; padding: 1px;
-  border: 1px solid var(--island-control-line, var(--island-line)); border-radius: 50%;
+  border: 1px solid var(--ball-outline); border-radius: 50%;
   background: color-mix(in srgb, var(--ball-paper) var(--island-compact-alpha), transparent);
   container-type: inline-size;
 }
-.island-ball-surface[data-activity=focus] { --ball-accent: var(--island-green); }
+.island-ball-surface[data-activity=focus] { --ball-accent: var(--island-green, var(--green)); }
 .island-ball-surface[data-urgent=true] { --ball-accent: var(--island-danger); }
 .island-ball-surface::before {
   content: ''; position: absolute; inset: 1px; border-radius: inherit; pointer-events: none;
-  background: conic-gradient(var(--ball-accent) var(--ball-progress, 0deg), var(--island-tint) 0);
+  background: conic-gradient(var(--ball-accent) var(--ball-progress, 0deg), var(--ball-track) 0);
   mask-image: radial-gradient(closest-side, transparent calc(100% - var(--ball-ring-width) - .5px), #000 calc(100% - var(--ball-ring-width)));
 }
 .island-ball-surface[data-ball-style=glow] {
@@ -240,7 +248,7 @@
   box-shadow: inset 0 0 12px color-mix(in srgb, var(--ball-accent) 22%, transparent);
 }
 :is(.island, .island-preview, .island-ball-style-options)[data-tone=light] .island-ball-surface[data-ball-style=glow] {
-  --ball-accent: color-mix(in srgb, var(--island-green) 24%, #c6f3df);
+  --ball-accent: color-mix(in srgb, #385d4d 24%, #c6f3df);
   --ball-paper: color-mix(in srgb, var(--island-ink) 94%, var(--island-paper));
   --ball-readout: var(--island-paper);
 }
@@ -253,7 +261,8 @@
 .island-ball-surface[data-ball-style=outline] { border-color: var(--ball-accent); }
 .island-ball-surface[data-ball-style=outline]::before { --ball-ring-width: 1px; inset: 3px; }
 .island-floating-ball:active { cursor: grabbing; }
-.island-floating-ball:focus-visible { outline: 2px solid var(--ball-accent); outline-offset: -3px; }
+.island-floating-ball:focus-visible { outline: none; }
+.island-floating-ball:focus-visible > .island-ball-surface { outline: 2px solid var(--ball-accent); outline-offset: -3px; }
 .island-ball-face {
   position: relative; width: 100%; height: 100%; display: grid; justify-items: center; align-content: center; gap: 2px;
   color: var(--ball-accent);
@@ -271,18 +280,17 @@
   min-width: clamp(14px, 26cqw, 24px); height: clamp(14px, 26cqw, 24px); padding-inline: 2px;
   border-radius: 999px; background: var(--island-button); color: var(--island-on-accent); font-size: 8px;
 }
-.island-floating-ball:hover {
+.island-floating-ball:hover > .island-ball-surface {
   background: color-mix(in srgb, color-mix(in srgb, var(--ball-accent) 9%, var(--ball-paper)) var(--island-compact-alpha), transparent);
 }
 @media (forced-colors: active) {
-  .island-floating-ball { border-color: ButtonText; }
-  .island-floating-ball:focus-visible { outline-color: Highlight; }
+  .island-floating-ball > .island-ball-surface { border-color: ButtonText; }
+  .island-floating-ball:focus-visible > .island-ball-surface { outline-color: Highlight; }
 }
 .island-compact-surface {
   width: 100%; height: 100%; display: flex; align-items: center; position: relative; overflow: hidden;
   gap: 12px; padding-right: 16px; border-radius: 999px; background: var(--island-paper);
 }
-.dock-top[data-material=acrylic] .island-compact-surface { background: color-mix(in srgb, var(--island-paper) 94%, transparent); }
 .island[data-compact-translucent] .island-compact-surface {
   background: color-mix(in srgb, var(--island-paper) var(--island-compact-alpha), transparent);
 }

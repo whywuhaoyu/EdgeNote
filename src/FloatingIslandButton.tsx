@@ -113,9 +113,7 @@ export default function FloatingIslandButton({ count, activity, subject, skin, h
     }
   };
 
-  return <button ref={button} type="button" className="island-floating-ball island-ball-surface" data-testid="floating-island-ball" data-island-motion-part
-    data-ball-style={skin}
-    data-activity={activity?.kind} data-urgent={activity?.urgent || undefined}
+  return <button ref={button} type="button" className="island-floating-ball" data-testid="floating-island-ball" data-island-motion-part
     aria-label={['悬浮球', subject, activity?.title ?? `未完成 ${count} 项`, '展开事务岛'].filter(Boolean).join('，')}
     aria-keyshortcuts="Shift+F10 ContextMenu"
     style={{ '--ball-progress': `${Math.max(0, Math.min(1, activity?.progress ?? 0)) * 360}deg` } as CSSProperties}
@@ -153,6 +151,8 @@ export default function FloatingIslandButton({ count, activity, subject, skin, h
       if (suppressClick.current && event.detail > 0) return;
       if (!gesture.current?.moved) onExpand(true);
     }}>
-    <FloatingBallFace kind={activity?.kind} value={activity ? activity.compactValue : count > 99 ? '99+' : count} />
+    <span className="island-ball-surface" data-ball-style={skin} data-activity={activity?.kind} data-urgent={activity?.urgent || undefined}>
+      <FloatingBallFace kind={activity?.kind} value={activity ? activity.compactValue : count > 99 ? '99+' : count} />
+    </span>
   </button>;
 }

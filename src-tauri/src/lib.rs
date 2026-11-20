@@ -30,7 +30,6 @@ use windowing::IslandMode;
 #[derive(Clone)]
 struct WindowState {
     mode: IslandMode,
-    material: windowing::CheckedMaterial,
     dock: String,
     monitor: Option<String>,
     island_width: u16,
@@ -502,23 +501,6 @@ fn show_reminders(app: &tauri::AppHandle) -> Result<(), String> {
     windowing::set_visible(&window, true)?;
     let _ = app.emit("reminders-changed", ());
     Ok(())
-}
-
-#[tauri::command]
-async fn sync_island_material(
-    source: tauri::WebviewWindow,
-    solid_fallback: bool,
-) -> Result<&'static str, String> {
-    if source.label() != "main" {
-        return Err("请从事务岛调整窗口材质。".into());
-    }
-    let hwnd = source.hwnd().map_err(|error| error.to_string())?.0 as isize;
-    tauri::async_runtime::spawn_blocking(move || {
-        let runtime = source.state::<Runtime>();
-        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
-        let enabled = !solid_fallback && !state.suppressed && state.mode == IslandMode::Compact && state.dock == "top";
-        Ok(state.material.apply(hwnd as _, enabled))
-    }).await.map_err(|error| format!("无法读取事务岛材质：{error}"))?
 }
 
 #[tauri::command]
@@ -1140,7 +1122,6 @@ pub fn run() {
             restoring: Mutex::new(None),
             window: Mutex::new(WindowState {
                 mode: IslandMode::Compact,
-                material: Default::default(),
                 dock: "top".into(),
                 monitor: None,
                 island_width: DEFAULT_ISLAND_WIDTH,
@@ -1163,7 +1144,6 @@ pub fn run() {
             entry_history,
             set_island_mode,
             drag_floating_island,
-            sync_island_material,
             get_monitors,
             choose_capture_file,
             open_entry_reference,
