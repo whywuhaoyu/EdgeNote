@@ -303,7 +303,7 @@
   background: var(--settings-selection); color: var(--settings-ink); text-overflow: ellipsis; white-space: nowrap;
 }
 .island-content-target select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.island-content-target:has(select:focus-visible) { outline: 2px solid var(--settings-primary); outline-offset: -1px; }
+.island-content-target:has(select:focus-visible) { outline: var(--field-focus-width) solid var(--settings-primary); outline-offset: -1px; }
 .island-dimension-settings h2 { border-bottom: 1px solid var(--settings-line); padding-bottom: 5px; }
 .island-opacity-system-hint { display: none; }
 @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
@@ -330,7 +330,7 @@
 }
 .island-size-input input::-webkit-inner-spin-button, .island-size-input input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .workbench[data-settings-section] .island-size-input > input:focus-visible { outline: none; box-shadow: none; }
-.island-size-input:focus-within { outline: 2px solid var(--settings-primary); outline-offset: -1px; }
+.island-size-input:focus-within { outline: var(--field-focus-width) solid var(--settings-primary); outline-offset: -1px; }
 .island-width-actions button:hover { background: var(--settings-selection); color: var(--settings-ink); }
 .island-width-track { display: flex; align-items: center; gap: 7px; color: var(--settings-muted); font: 400 1.1rem/1.6rem var(--stitch-mono); }
 .island-width-track input {

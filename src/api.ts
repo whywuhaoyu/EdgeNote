@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, LibraryInfo, LibraryPreview, Monitor, Mutation, Snapshot, V2Operation, WorkbenchRequest, validateData } from './types';
+import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, LibraryInfo, LibraryPreview, Monitor, Mutation, QuickFindTarget, Snapshot, V2Operation, WorkbenchRequest, validateData } from './types';
 
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 const DEMO_KEY = 'edgenote-browser-preview-v1';
@@ -33,8 +33,8 @@ export async function openDesktopCalendar(showPreferences = false): Promise<void
   else window.open(`${location.origin}${location.pathname}?view=calendar${showPreferences ? '&preferences=1' : ''}`, 'edgenote-calendar', 'width=1000,height=760');
 }
 
-export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; reminderError: string | null }> {
-  return isDesktop ? invoke('get_runtime_status') : { shortcutRegistered: true, reminderError: null };
+export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; quickFindShortcutRegistered: boolean; reminderError: string | null }> {
+  return isDesktop ? invoke('get_runtime_status') : { shortcutRegistered: true, quickFindShortcutRegistered: true, reminderError: null };
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {
@@ -78,6 +78,10 @@ export async function openWorkbenchSection(section: 'all' | 'today' | 'tasks' | 
 export function takeWorkbenchRequest(): Promise<WorkbenchRequest | null> {
   return isDesktop ? invoke('take_workbench_request') : Promise.resolve(null);
 }
+
+export function openQuickFind(): Promise<void> { return invoke('open_quick_find'); }
+export function closeQuickFind(): Promise<void> { return invoke('close_quick_find'); }
+export function navigateQuickFind(target: QuickFindTarget): Promise<void> { return invoke('quick_find_navigate', { target }); }
 
 export function openNoteWindow(id: string, generation?: number): Promise<void> { return invoke('open_note_window', { id, generation }); }
 export type EntryEditOwner = 'workbench' | 'note';

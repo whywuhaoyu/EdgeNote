@@ -29,6 +29,27 @@ pub struct WorkbenchRequest {
     occurrence_date: Option<String>,
     section: Option<WorkbenchSection>,
     category_id: Option<String>,
+    reveal: Option<RevealRequest>,
+    from_quick_find: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevealRequest {
+    pub id: String,
+    pub generation: u64,
+    pub include_archived: bool,
+}
+
+impl WorkbenchRequest {
+    pub fn quick_find(section: WorkbenchSection, reveal: Option<RevealRequest>) -> Self {
+        Self {
+            section: Some(section),
+            reveal,
+            from_quick_find: true,
+            ..Self::default()
+        }
+    }
 }
 
 #[tauri::command]
@@ -46,6 +67,7 @@ pub async fn open_workbench(
         occurrence_date,
         section,
         category_id,
+        ..WorkbenchRequest::default()
     };
     tauri::async_runtime::spawn_blocking(move || open_workbench_inner(&app, request))
         .await
@@ -56,12 +78,6 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
     let runtime = app.state::<Runtime>();
     let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
     crate::ensure_not_restoring(&runtime)?;
-    if request.entry_id.is_some() || request.date.is_some() || request.section.is_some() || request.category_id.is_some() {
-        *runtime
-            .workbench_request
-            .lock()
-            .map_err(|_| "事务中心请求暂不可用")? = Some(request);
-    }
     let window = match app.get_webview_window("workbench") {
         Some(window) => window,
         None => {
@@ -94,6 +110,12 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
         windowing::set_visible(&window, true)?;
     }
     windowing::activate_window(&window)?;
+    if request.entry_id.is_some() || request.date.is_some() || request.section.is_some() || request.category_id.is_some() {
+        *runtime
+            .workbench_request
+            .lock()
+            .map_err(|_| "事务中心请求暂不可用")? = Some(request);
+    }
     window
         .emit("workbench-request", ())
         .map_err(|error| error.to_string())
@@ -163,7 +185,7 @@ pub fn take_workbench_request(
     app: AppHandle,
 ) -> Result<Option<WorkbenchRequest>, String> {
     if source.label() != "workbench" {
-        return Err("请在事务中心打开事项。".into());
+        return Err("请在事务中心打开纸笺。".into());
     }
     let runtime = app.state::<Runtime>();
     let mut request = runtime
@@ -183,8 +205,7 @@ pub fn request_workbench(
         entry_id,
         date,
         occurrence_date,
-        section: None,
-        category_id: None,
+        ..WorkbenchRequest::default()
     };
     dispatch_workbench_request(app, request);
 }
@@ -293,15 +314,15 @@ pub async fn open_note_window(
             crate::ensure_not_restoring(&runtime)?;
             let snapshot = runtime.store.load_snapshot()?;
             if generation.is_some_and(|value| value != snapshot.generation) {
-                return Err("数据已恢复，请重新打开事项。".into());
+                return Err("数据已恢复，请重新打开纸笺。".into());
             }
             if !active_note(&snapshot, &id) {
-                return Err("此事项已归档或不存在。".into());
+                return Err("这张纸笺已归档或不存在。".into());
             }
             // 在原生窗口创建、显示或聚焦前取得同一事项的独占编辑权。
             let claimed = claims
                 .claim(snapshot.generation, &id, &label)
-                .map_err(|_| "此事项正在事务中心编辑。请先保存或取消。")?;
+                .map_err(|_| "这张纸笺正在事务中心编辑。请先保存或取消。")?;
             (snapshot, claimed)
         };
         let result = show_note_editor(&app, &runtime, &id, &label, &snapshot);
@@ -393,10 +414,10 @@ pub async fn set_note_window(
         crate::ensure_not_restoring(&runtime)?;
         let snapshot = runtime.store.load_snapshot()?;
         if generation.is_some_and(|value| value != snapshot.generation) {
-            return Err("数据已恢复，请重新打开事项。".into());
+            return Err("数据已恢复，请重新打开纸笺。".into());
         }
         if !active_note(&snapshot, &id) {
-            return Err("此事项已归档。".into());
+            return Err("这张纸笺已归档。".into());
         }
         let mut layout = snapshot
             .workspace
@@ -479,7 +500,7 @@ pub fn hide_aux_window(
     crate::ensure_not_restoring(&runtime)?;
     let snapshot = runtime.store.load_snapshot()?;
     if generation.is_some_and(|value| value != snapshot.generation) {
-        return Err("数据已恢复，请重新确认事项状态。".into());
+        return Err("数据已恢复，请重新确认纸笺状态。".into());
     }
     let mut patch = geometry(
         source,

@@ -13,6 +13,7 @@ export function FloatingBallFace({ value, kind, progress = 0, subject, label, di
   display?: FloatingIslandDisplay;
 }) {
   const showTitle = Boolean(subject && display !== 'count');
+  const showCountBadge = !kind && display !== 'count';
   const ring = display === 'count' ? 0 : Math.max(0, Math.min(1, progress)) * 100;
   return <>
     <svg className="island-ball-ring" viewBox="0 0 100 100" aria-hidden="true">
@@ -20,10 +21,10 @@ export function FloatingBallFace({ value, kind, progress = 0, subject, label, di
       {ring > 0 && <circle className="island-ball-progress" cx="50" cy="50" r="48" pathLength="100"
         strokeDasharray={`${ring} 100`} transform="rotate(-90 50 50)" />}
     </svg>
-    <span className="island-ball-face" data-has-title={showTitle || undefined} aria-hidden="true">
+    <span className="island-ball-face" data-has-title={showTitle || undefined} data-has-badge={showCountBadge || undefined} aria-hidden="true">
       <Icon name={kind === 'focus' ? 'hourglass' : kind === 'deadline' ? 'clock' : 'note'} size={kind ? 12 : 20} />
-      <span data-wide={String(value).length > 4 || undefined}>{value}</span>
-      {showTitle && <strong className="island-ball-caption"><small>{label || '事项'}</small><b>{subject}</b></strong>}
+      <span data-wide={String(value).length > (showCountBadge ? 1 : 4) || undefined}>{value}</span>
+      {showTitle && <strong className="island-ball-caption"><small>{label || '纸笺'}</small><b>{subject}</b></strong>}
       {display === 'count' && <small className="island-ball-count-label">待办</small>}
     </span>
   </>;

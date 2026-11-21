@@ -112,7 +112,7 @@ pub(crate) async fn claim_entry_edit(
         if label != "workbench"
             && aux_windows::note_for_label(label).as_deref() != Some(id.as_str())
         {
-            return Err("请在该事项的正文窗口或事务中心中编辑。".into());
+            return Err("请在该纸笺的正文窗口或事务中心中编辑。".into());
         }
         let changed = {
             // 与原生显隐共用窗口序列，避免隐藏后才接受在途的编辑申请。
@@ -127,12 +127,12 @@ pub(crate) async fn claim_entry_edit(
                 .map_err(|_| "编辑状态暂不可用")?;
             let snapshot = runtime.store.load_snapshot()?;
             if snapshot.generation != generation {
-                return Err("数据已恢复，请重新打开事项。".into());
+                return Err("数据已恢复，请重新打开纸笺。".into());
             }
             if !snapshot.data.items.iter().any(|item| {
                 item.id == id && !item.trashed && (label == "workbench" || !item.archived)
             }) {
-                return Err("这条事项当前不可编辑。".into());
+                return Err("这张纸笺当前不可编辑。".into());
             }
             claims
                 .claim(generation, &id, label)

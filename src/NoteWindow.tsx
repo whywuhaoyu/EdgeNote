@@ -229,7 +229,7 @@ export default function NoteWindow({ id }: { id: string }) {
     if (draftRef.current !== currentDraft || latest?.generation !== generation) return;
     const saved = latest?.data.items.find(item => item.id === id);
     if (!saved || saved.archived || saved.trashed || (saved.revision ?? 0) !== revision) {
-      setNotice('事项已再次更新，请查看已保存的内容后重新确认。');
+      setNotice('纸笺已再次更新，请查看已保存的内容后重新确认。');
       return;
     }
     change(text, revision);
@@ -269,7 +269,7 @@ export default function NoteWindow({ id }: { id: string }) {
   const titleBreak = text.indexOf('\n');
   const title = titleBreak < 0 ? text : text.slice(0, titleBreak);
   const body = titleBreak < 0 ? '' : text.slice(titleBreak + 1);
-  const entryTitle = title.trim() || '未命名事项';
+  const entryTitle = title.trim() || '未命名纸笺';
   const savedTime = entry?.updatedAt ? new Date(entry.updatedAt) : null;
   const savedStatus = savedTime && Number.isFinite(savedTime.getTime()) ? `${noteTime.format(savedTime)} 已保存` : '已保存';
   const savedDraft = snapshot?.data.drafts?.[draftId];
@@ -287,12 +287,12 @@ export default function NoteWindow({ id }: { id: string }) {
     </button>
   </main>;
 
-  return <main className={`note-window ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-theme={theme} data-tone={tone}
+  return <main className={`note-window ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-theme={theme} data-tone={tone} data-editing={editing || undefined}
     aria-label="正文编辑">
     <header className="note-titlebar">
       <div data-tauri-drag-region className="note-drag">
         <Icon name="edit" size={18} />
-        <strong data-tauri-drag-region>正文编辑</strong>
+        <strong data-tauri-drag-region title={entry ? entryTitle : undefined}>{entry ? entryTitle : '正文编辑'}</strong>
       </div>
       <button className="icon-button small note-pin" aria-pressed={layout?.topmost ?? false} aria-label="窗口置顶"
         title={layout?.topmost ? '取消置顶' : '窗口置顶'} onClick={() => { void setLayout(!layout?.topmost); }}>
@@ -302,7 +302,7 @@ export default function NoteWindow({ id }: { id: string }) {
         onClick={() => { void setLayout(undefined, true); }}><Icon name="arrow" size={16} /></button>
       <button className="icon-button small" aria-label="关闭窗口" title="关闭窗口" onClick={() => { void close(); }}><Icon name="close" size={16} /></button>
     </header>
-    {!entry || entry.archived || entry.trashed ? <p className="note-status" role="status">{error || (entry?.trashed ? '此事项已移入废纸篓' : snapshot ? '此事项已归档或不存在' : '正在读取…')}</p> : <>
+    {!entry || entry.archived || entry.trashed ? <p className="note-status" role="status">{error || (entry?.trashed ? '这张纸笺已移入废纸篓' : snapshot ? '这张纸笺已归档或不存在' : '正在读取…')}</p> : <>
       <div className="note-content" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={event => {
           if (editing && event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !composing.current) {
@@ -318,14 +318,10 @@ export default function NoteWindow({ id }: { id: string }) {
           {snapshot?.saveError && !pendingCommit &&
             <button className="text-button" type="button" disabled={busy} onClick={() => { void retrySave(); }}>重试</button>}
         </aside>}
-        {workbenchOwns && <p className="note-ownership" role="status">此事项正在事务中心编辑。</p>}
+        {workbenchOwns && <p className="note-ownership" role="status">这张纸笺正在事务中心编辑。</p>}
         <section className="note-writing" aria-labelledby="note-body-label">
-          <div className="note-body-heading">
-            {editing ? <label id="note-body-label" className="note-body-label" htmlFor="note-body">正文</label>
-              : <h2 id="note-body-label" className="note-body-label">正文</h2>}
-            {!editing && body.trim() && <button type="button" className="text-button note-edit-action" disabled={busy || workbenchOwns}
-              onClick={() => { void startEditing(); }}>{editAction}</button>}
-          </div>
+          {editing ? <label id="note-body-label" className="sr-only" htmlFor="note-body">正文</label>
+            : <h2 id="note-body-label" className="sr-only">正文</h2>}
           {editing ? <FormattedTextarea key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" placeholder="写下正文…"
             value={body} text={text} textStyles={textStyles} start={title.length + 1}
             maxLength={Math.max(0, 19999 - title.length)} disabled={busy || pendingCommit} writeText={value => noteText(title, value)}
@@ -340,7 +336,7 @@ export default function NoteWindow({ id }: { id: string }) {
             disabled={busy || pendingCommit || workbenchOwns || conflict || (!editing && Boolean(currentDraft))} />
         </section>}
       </div>
-      {editing && conflict && <section className="note-conflict" aria-label="编辑冲突" role="alert">此事项已有更新，当前草稿已保留。
+      {editing && conflict && <section className="note-conflict" aria-label="编辑冲突" role="alert">这张纸笺已有更新，当前草稿已保留。
         <details className="conflict-preview"><summary className="paper-disclosure">查看已保存内容</summary><p><StyledText text={entry.text} textStyles={entry.textStyles} /></p></details>
         <div><button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatest(); }}>放弃此稿</button>
           <button type="button" className="plain-button" disabled={busy} onClick={() => { void keepDraft(); }}>保留此稿</button></div></section>}
@@ -353,7 +349,9 @@ export default function NoteWindow({ id }: { id: string }) {
         </div>
         <div className="note-footer-actions">
           {(!editing || !currentDraft) && !pendingCommit && <button type="button" className="text-button note-workbench-action" disabled={busy}
-            onClick={() => { void openInWorkbench(); }}>编辑事项 <Icon name="launch" size={13} /></button>}
+            onClick={() => { void openInWorkbench(); }}>编辑纸笺 <Icon name="launch" size={13} /></button>}
+          {!editing && !pendingCommit && body.trim() && <button type="button" className="primary-button note-edit-action" disabled={busy || workbenchOwns}
+            onClick={() => { void startEditing(); }}>{editAction}</button>}
           {pendingCommit ? <button type="button" className="primary-button" disabled={busy}
             onClick={() => { void retrySave(); }}>重试保存</button> : editing && <>
             <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatest(); }}>取消编辑</button>

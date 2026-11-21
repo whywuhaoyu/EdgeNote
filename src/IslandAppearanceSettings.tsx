@@ -405,7 +405,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
               onClick={() => stepCategoryNameLimit(1)}><Icon name="plus" size={14} /></button>
           </div>
         </div>
-        <AppearanceOptions inline legend="收起内容" options={[[ 'detail', '事项与提醒' ], [ 'summary', '仅显示概况' ]]}
+        <AppearanceOptions inline legend="收起内容" options={[[ 'detail', '纸笺与提醒' ], [ 'summary', '仅显示概况' ]]}
           value={summary ? 'summary' : 'detail'} onChange={islandCompactContent => update({ islandCompactContent })} />
       </section>
     </div>
@@ -476,7 +476,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <div className="workbench-material-sample">
           <header><i />悬笺 EdgeNote</header>
           <div className="workbench-material-sample-body">
-            <div className="workbench-material-sample-nav">事项分类<strong><Icon name="note" size={12} />全部事项</strong></div>
+            <div className="workbench-material-sample-nav">纸笺分类<strong><Icon name="note" size={12} />全部纸笺</strong></div>
             <div className="workbench-material-sample-list">
               <strong>今日事务</strong>
               <div><Icon name="check" size={12} /><span>核对纸笺色阶</span><small>16:00</small></div>
@@ -517,7 +517,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           </div>
         </fieldset>
         <AppearanceOptions legend="球面内容" options={floatingIslandDisplays} value={ballDisplay}
-          hint={ballDisplay === 'smart' ? '悬停查看事项' : undefined}
+          hint={ballDisplay === 'smart' ? '悬停查看纸笺' : undefined}
           onChange={floatingIslandDisplay => { setBallMode('compact'); update({ floatingIslandDisplay }); }} />
         <IslandSizeSetting id="floating-island-size" label="悬浮球大小" resetLabel="恢复默认球大小" range={floatingIslandSizeRange}
           value={ballSize} onPreview={value => { setBallSize(value); setBallMode('compact'); }}

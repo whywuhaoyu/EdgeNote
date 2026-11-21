@@ -199,7 +199,7 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   assert.equal(await section.getByRole('textbox', { name: '截止日期', exact: true }).inputValue(), day());
   assert.equal(await section.getByRole('textbox', { name: '截止时间', exact: true }).inputValue(), '00:00');
   assert.equal(await section.getByRole('switch', { name: '截止时提醒', exact: true }).isChecked(), false);
-  assert.equal(await section.getByRole('switch', { name: '重复事项', exact: true }).isChecked(), false);
+  assert.equal(await section.getByRole('switch', { name: '重复纸笺', exact: true }).isChecked(), false);
   timing.scheduleLayout = await checkScheduleLayout('workbench-deadline-heading');
   await change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite' } });
   await wait(async () => await bench.locator('.workbench').getAttribute('data-tone') === 'dark', '工作台石墨主题');

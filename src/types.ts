@@ -72,7 +72,7 @@ export const islandOpacityRange = { min: 80, max: 100, default: 100 } as const;
 export const floatingIslandSizeRange = { min: 48, max: 96, default: 56 } as const;
 export const floatingIslandStyles = [['paper', '纸签'], ['glow', '微光'], ['outline', '轮廓']] as const;
 export type FloatingIslandStyle = typeof floatingIslandStyles[number][0];
-export const floatingIslandDisplays = [['smart', '智能摘要'], ['title', '当前事项'], ['count', '待办数量']] as const;
+export const floatingIslandDisplays = [['smart', '智能摘要'], ['title', '当前纸笺'], ['count', '待办数量']] as const;
 export type FloatingIslandDisplay = typeof floatingIslandDisplays[number][0];
 export const chineseFonts = [['notoSans', '思源黑体'], ['yahei', '微软雅黑'], ['notoSerif', '思源宋体']] as const;
 export const englishFonts = [['inter', 'Inter'], ['workSans', 'Work Sans'], ['segoe', 'Segoe UI']] as const;
@@ -126,9 +126,30 @@ export interface Settings {
 }
 export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; priorityLevel?: PriorityLevel; occurrenceEdit?: OccurrenceEdit; text: string; textStyles?: TextStyleSpan[]; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; baseRevision?: number | null; occurrenceDate?: string | null }
 
+export const templateNameLimit = 32;
+export const templateTextLimit = 10_000;
+
+export interface TemplateContent {
+  kind: EntryKind;
+  categoryId: string | null;
+  text: string;
+  textStyles?: TextStyleSpan[];
+  tags: string[];
+  priorityLevel: PriorityLevel;
+  checklist: ChecklistItem[];
+}
+
+export interface EntryTemplate extends TemplateContent {
+  id: string;
+  name: string;
+  favorite: boolean;
+  revision: number;
+}
+
 export interface AppData {
   version: number;
   items: Entry[];
+  templates: EntryTemplate[];
   categories: Category[];
   defaultCategories?: DefaultCategories;
   settings: Settings;
@@ -178,7 +199,17 @@ export interface EntryHistoryRecord {
   tags: string[];
   checklist: ChecklistItem[];
 }
-export interface WorkbenchRequest { section?: 'today' | 'all' | 'tasks' | 'notes' | 'archive' | 'settings' | 'calendar' | null; entryId?: string | null; date?: string | null; occurrenceDate?: string | null; categoryId?: string | null }
+export type QuickFindTarget = { kind: 'entry'; id: string; generation: number; includeArchived: boolean }
+  | { kind: 'section'; section: 'today' | 'all' | 'calendar' };
+export interface WorkbenchRequest {
+  section?: 'today' | 'all' | 'tasks' | 'notes' | 'archive' | 'settings' | 'calendar' | null;
+  entryId?: string | null;
+  date?: string | null;
+  occurrenceDate?: string | null;
+  categoryId?: string | null;
+  fromQuickFind?: boolean;
+  reveal?: { id: string; generation: number; includeArchived: boolean } | null;
+}
 
 export type V2Operation =
   | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: PriorityLevel; id: string; expectedRevision: number | null; kind: EntryKind; text: string; textStyles?: TextStyleSpan[]; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }
@@ -190,6 +221,9 @@ export type V2Operation =
   | { type: 'setPriority'; id: string; priority: boolean }
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'saveDraft'; id: string; draft: Draft | null }
+  | { type: 'saveTemplate'; template: Omit<EntryTemplate, 'revision'>; expectedRevision: number | null }
+  | { type: 'deleteTemplate'; id: string; expectedRevision: number }
+  | { type: 'setTemplateFavorite'; id: string; favorite: boolean; expectedRevision: number }
   | { type: 'saveCategory'; id: string; name: string }
   | { type: 'deleteCategory'; id: string }
   | { type: 'moveCategory'; id: string; targetId: string; after: boolean }
@@ -220,6 +254,7 @@ export function emptyData(): AppData {
   const data: AppData = {
     version: 1,
     items: [],
+    templates: [],
     categories: [],
     settings: { dock: 'top', monitor: null, hideFullscreen: true, islandTheme: 'warm', islandCompactContent: 'detail', islandContent: 'auto',
       islandWidth: islandWidthRange.default, islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default,
@@ -264,6 +299,7 @@ export function validateData(value: unknown): AppData {
   const data = value as AppData;
   if (data && Array.isArray(data.items) && data.draft) {
     data.categories ??= [];
+    data.templates ??= [];
     data.items = data.items.map(item => ({ ...item, categoryId: item.categoryId ?? null, completedDates: item.completedDates ?? [] }));
     data.draft.categoryId ??= null;
   }

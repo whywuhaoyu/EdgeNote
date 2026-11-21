@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, PointerEvent } from 'react';
-import { StitchIcon as Icon } from './icons';
+import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
+import EmptyState from './EmptyState';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import { canvasBlocks, CanvasNoteBody } from './CanvasNoteBody';
 import { StyledText } from './TextFormatting';
@@ -357,25 +358,26 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     <div className="canvas-toolbar-wrap">
       <div className="canvas-tools" ref={tools} role="group" aria-label="画布工具">
         <div className="canvas-modes" role="group" aria-label="画布模式">
-          <button className="plain-button" aria-label="网格吸附" aria-pressed={snapGrid} onClick={() => onSnapGrid(!snapGrid)}><Icon name="grid" size={14} />吸附网格</button>
+          <button className="plain-button" aria-label="网格吸附" aria-pressed={snapGrid} onClick={() => onSnapGrid(!snapGrid)}><Icon name="grid" size={14} /><span className="canvas-tool-label">吸附网格</span></button>
           <button className="plain-button" aria-label="拖动画布" title={panMode ? '关闭平移，恢复框选和拖动卡片' : '开启平移，拖动浏览画布'} aria-pressed={panMode}
-            onClick={() => setPanMode(!panMode)}><Icon name="pan" size={14} />平移画布</button>
+            onClick={() => setPanMode(!panMode)}><Icon name="pan" size={14} /><span className="canvas-tool-label">平移画布</span></button>
         </div>
         <div className="canvas-zoom-tools" role="group" aria-label="缩放工具">
           <button className="plain-button" aria-label="缩小画布" disabled={camera.zoom <= minimumZoom} onClick={() => zoom(1 / 1.2)}>−</button>
           <output aria-label="画布缩放">{Math.round(camera.zoom * 100)}%</output>
           <button className="plain-button" aria-label="放大画布" disabled={camera.zoom >= maximumZoom} onClick={() => zoom(1.2)}>＋</button>
-          <button className="plain-button" disabled={!visible.length} onClick={() => fit()}><Icon name="fit" size={15} />适应全部</button>
+          <button className="plain-button" aria-label="适应全部" title="适应全部" disabled={!visible.length} onClick={() => fit()}><Icon name="fit" size={15} /><span className="canvas-tool-label">适应全部</span></button>
         </div>
-        <button type="button" className="plain-button canvas-help-button" ref={helpButton} aria-expanded={helpOpen}
+        <button type="button" className="plain-button canvas-help-button" ref={helpButton} aria-expanded={helpOpen} aria-label="画布用法" title="画布用法"
           aria-controls={helpOpen ? 'canvas-guide' : undefined} onClick={() => setHelpOpen(!helpOpen)}>
-          <Icon name="info" size={15} />画布用法
+          <Icon name="info" size={16} />
         </button>
       </div>
-      {activeSelection.length > 0 && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中便签操作">
+      <div className="canvas-flyouts">
+      {activeSelection.length > 0 && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中纸笺操作">
         <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
-        {desktopSelection && <button type="button" className="plain-button" onClick={() => onOpenDesktop(desktopSelection)}>
-          编辑正文
+        {desktopSelection && <button type="button" className="plain-button entry-desktop" onClick={() => onOpenDesktop(desktopSelection)}>
+          <OutlineIcon name="pencil" size={14} />编辑正文
         </button>}
         {groupable && <><input value={groupName} aria-label="分组名称" placeholder="分组名称" maxLength={24} onChange={event => setGroupName(event.target.value)} />
           <button className="plain-button" onClick={createGroup}>分组</button></>}
@@ -387,28 +389,30 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           <button type="button" className="icon-button small" ref={closeHelpButton} aria-label="关闭画布用法" onClick={closeHelp}><Icon name="close" size={16} /></button>
         </header>
         <dl>
-          <div><dt>摆放与编辑</dt><dd>拖卡片移动，拖右下角调大小。点右上角的笔形按钮编辑。</dd></div>
+          <div><dt>摆放与编辑</dt><dd>拖卡片移动。选中后，拖右下角调大小，或点右上角的笔形按钮编辑。</dd></div>
           <div><dt>多选与整理</dt><dd>拖空白框选，按住 <kbd>Shift</kbd> 点选增减卡片。选中后可分组或左对齐。</dd></div>
           <div><dt>移动与找回</dt><dd>打开「平移画布」，也可按住 <kbd>Alt</kbd> 或鼠标中键拖动。<kbd>Ctrl</kbd> 加滚轮缩放，「适应全部」查看当前范围。</dd></div>
           <div><dt>键盘操作</dt><dd>画布聚焦时用 <kbd>Ctrl</kbd> + <kbd>A</kbd> 全选，方向键移动选中项，<kbd>+</kbd> / <kbd>−</kbd> 缩放。选中一张后按 <kbd>F4</kbd> 编辑正文，<kbd>Esc</kbd> 取消拖动或清除选择。</dd></div>
         </dl>
       </section>}
+      </div>
     </div>
-    <div className={`canvas-stage ${panMode ? 'panning' : ''}`} ref={stage} tabIndex={0} aria-label="画布，可用方向键移动选中的便签"
+    <div className={`canvas-stage ${panMode ? 'panning' : ''}`} ref={stage} tabIndex={0} aria-label="画布，可用方向键移动选中的纸笺"
       style={{ backgroundSize: `${gridSize * camera.zoom}px ${gridSize * camera.zoom}px`, backgroundPosition: `${camera.x - gridSize * camera.zoom / 2}px ${camera.y - gridSize * camera.zoom / 2}px` }}
       onPointerDown={event => begin(event, panMode || event.button === 1 || event.altKey ? 'pan' : 'select')}
       onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)}
       onLostPointerCapture={event => end(event, true)} onKeyDown={keyboard}>
       {!visible.length && <div className="canvas-empty" onPointerDown={event => event.stopPropagation()}>
-        <strong>当前范围没有事项</strong>
-        <p>调整搜索或分类查看已有卡片，也可以直接新建。</p>
-        <button type="button" className="primary-button" onClick={onCreate}><Icon name="plus" size={15} />新建事项</button>
+        <EmptyState icon={<OutlineIcon name="note" size={24} />} title="当前范围没有纸笺"
+          hint="调整搜索或分类查看已有卡片，也可以直接新建。">
+          <button type="button" className="primary-button" onClick={onCreate}><Icon name="plus" size={15} />新建纸笺</button>
+        </EmptyState>
       </div>}
       {offscreen.length > 0 && <div className="canvas-offscreen" onPointerDown={event => event.stopPropagation()}>
         <span>{offscreen.length} 项在视野外</span>
         {offscreen.length === visible.length
-          ? <button type="button" className="plain-button" onClick={() => { fit(); stage.current?.focus({ preventScroll: true }); }}>查看当前事项</button>
-          : <button type="button" className="plain-button" onClick={locate}>定位视野外事项</button>}
+          ? <button type="button" className="plain-button" onClick={() => { fit(); stage.current?.focus({ preventScroll: true }); }}>查看当前纸笺</button>
+          : <button type="button" className="plain-button" onClick={locate}>定位视野外纸笺</button>}
       </div>}
       <div className="canvas-layer" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}>
         {groupFrames.map(({ id, group, frame }) => <div key={id} className="canvas-group" style={frame}>
@@ -426,8 +430,9 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           const headerCode = style === 'code' ? featuredBlock : undefined;
           const desktopPinned = workspace.windows[item.id]?.visible && workspace.windows[item.id]?.topmost;
           const beingEdited = editingId === item.id;
+          const selectedCard = activeSelection.includes(item.id);
           return <article key={item.id} data-paper-type={style} data-editing={beingEdited || undefined}
-            className={`canvas-note ${item.schedule ? 'task-paper' : 'paper'} ${activeSelection.includes(item.id) ? 'selected' : ''}`}
+            className={`canvas-note ${item.schedule ? 'task-paper' : 'paper'} ${selectedCard ? 'selected' : ''}`}
             style={{ left: node.x, top: node.y, width: node.width, height: node.height }}
             onFocus={revealKeyboardFocus}
             onPointerDown={event => {
@@ -439,7 +444,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
               setSelected(ids); begin(event, 'move', withGroup(ids));
             }}>
             {desktopPinned && <span className="canvas-note-pin"><Icon name="pin" size={13} />已钉固桌面</span>}
-            <header><button className="canvas-title" title="选中便签" aria-pressed={activeSelection.includes(item.id)}
+            <header><button className="canvas-title" title="选中纸笺" aria-pressed={selectedCard}
               aria-keyshortcuts={!item.archived && !item.trashed ? 'F4' : undefined} onKeyDown={event => desktopShortcut(event, item)}
               onClick={event => {
                 if (event.detail !== 0) return;
@@ -448,14 +453,16 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
               {style === 'code' || style === 'quote' ? <Icon name={style === 'code' ? 'code' : 'book'} size={15} /> : style !== 'checklist' && <i aria-hidden="true" />}
               <strong><StyledText text={item.text} textStyles={item.textStyles} end={title.length} /></strong></button>
               {headerCode?.language && <small className="canvas-code-label" title={headerCode.language}>{headerCode.language}</small>}
-              <button className="icon-button small canvas-edit" aria-label={`${beingEdited ? '正在编辑' : '编辑'}：${title}`} aria-current={beingEdited || undefined}
+              <button className="icon-button small canvas-edit" tabIndex={selectedCard || beingEdited ? 0 : -1}
+                aria-label={`${beingEdited ? '正在编辑' : '编辑'}：${title}`} aria-current={beingEdited || undefined}
                 title={beingEdited ? '正在编辑' : '编辑'} onPointerDown={event => event.stopPropagation()} onClick={() => onEdit(item)}>
                 <Icon name="edit" size={15} />
               </button></header>
             <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} />
             <PaperChecklist rows={item.checklist ?? []} disabled={checklistLocked(item.id)} onChange={rows => onChecklist(item, rows)} />
             {Boolean(item.tags?.length) && <div className="canvas-tags">{item.tags?.map(tag => <span key={tag}>#{tag}</span>)}</div>}
-            <button className="canvas-resize" type="button" aria-label="调整便签大小，方向键调整宽高" onPointerDown={event => begin(event, 'resize', [item.id])} onKeyDown={event => {
+            <button className="canvas-resize" type="button" tabIndex={selectedCard ? 0 : -1}
+              aria-label="调整纸笺大小，方向键调整宽高" onPointerDown={event => begin(event, 'resize', [item.id])} onKeyDown={event => {
               const step = snapGrid ? (event.shiftKey ? gridSize * 5 : gridSize) : event.shiftKey ? 20 : 4;
               const key = event.key;
               if (!key.startsWith('Arrow')) return;

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="icon-title icon-description">
+  <title id="icon-title">悬笺 · 悬挂折角笺</title>
+  <desc id="icon-description">松墨色的悬挂扣和折角轮廓，承托一张暖白纸笺。用于生成 Windows 多尺寸应用图标。</desc>
+  <g stroke="#284C3E" stroke-width="15" stroke-linejoin="round">
+    <path fill="#F9F0D9" d="M54 66h148a22 22 0 0 1 22 22v88l-54 54H54a22 22 0 0 1-22-22V88a22 22 0 0 1 22-22Z" />
+    <path fill="#A8C8AF" d="M170 230v-37a17 17 0 0 1 17-17h37Z" />
+  </g>
+  <path d="M102 94V50a32 32 0 0 1 62-11" fill="none" stroke="#F9F0D9" stroke-width="25" stroke-linecap="round" />
+  <path d="M102 94V50a32 32 0 0 1 62-11" fill="none" stroke="#284C3E" stroke-width="15" stroke-linecap="round" />
+</svg>

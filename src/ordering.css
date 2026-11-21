@@ -1,4 +1,5 @@
 .category-order-row {
+  --category-action-size: 24px;
   position: relative;
   margin-block: 2px;
 }
@@ -41,6 +42,15 @@
   border-color: var(--order-accent, var(--accent));
 }
 .row-order-controls > .order-grip:not([aria-disabled=true]):active { cursor: grabbing; }
+
+.category-order-row :is(.order-grip, .category-row-menu-trigger) {
+  display: grid; place-items: center; width: var(--category-action-size); height: var(--category-action-size); padding: 0;
+  border: 1px solid transparent; border-radius: 5px; color: var(--muted);
+}
+.category-order-row :is(.order-grip, .category-row-menu-trigger):not(:disabled, [aria-disabled=true]):is(:hover, :active, :focus-visible, [aria-expanded=true]) {
+  border-color: var(--workbench-rule); background: var(--paper); color: var(--accent);
+}
+.category-order-row :is(.order-grip, .category-row-menu-trigger):focus-visible { outline-offset: -2px; }
 
 .category-order-row:hover > .row-order-controls,
 [data-order-dragging] > .row-order-controls,

@@ -138,7 +138,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     </section>
     <section className="library-section" aria-labelledby="library-trial-heading">
       <h2 id="library-trial-heading">分享试用</h2>
-      <div className="library-row"><span>Windows x64 部署包<small>只包含悬笺程序、部署工具和说明。对方解压后双击「一键部署」。</small></span>
+      <div className="library-row"><span>Windows x64 部署包<small>解压后双击「一键部署」。旧一键安装可原位升级，沿用已有资料和开始菜单入口。</small></span>
         <button type="button" className="plain-button" disabled={unavailable} onClick={exportTrialPackage}>
           <Icon name="archive" size={15} />{exportingTrial ? '正在导出…' : '导出一键部署包'}
         </button>
@@ -161,7 +161,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
         <dl className="library-target">
           <div><dt>当前目录</dt><dd><PathLines path={preview.currentPath} /></dd></div>
           <div><dt>目标目录</dt><dd><strong><PathLines path={preview.targetPath} /></strong>
-            <small><Icon name="book" size={14} />{preview.itemCount} 条事项 · {preview.categoryCount} 个分类</small>
+            <small><Icon name="book" size={14} />{preview.itemCount} 张纸笺 · {preview.categoryCount} 个分类</small>
           </dd></div>
         </dl>
         <p className="library-safety"><OutlineIcon name="shield" size={15} /><span>{preview.rollback ? '回退' : '切换'}前会备份当前库，两套数据各自保留。

@@ -164,7 +164,7 @@ module.exports = async function verifyIslandAppearance({
   await wait(async () => await app.getAttribute('data-theme') === 'warm', '旧设置使用暖白纸色');
   assert.equal(await radio('暖白').isChecked(),true);
   assert.equal((await getSettings()).solidIslandFallback,true);
-  assert.equal(await radio('事项与提醒').isChecked(),true);
+  assert.equal(await radio('纸笺与提醒').isChecked(),true);
   assert.equal(await radio('关闭').isChecked(),true);
   assert.equal(await app.getAttribute('data-motion'),'off');
   assert.equal((await getSettings()).paperPreset,'rice');
@@ -377,7 +377,7 @@ module.exports = async function verifyIslandAppearance({
     await browserWindow.detach();
   }
   for (const [label, display, selector, sample] of [
-    ['当前事项', 'title', '.island-ball-caption', '校对纸张色样'],
+    ['当前纸笺', 'title', '.island-ball-caption', '校对纸张色样'],
     ['待办数量', 'count', '.island-ball-count-label', '待办'],
   ]) {
     await bench.locator('label').filter({ has:ballStyle(label) }).click();
@@ -464,7 +464,7 @@ module.exports = async function verifyIslandAppearance({
   await app.getByRole('button',{name:'快记',exact:true}).click();
   await main.getByLabel('快记内容').waitFor();
   assert.equal(await main.getByLabel('快记内容').count(),1);
-  await app.getByRole('button',{name:'返回事项',exact:true}).click();
+  await app.getByRole('button',{name:'返回纸笺',exact:true}).click();
   await main.getByLabel('快记内容').waitFor({state:'hidden'});
   await setMode('compact');
   pass('概况从正文、工具提示和无障碍名称隐去实际事项和提醒，展开操作和快记可用');
@@ -623,7 +623,7 @@ module.exports = async function verifyIslandAppearance({
   await shot(main,'custom-palette-island');
   await setMode('compact');
   await invoke(main,'open_workbench',{entryId:'agenda-four'});
-  const customEditor = bench.getByRole('textbox',{name:'事项内容',exact:true});
+  const customEditor = bench.getByRole('textbox',{name:'纸笺内容',exact:true});
   await customEditor.waitFor();
   assert.deepEqual(await customEditor.evaluate(node => {
     const style = getComputedStyle(node);
@@ -689,7 +689,7 @@ module.exports = async function verifyIslandAppearance({
     await checkPriorityHover(theme,'expanded-priority-hover');
     await setMode('compact');
     await setMode('capture');
-    await checkFrame('top','capture',104);
+    await checkFrame('top','capture',320);
     await checkPaper(theme,'capture');
     await checkContrast(theme,'capture-placeholder',[['.island-capture','placeholder']]);
     await field.fill('明早九点提醒我校对交付稿');
@@ -698,14 +698,14 @@ module.exports = async function verifyIslandAppearance({
     await field.press('Enter');
     const editTime = main.getByRole('button',{name:'改时间',exact:true});
     await editTime.waitFor();
-    await checkFrame('top','capture',188);
+    await checkFrame('top','capture',320);
     await checkContrast(theme,'capture-review',[
       ['.island-review time','text'], ['.island-review-info > p','text'],
       ['.island-actions .primary-button','text'], ['.island-actions .island-save-only','boundary'],
     ]);
     await shot(main,'tech-'+theme+'-capture-review');
     await editTime.click();
-    await checkFrame('top','capture',230);
+    await checkFrame('top','capture',320);
     const dateField = main.getByLabel('确认提醒日期',{exact:true});
     const date = await dateField.inputValue();
     assert.match(date,/^\d{4}-\d{2}-\d{2}$/);

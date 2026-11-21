@@ -13,7 +13,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   const persistedDraft = (await state()).data.drafts.main;
   try {
     await bench.reload();
-    const restoredEditor = bench.getByRole('form', { name: '编辑事项', exact: true });
+    const restoredEditor = bench.getByRole('form', { name: '编辑纸笺', exact: true });
     await restoredEditor.waitFor();
     assert.equal(await restoredEditor.locator('textarea').first().inputValue(), storedDraftText);
     await invoke(main, 'open_workbench', { section: 'calendar' });
@@ -22,7 +22,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     assert.equal(await bench.locator('dialog[open]').count(), 0, '托盘使用的月历路由不弹出已有草稿');
     await calendar.getByTestId('calendar-today').click();
     assert.deepEqual((await state()).data.drafts.main, persistedDraft, '使用月历不清除或改写工作台草稿');
-    await bench.getByRole('button', { name: '便签看板', exact: true }).click();
+    await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
     await restoredEditor.waitFor();
     assert.equal(await restoredEditor.locator('textarea').first().inputValue(), storedDraftText);
     pass('从有已保存编辑草稿的工作台进入月历时无阻挡弹窗，返回看板仍可续写原草稿');
@@ -66,24 +66,24 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await inlineCalendar.getByTestId('calendar-category').selectOption(categoryId);
   await bench.keyboard.press('Escape');
   await bench.getByRole('button', { name: '新建纸笺', exact: true }).click();
-  const createDialog = bench.getByRole('dialog', { name: '新建事项', exact: true });
+  const createDialog = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
   await createDialog.waitFor();
   assert.equal(await createDialog.getByLabel('归属分类').inputValue(), categoryId);
   await createDialog.locator('textarea').first().fill(calendarNote);
-  await createDialog.getByRole('button', { name: '创建事项', exact: true }).click();
+  await createDialog.getByRole('button', { name: '创建纸笺', exact: true }).click();
   const entry = await wait(async () => (await state()).data.items.find(item => item.text === calendarNote), '工作台月历创建事项');
   assert.equal(entry.schedule.date, selectedDate);
   assert.equal(entry.categoryId, categoryId);
-  const inlineSearch = bench.getByRole('searchbox', { name: '搜索日历事项' });
+  const inlineSearch = bench.getByRole('searchbox', { name: '搜索日历纸笺' });
   await inlineSearch.fill(calendarNote);
   await inlineCalendar.getByTestId(`agenda-entry-${entry.id}-${selectedDate}`).click();
-  const editDialog = bench.getByRole('dialog', { name: '编辑事项', exact: true });
+  const editDialog = bench.getByRole('dialog', { name: '编辑纸笺', exact: true });
   await editDialog.waitFor();
   assert.equal(await editDialog.locator('textarea').first().inputValue(), calendarNote);
   await editDialog.getByRole('button', { name: '关闭编辑', exact: true }).click();
   await editDialog.waitFor({ state: 'hidden' });
   assert.equal(await selectedDay.getAttribute('aria-label'), selectedDate);
-  await bench.getByRole('button', { name: '归档索引', exact: true }).click();
+  await bench.locator('.rail-bottom').getByRole('button', { name: '归档', exact: true }).click();
   await inlineCalendar.waitFor({ state: 'hidden' });
   await invoke(main, 'open_workbench', { section: 'calendar' });
   await inlineCalendar.waitFor();
@@ -117,7 +117,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     assert.equal(await inlineCalendar.getByRole('gridcell', { selected: true }).getAttribute('aria-current'), 'date');
     assert.equal(await inlineCalendar.locator('.calendar-today-tag').isVisible(), false);
     assert.equal(await inlineCalendar.evaluate(node => node.scrollWidth === node.clientWidth), true);
-    const quickInput = inlineCalendar.getByPlaceholder('添加事项…', { exact: true });
+    const quickInput = inlineCalendar.getByPlaceholder('添加纸笺…', { exact: true });
     assert.equal(await quickInput.isVisible(), true);
     assert.equal(await quickInput.evaluate(node => getComputedStyle(node).scrollbarWidth === 'none'), true);
     await shot(bench, 'workbench-calendar-inline-narrow');
@@ -196,11 +196,11 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.equal(await layoutSwitch.count(), 0);
   await categoryRail.getByRole('button', { name: '今日与逾期', exact: true }).click();
   assert.equal(await layoutSwitch.count(), 0);
-  const board = bench.getByRole('button', { name: '便签看板', exact: true });
+  const board = bench.getByRole('button', { name: '纸笺看板', exact: true });
   await board.click();
   for (const scope of ['已完成', '逾期']) {
-    await bench.getByLabel('筛选事项', { exact: true }).click();
-    await bench.getByRole('navigation', { name: '事项状态', exact: true }).getByRole('button', { name: scope, exact: true }).click();
+    await bench.getByLabel('筛选纸笺', { exact: true }).click();
+    await bench.getByRole('navigation', { name: '纸笺状态', exact: true }).getByRole('button', { name: scope, exact: true }).click();
     assert.equal(await layoutSwitch.count(), 0);
     assert.equal(await bench.locator('.workbench-scope-label').textContent(), scope);
   }
@@ -224,7 +224,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await bench.getByRole('button', { name: '画布', exact: true }).click();
   assert.equal(await categoryRail.getByRole('button', { name: '画布实验', exact: true }).getAttribute('aria-pressed'), 'true');
   const canvas = bench.getByRole('region', { name: '自由画布' });
-  const locate = canvas.getByRole('button', { name: '查看当前事项' });
+  const locate = canvas.getByRole('button', { name: '查看当前纸笺' });
   await locate.waitFor();
   assert.deepEqual(await railStyle(), listStyle);
   await shot(bench, 'canvas-find-offscreen');
@@ -289,7 +289,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.ok(keyboardBox && bounds && keyboardBox.x >= bounds.x && keyboardBox.y >= bounds.y &&
     keyboardBox.x + keyboardBox.width <= bounds.x + bounds.width && keyboardBox.y + keyboardBox.height <= bounds.y + bounds.height);
   await shot(bench, 'canvas-keyboard-focus');
-  await canvas.getByRole('button', { name: '定位视野外事项', exact: true }).click();
+  await canvas.getByRole('button', { name: '定位视野外纸笺', exact: true }).click();
   await wait(async () => (await state()).workspace.viewport.x !== focusCamera.x, '在新的键盘视口定位另一张卡片');
   assert.deepEqual(await stage.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
   pass('Tab 聚焦远端卡片时只平移画布，相机缩放不变，定位按钮仍可找到其他卡片');

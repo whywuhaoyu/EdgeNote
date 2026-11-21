@@ -4,8 +4,11 @@ import { Solar } from 'lunar-javascript';
 import { auxWindowControl, isDesktop, onNative, openDesktopCalendar, openWorkbench } from './api';
 import { StitchIcon as Icon } from './icons';
 import PaperSelect from './PaperSelect';
+import TemplatePicker from './TemplatePicker';
+import { FormattedTextarea } from './TextFormatting';
 import { islandThemeStyle, islandThemeTone } from './island-appearance';
-import { entryPriority, priorityLabels, type CalendarPreferences as Preferences, type Entry } from './types';
+import { applyTemplate, templateInsertsText } from './templates';
+import { entryPriority, priorityLabels, templateTextLimit, type CalendarPreferences as Preferences, type Draft, type Entry, type EntryTemplate, type Snapshot } from './types';
 import { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
 import { categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, lunarFull, lunarLabel, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
@@ -17,11 +20,8 @@ const sundayFirst = [0, 1, 2, 3, 4, 5, 6];
 const mondayFirst = [1, 2, 3, 4, 5, 6, 0];
 const repeatNames = { none: '', daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年', workday: '工作日' };
 
-const noteTemplates = {
-  '会议纪要': '会议纪要\n讨论事项：\n决定：\n跟进人：',
-  '工作复盘': '工作复盘\n今天完成：\n待跟进：\n下一步：',
-  '灵感随记': '灵感随记\n想法：\n可以先试：',
-};
+const blankQuickDraft: Draft = { text: '', kind: 'task', categoryId: null };
+type QuickSave = { id: string; generation: number; category: string; query: string };
 
 function matchesSearch(item: Entry, search: string) {
   return !search || item.text.toLocaleLowerCase().includes(search) ||
@@ -69,10 +69,12 @@ export function CalendarView({ model, inline }: {
   const [desktopQuery, setDesktopQuery] = useState('');
   const query = inline?.query ?? desktopQuery;
   const setQuery = inline?.setQuery ?? setDesktopQuery;
-  const [quickEntry, setQuickEntry] = useState('');
+  const [quickDraft, setQuickDraft] = useState<Draft>(blankQuickDraft);
   const [quickSaving, setQuickSaving] = useState(false);
-  const [selectedTemplate, setSelectedTemplate] = useState<keyof typeof noteTemplates | ''>('');
-  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [quickSavePending, setQuickSavePending] = useState<QuickSave | null>(null);
+  const [appliedTemplateName, setAppliedTemplateName] = useState<string | null>(null);
+  const templateApplied = appliedTemplateName !== null;
+  const quickLocked = quickSaving || Boolean(quickSavePending);
   const quickRef = useRef<HTMLTextAreaElement>(null);
   const quickComposition = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(() => !inline && new URLSearchParams(location.search).get('preferences') === '1');
@@ -151,7 +153,6 @@ export function CalendarView({ model, inline }: {
   useEffect(() => {
     if (viewActive) return;
     setSettingsOpen(false);
-    setTemplatesOpen(false);
   }, [viewActive]);
 
   const applyPreferences = (next: Preferences, windowModeChange = false, viewUpdate?: Partial<Preferences>) => {
@@ -255,7 +256,7 @@ export function CalendarView({ model, inline }: {
     const item = snapshot.data.items.find(value => value.id === event.item.id);
     const current = item && occurrenceFor(item, event.originalDate);
     if (!current || current.done || current.date !== event.date || current.time !== event.time) {
-      setError('这一次事项已变化，请重新确认。');
+      setError('本期纸笺已变化，请重新确认。');
       return;
     }
     const actual = action === 'postpone' ? effectiveReminderAt(current.item, current, receipts.get(current.item.id) ?? []) : null;
@@ -290,29 +291,56 @@ export function CalendarView({ model, inline }: {
   };
   const dragRegion = isDesktop && !preferences.embedded ? true : undefined;
   const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开事务中心失败：' + String(reason))); };
+  const fillFromTemplate = (template: EntryTemplate) => {
+    if (!data || quickLocked || quickComposition.current) throw new Error('请先结束当前快填操作。');
+    const next = applyTemplate(template, quickDraft, data, templateTextLimit, quickRef.current?.selectionStart, selectedCategory?.id);
+    setQuickDraft(next.draft);
+    setAppliedTemplateName(template.name);
+    requestAnimationFrame(() => {
+      quickRef.current?.focus({ preventScroll: true });
+      quickRef.current?.setSelectionRange(next.cursor, next.cursor);
+    });
+  };
+  const finishQuickSave = (result: Snapshot, attempt: QuickSave) => {
+    const saved = result.data.items.find(item => item.id === attempt.id);
+    if (!saved) return;
+    setQuickDraft(blankQuickDraft);
+    setAppliedTemplateName(null);
+    setQuickSavePending(null);
+    // 未分类视图中的新事项仍落入实际分类，提交后同步筛选以便看到该事项。
+    const savedCategory = saved.categoryId ?? 'uncategorized';
+    setCategory(current => current === attempt.category && current !== 'all' ? savedCategory : current);
+    setQuery(current => current === attempt.query && !matchesSearch(saved, current.trim().toLocaleLowerCase()) ? '' : current);
+  };
+  useEffect(() => {
+    if (!snapshot || !quickSavePending) return;
+    if (snapshot.generation !== quickSavePending.generation) {
+      setQuickSavePending(null);
+      setError('已切换数据目录。这条快填写入未在当前库中完成，输入仍已保留。');
+    } else if (!snapshot.saveError && snapshot.savedRevision >= snapshot.revision) {
+      finishQuickSave(snapshot, quickSavePending);
+    }
+  }, [snapshot, quickSavePending]);
   const saveQuickEntry = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const text = quickEntry.trim();
-    if (!isDesktop || !snapshot || !text || quickComposition.current || quickSaving) return;
+    if (!isDesktop || !snapshot || !quickDraft.text.trim() || quickComposition.current || quickSaving) return;
     setQuickSaving(true);
     setError('');
-    const id = crypto.randomUUID();
-    const kind = selectedTemplate ? 'note' : 'task';
     try {
-      const result = await dispatch({ type: 'saveEntry', id, expectedRevision: null, kind, text,
-        categoryId: selectedCategory?.id ?? snapshot.data.defaultCategories?.[kind] ?? null,
-        schedule: { date: selectedKey, time: null, remind: false, repeat: 'none' } }, snapshot.generation);
-      setQuickEntry('');
-      setSelectedTemplate('');
-      const saved = result.data.items.find(item => item.id === id);
-      if (!result.saveError && saved) {
-        // 未分类仅筛选旧条目。新条目沿用系统默认分类，并在保存后显示到所属分类。
-        const savedCategory = saved.categoryId ?? 'uncategorized';
-        if (activeCategory !== 'all' && activeCategory !== savedCategory) {
-          setCategory(current => current === category ? savedCategory : current);
-        }
-        setQuery(current => current === query && !matchesSearch(saved, current.trim().toLocaleLowerCase()) ? '' : current);
+      if (quickSavePending) {
+        await dispatch({ type: 'retrySave' }, quickSavePending.generation);
+        return;
       }
+      const attempt = { id: crypto.randomUUID(), generation: snapshot.generation, category, query };
+      const { kind, text, textStyles, tags, checklist } = quickDraft;
+      const categoryId = selectedCategory?.id ?? data?.categories.find(value => value.id === quickDraft.categoryId)?.id
+        ?? data?.defaultCategories?.[kind] ?? null;
+      const result = await dispatch({ type: 'saveEntry', id: attempt.id, expectedRevision: null, kind, text, textStyles, tags,
+        checklist, priority: entryPriority(quickDraft), categoryId,
+        schedule: { date: selectedKey, time: null, remind: false, repeat: 'none' } }, attempt.generation);
+      if (generation.current !== attempt.generation) return;
+      if (result.saveError) setQuickSavePending(attempt);
+      else finishQuickSave(result, attempt);
     } catch {
       // 失败原因由快照钩子显示，保留输入供再次提交。
     } finally { setQuickSaving(false); }
@@ -337,11 +365,11 @@ export function CalendarView({ model, inline }: {
       </div>
       <nav className="calendar-views" aria-label="悬笺视图">
         <button type="button" onClick={() => openMain('today')}>今日事务</button>
-        <button type="button" onClick={() => openMain('all')}>便签看板</button>
+        <button type="button" onClick={() => openMain('all')}>纸笺看板</button>
         <button type="button" onClick={() => openMain('archive')}>归档索引</button>
       </nav>
       <div className="calendar-drag" data-tauri-drag-region={dragRegion} />
-      <label className="calendar-search"><Icon name="search" size={15} /><input type="search" aria-label="搜索日历事项" placeholder="搜索日历事项…"
+      <label className="calendar-search"><Icon name="search" size={15} /><input type="search" aria-label="搜索日历纸笺" placeholder="搜索日历纸笺…"
         value={query} onChange={event => setQuery(event.target.value)} /></label>
       {preferencesReady && snapshot?.calendarPreferences.embedded && !preferences.embedded
         && <button type="button" className="text-button calendar-pin" disabled={preferenceBusy}
@@ -349,7 +377,7 @@ export function CalendarView({ model, inline }: {
       <button className="text-button calendar-pin" type="button" disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded}
         aria-label="桌面月历置顶" title={preferences.topmost ? '取消置顶' : '置顶桌面月历'}
         aria-pressed={preferences.topmost} onClick={() => setting({ topmost: !preferences.topmost })}><Icon name="pin" size={16} />{preferences.topmost ? '已置顶' : '置顶'}</button>
-      <button className="primary-button calendar-create" type="button" aria-label="为选中日期添加事项" data-testid="calendar-add"
+      <button className="primary-button calendar-create" type="button" aria-label="为选中日期添加纸笺" data-testid="calendar-add"
         onClick={() => { void add(); }}><Icon name="plus" size={16} />新建纸笺</button>
       <div className="calendar-window-controls" role="group" aria-label="窗口操作">
         {dragRegion && <>
@@ -407,7 +435,7 @@ export function CalendarView({ model, inline }: {
                 disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded} onChange={event => setting({ topmost: event.target.checked })} /></label>
             </>}
             <div className="calendar-legend" role="group" aria-label="日期格标记">
-              <span>事项</span><span>节气</span><span>紧急事项</span>
+              <span>纸笺</span><span>节气</span><span>紧急纸笺</span>
             </div>
           </div>}
         </div>
@@ -450,7 +478,7 @@ export function CalendarView({ model, inline }: {
                   const description = time ? `${time} · ${value.item.text}` : value.item.text;
                   return <button key={`${value.item.id}-${value.originalDate}`} className={`calendar-event${value.done ? ' done' : ''}`}
                     data-priority={entryPriority(value.item)} title={description}
-                    aria-label={`编辑事项 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
+                    aria-label={`编辑纸笺 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
                     onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setSelected(date); void edit(value); }}>
                     <span className="event-time">{time}</span><span>{value.item.text.split('\n')[0]}</span>
                   </button>;
@@ -462,7 +490,7 @@ export function CalendarView({ model, inline }: {
           })}
         </div>
       </section>
-      <aside className="calendar-agenda" aria-label="选中日期事项">
+      <aside className="calendar-agenda" aria-label="选中日期纸笺">
         <div className="agenda-date">
           <div className="agenda-day-heading">
             <h2><i className="calendar-bookmark" aria-hidden="true" />{selected.getMonth() + 1}月{selected.getDate()}日</h2>
@@ -527,25 +555,33 @@ export function CalendarView({ model, inline }: {
         </div>
         <footer className="agenda-footer">
           <form className="agenda-quick-entry" onSubmit={event => { void saveQuickEntry(event); }}>
-            <div className="agenda-quick-input"><textarea ref={quickRef} rows={selectedTemplate ? 4 : 1} aria-label="为选中日期快速添加待办" placeholder={inline ? '添加事项…' : '添加待办或纸笺备注…'} data-testid="calendar-quick-entry" value={quickEntry}
-              disabled={quickSaving || !isDesktop || !snapshot} maxLength={10000} onChange={event => setQuickEntry(event.target.value)}
-              onCompositionStart={() => { quickComposition.current = true; }} onCompositionEnd={() => { quickComposition.current = false; }}
-              onKeyDown={event => {
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if (event.ctrlKey || (!selectedTemplate && !event.shiftKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
-              }} /><Icon name="clock" size={14} /></div>
-            <button className="primary-button" type="submit" disabled={!quickEntry.trim() || quickSaving || !isDesktop || !snapshot}>添加</button>
+            <div className="calendar-template-bar">
+              {viewActive && <TemplatePicker templates={data?.templates ?? []} disabled={quickLocked || !isDesktop || !data}
+                textOnly={templateInsertsText(quickDraft)} label="插入模板纸笺" shortLabel={appliedTemplateName ?? '模板'} onApply={fillFromTemplate} />}
+              <small>{templateApplied ? `${quickDraft.kind === 'task' ? '待办' : '纸笺'} · Ctrl+Enter 保存` : '回车添加待办'}</small>
+            </div>
+            <div className="agenda-quick-controls">
+              <div className="agenda-quick-input"><FormattedTextarea ref={quickRef} rows={templateApplied ? 4 : 1}
+                aria-label="为选中日期快速添加纸笺" placeholder={inline ? '添加纸笺…' : '添加待办或纸笺…'} data-testid="calendar-quick-entry"
+                value={quickDraft.text} text={quickDraft.text} textStyles={quickDraft.textStyles} showToolbar={false}
+                disabled={!isDesktop || !snapshot} readOnly={quickLocked} maxLength={templateTextLimit}
+                onEdit={(text, textStyles) => { if (!quickLocked) setQuickDraft(current => ({ ...current, text, textStyles })); }}
+                onCompositionStart={() => { quickComposition.current = true; }} onCompositionEnd={() => { quickComposition.current = false; }}
+                onKeyDown={event => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                  if (event.ctrlKey || (!templateApplied && !event.shiftKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+                }} /></div>
+              <button className="primary-button" type="submit" disabled={!quickDraft.text.trim() || quickSaving || !isDesktop || !snapshot || Boolean(inline && quickSavePending)}>
+                {quickSavePending ? inline ? '待写入' : '重试保存' : '添加'}
+              </button>
+            </div>
+            {templateApplied && quickDraft.kind === 'note' && <button className="text-button calendar-quick-kind" type="button" disabled={quickLocked}
+              onClick={() => {
+                setQuickDraft(current => ({ ...current, kind: 'task', categoryId: current.categoryId === data?.defaultCategories?.note ? null : current.categoryId }));
+                setAppliedTemplateName(null);
+                quickRef.current?.focus({ preventScroll: true });
+              }}>改为待办</button>}
           </form>
-          <div className="calendar-template-bar"><small>{selectedTemplate ? 'Ctrl + Enter 保存纸笺' : '回车添加待办'}</small>
-            {selectedTemplate ? <button type="button" onClick={() => setSelectedTemplate('')}>改为待办</button> : <button type="button" aria-expanded={templatesOpen}
-              disabled={quickSaving || !isDesktop} onClick={() => setTemplatesOpen(!templatesOpen)}><Icon name="note" size={13} />插入模板纸笺</button>}
-            {templatesOpen && <div className="calendar-templates" role="group" aria-label="纸笺模板">
-              {(Object.keys(noteTemplates) as (keyof typeof noteTemplates)[]).map(name => <button key={name} type="button" onClick={() => {
-                setSelectedTemplate(name); setQuickEntry(current => current.trim() ? current + '\n' + noteTemplates[name] : noteTemplates[name]);
-                setTemplatesOpen(false); quickRef.current?.focus();
-              }}>{name}</button>)}
-            </div>}
-          </div>
         </footer>
       </aside>
     </div>
@@ -554,7 +590,7 @@ export function CalendarView({ model, inline }: {
       {!hasWorkCalendar(month.getFullYear()) && visibleItems.some(item => item.schedule?.repeat === 'workday' || item.schedule?.shiftHolidays) &&
         <span className="calendar-workday-notice">此年未收录调休：工作日按周一至周五，顺延保留原日期</span>}
       <span className="calendar-month-summary">本月 {monthEvents.length} 项安排 · {monthEvents.filter(value => value.done).length} 项已完成</span>
-      {inline?.status || (isDesktop && snapshot && <span>{snapshot.saveError ? '保存失败' : snapshot.savedRevision < snapshot.revision ? '正在保存' : '已保存到本机'}</span>)}
+      {inline?.status || (snapshot && !snapshot.saveError && snapshot.savedRevision < snapshot.revision && <span role="status">正在保存</span>)}
     </footer>
     {issue && <div className="calendar-error" role="alert"><span>{issue}</span>
       {error && <button className="icon-button" type="button" aria-label="关闭日历提示" onClick={() => setError('')}><Icon name="close" size={16} /></button>}

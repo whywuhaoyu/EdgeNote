@@ -83,7 +83,7 @@ export default function ReminderView() {
           {categories.find(value => value.id === item.categoryId)?.name || '未分类'}
         </span>;
         const context = (category || repeated) && <div className="reminder-context">
-          {category}{repeated && <span className="reminder-repeat">重复事项</span>}
+          {category}{repeated && <span className="reminder-repeat">重复纸笺</span>}
         </div>;
         const bodyText = body && <p className="reminder-body" tabIndex={0}>{body}</p>;
         return <div className="reminder-row" key={key}>
@@ -112,7 +112,7 @@ export default function ReminderView() {
                   {featured && <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 15); }}>15 分钟后</button>}
                 </div>
                 <div className="reminder-other-actions">
-                  <button type="button" className="reminder-action" onClick={() => { void openWorkbench(item.id).catch(reason => setError(`无法打开事项：${String(reason)}`)); }}>打开事项<Icon name="arrow" size={14} /></button>
+                  <button type="button" className="reminder-action" onClick={() => { void openWorkbench(item.id).catch(reason => setError(`无法打开纸笺：${String(reason)}`)); }}>打开纸笺<Icon name="arrow" size={14} /></button>
                   <button type="button" className="reminder-action" disabled={actionDisabled} onClick={() => { void handle(key, 'dismiss'); }}>知道了</button>
                 </div>
               </div>

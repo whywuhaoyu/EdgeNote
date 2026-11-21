@@ -263,11 +263,8 @@ fn arrange_island_on_ui(
         IslandMode::Peek if matches!(dock, "top" | "float") => (576.0, f64::from(island_panel_height)),
         IslandMode::Peek => (360.0, f64::from(island_panel_height)),
         IslandMode::FloatMenu => (216.0, 120.0),
-        IslandMode::Capture => (576.0, 104.0),
-        IslandMode::CaptureSchedule => (576.0, 146.0),
-        IslandMode::CaptureReferences => (576.0, 150.0),
-        IslandMode::CaptureReview => (576.0, 188.0),
-        IslandMode::CaptureDetails => (576.0, 230.0),
+        IslandMode::Capture | IslandMode::CaptureSchedule | IslandMode::CaptureReferences
+        | IslandMode::CaptureReview | IslandMode::CaptureDetails => (576.0, 320.0),
         IslandMode::CapturePicker => (576.0, 440.0),
         IslandMode::Compact if dock == "top" => (f64::from(island_width), 42.0),
         IslandMode::Compact if float_compact => (f64::from(floating_size), f64::from(floating_size)),
@@ -501,7 +498,7 @@ pub fn place_note(
             let _ = send.send(place_note_on_ui(&target, &layout));
         })
         .map_err(|error| error.to_string())?;
-    receive.recv().map_err(|_| "便签窗口已关闭。".to_string())?
+    receive.recv().map_err(|_| "纸笺窗口已关闭。".to_string())?
 }
 
 fn place_note_on_ui(
@@ -558,7 +555,7 @@ fn place_note_on_ui(
             .filter(|rect| rect.right - rect.left == width)
             .collect();
         free_edge_slot(area, width, height, pixels(6.0), &occupied)
-            .ok_or("屏幕边缘已放满便签，请先展开一张。")?
+            .ok_or("屏幕边缘已放满纸笺，请先展开一张。")?
     } else {
         (
             layout.x.clamp(area.left, area.right - width),
@@ -583,7 +580,7 @@ fn place_note_on_ui(
             0
         };
     if unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, width, height, flags) } == 0 {
-        return Err("无法恢复便签窗口位置。".into());
+        return Err("无法恢复纸笺窗口位置。".into());
     }
     unsafe {
         if layout.collapsed {
@@ -593,7 +590,7 @@ fn place_note_on_ui(
                 if !region.is_null() {
                     DeleteObject(region);
                 }
-                return Err("无法设置便签边缘轮廓。".into());
+                return Err("无法设置纸笺边缘轮廓。".into());
             }
         } else {
             SetWindowRgn(hwnd, null_mut(), 1);
@@ -624,7 +621,7 @@ fn place_note_on_ui(
         )
     } == 0
     {
-        return Err("无法设置便签窗口置顶。".into());
+        return Err("无法设置纸笺窗口置顶。".into());
     }
     Ok(())
 }

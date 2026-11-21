@@ -42,7 +42,7 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   const categoryTitle = '项目附件回归';
   try {
     await resize(Math.round(700 * scale), Math.round(520 * scale));
-    for (const label of ['全部事项', '今日与逾期', '工作台账']) {
+    for (const label of ['全部纸笺', '今日与逾期', '工作台账']) {
       const text = button(label, bench.locator('.category-rail')).locator('.category-label');
       assert(await text.evaluate(node => node.scrollWidth <= node.clientWidth), `窄窗完整显示短分类 ${label}`);
     }
@@ -115,7 +115,7 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   const firstFile = testFile(firstName);
   const secondFile = testFile(secondName);
   const editor = bench.locator('form.workbench-editor');
-  const editorText = editor.getByRole('textbox', { name: '事项内容', exact: true });
+  const editorText = editor.getByRole('textbox', { name: '纸笺内容', exact: true });
   const attachments = editor.getByRole('region', { name: '引用与附件', exact: true });
   const selectFile = async target => {
     const addAttachment = button('添加附件', attachments);
@@ -154,7 +154,7 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   await selectFile(firstFile);
   await attachments.getByText(firstName, { exact: false }).waitFor();
   await shot(bench, 'new-entry-native-attachment');
-  await button('创建事项', editor).click();
+  await button('创建纸笺', editor).click();
   await editor.waitFor({ state: 'hidden' });
   const item = await wait(async () => (await state()).data.items.find(entry => entry.text === itemTitle), '新建事项及附件已写入');
   assert.equal(item.categoryId, category.id);
@@ -165,8 +165,8 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   assert.equal(await desktopNote.getAttribute('aria-keyshortcuts'), 'F4');
   assert(await desktopNote.evaluate(node => {
     const style = getComputedStyle(node);
-    return node.getBoundingClientRect().height >= 26 && style.borderTopStyle === 'solid' && !node.querySelector('svg') && node.textContent.trim() === '编辑正文';
-  }), '正文使用无图标的文字按钮，保留 F4');
+    return node.getBoundingClientRect().height >= 28 && style.borderRadius === '6px' && Boolean(node.querySelector('svg')) && node.textContent.trim() === '编辑正文';
+  }), '正文按钮显示笔形图标和文字，保留 F4');
 
   const openItem = async () => {
     await itemRow.locator('.entry-open').click();
@@ -175,9 +175,12 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   await openItem();
   assert(await editor.locator('.entry-editor-sections').evaluate(node => {
     const cards = [...node.querySelectorAll(':scope > details')];
-    return cards.length === 3 && cards.every((card, index) =>
-      getComputedStyle(card).borderTopWidth === '1px' && getComputedStyle(card).borderBottomWidth === '1px' &&
-      (!index || card.getBoundingClientRect().top - cards[index - 1].getBoundingClientRect().bottom >= 7));
+    return cards.length === 3 && cards.every((card, index) => {
+      const style = getComputedStyle(card);
+      const hasBorder = style.borderTopStyle === 'solid' && style.borderBottomStyle === 'solid' &&
+        parseFloat(style.borderTopWidth) * devicePixelRatio >= 0.99 && parseFloat(style.borderBottomWidth) * devicePixelRatio >= 0.99;
+      return hasBorder && (!index || card.getBoundingClientRect().top - cards[index - 1].getBoundingClientRect().bottom >= 7);
+    });
   }), '截止与提醒、标签清单附件和专注各有独立边框和间距');
   await attachments.getByText(firstName, { exact: false }).waitFor();
   assert(await button('在资源管理器中显示', attachments).isEnabled());

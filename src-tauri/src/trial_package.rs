@@ -1,11 +1,12 @@
 use std::fs::File;
-use std::io::{self, Write};
+use sha2::{Digest, Sha256};
+use std::io::{self, Seek, Write};
 use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 const PACKAGE_FILES: &[(&str, &[u8])] = &[
-    ("一键部署.cmd", include_bytes!("../package-share/一键部署.cmd")),
+    ("部署悬笺.ps1", include_bytes!("../package-share/部署悬笺.ps1")),
     ("试用说明.txt", include_bytes!("../package-share/试用说明.txt")),
     ("第三方许可/组件说明.md", include_bytes!("../../docs/third-party/README.md")),
     ("第三方许可/chrono-LICENSE.txt", include_bytes!("../../docs/third-party/chrono-LICENSE.txt")),
@@ -53,14 +54,39 @@ pub fn export(path: &Path) -> Result<(), String> {
 }
 
 fn write_archive(output: &mut File, executable: &mut File) -> io::Result<()> {
+    let mut digest = Sha256::new();
+    io::copy(executable, &mut digest)?;
+    executable.rewind()?;
     let mut zip = ZipWriter::new(output);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file("EdgeNote.exe", options)?;
     io::copy(executable, &mut zip)?;
+    zip.start_file("一键部署.cmd", options)?;
+    let launcher = include_str!("../package-share/一键部署.cmd").replace("\r\n", "\n");
+    zip.write_all(launcher.replace('\n', "\r\n").as_bytes())?;
+    zip.start_file("部署清单.json", options)?;
+    serde_json::to_writer(&mut zip, &serde_json::json!({
+        "format": 1,
+        "application": "local.edgenote.prototype",
+        "version": env!("CARGO_PKG_VERSION"),
+        "sha256": format!("{:x}", digest.finalize()),
+    }))?;
     for &(name, bytes) in PACKAGE_FILES {
         zip.start_file(name, options)?;
         zip.write_all(bytes)?;
     }
     zip.finish()?;
+    Ok(())
+}
+
+pub fn announce_ready(path: &Path) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| io::Error::other("部署回执目录无效"))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer(temporary.as_file_mut(), &serde_json::json!({
+        "pid": std::process::id(),
+        "version": env!("CARGO_PKG_VERSION"),
+    }))?;
+    temporary.as_file().sync_all()?;
+    temporary.persist_noclobber(path)?;
     Ok(())
 }

@@ -76,9 +76,9 @@ async function verifyCaretMotion({ bench, state, change, wait, shot, pass }) {
   const preset = bench.getByRole('combobox', { name: '纸墨预设', exact: true });
   await assertPickerMotion(preset, bench.keyboard, wait, '纸墨预设');
   await bench.getByRole('button', { name: '新建纸笺', exact: true }).click();
-  const editor = bench.getByRole('dialog', { name: '新建事项', exact: true });
-  await assertPickerMotion(editor.getByRole('combobox', { name: '归属分类', exact: true }), bench.keyboard, wait, '新建事项归属分类');
-  await assertPickerMotion(editor.getByRole('combobox', { name: '优先级', exact: true }), bench.keyboard, wait, '新建事项优先级');
+  const editor = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
+  await assertPickerMotion(editor.getByRole('combobox', { name: '归属分类', exact: true }), bench.keyboard, wait, '新建纸笺归属分类');
+  await assertPickerMotion(editor.getByRole('combobox', { name: '优先级', exact: true }), bench.keyboard, wait, '新建纸笺优先级');
   const plan = editor.locator('summary.paper-disclosure').filter({ hasText: '截止与提醒' });
   const fold = () => plan.evaluate(node => {
     const icon = getComputedStyle(node, '::after');

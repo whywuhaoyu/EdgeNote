@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { isolatedSnapshotPath, withSnapshotSharingFailure } = require('./verify-v3-paper.cjs');
 
 module.exports = async function verifyRules({ main, bench, invoke, state, wait, shot, pass, getPage, day }) {
   const today = day(0), tomorrow = day(1), id = 'calendar-review', name = '组内技术对齐与接口初审';
@@ -38,7 +40,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   await opacity.waitFor({ state: 'hidden' });
   pass('月历透明度入口、窗口透明背景、滑杆持久化、半透明交互及重新打开均可用');
   await calendar.getByTestId('calendar-today').click();
-  const search = calendar.getByRole('searchbox', { name: '搜索日历事项' });
+  const search = calendar.getByRole('searchbox', { name: '搜索日历纸笺' });
   const calendarSettings = calendar.getByRole('button', { name: '日历设置' });
   const category = calendar.getByTestId('calendar-category');
   const quickInput = calendar.getByTestId('calendar-quick-entry');
@@ -67,7 +69,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   await calendarSettings.click();
   await category.selectOption(selectedCategory);
   await calendar.getByTestId('calendar-add').click();
-  const calendarCreate = bench.getByRole('dialog', { name: '新建事项', exact: true });
+  const calendarCreate = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
   await calendarCreate.waitFor();
   assert.equal(await calendarCreate.getByLabel('归属分类').inputValue(), selectedCategory);
   await calendarCreate.getByRole('button', { name: '取消', exact: true }).click();
@@ -89,19 +91,112 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   await shot(calendar, '10-calendar-ganzhi');
   await calendar.getByRole('button', { name: '公历·农历并列' }).click();
   await wait(async () => !(await state()).calendarPreferences.ganZhi, '切回双历');
-  await calendar.getByRole('button', { name: '插入模板纸笺' }).click();
-  await calendar.getByRole('button', { name: '会议纪要', exact: true }).click();
+  const settingsBeforeTemplates = (await state()).data.settings;
+  await apply({ type: 'setSettings', settings: { ...settingsBeforeTemplates, islandTheme: 'rice' } });
+  await wait(async () => await calendarSurface.getAttribute('data-theme') === 'rice', '月历切换为 Stitch 生宣主题');
+  const insertTemplate = async (surface, pattern, capture) => {
+    await surface.getByRole('button', { name: '插入模板纸笺', exact: true }).click();
+    const picker = surface.getByRole('dialog', { name: '插入模板', exact: true });
+    await picker.waitFor();
+    if (capture) await capture();
+    assert.deepEqual(await picker.getByRole('searchbox', { name: '搜索模板' }).evaluate(node => ({
+      input: getComputedStyle(node).outlineStyle,
+      group: getComputedStyle(node.parentElement).outlineStyle,
+    })), { input: 'none', group: 'solid' }, '模板搜索控件只绘制一层焦点描边');
+    await picker.getByRole('button', { name: pattern }).click();
+  };
+  await insertTemplate(calendar, /^会议纪要/, () => shot(calendar, 'calendar-template-picker'));
   const input = calendar.getByTestId('calendar-quick-entry');
   assert.match(await input.inputValue(), /讨论事项/);
-  await input.fill('会议纪要\n讨论事项：纸笺与月历交互\n跟进人：设计组');
-  await input.press('Control+Enter');
-  await wait(async () => (await state()).data.items.some(entry => entry.kind === 'note' && entry.text.includes('跟进人：设计组') && entry.schedule?.date === today), '模板纸笺入库');
+  await wait(() => input.evaluate(node => node === document.activeElement), '应用模板后回到正文输入');
+  const draftText = '会议纪要\n讨论事项：纸笺与月历交互\n跟进人：设计组';
+  await input.fill(draftText);
+  const diskFile = isolatedSnapshotPath();
+  const savedToDisk = () => JSON.parse(fs.readFileSync(diskFile, 'utf8')).data.items.filter(entry => entry.text === draftText);
+  const retry = calendar.getByRole('button', { name: '重试保存', exact: true });
+  let pendingId;
+  await withSnapshotSharingFailure(diskFile, wait, async () => {
+    await input.press('Control+Enter');
+    await retry.waitFor();
+    const pending = await state();
+    const staged = pending.data.items.filter(entry => entry.text === draftText);
+    assert.equal(staged.length, 1);
+    assert.ok(pending.saveError && pending.savedRevision < pending.revision);
+    assert.equal(await input.inputValue(), draftText);
+    assert.equal(await input.getAttribute('readonly'), '');
+    assert.equal(savedToDisk().length, 0);
+    pendingId = staged[0].id;
+    await shot(calendar, 'calendar-template-retry');
+  });
+  await retry.click();
+  const restored = await wait(() => savedToDisk().find(entry => entry.id === pendingId), '重试写入同一条模板纸笺');
+  assert.equal(savedToDisk().length, 1);
+  assert.equal(restored.kind, 'note');
+  assert.equal(restored.schedule.date, today);
+  await wait(async () => await input.inputValue() === '', '完成写盘后快填清空');
+  const sharedStorageAlert = bench.getByRole('alertdialog', { name: '内容尚未写入磁盘', exact: true });
+  if (await sharedStorageAlert.isVisible()) await sharedStorageAlert.getByRole('button', { name: '知道了', exact: true }).click();
+  assert.doesNotMatch(await calendar.locator('.calendar-status').innerText(), /已保存.*本机/);
   await shot(calendar, '10-calendar');
-  pass('月历设置实际事项优先级，干支日可切换并持久保存，会议模板可编辑并存入选中日期');
+  pass('独立月历把可编辑的会议模板关联到选中日，写盘失败保留文字，重试保存同一条事项');
+
+  const chosenCategory = 'calendar-template-category';
+  await apply({ type: 'saveCategory', id: chosenCategory, name: '月历模板验收' });
+  const custom = {
+    id: 'calendar-template-check', name: '月历模板核对', favorite: true, kind: 'note',
+    categoryId: (await state()).data.defaultCategories.note,
+    text: '月历模板结构\n验收内容', textStyles: [{ start: 0, end: 2, bold: true }],
+    tags: ['专用验收'], priorityLevel: 'important', checklist: [{ id: 'template-step', text: '检查状态', done: true }],
+  };
+  await apply({ type: 'saveTemplate', expectedRevision: null, template: custom });
+  await invoke(main, 'open_workbench', { section: 'calendar' });
+  const inline = bench.getByTestId('calendar-app');
+  await inline.getByTestId('calendar-today').click();
+  await inline.getByTestId(`calendar-day-${tomorrow}`).click();
+  await inline.getByRole('button', { name: '日历设置' }).click();
+  await inline.getByTestId('calendar-category').selectOption(chosenCategory);
+  await bench.keyboard.press('Escape');
+  const inlineInput = inline.getByTestId('calendar-quick-entry');
+  await insertTemplate(inline, /^月历模板核对/);
+  assert.equal(await inlineInput.inputValue(), custom.text);
+  assert.equal(await inlineInput.getAttribute('data-text-format-live'), 'true');
+  await shot(bench, 'workbench-calendar-template-applied');
+  await inlineInput.press('Control+Enter');
+  const readSaved = text => state().then(snapshot => !snapshot.saveError && snapshot.data.items.find(entry => entry.text === text));
+  const written = await wait(() => readSaved(custom.text), '内嵌月历保存完整模板结构');
+  assert.equal(written.kind, custom.kind);
+  assert.equal(written.categoryId, chosenCategory);
+  assert.deepEqual(written.schedule, { date: tomorrow, time: null, repeat: 'none', remind: false });
+  assert.equal(written.priorityLevel, custom.priorityLevel);
+  assert.deepEqual(written.tags, custom.tags);
+  assert.deepEqual(written.textStyles, custom.textStyles);
+  assert.equal(written.checklist[0].done, false);
+  assert.notEqual(written.checklist[0].id, custom.checklist[0].id);
+  await wait(async () => await inlineInput.inputValue() === '', '内嵌模板保存后快填清空');
+  await inlineInput.fill('已有前半以及后半');
+  await inlineInput.evaluate(node => { node.focus(); node.setSelectionRange(4, 4); });
+  await insertTemplate(inline, /^月历模板核对/);
+  const insertedText = `已有前半${custom.text}以及后半`;
+  assert.equal(await inlineInput.inputValue(), insertedText);
+  await inlineInput.press('Control+Enter');
+  const inserted = await wait(() => readSaved(insertedText), '内嵌月历非空草稿按插入点保存');
+  assert.equal(inserted.kind, 'task');
+  assert.equal(inserted.categoryId, chosenCategory);
+  assert.equal(inserted.schedule.date, tomorrow);
+  assert.deepEqual(inserted.tags, []);
+  assert.deepEqual(inserted.checklist, []);
+  assert.deepEqual(inserted.textStyles, [{ start: 4, end: 6, bold: true }]);
+  await inline.getByTestId(`agenda-entry-${written.id}-${tomorrow}`).waitFor();
+  await inline.getByTestId(`agenda-entry-${inserted.id}-${tomorrow}`).waitFor();
+  await shot(bench, 'workbench-calendar-template-entries');
+  await apply({ type: 'setSettings', settings: settingsBeforeTemplates });
+  await invoke(main, 'open_workbench', { section: 'today' });
+  await inline.waitFor({ state: 'hidden' });
+  pass('内嵌月历优先采用选中日期和分类，空草稿带入模板结构，非空草稿只在光标处插入正文');
 
   await search.fill(name);
   await itemTitle.click();
-  const ordinaryEditor = bench.getByRole('form', { name: '编辑事项', exact: true });
+  const ordinaryEditor = bench.getByRole('form', { name: '编辑纸笺', exact: true });
   await ordinaryEditor.waitFor();
   await ordinaryEditor.getByRole('button', { name: '关闭编辑', exact: true }).click();
   await ordinaryEditor.waitFor({ state: 'hidden' });
@@ -172,13 +267,13 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
 
   await dialog.waitFor({ state: 'hidden' });
   await bench.getByRole('button', { name: '新建纸笺', exact: true }).click();
-  const editor = bench.getByRole('dialog', { name: '新建事项', exact: true });
+  const editor = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
   const schedule = editor.locator('.entry-editor-disclosure:has(.workbench-entry-schedule)');
   await schedule.locator('summary').click();
   const weeklyTitle = '每周四完成周报';
-  await editor.getByRole('textbox', { name: '事项内容', exact: true }).fill(weeklyTitle);
+  await editor.getByRole('textbox', { name: '纸笺内容', exact: true }).fill(weeklyTitle);
   const remind = editor.getByRole('switch', { name: '截止时提醒', exact: true });
-  const repeat = editor.getByRole('switch', { name: '重复事项', exact: true });
+  const repeat = editor.getByRole('switch', { name: '重复纸笺', exact: true });
   assert.equal(await remind.isDisabled(), true);
   assert.equal(await editor.getByRole('switch', { name: '遇休息日自动顺延' }).count(), 0);
   await editor.getByRole('button', { name: '选择截止日期', exact: true }).click();
@@ -203,7 +298,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   await remind.click();
   const startDate = editor.getByRole('textbox', { name: '起始日期', exact: true });
   const dateEdited = day(nextMonday + 7);
-  const saveWeekly = editor.getByRole('button', { name: '创建事项', exact: true });
+  const saveWeekly = editor.getByRole('button', { name: '创建纸笺', exact: true });
   await startDate.press('Control+a');
   await startDate.press('Backspace');
   assert.equal(await startDate.inputValue(), '');
@@ -251,8 +346,8 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   const repeatTitle = '完成本期后显示下一期';
   await apply({ type: 'saveEntry', id: repeatId, expectedRevision: null, kind: 'task', text: repeatTitle,
     categoryId: null, schedule: { date: today, time: '16:15', repeat: 'weekly', remind: false } });
-  await bench.getByRole('button', { name: '便签看板', exact: true }).click();
-  await bench.getByRole('searchbox', { name: '搜索事项和便签' }).fill(repeatTitle);
+  await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
+  await bench.getByRole('searchbox', { name: '搜索纸笺和标签' }).fill(repeatTitle);
   const repeatRow = bench.locator('[data-entry-id="' + repeatId + '"]');
   await repeatRow.getByRole('checkbox', { name: '完成本次：' + repeatTitle }).click();
   const nextLabel = repeatRow.locator('.entry-next-occurrence');

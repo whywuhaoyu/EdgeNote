@@ -7,6 +7,11 @@ import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFo
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
 import CategoryDialog from './CategoryDialog';
+import EmptyState from './EmptyState';
+import WorkbenchInfo from './WorkbenchInfo';
+import TemplateLibrary, { newTemplateEdit, type TemplateEdit } from './TemplateLibrary';
+import TemplatePicker from './TemplatePicker';
+import { applyTemplate, templateInsertsText } from './templates';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { useEntryEditOwners } from './entry-edit-ownership';
@@ -51,7 +56,7 @@ function EntryReferences({ references, entryId, dragging, choosing, onChoose, on
         <Icon name="plus" size={14} />{choosing ? '正在选择…' : '添加附件'}
       </button> : entryId && api.isDesktop && <small>支持拖拽加入</small>}
     </div>
-    {onChoose && !references.length && <p className="editor-references-empty">选择文件后，事项会保留其本机位置。</p>}
+    {onChoose && !references.length && <p className="editor-references-empty">选择文件后，纸笺会保留其本机位置。</p>}
     {references.map((reference, index) => {
       const { name, detail } = labels[index];
       return <div className="editor-references-row" data-reference-kind={reference.kind} key={JSON.stringify([reference.kind, reference.target, index])}>
@@ -78,6 +83,7 @@ const settingsSections = [
   ['appearance', '外观', 'layers'],
   ['runtime', '运行', 'play'],
   ['data', '数据与备份', 'drive'],
+  ['templates', '纸笺模板', 'note'],
 ] as const;
 const draftId = 'main';
 type EditorClaim = { id: string; generation: number };
@@ -144,6 +150,10 @@ export default function Workbench() {
     initialSection === 'today' ? 'today' : 'all');
   const [sort, setSort] = useState<'date' | 'new' | 'title'>('date');
   const [search, setSearch] = useState('');
+  const [located, setLocated] = useState<{ id: string; generation: number }>();
+  const [quickFindShortcut, setQuickFindShortcut] = useState<boolean>();
+  const entryList = useRef<HTMLElement>(null);
+  const categoryList = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editorClaim, setEditorClaim] = useState<EditorClaim | null>(null);
   const editorClaimRef = useRef<EditorClaim | null>(null);
@@ -151,6 +161,7 @@ export default function Workbench() {
   const [draggingReferenceEntry, setDraggingReferenceEntry] = useState<string | null>(null);
   const [focusMinutes, setFocusMinutes] = useState('25');
   const [categoryForm, setCategoryForm] = useState<{ id: string; name: string; trigger: HTMLButtonElement } | null>(null);
+  const [info, setInfo] = useState<{ page: 'changes' | 'guide'; trigger: HTMLButtonElement }>();
   const [choosingAttachment, setChoosingAttachment] = useState(false);
   const attachmentPickerOpen = useRef(false);
   const [categoryOrderSaving, setCategoryOrderSaving] = useState(false);
@@ -165,6 +176,8 @@ export default function Workbench() {
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
   const [islandSettingsSection, setIslandSettingsSection] = useState<typeof settingsSections[number][0]>('dock');
+  const [templateEdit, setTemplateEdit] = useState<TemplateEdit>();
+  useEffect(() => { setTemplateEdit(undefined); }, [snapshot?.generation]);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [settingsWrites, setSettingsWrites] = useState(0);
   const [settingsFailure, setSettingsFailure] = useState('');
@@ -190,6 +203,9 @@ export default function Workbench() {
   const items = snapshot?.data.items ?? [];
   const defaultCategories = snapshot?.data.defaultCategories;
   const categories = snapshot?.data.categories ?? [];
+  useLayoutEffect(() => {
+    categoryList.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+  }, [group, filter, view, categories.length]);
   const categoryIcons = useMemo(() => resolveCategoryIcons(snapshot?.data.categories ?? [], defaultCategories),
     [snapshot?.data.categories, defaultCategories]);
   const categoryNameLimit = snapshot?.data.settings.categoryNameLimit ?? categoryNameLengthRange.default;
@@ -232,7 +248,7 @@ export default function Workbench() {
     });
     const claim = editorClaimRef.current;
     if (claim?.id === item.id && claim.generation === generation) {
-      alert('此事项正在事务中心编辑。请先保存或取消。');
+      alert('此纸笺正在事务中心编辑。请先保存或取消。');
       return;
     }
     try { await api.openNoteWindow(item.id, generation); }
@@ -303,14 +319,14 @@ export default function Workbench() {
   const openEditor = async (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null;
     categoryId?: string | null; adjustOccurrence?: boolean; fromCalendar?: boolean } = {}) => {
     if (busy || composing.current || openingEditor.current) return;
-    if (editorSavePending) { setNotice('请先重试保存当前事项。'); return; }
+    if (editorSavePending) { setNotice('请先重试保存当前纸笺。'); return; }
     const originalDate = options.occurrenceDate ?? (item ? displayOccurrence(item, today)?.originalDate : null) ?? null;
     const rule = options.adjustOccurrence && canAdjustOccurrence(item, originalDate) ? initialOccurrence(item, originalDate) : undefined;
     const previous = draftRef.current;
     const sameView = previous?.editingId && previous.editingId === item?.id && Boolean(previous.occurrenceEdit) === Boolean(rule) &&
       previous.occurrenceDate === originalDate;
     if (!sameView && previous && draftIsDirty(previous)) {
-      showAlert({ title: '请先处理当前编辑', message: '请保存或取消当前编辑后，再新建或打开其他事项。',
+      showAlert({ title: '请先处理当前编辑', message: '请保存或取消当前编辑后，再新建或打开其他纸笺。',
         tone: 'warning', action: '继续编辑', onDismiss: () => {
           if (draftRef.current !== previous) return;
           if (options.fromCalendar) setCalendarEditorVisible(true);
@@ -333,7 +349,7 @@ export default function Workbench() {
         }
         setClaim(needed);
       } catch (reason) {
-        showAlert({ title: '暂时无法编辑事项', message: String(reason), tone: 'warning', action: '知道了' });
+        showAlert({ title: '暂时无法编辑纸笺', message: String(reason), tone: 'warning', action: '知道了' });
         return;
       } finally { openingEditor.current = false; }
     }
@@ -376,7 +392,7 @@ export default function Workbench() {
       if (draftRef.current === active && snapshotRef.current?.generation === generation) setClaim(claim);
       else await releaseClaim(claim);
     } catch (reason) {
-      if (showBusyMessage) showAlert({ title: '暂时无法编辑事项', message: String(reason), tone: 'warning', action: '知道了' });
+      if (showBusyMessage) showAlert({ title: '暂时无法编辑纸笺', message: String(reason), tone: 'warning', action: '知道了' });
     } finally { openingEditor.current = false; }
   };
 
@@ -395,6 +411,32 @@ export default function Workbench() {
 
   const showRequest = (request: WorkbenchRequest | null) => {
     if (!request) { void resumeEditorClaim(false); return; }
+    if (request.fromQuickFind || request.reveal) {
+      const active = draftRef.current;
+      if (document.querySelector('dialog[open]') || busy || editorSavePending || composing.current ||
+        openingEditor.current || attachmentPickerOpen.current || calendarEditorVisible || (active && draftIsDirty(active)) ||
+        (view === 'settings' && islandSettingsSection === 'templates' && templateEdit)) {
+        showAlert({ title: '请先处理当前窗口', message: '请保存或取消当前编辑，或关闭正在操作的弹窗，再使用全局快速定位。',
+          tone: 'warning', action: '继续处理' });
+        return;
+      }
+      const reveal = request.reveal;
+      if (reveal) {
+        const data = snapshotRef.current;
+        if (data?.generation !== reveal.generation) {
+          showAlert({ title: '资料库已切换', message: '请重新搜索当前资料库。', tone: 'warning' });
+          return;
+        }
+        const item = data.data.items.find(value => value.id === reveal.id);
+        if (!item || item.trashed || (item.archived && !reveal.includeArchived)) {
+          showAlert({ title: '这条纸笺已变化', message: '请重新搜索，或勾选「含归档」后再试。', tone: 'warning' });
+          return;
+        }
+        openListScope(item.archived ? 'archive' : 'all');
+        setLocated({ id: item.id, generation: reveal.generation });
+        return;
+      }
+    }
     if (request.section === 'calendar') { openCalendarView(); return; }
     if (request.section === 'settings') {
       dismissConfirmation();
@@ -413,10 +455,31 @@ export default function Workbench() {
     if (request.entryId) {
       const item = snapshotRef.current?.data.items.find(value => value.id === request.entryId);
       if (item) openEditor(item, { occurrenceDate: request.occurrenceDate, adjustOccurrence: Boolean(request.occurrenceDate) });
-      else announce('事项已不存在。');
+      else announce('纸笺已不存在。');
     } else if (request.date) openEditor(undefined, { date: request.date, categoryId: request.categoryId });
   };
   const requestRef = useRef(showRequest); requestRef.current = showRequest;
+
+  useLayoutEffect(() => {
+    if (!located || located.generation !== snapshot?.generation || view !== 'list') return;
+    const row = entryList.current?.querySelector<HTMLElement>('[data-quick-located]');
+    if (!row) return;
+    row.scrollIntoView({ block: 'center' });
+    row.focus({ preventScroll: true });
+  }, [located, snapshot?.generation, view]);
+
+  useEffect(() => {
+    if (!located) return;
+    const timer = window.setTimeout(() => setLocated(undefined), 2200);
+    return () => window.clearTimeout(timer);
+  }, [located]);
+
+  useEffect(() => {
+    if (!api.isDesktop || view !== 'settings' || islandSettingsSection !== 'runtime') return;
+    let active = true;
+    void api.runtimeStatus().then(status => { if (active) setQuickFindShortcut(status.quickFindShortcutRegistered); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [view, islandSettingsSection]);
 
   useEffect(() => {
     const tick = setInterval(() => setClock(new Date()), 30000);
@@ -533,7 +596,7 @@ export default function Workbench() {
     const activeDraft = draftRef.current;
     if (activeDraft?.editingId === item.id) {
       if (editorSavePending || editorClaimRef.current?.id !== item.id || editorClaimRef.current.generation !== generation) {
-        announce('请先完成当前事项的保存，或取得编辑权后再修改附件。');
+        announce('请先完成当前纸笺的保存，或取得编辑权后再修改附件。');
         return;
       }
       fillDraft({ ...activeDraft, references });
@@ -672,7 +735,7 @@ export default function Workbench() {
     if (draftRef.current !== draft || latest?.generation !== generation) return;
     const saved = latest?.data.items.find(item => item.id === editing.id);
     if (!saved || saved.trashed || (saved.revision ?? 0) !== revision) {
-      announce('事项已再次更新，请查看已保存的内容后重新确认。');
+      announce('纸笺已再次更新，请查看已保存的内容后重新确认。');
       return;
     }
     draftBaseline.current = {
@@ -702,7 +765,7 @@ export default function Workbench() {
     if (generation === undefined || busy || composing.current) return;
     const archived = items.some(item => item.categoryId === category.id && item.archived);
     if (!await confirm({ title: `删除分类「${category.name}」`,
-      message: archived ? '归档事项仍可在归档索引中查看。日后移出归档时会放入默认分类。' : '分类将从事务中心和快捷面板移除。',
+      message: archived ? '归档纸笺仍可在归档索引中查看。日后移出归档时会放入默认分类。' : '分类将从事务中心和快捷面板移除。',
       action: '删除分类' })) return;
     try {
       const flushed = await flush();
@@ -860,16 +923,23 @@ export default function Workbench() {
     item.categoryId && !item.archived ? [item.categoryId] : [])), [items]);
   const getCategoryDeleteReason = (id: string) => {
     if (id === defaultCategories?.note || id === defaultCategories?.task) return '系统分类不可删除。';
-    if (occupiedCategories.has(id)) return '请先移动或归档未归档事项，并检查废纸篓。';
+    if (occupiedCategories.has(id)) return '请先移动或归档未归档纸笺，并检查废纸篓。';
     if (draftCategories.has(id)) return '请先移动或清除该分类的草稿。';
   };
-  const categoryTitle = selectedCategory?.name ?? (group === 'uncategorized' ? '未分类' : '全部事项');
+  const categoryTitle = selectedCategory?.name ?? (group === 'uncategorized' ? '未分类' : '全部纸笺');
   const selectedTitle = filter === 'agenda' ? '今日与逾期' : filter === 'today' ? '今日事务' : filter === 'trash' ? '废纸篓' : filter === 'archive' ? '归档' : categoryTitle;
   const statusScope = filter === 'done' ? '已完成' : filter === 'overdue' ? '逾期' : null;
   const hasSearch = Boolean(search.trim());
-  const emptyListText = statusScope
-    ? hasSearch ? `没有匹配的${statusScope}事项` : `当前范围没有${statusScope}事项`
-    : hasSearch ? '没有匹配的内容' : filter === 'trash' ? '废纸篓为空' : filter === 'archive' ? '暂无归档' : '当前没有事项';
+  const emptyList: { icon: Parameters<typeof OutlineIcon>[0]['name']; title: string; hint: string } =
+    hasSearch ? { icon: 'search', title: '没有匹配的纸笺', hint: '试试更短的关键词，或清除搜索查看当前范围。' }
+    : isToday ? { icon: 'calendar', title: group === 'all' ? '今天没有待办' : '这个分类今天没有待办', hint: '安排在今天且尚未完成的待办会显示在这里。' }
+    : filter === 'agenda' ? { icon: 'clock', title: '没有今日或逾期纸笺', hint: '今天到期和尚未完成的逾期待办会显示在这里。' }
+    : filter === 'done' ? { icon: 'check', title: '当前范围没有已完成纸笺', hint: '勾选待办后，已完成的纸笺会显示在这里。' }
+    : filter === 'overdue' ? { icon: 'clock', title: '当前范围没有逾期纸笺', hint: '超过截止时间且未完成的待办会显示在这里。' }
+    : filter === 'trash' ? { icon: 'trash', title: '废纸篓为空', hint: '删除的纸笺会暂存在这里，可以在这里恢复或彻底删除。' }
+    : filter === 'archive' ? { icon: 'archive', title: '暂无归档', hint: '暂时用不到的纸笺可以归档，归档后可在这里查看。' }
+    : { icon: 'note', title: group === 'all' ? '还没有纸笺' : '这个分类还没有纸笺', hint: '在这里记录待办或随手记，方便之后找到。' };
+  const createEntry = () => openEditor(undefined, { categoryId: selectedCategory?.id });
   const settings = snapshot?.data.settings;
   const islandExpandTrigger = settings?.islandExpandTrigger ?? 'hover';
   const floatingDock = settings?.dock === 'float';
@@ -931,7 +1001,7 @@ export default function Workbench() {
   const deadlineReminder = draft && <ScheduleSwitch label="截止时提醒" checked={Boolean(draft.schedule?.remind)}
     disabled={busy || !draft.schedule?.time} onChange={remind => updateSchedule({ remind })}
     description={draft.schedule?.time ? '开启后，达到截止时间时弹出提醒。' :
-      draft.schedule ? '全天事项。设置具体时间后可开启提醒。' : '选择截止日期和具体时间后可开启。'} />;
+      draft.schedule ? '全天纸笺。设置具体时间后可开启提醒。' : '选择截止日期和具体时间后可开启。'} />;
 
   const editorKey = draft?.editingId ?? 'new';
   const editorTags = draft?.tags ?? editing?.tags ?? [];
@@ -942,9 +1012,24 @@ export default function Workbench() {
   const editorScheduleStatus = draft?.schedule
     ? `${draft.schedule.date} ${draft.schedule.time ?? '全天'}${draftRepeats ? ' · 重复' : ''}` : '未设置';
   const entryFields = draft && snapshot && <>
+    {!draft.editingId && <div className="template-entry-tools">
+      <TemplatePicker templates={snapshot.data.templates} disabled={busy}
+        textOnly={templateInsertsText(draft)} onApply={template => {
+          const active = draftRef.current;
+          if (!active || busy || composing.current) throw new Error('请先结束当前输入。');
+          const explicitCategory = selectedCategory || active.categoryId !== snapshot.data.defaultCategories?.[active.kind]
+            ? active.categoryId ?? undefined : undefined;
+          const applied = applyTemplate(template, active, snapshot.data, 20000, textarea.current?.selectionEnd, explicitCategory);
+          fillDraft(applied.draft);
+          requestAnimationFrame(() => {
+            textarea.current?.focus();
+            textarea.current?.setSelectionRange(applied.cursor, applied.cursor);
+          });
+        }} />
+    </div>}
     <FormattedTextarea key={snapshot.generation + ':' + editorKey}
       ref={showOccurrenceEditor ? undefined : textarea} value={draft.text} text={draft.text} textStyles={draft.textStyles}
-      aria-label="事项内容" placeholder="记下这一刻…" maxLength={20000} disabled={busy}
+      aria-label="纸笺内容" placeholder="记下这一刻…" maxLength={20000} disabled={busy}
       onEdit={(text, textStyles) => fillDraft({ ...draft, text, textStyles })}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
     <div className="workbench-entry-properties">
@@ -970,7 +1055,7 @@ export default function Workbench() {
     <fieldset className="entry-editor-extra-fields" disabled={busy}>
       <PaperTags tags={editorTags} disabled={busy} onChange={tags => fillDraft({ ...draft, tags })} />
       <PaperChecklist edit rows={checklist} disabled={busy} onChange={rows => fillDraft({ ...draft, checklist: rows })}
-        hint={draftRepeats ? '各期共用清单，完成某一期仍需勾选事项。' : undefined} />
+        hint={draftRepeats ? '各期共用清单，完成某一期仍需勾选纸笺。' : undefined} />
       <EntryReferences references={editorReferences} choosing={choosingAttachment} onChoose={() => { void chooseEditorAttachment(); }}
         onOpen={editing ? reference => {
           const index = editing.references?.findIndex(saved => saved.kind === reference.kind && saved.target === reference.target) ?? -1;
@@ -1022,7 +1107,7 @@ export default function Workbench() {
     data-surface-translucent={workbenchOpacity < 100 || undefined} style={{ '--material-alpha': `${workbenchOpacity}%` } as CSSProperties}
     onKeyDown={event => {
       if (event.key === 'Escape' && categoryDrag.active) { event.preventDefault(); categoryDrag.end(); return; }
-      if (!editorModal && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      if (!editorModal && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         if (!calendarOpen) setView('list');
         requestAnimationFrame(() => searchRef.current?.focus());
@@ -1030,27 +1115,31 @@ export default function Workbench() {
     }}>
     <header className="workbench-titlebar">
       <div className="workbench-brand" data-tauri-drag-region>
-        <i className="paper-mark" aria-hidden="true" />
-        <span data-tauri-drag-region>{settingsOpen ? '悬笺 / 偏好设置' : <>悬笺<span className="workbench-brand-suffix" data-tauri-drag-region> / 事务中心</span></>}</span>
+        {settingsOpen ? <><i className="paper-mark" aria-hidden="true" /><span data-tauri-drag-region>悬笺 / 偏好设置</span></>
+          : <span className="workbench-emblem" role="img" aria-label="事务中心" title="事务中心" data-tauri-drag-region>
+            <OutlineIcon name="board" size={19} />
+          </span>}
       </div>
       <nav className="workbench-tabs" aria-label="事务中心导航">
         <button aria-pressed={view === 'list' && isToday} onClick={() => openListScope('today')}>今日事务</button>
-        <button aria-pressed={(view === 'list' || view === 'canvas') && !isToday && !['archive', 'trash'].includes(filter)} onClick={() => openListScope('all')}>便签看板</button>
-        <button aria-pressed={view === 'list' && filter === 'archive'} onClick={() => openListScope('archive')}>归档索引</button>
+        <button aria-pressed={(view === 'list' || view === 'canvas') && !isToday && !['archive', 'trash'].includes(filter)} onClick={() => openListScope('all')}>纸笺看板</button>
         <button aria-pressed={calendarOpen} onClick={openCalendarView}><Icon name="calendar" />月历</button>
       </nav>
       <div className="workbench-drag" data-tauri-drag-region />
       <label className="workbench-search"><Icon name="search" size={16} /><input type="search"
-        aria-label={calendarOpen ? '搜索日历事项' : '搜索事项和便签'} placeholder={calendarOpen ? '搜索日历事项…' : '搜索便签、待办或标签…'}
+        aria-label={calendarOpen ? '搜索日历纸笺' : '搜索纸笺和标签'} placeholder={calendarOpen ? '搜索日历纸笺…' : '搜索纸笺、待办或标签…'}
         ref={searchRef} value={calendarOpen ? calendarQuery : search} onChange={event => {
           if (calendarOpen) setCalendarQuery(event.target.value);
           else { setSearch(event.target.value); if (settingsOpen) setView('list'); }
         }} /></label>
+      {api.isDesktop && <button type="button" className="icon-button workbench-quick-find" aria-label="全局快速定位"
+        title="全局快速定位（Ctrl+Alt+F）" aria-keyshortcuts="Control+Alt+F"
+        onClick={() => { void api.openQuickFind().catch(announce); }}><OutlineIcon name="search" size={17} /></button>}
       <button type={calendarOpen ? 'submit' : 'button'} form={calendarOpen ? calendarCreateFormId : undefined}
         className="primary-button workbench-create" aria-haspopup="dialog" disabled={!snapshot} onClick={calendarOpen ? undefined : () => {
         if (view === 'settings') setView('list');
         if (filter === 'archive' || filter === 'trash') setFilter('all');
-        openEditor(undefined, { categoryId: selectedCategory?.id });
+        createEntry();
       }}><Icon name="plus" size={14} /><span>新建纸笺</span></button>
       <button className="plain-button workbench-pin" disabled={!api.isDesktop} aria-label="事务中心置顶" title={topmost ? '取消置顶' : '置顶事务中心'} aria-pressed={topmost}
         onClick={() => { void api.auxWindowControl('toggleTopmost').then(setTopmost).catch(announce); }}><Icon name="pin" size={14} /><span>{topmost ? '已置顶' : '置顶'}</span></button>
@@ -1078,11 +1167,11 @@ export default function Workbench() {
       }} />}
       {!settingsOpen && !calendarOpen && <aside className="category-rail" aria-label="分类">
         <div className="category-caption">
-          <h2>事项分类</h2>
+          <h2>纸笺分类</h2>
           <small className="category-overview">{categories.length} 个分类</small>
         </div>
-        <div className="category-options">
-          {[{ id: 'all', name: '全部事项' }, ...categories, ...(uncategorizedCount ? [{ id: 'uncategorized', name: '未分类' }] : [])].map((category, index) => {
+        <div className="category-options" ref={categoryList} role="group" aria-label="分类列表">
+          {[{ id: 'all', name: '全部纸笺' }, ...categories, ...(uncategorizedCount ? [{ id: 'uncategorized', name: '未分类' }] : [])].map((category, index) => {
             const total = countByScope ? scopedTotal : activeCount;
             const counts = countByScope ? scopedCategoryCounts : categoryCounts;
             const count = category.id === 'all' ? total : counts.get(category.id) ?? 0;
@@ -1091,7 +1180,7 @@ export default function Workbench() {
               onClick={() => { setGroup(category.id); if (filter === 'trash' || filter === 'agenda' || filter === 'archive') setFilter('all'); }}>
               <OutlineIcon name={category.id === 'all' ? 'board' : categoryIcons.get(category.id) ?? 'folder'} size={17} />
               <span className="category-label">{category.name}</span>
-              <span className="category-count" id={`category-count-${index}`}>{count}<span className="sr-only">{isToday ? ' 项今日待办' : statusScope ? ` 项${statusScope}事项` : ' 条事项'}</span></span>
+              <span className="category-count" id={`category-count-${index}`}>{count}<span className="sr-only">{isToday ? ' 项今日待办' : statusScope ? ` 项${statusScope}纸笺` : ' 条纸笺'}</span></span>
             </button>;
             if (index < 1 || index > categories.length) return choice;
             const sortable = api.isDesktop && categories.length > 1;
@@ -1103,6 +1192,8 @@ export default function Workbench() {
                 onRename={trigger => openCategoryDialog(trigger, category)} onDelete={() => { void deleteCategory(category); }} />
             </div>;
           })}
+        </div>
+        <div className="category-rail-actions">
           <button type="button" className="category-create" aria-label="新建分类" aria-haspopup="dialog" disabled={!snapshot || busy}
             onClick={event => openCategoryDialog(event.currentTarget)}><Icon name="plus" size={15} />添加分类</button>
           <button className="category-choice agenda-choice" aria-label="今日与逾期" aria-pressed={filter === 'agenda'} data-has-items={agenda.length > 0 || undefined} onClick={() => openListScope('agenda')}>
@@ -1119,15 +1210,28 @@ export default function Workbench() {
             }}>{islandThemeIds.map(theme => <option key={theme} value={theme}>{islandThemes[theme].label}</option>)}</select>
           </label>
           <button className="rail-action" aria-label="归档" aria-describedby="category-archive-count" aria-pressed={filter === 'archive'} onClick={() => { setView('list'); setGroup('all'); setFilter(filter === 'archive' ? 'all' : 'archive'); }}>
-            <Icon name="archive" size={17} /><span>归档</span><small id="category-archive-count">{archiveCount}<span className="sr-only"> 条事项</span></small></button>
+            <Icon name="archive" size={17} /><span>归档</span><small id="category-archive-count">{archiveCount}<span className="sr-only"> 条纸笺</span></small></button>
           <button className="rail-action" type="button" aria-label="设置"
             onClick={() => setView('settings')}><Icon name="settings" size={16} /><span>设置</span></button>
+          <div className="rail-info-actions">
+            <button className="rail-action" type="button" aria-haspopup="dialog" onClick={event => setInfo({ page: 'changes', trigger: event.currentTarget })}>
+              <OutlineIcon name="clock" size={17} /><span>版本更新记录</span>
+            </button>
+            <button className="rail-action" type="button" aria-haspopup="dialog" onClick={event => setInfo({ page: 'guide', trigger: event.currentTarget })}>
+              <OutlineIcon name="book" size={17} /><span>使用说明</span>
+            </button>
+          </div>
         </div>
       </aside>}
-      {!calendarOpen && (!snapshot && !settingsOpen ? <section className="workbench-empty" aria-live="polite">{error || '正在读取…'}
-        {error && <button className="plain-button" onClick={() => { void reload(); }}>重试</button>}
-        {error && <button className="plain-button" disabled={busy} onClick={() => { void importPreview(); }}>从备份恢复</button>}
-        {error && <button className="plain-button" onClick={() => { setIslandSettingsSection('data'); setView('settings'); }}>数据与备份</button>}
+      {!calendarOpen && (!snapshot && !settingsOpen ? <section className="workbench-empty" aria-live="polite">
+        <EmptyState icon={<OutlineIcon name={error ? 'alert' : 'note'} size={24} />}
+          title={error ? '无法读取事务中心' : '正在读取纸笺…'} hint={error || '正在载入本机纸笺与分类。'}>
+          {error && <>
+            <button className="plain-button" onClick={() => { void reload(); }}>重试</button>
+            <button className="plain-button" disabled={busy} onClick={() => { void importPreview(); }}>从备份恢复</button>
+            <button className="plain-button" onClick={() => { setIslandSettingsSection('data'); setView('settings'); }}>数据与备份</button>
+          </>}
+        </EmptyState>
       </section> : view === 'settings' ? <section className="workbench-settings" aria-labelledby="settings-title"><div className="settings-panel" data-section={islandSettingsSection}>
         <header className="settings-header">
           <h1 id="settings-title">全局设置</h1>
@@ -1158,9 +1262,9 @@ export default function Workbench() {
                 quickPanelSurface: undefined, surfaceOpacities: undefined,
                 floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper',
                 floatingIslandDisplay: undefined, categoryNameLimit: categoryNameLengthRange.default })}>恢复默认</button>}
-            <span className="settings-save-state" data-state={settingsSaveState} role="status">
+            {islandSettingsSection !== 'templates' && <span className="settings-save-state" data-state={settingsSaveState} role="status">
               {settingsSaveState === 'error' ? '保存未完成' : settingsSaveState === 'pending' ? '正在保存…' : '自动保存'}
-            </span>
+            </span>}
           </div>
         </header>
         {(failure || notice) && <div className="settings-feedback" data-error={Boolean(failure)}>
@@ -1238,8 +1342,10 @@ export default function Workbench() {
             <h2 id="runtime-shortcut-heading">快捷键</h2>
             <dl>
               <div><dt>快速记录</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>N</kbd></dd></div>
-              <div><dt>编辑选中事项的正文</dt><dd><kbd>F4</kbd></dd></div>
+              <div><dt>全局快速定位</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>F</kbd></dd></div>
+              <div><dt>编辑选中纸笺的正文</dt><dd><kbd>F4</kbd></dd></div>
             </dl>
+            {quickFindShortcut === false && <small role="status">定位快捷键不可用，可从托盘或事务中心打开。</small>}
           </section>
           <div className="settings-row settings-runtime-exit">
             <span><strong>结束运行</strong><small id="settings-exit-hint">退出前会保存草稿</small></span>
@@ -1247,6 +1353,8 @@ export default function Workbench() {
               onClick={() => { void flush().then(() => api.exit()).catch(announce); }}><Icon name="close" size={15} />退出应用</button>
           </div>
         </section>}
+        {islandSettingsSection === 'templates' && snapshot && <TemplateLibrary key={snapshot.generation}
+          snapshot={snapshot} dispatch={dispatch} clearError={clearError} edit={templateEdit} onEdit={setTemplateEdit} />}
         {islandSettingsSection === 'data' && <LibrarySettings busy={busy} onChanged={async () => {
           setGroup('all');
           setSearch('');
@@ -1255,7 +1363,7 @@ export default function Workbench() {
           clearError();
           await reload();
         }}>
-          <div className="library-row"><span>导出完整备份<small>将便签、待办、分类和设置导出为 JSON 备份文件</small></span>
+          <div className="library-row"><span>导出完整备份<small>将纸笺、分类、纸笺模板和设置导出为 JSON 备份文件</small></span>
             <button type="button" className="primary-button" aria-label="导出完整备份" disabled={busy || !snapshot} onClick={() => { void backup(); }}><Icon name="archive" size={15} />导出备份</button>
           </div>
           <div className="library-row"><span>从备份恢复<small>预览备份后恢复到当前库</small></span>
@@ -1270,7 +1378,7 @@ export default function Workbench() {
         <div className="workbench-heading">
           <div className="workbench-heading-title"><h1 title={selectedTitle}>{selectedTitle}</h1>
             {statusScope && <span className="workbench-scope-label">{statusScope}</span>}
-            <small>共 {visible.length}{isToday ? ' 项待办' : ' 项'}{filter === 'all' && completedRows.length > 0 && ` · ${visible.length - completedRows.length} 项未完成`}{!isToday && !statusScope && overdueCount > 0 && <button type="button" className="workbench-overdue-count" aria-label="筛选逾期事项" onClick={() => { setFilter('overdue'); setView('list'); }}> · {overdueCount} 项逾期</button>}</small>
+            <small>共 {visible.length}{isToday ? ' 项待办' : ' 项'}{filter === 'all' && completedRows.length > 0 && ` · ${visible.length - completedRows.length} 项未完成`}{!isToday && !statusScope && overdueCount > 0 && <button type="button" className="workbench-overdue-count" aria-label="筛选逾期纸笺" onClick={() => { setFilter('overdue'); setView('list'); }}> · {overdueCount} 项逾期</button>}</small>
           </div>
           {isToday ? <div className="workbench-view-tools workbench-today-sort">
             <Icon name="clock" size={15} />
@@ -1286,9 +1394,9 @@ export default function Workbench() {
             {view === 'list' && filter !== 'trash' && filter !== 'archive' &&
             <details className="workbench-filter-menu" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
               onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
-              <summary aria-label="筛选事项" title="筛选事项"><Icon name="filter" size={15} /></summary>
+              <summary aria-label="筛选纸笺" title="筛选纸笺"><Icon name="filter" size={15} /></summary>
               <div className="workbench-filters">
-                <nav aria-label="事项状态">{([['all', '全部'], ['today', '今天'], ['overdue', '逾期'], ['done', '已完成']] as const).map(([value, label]) =>
+                <nav aria-label="纸笺状态">{([['all', '全部'], ['today', '今天'], ['overdue', '逾期'], ['done', '已完成']] as const).map(([value, label]) =>
                   <button className="plain-button" key={value} onClick={event => { if (value === 'today') openListScope('today'); else setFilter(value); const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }} aria-pressed={filter === value}>{label}</button>)}</nav>
               </div>
             </details>}
@@ -1304,18 +1412,14 @@ export default function Workbench() {
           onNodes={nodes => { void mutate({ type: 'setNodes', nodes }, snapshot.generation); }}
           onGroups={(groups, nodes) => { void mutate({ type: 'setGroups', groups, nodes }, snapshot.generation); }}
           onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /> :
-          <section className="entry-list" aria-label="事项列表">
-            {!visible.length && (isToday ? <div className="workbench-today-empty">
-              <span className="workbench-today-empty-icon" aria-hidden="true">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="4.5" y="5.5" width="15" height="15" rx="1.5" />
-                  <path d="M8.5 3.5v4m7-4v4m-11 2h15M9 15l2 2 4-4" />
-                </svg>
-              </span>
-              <h2>{hasSearch ? '没有匹配的今日待办' : group === 'all' ? '今天没有待办' : '这个分类今天没有待办'}</h2>
-              <p>这里显示安排在今天且尚未完成的待办，其他事项可在便签看板查看。</p>
-              <button type="button" className="plain-button" onClick={() => openListScope('all')}><Icon name="board" size={14} />查看便签看板</button>
-            </div> : <p className="workbench-empty">{emptyListText}</p>)}
+          <section ref={entryList} className="entry-list" aria-label="纸笺列表" data-empty={!visible.length || undefined}>
+            {!visible.length && <EmptyState className={isToday ? 'workbench-today-empty' : undefined}
+              icon={<OutlineIcon name={emptyList.icon} size={24} />} title={emptyList.title} hint={emptyList.hint}>
+              {hasSearch ? <button type="button" className="plain-button" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>清除搜索</button>
+                : isToday ? <button type="button" className="plain-button" onClick={() => openListScope('all')}><Icon name="board" size={14} />查看纸笺看板</button>
+                : filter === 'all' && group !== 'uncategorized' &&
+                  <button type="button" className="primary-button" onClick={createEntry}><Icon name="plus" size={14} />新建纸笺</button>}
+            </EmptyState>}
             {list.map(record => {
               const { item, occurrence, upcoming } = record;
               const featured = record === urgent;
@@ -1336,6 +1440,7 @@ export default function Workbench() {
               const nextOccurrence = canOperate ? nextOccurrenceAfterCompletion(occurrence, today) : null;
               const beingEdited = draft?.editingId === item.id &&
                 (draft.occurrenceDate ?? null) === (occurrence?.originalDate ?? null);
+              const quickLocated = located?.id === item.id && located.generation === snapshot.generation;
               const metadata = <div className="entry-metadata">
                 {beingEdited && <span className="entry-editing-mark" id="workbench-entry-editing"><Icon name="edit" size={12} />编辑中</span>}
                 {entryEditOwners[item.id] === 'note' && <span className="entry-editing-mark"><Icon name="edit" size={12} />正文编辑中</span>}
@@ -1355,7 +1460,8 @@ export default function Workbench() {
                 {record === completedRows[0] && <div className="entry-completed-divider">已完成（{completedRows.length}）</div>}
                 <article className={`workbench-entry ${done ? 'done' : ''} ${featured ? 'entry-overdue' : ''}`}
                 data-entry-id={item.id} data-occurrence={occurrence?.originalDate} data-editing={beingEdited || undefined}
-                tabIndex={canOperate ? 0 : undefined} onKeyDown={event => {
+                data-quick-located={quickLocated || undefined}
+                tabIndex={canOperate ? 0 : quickLocated ? -1 : undefined} onKeyDown={event => {
                   if (event.key !== 'F4' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing || !canOperate) return;
                   if ((event.target as Element).closest('input, textarea, select, [contenteditable=true]')) return;
                   event.preventDefault(); if (!event.repeat) void openBodyEditor(item);
@@ -1389,8 +1495,16 @@ export default function Workbench() {
                           {canAdjustOccurrence(item, occurrence?.originalDate ?? null) && <button type="button"
                             onClick={() => openEditor(item, { occurrenceDate: occurrence?.originalDate, adjustOccurrence: true })}>调整本次排期</button>}
                           {api.isDesktop && <button type="button" onClick={() => setHistory({ entry: item, generation: snapshot.generation })}>修改历史</button>}
+                          <button type="button" onClick={async () => {
+                            if (templateEdit && !await confirm({ title: '替换尚未保存的模板草稿？',
+                              message: '继续后，这条纸笺会填入新的模板草稿。', action: '替换草稿' })) return;
+                            setTemplateEdit(newTemplateEdit(item));
+                            setNotice('');
+                            setIslandSettingsSection('templates');
+                            setView('settings');
+                          }}>另存为模板</button>
                           {!item.archived && <><button type="button" aria-label={`${item.pinned ? '取消列表置顶' : '列表置顶'}：${title}`} onClick={() => { void mutate({ type: 'setPinned', id: item.id, pinned: !item.pinned }, snapshot.generation); }}>{item.pinned ? '取消列表置顶' : '列表置顶'}</button>
-                            <button type="button" onClick={() => { void mutate({ type: 'setCurrent', id: snapshot.workspace.currentEntryId === item.id ? null : item.id }, snapshot.generation); }}>{snapshot.workspace.currentEntryId === item.id ? '取消面板当前事项' : '设为面板当前事项'}</button></>}
+                            <button type="button" onClick={() => { void mutate({ type: 'setCurrent', id: snapshot.workspace.currentEntryId === item.id ? null : item.id }, snapshot.generation); }}>{snapshot.workspace.currentEntryId === item.id ? '取消面板当前纸笺' : '设为面板当前纸笺'}</button></>}
                           <button type="button" aria-label={`${item.archived ? '恢复' : '归档'}：${title}`} onClick={() => { void mutate({ type: 'setArchived', id: item.id, archived: !item.archived }, snapshot.generation); }}>{item.archived ? '移出归档' : '归档'}</button>
                           <button type="button" aria-label={`移入废纸篓：${title}`} onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: true }, snapshot.generation); }}>移入废纸篓</button>
                         </div></details>}
@@ -1408,7 +1522,9 @@ export default function Workbench() {
                 {!featured && <footer className="entry-footer">
                   {metadata}
                   <span className="entry-updated"><Icon name="clock" size={15} />更新 <time dateTime={item.updatedAt}>{Number.isNaN(modified.getTime()) ? item.updatedAt : updatedDate.format(modified)}</time><span className="entry-word-count">{[...item.text].length} 字</span></span>
-                  {canOperate && <button className="text-button entry-desktop" aria-keyshortcuts="F4" aria-label={`编辑正文：${title}`} title="编辑正文（F4）" onClick={() => void openBodyEditor(item)}>编辑正文</button>}
+                  {canOperate && <button className="plain-button entry-desktop" aria-keyshortcuts="F4" aria-label={`编辑正文：${title}`} title="编辑正文（F4）" onClick={() => void openBodyEditor(item)}>
+                    <OutlineIcon name="pencil" size={14} />编辑正文
+                  </button>}
                 </footer>}
                 </div>
               </article></Fragment>;
@@ -1418,9 +1534,9 @@ export default function Workbench() {
 
       {draft && snapshot && editorVisible && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
       {editorSavePending ? <section className="workbench-editor" aria-labelledby="workbench-editor-title">
-        <header><h2 id="workbench-editor-title">事项待保存</h2></header>
+        <header><h2 id="workbench-editor-title">纸笺待保存</h2></header>
         <div className="editor-scroll">
-          <p role="status">{snapshot.saveError || '事项正在等待确认保存。'}</p>
+          <p role="status">{snapshot.saveError || '纸笺正在等待确认保存。'}</p>
         </div>
         <div className="editor-buttons entry-editor-actions">
           <button type="button" className="primary-button" disabled={busy} onClick={() => { void retryEditorSave(); }}>重试保存</button>
@@ -1444,12 +1560,12 @@ export default function Workbench() {
           if (exceptionDate) void saveOccurrence('update');
         } else void saveEditor(event);
       }}>
-        <header><h2 id="workbench-editor-title">{showOccurrenceEditor ? <><i className="schedule-bookmark" aria-hidden="true" />设置提醒与周期规则 <small className="editor-stamp">周期便签</small></> : draft.editingId ? '编辑事项' : <><i className="schedule-bookmark" aria-hidden="true" />新建事项</>}</h2>
+        <header><h2 id="workbench-editor-title">{showOccurrenceEditor ? <><i className="schedule-bookmark" aria-hidden="true" />设置提醒与周期规则 <small className="editor-stamp">周期纸笺</small></> : draft.editingId ? '编辑纸笺' : <><i className="schedule-bookmark" aria-hidden="true" />新建纸笺</>}</h2>
           <button className="icon-button" type="button" aria-label="关闭编辑" title="关闭编辑" onClick={() => { void discardDraft(); }}><Icon name="close" size={16} /></button></header>
         {showOccurrenceEditor ? <>
           <div className="editor-scroll rule-dialog-content">
             <div className="editor-repeat-context">
-              <section><small><Icon name="note" size={14} />关联便签条目</small><strong className="editor-subject">{editing?.text.split('\n')[0]}</strong>
+              <section><small><Icon name="note" size={14} />关联纸笺条目</small><strong className="editor-subject">{editing?.text.split('\n')[0]}</strong>
                 <small className="context-date"><Icon name="calendar" size={13} />原定 {draft.occurrenceDate} {originalSchedule?.time || ''}</small></section>
               <span className="editor-scope-label">修改应用范围</span>
               <div className="editor-scope" role="group" aria-label="编辑范围">
@@ -1484,10 +1600,10 @@ export default function Workbench() {
                 <div className="schedule-editor-series-alert">{deadlineReminder}</div>
               </div>
               <AdvancedSchedule schedule={draft.schedule ?? emptySchedule} onChange={updateSchedule} readOnly={busy} />
-              <details className="rule-entry-fields"><summary className="paper-disclosure">编辑关联事项</summary>
+              <details className="rule-entry-fields"><summary className="paper-disclosure">编辑关联纸笺</summary>
                 <div className="entry-rule-fields">{entryFields}{entryExtras}{focusTools}</div>
               </details>
-              {conflict && <div role="alert" className="feedback">关联事项已更新，当前草稿已保留。
+              {conflict && <div role="alert" className="feedback">关联纸笺已更新，当前草稿已保留。
                 <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatestRevision(); }}>保留此稿</button></div>}
             </>}
           </div>
@@ -1505,7 +1621,7 @@ export default function Workbench() {
         </> : <>
           <div className="editor-scroll" key={editorKey}>
             {entryFields}
-            {conflict && <div role="alert" className="feedback">事项在另一窗口更新，当前草稿已保留。
+            {conflict && <div role="alert" className="feedback">纸笺在另一窗口更新，当前草稿已保留。
               <details className="conflict-preview"><summary className="paper-disclosure">查看已保存内容</summary><p>{editing?.text}</p></details>
               <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatestRevision(); }}>保留此稿</button></div>}
             <div className="entry-editor-sections">
@@ -1535,14 +1651,14 @@ export default function Workbench() {
           <div className="editor-buttons entry-editor-actions">
             {editorModal === 'create' && <small className="editor-key-hint">按 <kbd>Esc</kbd> 取消</small>}
             <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
-            <button type="submit" className="primary-button" disabled={busy || !draft.text.trim() || Boolean(conflict)}>{editorModal === 'create' ? '创建事项' : '保存'}</button></div>
+            <button type="submit" className="primary-button" disabled={busy || !draft.text.trim() || Boolean(conflict)}>{editorModal === 'create' ? '创建纸笺' : '保存'}</button></div>
         </>}
         {showOccurrenceEditor && toast && !editorStorageFeedback && <p className="editor-modal-feedback" role="status">{toast}</p>}
       </form>) : <section className="workbench-editor" aria-labelledby="workbench-editor-title">
         <header><h2 id="workbench-editor-title">待续草稿</h2></header>
         <div className="editor-scroll">
           <p role="status">{draft.editingId && entryEditOwners[draft.editingId] === 'note'
-            ? '此事项正在编辑正文。事务中心草稿已保留。' : '草稿已保留，可以继续编辑。'}</p>
+            ? '此纸笺正在编辑正文。事务中心草稿已保留。' : '草稿已保留，可以继续编辑。'}</p>
         </div>
         <div className="editor-buttons entry-editor-actions">
           <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
@@ -1550,10 +1666,11 @@ export default function Workbench() {
         </div>
       </section>}</EditorSurface>}
     </div>
-    {!calendarOpen && (!settingsOpen || !snapshot) && <footer className="workbench-status">
-      <span role="status" data-error={Boolean(failure) || undefined} aria-live={failure ? 'off' : 'polite'} title={toast}>{toast || (snapshot ? '已保存在本机' : '')}</span>
+    {toast && !calendarOpen && (!settingsOpen || !snapshot) && <footer className="workbench-status">
+      <span role="status" data-error={Boolean(failure) || undefined} aria-live={failure ? 'off' : 'polite'} title={toast}>{toast}</span>
       {storageRecoveryActions}
     </footer>}
+    {info && <WorkbenchInfo page={info.page} trigger={info.trigger} onClose={() => setInfo(undefined)} />}
     {categoryForm && <CategoryDialog key={categoryForm.id} category={categoryForm} categories={categories} defaults={defaultCategories}
       nameLimit={categoryNameLimit} onClose={() => setCategoryForm(null)} onSave={saveCategory} />}
     {history && snapshot?.generation === history.generation && <EntryHistory entry={history.entry} generation={history.generation}
@@ -1566,7 +1683,7 @@ export default function Workbench() {
       }} />}
     {preview && <dialog className="restore-dialog" ref={backupDialog} aria-labelledby="restore-heading" onCancel={event => { event.preventDefault(); if (!busy) setPreview(null); }}>
       <h2 id="restore-heading">恢复备份</h2>
-        <p>{preview.itemCount} 条事项 · {preview.categoryCount} 个分类 · {preview.draftCount} 份草稿</p>
+        <p>{preview.itemCount} 条纸笺 · {preview.categoryCount} 个分类 · {preview.draftCount} 份草稿</p>
         <p>当前内容将先保存为恢复前备份。</p>
         {notice && <p role="alert" className="feedback">{notice}</p>}
         <div className="editor-buttons"><button type="button" autoFocus className="plain-button" disabled={busy} onClick={() => setPreview(null)}>取消</button>
@@ -1594,6 +1711,11 @@ function CategoryRowActions({ category, disabled, deleteReason, onRename, onDele
 
     const place = () => {
       const rect = anchor.getBoundingClientRect();
+      const viewport = anchor.closest('.category-options')?.getBoundingClientRect();
+      if (viewport && (rect.bottom <= viewport.top || rect.top >= viewport.bottom)) {
+        setOpen(false);
+        return;
+      }
       const gap = 6;
       const width = menu.offsetWidth;
       const height = menu.offsetHeight;

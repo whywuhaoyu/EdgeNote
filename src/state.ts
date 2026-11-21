@@ -3,7 +3,7 @@ import { applyOperation, getFocus, loadSnapshot, onNative } from './api';
 import { uiFontScaleRange } from './types';
 import type { Snapshot, V2Operation } from './types';
 
-export function useSnapshot(watchFocus = false) {
+export function useSnapshot(watchFocus = false, observe = true) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
   const current = useRef<Snapshot | null>(null);
@@ -23,19 +23,27 @@ export function useSnapshot(watchFocus = false) {
     setSnapshot(next);
   }, []);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (shouldAccept: () => boolean = () => true) => {
     try {
       const next = await loadSnapshot();
+      if (!shouldAccept()) return;
       const prior = current.current;
       if (!prior || next.generation > prior.generation) setError('');
       accept(next);
     }
-    catch (reason) { setError(String(reason)); }
+    catch (reason) { if (shouldAccept()) setError(String(reason)); }
   }, [accept]);
 
   useEffect(() => {
+    if (!observe) {
+      current.current = null;
+      setSnapshot(null);
+      setError('');
+      return;
+    }
     let active = true;
-    const dataSubscription = onNative('data-changed', () => { if (active) void reload(); }).catch(reason => {
+    const refresh = () => { if (active) void reload(() => active); };
+    const dataSubscription = onNative('data-changed', refresh).catch(reason => {
         if (active) setError(`无法监听数据变化：${String(reason)}`);
         return () => {};
     });
@@ -50,12 +58,12 @@ export function useSnapshot(watchFocus = false) {
       if (active) setError(`无法监听专注变化：${String(reason)}`);
       return () => {};
     }));
-    void dataSubscription.then(() => { if (active) void reload(); });
+    void dataSubscription.then(refresh);
     return () => {
       active = false;
       for (const subscription of subscriptions) void subscription.then(stop => stop());
     };
-  }, [accept, reload, watchFocus]);
+  }, [accept, observe, reload, watchFocus]);
 
   const dispatch = useCallback(async (operation: V2Operation, expectedGeneration?: number) => {
     const generation = expectedGeneration ?? current.current?.generation;

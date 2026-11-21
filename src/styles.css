@@ -73,6 +73,7 @@
   --soft: #eee3d0;
   --green: #385d4d;
   --error: #9f4132;
+  --field-focus-width: 1px;
   --latin-font: Inter, "Work Sans";
   --chinese-sans: "Noto Sans SC", "Microsoft YaHei UI";
   --chinese-serif: "Noto Serif SC", "SimSun";
@@ -101,9 +102,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
 :is(input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset]), select, textarea):focus-visible {
+  outline-width: var(--field-focus-width);
   outline-offset: -1px;
 }
 @media (forced-colors: active) {
+  :root { --field-focus-width: 2px; }
   :is(input, select, textarea):focus-visible { outline-color: Highlight; }
 }
 button { touch-action: manipulation; }
@@ -129,6 +132,10 @@ input, select { min-height: 32px; padding: 3px 6px; }
   min-width: 0;
   max-width: 100%;
   padding-inline-end: 29px;
+}
+.paper-select > select:open {
+  outline: var(--field-focus-width) solid var(--accent);
+  outline-offset: -1px;
 }
 select:where(:not(:disabled, [multiple], [size])) { cursor: pointer; }
 .paper-select-indicator, .paper-disclosure::after {
@@ -170,6 +177,7 @@ details[open] > .paper-disclosure::after {
 .paper-disclosure:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 @media (forced-colors: active) {
   .paper-select > select { appearance: auto; padding-inline-end: 6px; }
+  .paper-select > select:open { outline-color: Highlight; }
   .paper-select > .paper-select-indicator { display: none; }
   .paper-select-indicator, .paper-disclosure::after {
     forced-color-adjust: none;

@@ -52,12 +52,13 @@ def main():
     isolated = os.environ['EDGENOTE_QA_DESKTOP']
     run = Path(os.environ['EDGENOTE_QA_DIR']).resolve(strict=True)
     save = '--save' in sys.argv[4:]
+    save_extensions = {'导出一键部署包': '.zip', '保存悬笺备份': '.json'}
     target = None if choice == '--cancel' else Path(choice).resolve(strict=not save)
     if target:
         if not target.is_relative_to(run) or not target.parent.is_dir():
             raise RuntimeError('只能选择本次隔离验收目录内的文件。')
-        if save and target.suffix.lower() != '.zip':
-            raise RuntimeError('保存验收只允许 ZIP 文件。')
+        if save and target.suffix.lower() != save_extensions.get(title):
+            raise RuntimeError('保存目标必须匹配部署包或数据备份格式。')
         if (target.exists() or not save) and not target.is_file():
             raise RuntimeError('目标必须是文件。')
     input_desktop = user.OpenInputDesktop(0, False, 1)
@@ -117,7 +118,9 @@ def main():
                     value = c.create_unicode_buffer(260)
                     read = c.c_size_t()
                     if user.SendMessageTimeoutW(field, 0x000D, len(value), c.addressof(value), 3, 1000, c.byref(read)):
-                        if value.value.startswith('悬笺-') and '-Windows-x64-体验包-' in value.value:
+                        package_name = title == '导出一键部署包' and value.value.startswith('悬笺-') and '-Windows-x64-体验包-' in value.value
+                        backup_name = title == '保存悬笺备份' and value.value.startswith('悬笺备份-')
+                        if package_name or backup_name:
                             matching.append(field)
                 fields = matching
                 if not fields:

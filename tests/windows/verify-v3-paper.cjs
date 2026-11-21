@@ -93,7 +93,7 @@ async function assertOverlayPicker(picker, keyboard, wait, label) {
 }
 
 module.exports = async function verifyPaper({ bench, invoke, state, change, day, wait, shot, pass, getPage, probe, windowFor, visual }) {
-  const search = bench.getByRole('searchbox', { name: '搜索事项和便签' });
+  const search = bench.getByRole('searchbox', { name: '搜索纸笺和标签' });
   const entry = async id => (await state()).data.items.find(item => item.id === id);
   const title = '评审纪要', other = '书单', checkText = '整理本次结论';
   const card = name => bench.locator('.workbench-entry').filter({ has: bench.getByRole('button', { name, exact: true }) });
@@ -109,7 +109,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
   }), '打开指定事项的原生独立便签');
   let note;
   try {
-    await bench.getByRole('button', { name: '便签看板', exact: true }).click();
+    await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
     const pin = bench.getByRole('button', { name: '事务中心置顶' });
     const pinBackground = await pin.evaluate(node => getComputedStyle(node).backgroundColor);
     assert.equal(await pin.getAttribute('aria-pressed'), 'false');
@@ -122,7 +122,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await pin.click();
     await wait(() => (probe('info', windowFor('悬笺 · 事务中心').hwnd).exStyle & 8) === 0, '取消原生事务中心置顶');
     await wait(async () => await pin.getAttribute('aria-pressed') === 'false', '同步回到未置顶');
-    await bench.getByRole('button', { name: '全部事项', exact: true }).click();
+    await bench.getByRole('button', { name: '全部纸笺', exact: true }).click();
     for (const date of [day(-1), day()]) await change(bench, { type: 'setDone', id: 'repeat-two', date, done: false });
     await bench.getByRole('button', { name: '今日与逾期', exact: true }).click();
     await bench.getByRole('heading', { name: '今日与逾期', exact: true }).waitFor();
@@ -134,7 +134,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     const firstPeriod = periods.and(bench.locator(`[data-occurrence="${day(-1)}"]`));
     const secondPeriod = periods.and(bench.locator(`[data-occurrence="${day()}"]`));
     await firstPeriod.locator('.entry-open').press('Enter');
-    const occurrenceEditor = bench.getByRole('form', { name: '编辑事项', exact: true });
+    const occurrenceEditor = bench.getByRole('form', { name: '编辑纸笺', exact: true });
     await occurrenceEditor.waitFor();
     const scheduleEditor = bench.getByRole('dialog', { name: /^设置提醒与周期规则/ });
     assert.equal(await scheduleEditor.count(), 0);
@@ -158,7 +158,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       await wait(async () => (await entry('repeat-two')).completedDates.includes(date), '单独完成原期日 ' + date);
     }
     pass('工作台今日页中移到同一天的两个期次可分别识别与完成');
-    await bench.getByRole('button', { name: '便签看板', exact: true }).click();
+    await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
     await search.fill(title);
     const originalText = (await entry('paper-a')).text;
     const cardBorder = await card(title).evaluate(node => getComputedStyle(node).borderTopColor);
@@ -175,7 +175,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       };
       button.click();
     });
-    const editor = bench.getByRole('form', { name: '编辑事项', exact: true });
+    const editor = bench.getByRole('form', { name: '编辑纸笺', exact: true });
     const extras = editor.locator('details.entry-editor-disclosure').filter({
       has: bench.getByText('标签、清单与附件', { exact: true }),
     });
@@ -258,7 +258,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       await shot(bench, 'workbench-tags-checklist-open');
     }
     await editor.getByRole('combobox', { name: '优先级', exact: true }).selectOption('important');
-    const richDraft = editor.getByRole('textbox', { name: '事项内容', exact: true });
+    const richDraft = editor.getByRole('textbox', { name: '纸笺内容', exact: true });
     await richDraft.evaluate(input => { input.focus(); const start = input.value.indexOf('\n') + 1; input.setSelectionRange(start, start + 4); });
     await richDraft.press('Control+b');
     await richDraft.press('Control+i');
@@ -517,13 +517,13 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.deepEqual((await entry('paper-a')).checklist, lockedEntry.checklist, '原生拦截保留已保存清单');
     assert.equal((await entry('paper-a')).revision, lockedEntry.revision);
     await assert.rejects(() => invoke(note, 'claim_entry_edit', { id: 'paper-b', generation: editGeneration }),
-      /请在该事项的正文窗口或事务中心中编辑/);
+      /请在该纸笺的正文窗口或事务中心中编辑/);
     const activeOwners = await invoke(bench, 'get_entry_edit_owners');
     assert.equal(activeOwners.owners['paper-a'], 'note');
     assert.equal(activeOwners.owners['paper-b'], undefined, '桌面便签不能占用其它事项');
     pass('原生保存拒绝其它窗口写入桌面便签已占用的清单，桌面便签只能认领自身事项');
     await showItem(title);
-    const noteEditingAlert = bench.getByRole('alertdialog', { name: '暂时无法编辑事项', exact: true });
+    const noteEditingAlert = bench.getByRole('alertdialog', { name: '暂时无法编辑纸笺', exact: true });
     await noteEditingAlert.waitFor();
     await shot(bench, '08-workbench-note-editing');
     await noteEditingAlert.getByRole('button', { name: '知道了', exact: true }).click();
@@ -592,7 +592,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await editNote.waitFor();
     assert.match(await noteReader(note).innerText(), /并补充最终结论/);
     await wait(() => card(title).getByRole('checkbox', { name: checkText }).isEnabled(), '桌面保存后还回同事项的工作台编辑权');
-    await note.locator('.note-footer').getByRole('button', { name: '编辑事项', exact: true }).click();
+    await note.locator('.note-footer').getByRole('button', { name: '编辑纸笺', exact: true }).click();
     await editor.waitFor();
     assert.match(await richDraft.inputValue(), /并补充最终结论/);
     await editor.getByRole('button', { name: '关闭编辑', exact: true }).click();
@@ -752,7 +752,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await restored(other).click();
     await wait(async () => !(await entry('paper-b')).trashed, '还原第二条测试便签');
     pass('误删两条后可只还原所选纸笺，原文、标签和清单均保留');
-    await bench.getByRole('button', { name: '便签看板', exact: true }).click();
+    await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
 
     const snapshotFile = isolatedSnapshotPath();
     const diskSnapshot = () => JSON.parse(fs.readFileSync(snapshotFile, 'utf8'));
@@ -787,7 +787,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await showItem(title);
     await richDraft.fill(benchRetryText);
     await draftPersisted('main', benchRetryText);
-    const pendingWorkbench = bench.getByRole('region', { name: '事项待保存', exact: true });
+    const pendingWorkbench = bench.getByRole('region', { name: '纸笺待保存', exact: true });
     await withSnapshotSharingFailure(snapshotFile, wait, async () => {
       await editor.getByRole('button', { name: '保存', exact: true }).click();
       await diskFailureAlert.getByRole('button', { name: '知道了', exact: true }).click();

@@ -1,0 +1,298 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { performance } = require('node:perf_hooks');
+
+const title = '悬笺 · 全局快速定位';
+const needle = '核对全局检索';
+const archiveTitle = '旧版归档定位签';
+
+function fixtures(item, size) {
+  const items = [
+    item('find-active', needle + '\n交付前核对归属分类和版本。', 'note'),
+    item('find-second', needle + '附件\n核对说明和参考图片。', 'task'),
+    item('find-body', '纸样参考\n特殊检索短语在正文里。', 'note', null, { tags: ['试验标记'] }),
+    item('find-archive', archiveTitle + '\n已归档仍保留原事项。', 'note', null, { archived: true }),
+    item('find-trash', '废纸篓私密定位签', 'note', null, { trashed: true }),
+    item('find-deleted', '随后删除定位签', 'note'),
+  ];
+  for (let index = 0; items.length < size; index++) {
+    items.push(item('find-load-' + index, '检索压测 ' + index + '\n' + '逐项核对、整理交付资料。'.repeat(40) +
+      '压测正文编号 ' + index, 'note', null, { tags: ['压测标签'] }));
+  }
+  return items;
+}
+
+function openFromNativeTray(pid) {
+  // 隔离桌面无 Explorer。对测试进程自己的托盘消息窗口发送同一菜单命令。
+  const code = [
+    'import ctypes as c, ctypes.wintypes as w, os, sys',
+    'u = c.WinDLL("user32", use_last_error=True)',
+    'k = c.WinDLL("kernel32", use_last_error=True)',
+    'u.GetThreadDesktop.argtypes, u.GetThreadDesktop.restype = [w.DWORD], w.HANDLE',
+    'u.OpenInputDesktop.argtypes, u.OpenInputDesktop.restype = [w.DWORD,w.BOOL,w.DWORD], w.HANDLE',
+    'u.CloseDesktop.argtypes = [w.HANDLE]',
+    'u.GetUserObjectInformationW.argtypes = [w.HANDLE,c.c_int,c.c_void_p,w.DWORD,c.c_void_p]',
+    'u.GetWindowThreadProcessId.argtypes = [w.HWND,c.POINTER(w.DWORD)]',
+    'u.GetClassNameW.argtypes = [w.HWND,w.LPWSTR,c.c_int]',
+    'u.PostMessageW.argtypes = [w.HWND,w.UINT,w.WPARAM,w.LPARAM]',
+    'def name(h):',
+    '    result = c.create_unicode_buffer(256)',
+    '    assert h and u.GetUserObjectInformationW(h,2,result,c.sizeof(result),None)',
+    '    return result.value',
+    'expected = os.environ["EDGENOTE_QA_DESKTOP"]',
+    'active = u.OpenInputDesktop(0,False,1)',
+    'try:',
+    '    assert name(active) != expected and name(u.GetThreadDesktop(k.GetCurrentThreadId())) == expected',
+    'finally:',
+    '    u.CloseDesktop(active)',
+    'pid, found = int(sys.argv[1]), []',
+    'def owns(hwnd):',
+    '    owner, klass = w.DWORD(), c.create_unicode_buffer(128)',
+    '    u.GetWindowThreadProcessId(hwnd,c.byref(owner))',
+    '    u.GetClassNameW(hwnd,klass,128)',
+    '    return owner.value == pid and klass.value == "tray_icon_app"',
+    '@c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)',
+    'def enum(hwnd, _):',
+    '    if owns(hwnd): found.append(hwnd)',
+    '    return True',
+    'u.EnumWindows(enum,0)',
+    'assert len(found) == 1 and owns(found[0]), "找不到唯一匹配的隔离托盘消息窗口"',
+    'assert u.PostMessageW(found[0], 0x0111, 1005, 0), c.WinError(c.get_last_error())',
+  ].join('\n');
+  const sent = spawnSync('python', ['-X', 'utf8', '-c', code, String(pid)], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+  assert.equal(sent.status, 0, sent.stderr || sent.error?.message);
+}
+
+async function measureVisibleResults(input, count) {
+  const indices = [3, 401, 657, 211, 762, 71, 420, 341, 136, 777, 232, 9];
+  const p95 = await input.evaluate(async (element, indices) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    const titles = () => [...document.querySelectorAll('[role="option"] .quick-find-row-title')].map(node => node.textContent);
+    const sample = (query, expected) => new Promise((resolve, reject) => {
+      const start = performance.now();
+      const observer = new MutationObserver(() => {
+        if (titles()[0] !== expected) return;
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve(performance.now() - start);
+      });
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        reject(Error('首条结果未呈现：' + expected));
+      }, 5000);
+      observer.observe(document.querySelector('[role="listbox"]'), { childList: true, subtree: true, characterData: true });
+      setter.call(element, query);
+      element.dispatchEvent(new InputEvent('input', { bubbles: true, data: query, inputType: 'insertText' }));
+    });
+    await sample('压测正文编号 52', '检索压测 52');
+    const times = [];
+    for (const index of indices) times.push(await sample('压测正文编号 ' + index, '检索压测 ' + index));
+    times.sort((a, b) => a - b);
+    return times[Math.ceil(times.length * .95) - 1];
+  }, indices);
+  assert(p95 <= 250, count + ' 条记录的首条结果 DOM P95 超过 250 ms：' + p95.toFixed(1));
+  return { entries: count, samples: indices.length, p95Ms: Number(p95.toFixed(2)), from: 'input', to: 'first result DOM' };
+}
+
+module.exports = async function verifyQuickFind({ main, invoke, state, change, wait, shot, pass, probe,
+  windowFor, getPage, report, run, dataDir, getPid }) {
+  const was = await state();
+  assert.equal(was.data.items.length, 1000);
+  const runtimeStatus = await invoke(main, 'get_runtime_status');
+  assert.equal(typeof runtimeStatus.shortcutRegistered, 'boolean');
+  assert.equal(typeof runtimeStatus.quickFindShortcutRegistered, 'boolean');
+  report.quickFindRuntimeStatus = runtimeStatus;
+
+  assert(!windowFor(title), '首次唤出前未显示定位窗');
+  const cold = performance.now();
+  await invoke(main, 'open_quick_find');
+  const find = await getPage('quick-find');
+  const input = find.getByRole('combobox', { name: '搜索纸笺' });
+  const includeArchived = find.getByRole('checkbox', { name: '含归档' });
+  const noResults = find.getByRole('status').filter({ hasText: '没有找到相关纸笺' });
+  const titles = () => find.locator('[role="option"] .quick-find-row-title').allTextContents();
+  const row = text => find.locator('[role="option"]').filter({
+    has: find.locator('.quick-find-row-title').filter({ hasText: new RegExp('^' + text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '$') }),
+  });
+  const frame = await wait(() => windowFor(title), '真实定位浮窗');
+  const close = () => wait(() => !windowFor(title), '定位浮窗已隐藏');
+  const ready = () => wait(async () => (await input.inputValue()) === '' && !await includeArchived.isChecked(), '定位窗口已清空');
+  const open = async () => { await invoke(main, 'open_quick_find'); await ready(); };
+  await wait(async () => await input.evaluate(node => node === document.activeElement), '首次唤出自动聚焦搜索');
+  assert.deepEqual(await titles(), ['今日事务', '全部纸笺', '月历']);
+  report.quickFindColdOpenMs = Math.round(performance.now() - cold);
+  const workArea = probe('monitor-work', frame.hwnd);
+  assert(frame.left >= workArea.left && frame.top >= workArea.top);
+  assert(frame.left + frame.width <= workArea.right && frame.top + frame.height <= workArea.bottom);
+  assert(probe('window-state', frame.hwnd).topmost);
+  await shot(find, 'quick-find-01-entry');
+  pass('冷启动按需显示真实置顶浮窗，首屏只有三个快捷入口并聚焦搜索框');
+
+  await input.fill(needle);
+  await row(needle).waitFor();
+  assert.deepEqual(await titles(), [needle, needle + '附件']);
+  await shot(find, 'quick-find-02-results');
+  await invoke(main, 'open_quick_find');
+  assert.equal(windowFor(title).hwnd, frame.hwnd);
+  assert.equal(await input.inputValue(), needle);
+  await input.evaluate(element => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '核对' }));
+    element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowDown' }));
+    element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }));
+  });
+  assert.equal(windowFor(title).hwnd, frame.hwnd);
+  assert.equal(await row(needle).getAttribute('aria-selected'), 'true');
+  await input.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '核对' })));
+  await input.press('ArrowDown');
+  assert.equal(await row(needle + '附件').getAttribute('aria-selected'), 'true');
+  await input.press('ArrowUp');
+  assert.equal(await row(needle).getAttribute('aria-selected'), 'true');
+  await input.press('Escape');
+  await close();
+  await open();
+  assert.equal(windowFor(title).hwnd, frame.hwnd);
+  assert.equal(await input.evaluate(node => node === document.activeElement), true);
+  pass('重复唤出复用同一 HWND，关闭重开忘记查询，组合输入期间方向键和回车不误定位');
+
+  await input.fill(archiveTitle);
+  await noResults.waitFor();
+  await shot(find, 'quick-find-03-no-results');
+  await find.keyboard.press('Tab');
+  await wait(async () => includeArchived.evaluate(node => node === document.activeElement), 'Tab 聚焦含归档');
+  await find.keyboard.press('Space');
+  await row(archiveTitle).waitFor();
+  assert.equal(await includeArchived.isChecked(), true);
+  assert.equal(await includeArchived.evaluate(node => node === document.activeElement), true, '键盘勾选保留复选框焦点');
+  assert.match(await row(archiveTitle).innerText(), /归档/);
+  await input.fill('废纸篓私密定位签');
+  await noResults.waitFor();
+  await input.fill('#试验标记');
+  await row('纸样参考').waitFor();
+  assert.match(await row('纸样参考').innerText(), /#试验标记/);
+  await input.fill('特殊检索短语');
+  await row('纸样参考').waitFor();
+  assert.match(await row('纸样参考').innerText(), /特殊检索短语在正文里/);
+  await input.fill('');
+  assert.equal(await input.inputValue(), '');
+  assert.deepEqual(await titles(), ['今日事务', '全部纸笺', '月历']);
+  await find.getByRole('button', { name: '关闭快速定位' }).click();
+  await close();
+  openFromNativeTray(getPid());
+  await wait(() => windowFor(title), '托盘命令打开定位窗');
+  await ready();
+  pass('含归档只有主动启用才查找归档，废纸篓始终排除；标签、正文摘要、清空、关闭和托盘入口正确');
+
+  await input.fill(needle);
+  await row(needle).waitFor();
+  await row(needle).click();
+  await close();
+  const bench = await getPage('workbench');
+  const located = id => bench.locator('[data-entry-id="' + id + '"][data-quick-located="true"]');
+  await located('find-active').waitFor();
+  assert.equal(await bench.locator('[data-entry-editor]').count(), 0);
+  assert.equal(await located('find-active').evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return box.bottom > 0 && box.top < innerHeight && node === document.activeElement;
+  }), true);
+  await shot(bench, 'quick-find-05-workbench-reveal');
+
+  const toolbar = bench.getByRole('button', { name: '全局快速定位', exact: true });
+  const listSearch = bench.getByLabel('搜索纸笺和标签', { exact: true });
+  await bench.keyboard.press('Control+f');
+  await wait(async () => listSearch.evaluate(node => node === document.activeElement), 'Ctrl+F 继续聚焦列表搜索');
+  assert(!windowFor(title));
+  await listSearch.fill('局部范围遮挡目标');
+  await toolbar.click();
+  await wait(() => windowFor(title), '事务中心按钮再次打开定位窗');
+  await ready();
+  await input.fill(archiveTitle);
+  await includeArchived.click();
+  await row(archiveTitle).waitFor();
+  await wait(async () => input.evaluate(node => node === document.activeElement), '鼠标勾选含归档后回到搜索框');
+  await shot(find, 'quick-find-04-archive');
+  await find.keyboard.press('Enter');
+  await close();
+  await located('find-archive').waitFor();
+  assert.equal(await bench.locator('[data-entry-editor]').count(), 0);
+  pass('键盘勾选含归档保留复选框焦点，鼠标勾选后回到搜索框可直接回车，定位只滚动高亮事项');
+
+  await bench.getByRole('button', { name: '新建纸笺' }).click();
+  const editor = bench.getByRole('textbox', { name: '纸笺内容' });
+  await editor.fill('验收保留的未保存草稿');
+  await open();
+  await input.fill(needle);
+  await row(needle).waitFor();
+  await input.press('Enter');
+  const warning = bench.getByRole('alertdialog', { name: '请先处理当前窗口' });
+  await warning.waitFor();
+  assert.equal(await editor.inputValue(), '验收保留的未保存草稿');
+  assert.equal(await located('find-active').count(), 0);
+  await shot(bench, 'quick-find-06-dirty-draft');
+  await warning.getByRole('button', { name: '继续处理' }).click();
+  await bench.getByRole('button', { name: '关闭编辑' }).click();
+  await bench.getByRole('dialog', { name: '放弃当前草稿' }).getByRole('button', { name: '放弃草稿' }).click();
+  await editor.waitFor({ state: 'hidden' });
+  await close();
+  pass('有未保存编辑时只提示先处理当前窗口，现存草稿未修改或自动保存');
+
+  await open();
+  await input.fill('随后删除定位签');
+  await row('随后删除定位签').waitFor();
+  const beforeDelete = (await state()).generation;
+  await change(main, { type: 'setTrashed', id: 'find-deleted', trashed: true });
+  await noResults.waitFor();
+  await assert.rejects(invoke(find, 'quick_find_navigate', {
+    target: { kind: 'entry', id: 'find-deleted', generation: beforeDelete, includeArchived: false },
+  }), /不存在|废纸篓/);
+  assert(windowFor(title), '被删除目标的失败不关闭搜索窗');
+  pass('搜索已显示结果随后移入废纸篓时会自动移除，过时结果直达请求由原生层拒绝');
+
+  report.quickFindPerformance = [await measureVisibleResults(input, 1000)];
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite' } });
+  await wait(async () => (await find.getByTestId('quick-find').getAttribute('data-tone')) === 'dark', '已切换石墨深色定位窗');
+  await input.fill(needle);
+  await row(needle).waitFor();
+  await shot(find, 'quick-find-07-dark');
+
+  await invoke(bench, 'open_workbench', { section: 'today' });
+  const previousGeneration = (await state()).generation;
+  const legacyDir = path.join(run, '新资料库');
+  fs.mkdirSync(legacyDir);
+  const legacyPath = path.join(legacyDir, 'edgenote.json');
+  const initialData = JSON.parse(fs.readFileSync(path.join(dataDir, 'edgenote-v2.json'), 'utf8')).data;
+  const legacyItems = fixtures((id, text, kind, schedule = null, extra = {}) => ({
+    ...initialData.items[0], id, text, kind, schedule, ...extra,
+  }), 10000);
+  legacyItems[0].text = '切换后同标识的新资料库条目';
+  fs.writeFileSync(legacyPath, JSON.stringify({ ...initialData, items: legacyItems }));
+  const pick = invoke(bench, 'preview_library', { rollback: false });
+  pick.catch(() => {});
+  await wait(() => {
+    const selection = spawnSync('python', [
+      path.join(__dirname, 'select-owned-file.py'), String(getPid()), '选择旧库文件', legacyPath,
+    ], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    if (selection.status === 2) return false;
+    assert.equal(selection.status, 0, selection.error?.message || selection.stderr);
+    return true;
+  }, '选择另一隔离资料库的原生文件对话框', 10000);
+  const preview = await pick;
+  const changed = await invoke(bench, 'switch_library', { token: preview.token });
+  assert.equal(changed.applied, true);
+  assert(changed.snapshot.generation > previousGeneration);
+  assert.equal(changed.snapshot.data.items.length, 10000);
+  await ready();
+  await find.getByRole('alert').filter({ hasText: '资料库已切换' }).waitFor();
+  await assert.rejects(invoke(find, 'quick_find_navigate', {
+    target: { kind: 'entry', id: 'find-active', generation: previousGeneration, includeArchived: false },
+  }), /资料库已切换/);
+  await input.fill('切换后同标识');
+  await row(legacyItems[0].text).waitFor();
+  report.quickFindPerformance.push(await measureVisibleResults(input, 10000));
+  await input.press('Escape');
+  await close();
+  pass('真实切换本地资料库后查询重置，同标识旧代次请求无法打开新资料；千条和万条热态首条结果均小于目标');
+};
+
+module.exports.fixtures = fixtures;

@@ -4,8 +4,8 @@ use crate::{
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
         create_unique, parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
-        CaptureReference, ChecklistItem, Draft, IslandContent, Item, OccurrenceOverride, PriorityLevel, Schedule,
-        SchedulePeriod, Settings, TextStyleSpan, FLOATING_ISLAND_SIZE_RANGE,
+        CaptureReference, ChecklistItem, Draft, EntryTemplate, IslandContent, Item, OccurrenceOverride,
+        PriorityLevel, Schedule, SchedulePeriod, Settings, TemplateFields, TextStyleSpan, FLOATING_ISLAND_SIZE_RANGE,
     },
 };
 use chrono::{DateTime, Local};
@@ -373,6 +373,19 @@ pub enum Operation {
         id: String,
         draft: Option<Draft>,
     },
+    SaveTemplate {
+        template: TemplateFields,
+        expected_revision: Option<u64>,
+    },
+    DeleteTemplate {
+        id: String,
+        expected_revision: u64,
+    },
+    SetTemplateFavorite {
+        id: String,
+        favorite: bool,
+        expected_revision: u64,
+    },
     SaveCategory {
         id: String,
         name: String,
@@ -542,7 +555,7 @@ impl Repository {
                 let legacy = directory.join("edgenote.json");
                 let existing = legacy.try_exists().map_err(|e| e.to_string())?;
                 let data = read_legacy(directory)
-                    .map_err(|error| format!("无法迁移旧事项数据：{error}"))?;
+                    .map_err(|error| format!("无法迁移旧纸笺数据：{error}"))?;
                 let format = if existing && legacy.try_exists().map_err(|e| e.to_string())? {
                     LibraryFormat::V1
                 } else if require_existing {
@@ -573,10 +586,10 @@ impl Repository {
         self.load(&mut state)?;
         let current = state.current.as_ref().unwrap();
         if current.generation != generation {
-            return Err("数据已切换，请重新打开事项。".into());
+            return Err("数据已切换，请重新打开纸笺。".into());
         }
         if !current.data.items.iter().any(|item| item.id == id) {
-            return Err("这条事项已不存在。".into());
+            return Err("这张纸笺已不存在。".into());
         }
         Ok(current.entry_history.get(id).map_or_else(Vec::new, |versions| versions.to_vec()))
     }
@@ -592,14 +605,14 @@ impl Repository {
         self.load(&mut state)?;
         let current = state.current.as_ref().unwrap();
         if current.generation != generation {
-            return Err("数据已恢复，请重新打开事项。".into());
+            return Err("数据已恢复，请重新打开纸笺。".into());
         }
         current.data.items.iter()
             .find(|item| item.id == id && !item.trashed)
             .and_then(|item| item.references.get(index))
             .filter(|reference| reference.target() == target)
             .cloned()
-            .ok_or_else(|| "引用已变更，请重新打开事项。".into())
+            .ok_or_else(|| "引用已变更，请重新打开纸笺。".into())
     }
 
     pub fn apply(&self, generation: u64, operation: Operation) -> Result<Mutation, String> {
@@ -911,7 +924,7 @@ fn decode(bytes: &[u8], allow_legacy: bool) -> Result<(Snapshot, u32), String> {
         }
         Some(1) if allow_legacy => {
             let data: AppData = serde_json::from_value(value)
-                .map_err(|error| format!("旧版事项备份无效：{error}"))?;
+                .map_err(|error| format!("旧版纸笺备份无效：{error}"))?;
             from_legacy(
                 data,
                 CalendarPreferences::default(),
@@ -978,13 +991,13 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
             .get(id.as_str())
             .is_none_or(|entry| entry.archived || entry.trashed)
     }) {
-        return Err("当前事项不存在或已归档。".into());
+        return Err("当前纸笺不存在或已归档。".into());
     }
     let mut ranked = HashSet::new();
     if workspace.island_order.iter().any(|id| {
         !entries.contains_key(id.as_str()) || !ranked.insert(id.as_str())
     }) {
-        return Err("事务岛顺序包含无效或重复的事项。".into());
+        return Err("事务岛顺序包含无效或重复的纸笺。".into());
     }
     if workspace.floating_island_position.is_some_and(|position| {
         position.x > FloatingIslandPosition::SCALE || position.y > FloatingIslandPosition::SCALE
@@ -1021,7 +1034,7 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
             || !(100..=32_768).contains(&window.width)
             || !(64..=32_768).contains(&window.height)
         {
-            return Err("独立便签窗口的尺寸或关联事项无效。".into());
+            return Err("独立纸笺窗口的尺寸或关联纸笺无效。".into());
         }
     }
     if snapshot.focus.as_ref().is_some_and(|focus| {
@@ -1049,7 +1062,7 @@ fn validate_entry_history(snapshot: &Snapshot) -> Result<(), String> {
         .map(|entry| (entry.id.as_str(), entry.revision))
         .collect();
     for (id, versions) in snapshot.entry_history.iter() {
-        let revision = entries.get(id.as_str()).ok_or("修改历史引用的事项不存在。")?;
+        let revision = entries.get(id.as_str()).ok_or("修改历史引用的纸笺不存在。")?;
         if versions.is_empty()
             || versions.len() > ENTRY_HISTORY_LIMIT
             || versions[0].revision >= *revision
@@ -1067,7 +1080,7 @@ fn validate_entry_history(snapshot: &Snapshot) -> Result<(), String> {
                     })
             })
         {
-            return Err("事项修改历史无效。".into());
+            return Err("纸笺修改历史无效。".into());
         }
     }
     Ok(())
@@ -1101,6 +1114,11 @@ fn pause_snapshot(snapshot: &mut Snapshot) {
     {
         focus.status = "paused".into();
     }
+}
+
+fn template_index(templates: &[EntryTemplate], id: &str, expected_revision: u64) -> Result<usize, String> {
+    templates.iter().position(|template| template.fields.id == id && template.revision == expected_revision)
+        .ok_or_else(|| "模板已变更或被删除，请刷新后再操作。".into())
 }
 
 fn change(
@@ -1178,11 +1196,11 @@ fn change(
                     || item.schedule != schedule;
                 if changed && expected_revision != Some(item.revision) {
                     return Err(
-                        "这条事项已在另一个窗口修改，当前草稿已保留，请对照后再保存。".into(),
+                        "这张纸笺已在另一个窗口修改，当前草稿已保留，请对照后再保存。".into(),
                     );
                 }
                 if item.kind != kind {
-                    return Err("编辑时不能切换待办和便签类型。".into());
+                    return Err("编辑时无法切换纸笺的类型。".into());
                 }
                 if changed {
                     let previous = HistoryRecord::before_change(
@@ -1217,7 +1235,7 @@ fn change(
                 return Ok(changed || cleared);
             }
             if expected_revision.is_some() {
-                return Err("这条事项已不存在，请另存当前草稿。".into());
+                return Err("这张纸笺已不存在，请另存当前草稿。".into());
             }
             let category_id = category_id.or_else(|| {
                 snapshot.data.default_categories.as_ref().map(|defaults| defaults.note.clone())
@@ -1312,7 +1330,7 @@ fn change(
                 return Err("请先还原这条纸笺。".into());
             }
             if item.revision != expected_revision {
-                return Err("这条事项已在另一个窗口修改，请重新打开修改历史。".into());
+                return Err("这张纸笺已在另一个窗口修改，请重新打开修改历史。".into());
             }
             let previous = HistoryRecord::before_change(
                 item, &version.text, &version.text_styles, &version.tags, &version.checklist, &now, HistoryKind::Restored,
@@ -1361,6 +1379,53 @@ fn change(
                 None => return Ok(snapshot.data.drafts.remove(&id).is_some()),
             }
         }
+        Operation::SaveTemplate { mut template, expected_revision } => {
+            template.name = template.name.trim().to_owned();
+            let mut tags = HashSet::new();
+            template.tags.retain_mut(|tag| {
+                *tag = tag.trim().to_owned();
+                !tag.is_empty() && tags.insert(tag.clone())
+            });
+            for line in &mut template.checklist {
+                line.done = false;
+            }
+            let templates = &mut snapshot.data.templates;
+            let name_key = template.name.to_lowercase();
+            if templates.iter().any(|saved| {
+                saved.fields.id != template.id && saved.fields.name.trim().to_lowercase() == name_key
+            }) {
+                return Err("已有同名模板。".into());
+            }
+            if let Some(expected_revision) = expected_revision {
+                let index = template_index(templates, &template.id, expected_revision)?;
+                let saved = &mut templates[index];
+                if saved.fields == template {
+                    return Ok(false);
+                }
+                saved.revision = next_revision(snapshot.revision.max(saved.revision))?;
+                saved.fields = template;
+            } else {
+                if templates.iter().any(|saved| saved.fields.id == template.id) {
+                    return Err("模板已存在，请刷新后再操作。".into());
+                }
+                templates.push(EntryTemplate { fields: template, revision: next_revision(snapshot.revision)? });
+            }
+        }
+        Operation::DeleteTemplate { id, expected_revision } => {
+            let templates = &mut snapshot.data.templates;
+            let index = template_index(templates, &id, expected_revision)?;
+            templates.remove(index);
+        }
+        Operation::SetTemplateFavorite { id, favorite, expected_revision } => {
+            let templates = &mut snapshot.data.templates;
+            let index = template_index(templates, &id, expected_revision)?;
+            let template = &mut templates[index];
+            if template.fields.favorite == favorite {
+                return Ok(false);
+            }
+            template.revision = next_revision(snapshot.revision.max(template.revision))?;
+            template.fields.favorite = favorite;
+        }
         Operation::SaveCategory { id, name } => {
             let name = name.trim().to_owned();
             let existing = snapshot.data.categories.iter().position(|category| category.id == id);
@@ -1399,7 +1464,7 @@ fn change(
             }
             let belongs = |category: &Option<String>| category.as_deref() == Some(id.as_str());
             if data.items.iter().any(|item| belongs(&item.category_id) && !item.archived) {
-                return Err("此分类仍有未归档事项，含废纸篓中的事项。".into());
+                return Err("此分类仍有未归档纸笺，含废纸篓中的纸笺。".into());
             }
             let drafts = std::iter::once(&mut data.draft).chain(data.drafts.values_mut());
             for draft in drafts.filter(|draft| belongs(&draft.category_id)) {
@@ -1414,6 +1479,10 @@ fn change(
                 // 归档状态保持，原分类移除后，恢复事项时使用对应的默认分类。
                 item.category_id = Some(if item.kind == "task" { &defaults.task } else { &defaults.note }.clone());
                 item.revision = next_revision(item.revision)?;
+            }
+            for template in data.templates.iter_mut().filter(|template| belongs(&template.fields.category_id)) {
+                template.fields.category_id = None;
+                template.revision = next_revision(snapshot.revision.max(template.revision))?;
             }
             if belongs(&data.settings.island_category_id) {
                 data.settings.island_category_id = None;
@@ -1486,7 +1555,7 @@ fn change(
                 || item.trashed
                 || (rule_for_date(item, original).is_none() && !item.overrides.contains_key(&date))
             {
-                return Err("这一次事项已不存在或已归档。".into());
+                return Err("本期纸笺已不存在或已归档。".into());
             }
             if item.completed_dates.contains(&date)
                 || (item.done
@@ -1612,7 +1681,7 @@ fn item_mut<'a>(snapshot: &'a mut Snapshot, id: &str) -> Result<&'a mut Item, St
         .items
         .iter_mut()
         .find(|item| item.id == id)
-        .ok_or_else(|| "这条事项已不存在。".into())
+        .ok_or_else(|| "这张纸笺已不存在。".into())
 }
 
 fn touch(item: &mut Item, now: &DateTime<Local>) -> Result<(), String> {
@@ -1628,20 +1697,20 @@ fn set_done(
     now: &DateTime<Local>,
 ) -> Result<bool, String> {
     if item.archived || item.trashed {
-        return Err("只能完成未归档且未删除的事项。".into());
+        return Err("只能完成未归档且未删除的纸笺。".into());
     }
     let changed = match date {
         Some(date) => {
             let parsed = parse_date(date)?;
             if rule_for_date(item, parsed).is_none() && !item.overrides.contains_key(date) {
-                return Err("这一次事项已不存在。".into());
+                return Err("本期纸笺已不存在。".into());
             }
             if item
                 .overrides
                 .get(date)
                 .is_some_and(|exception| exception.skipped)
             {
-                return Err("这一次事项已跳过。".into());
+                return Err("本期纸笺已跳过。".into());
             }
             if item
                 .schedule
@@ -1771,14 +1840,14 @@ fn change_focus(
 ) -> Result<bool, String> {
     match action {
         "start" => {
-            let entry_id = entry_id.ok_or("请先选择一个事项。")?;
+            let entry_id = entry_id.ok_or("请先选择一张纸笺。")?;
             if !snapshot
                 .data
                 .items
                 .iter()
                 .any(|entry| entry.id == entry_id && !entry.archived && !entry.trashed)
             {
-                return Err("事项已归档或不存在。".into());
+                return Err("纸笺已归档或不存在。".into());
             }
             let minutes = minutes.unwrap_or(25);
             if !(1..=180).contains(&minutes) {
@@ -1823,7 +1892,7 @@ fn change_focus(
                 .iter()
                 .any(|entry| entry.id == focus.entry_id && !entry.archived && !entry.trashed)
             {
-                return Err("关联事项已归档，请先恢复事项。".into());
+                return Err("关联纸笺已归档，请先恢复纸笺。".into());
             }
             focus.status = "running".into();
         }
@@ -1853,6 +1922,104 @@ mod tests {
             checklist: None,
             references: None,
         }
+    }
+
+    #[test]
+    fn templates_save_structure_and_reject_stale_changes_across_windows() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("templates-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        let store = Repository::new(directory.clone());
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        let category = apply(Operation::SaveCategory { id: "review".into(), name: "评审".into() });
+        assert!(category.applied);
+        let save = |id: &str, name: &str, expected_revision| serde_json::from_value(serde_json::json!({
+            "type": "saveTemplate", "expectedRevision": expected_revision,
+            "template": {
+                "id": id, "name": name, "favorite": false, "kind": "task", "categoryId": "review",
+                "text": "模板😀\n复核细节", "textStyles": [{ "start": 0, "end": 4, "bold": true }],
+                "tags": [" 评审 ", "评审", "工作"], "priorityLevel": "important",
+                "checklist": [{ "id": "step", "text": "逐项校对", "done": true }]
+            }
+        })).unwrap();
+        let created = apply(save("custom", "  评审任务 Équipe  ", None));
+        assert!(created.applied && created.snapshot.save_error.is_none());
+        let template = created.snapshot.data.templates.last().unwrap();
+        assert_eq!(template.fields.name, "评审任务 Équipe");
+        assert_eq!(template.fields.text, "模板😀\n复核细节");
+        assert_eq!(template.fields.tags, ["评审", "工作"]);
+        assert!(!template.fields.checklist[0].done);
+        let duplicate = apply(save("another", "  评审任务 équipe", None));
+        assert!(!duplicate.applied);
+        assert_eq!(duplicate.error.as_deref(), Some("已有同名模板。"));
+        let renamed = apply(save("custom", "评审任务 équipe", Some(template.revision)));
+        assert!(renamed.applied && renamed.snapshot.save_error.is_none());
+        let renamed_template = renamed.snapshot.data.templates.last().unwrap();
+        assert_eq!(renamed_template.fields.name, "评审任务 équipe");
+        let initial_revision = renamed_template.revision;
+        let favorited = apply(Operation::SetTemplateFavorite { id: "custom".into(), favorite: true, expected_revision: initial_revision });
+        assert!(favorited.applied && favorited.snapshot.save_error.is_none());
+        let template = favorited.snapshot.data.templates.last().unwrap();
+        assert!(template.fields.favorite);
+        assert!(!apply(save("custom", "过时的编辑", Some(initial_revision))).applied);
+        assert!(!apply(Operation::DeleteTemplate { id: "custom".into(), expected_revision: initial_revision }).applied);
+
+        let backup = directory.join("templates-backup.json");
+        store.export_snapshot(&backup, false).unwrap();
+        let detached = apply(Operation::DeleteCategory { id: "review".into() });
+        assert!(detached.applied);
+        let updated = detached.snapshot.data.templates.last().unwrap();
+        assert_eq!(updated.fields.category_id, None);
+        assert!(updated.revision > template.revision);
+        assert!(!apply(Operation::DeleteTemplate { id: "custom".into(), expected_revision: template.revision }).applied);
+
+        let preview = store.preview_backup(&backup).unwrap();
+        let restored = store.restore_backup(&backup, preview.generation, preview.revision).unwrap();
+        let restored_template = restored.data.templates.last().unwrap();
+        assert_eq!(restored_template.fields, template.fields);
+        assert_eq!(restored_template.revision, template.revision);
+        let serialized = serde_json::to_value(restored_template).unwrap();
+        assert_eq!(serialized["categoryId"], "review");
+        assert_eq!(serialized["priorityLevel"], "important");
+        assert_eq!(serialized["textStyles"][0]["end"], 4);
+        assert!(serialized.get("references").is_none() && serialized.get("schedule").is_none());
+    }
+
+    #[test]
+    fn templates_seed_only_missing_fields_and_keep_an_explicit_empty_library() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("templates-empty-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()));
+        let store = Repository::new(directory.clone());
+        let initial = store.load_snapshot().unwrap();
+        assert_eq!(initial.data.templates.iter().map(|template| template.fields.name.as_str()).collect::<Vec<_>>(),
+            ["会议纪要", "工作复盘", "灵感随记"]);
+        for version in [1, 2, 3] {
+            let mut old = serde_json::to_value(&initial).unwrap();
+            if version == 1 {
+                old = old["data"].take();
+                old.as_object_mut().unwrap().remove("templates");
+            } else {
+                old["data"].as_object_mut().unwrap().remove("templates");
+            }
+            old["version"] = serde_json::Value::from(version);
+            let (decoded, source_version) = decode(&serde_json::to_vec(&old).unwrap(), true).unwrap();
+            assert_eq!(source_version, version);
+            assert_eq!(decoded.data.templates.len(), 3);
+        }
+        for template in initial.data.templates {
+            let result = store.apply(initial.generation, Operation::DeleteTemplate {
+                id: template.fields.id, expected_revision: template.revision,
+            }).unwrap();
+            assert!(result.applied && result.snapshot.save_error.is_none());
+        }
+        let backup = directory.join("templates-empty-backup.json");
+        store.export_snapshot(&backup, false).unwrap();
+        let (decoded, _) = decode(&fs::read(&backup).unwrap(), true).unwrap();
+        assert!(decoded.data.templates.is_empty());
+        drop(store);
+        assert!(Repository::new(directory).load_snapshot().unwrap().data.templates.is_empty());
     }
 
     #[test]

@@ -3,6 +3,7 @@ mod auxiliary;
 mod calendar_window;
 mod edit_claims;
 mod native_io;
+mod quick_find;
 mod reminders;
 mod repository;
 mod storage;
@@ -67,6 +68,7 @@ struct Runtime {
     status: Mutex<RuntimeStatus>,
     window_creation: Mutex<()>,
     workbench_request: Mutex<Option<aux_windows::WorkbenchRequest>>,
+    quick_find_session: Mutex<Option<quick_find::Session>>,
     note_geometry: Mutex<BTreeMap<String, Instant>>,
     calendar_change: Mutex<()>,
     entry_edit_claims: Mutex<edit_claims::EntryEditClaims>,
@@ -120,6 +122,7 @@ fn ensure_not_restoring(runtime: &Runtime) -> Result<(), String> {
 #[serde(rename_all = "camelCase")]
 struct RuntimeStatus {
     shortcut_registered: bool,
+    quick_find_shortcut_registered: bool,
     reminder_error: Option<String>,
 }
 
@@ -350,7 +353,7 @@ async fn calendar_request_edit(
         .iter()
         .any(|item| item.id == id)
     {
-        return Err("此事项已不存在，请刷新日历。".into());
+        return Err("这张纸笺已不存在，请刷新日历。".into());
     }
     aux_windows::open_workbench(app, Some(id), None, occurrence_date, None, None).await
 }
@@ -618,7 +621,7 @@ async fn open_entry_reference(
     generation: u64,
 ) -> Result<(), String> {
     if source.label() != "workbench" {
-        return Err("请从事务中心事项打开引用。".into());
+        return Err("请从事务中心纸笺打开引用。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();
@@ -1070,32 +1073,50 @@ fn data_directory() -> Result<PathBuf, String> {
 }
 
 fn start_shortcut_thread(app: tauri::AppHandle) {
-    std::thread::spawn(move || unsafe {
+    let shortcut_app = app.clone();
+    if std::thread::Builder::new().name("edgenote-shortcuts".into()).spawn(move || unsafe {
+        let app = shortcut_app;
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
             RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
-        let registered = RegisterHotKey(
-            std::ptr::null_mut(),
-            1,
-            MOD_ALT | MOD_CONTROL | MOD_NOREPEAT,
-            0x4E,
-        ) != 0;
+        const CAPTURE_HOTKEY: usize = 1;
+        const QUICK_FIND_HOTKEY: usize = 2;
+        let modifiers = MOD_ALT | MOD_CONTROL | MOD_NOREPEAT;
+        let registered = RegisterHotKey(std::ptr::null_mut(), CAPTURE_HOTKEY as i32, modifiers, 0x4E) != 0;
+        let quick_find_registered = RegisterHotKey(std::ptr::null_mut(), QUICK_FIND_HOTKEY as i32, modifiers, 0x46) != 0;
         if let Ok(mut status) = app.state::<Runtime>().status.lock() {
             status.shortcut_registered = registered;
+            status.quick_find_shortcut_registered = quick_find_registered;
         }
         if !registered {
-            let _ = app.emit("native-error", serde_json::json!({"message":"Ctrl+Alt+N 已被其他程序使用，可继续从边缘或托盘打开悬笺。"}));
+            emit_native_error(&app, "Ctrl+Alt+N 已被其他程序使用，可继续从边缘或托盘打开悬笺。".into());
+        }
+        if !quick_find_registered {
+            emit_native_error(&app, "Ctrl+Alt+F 已被其他程序使用，可从托盘或事务中心打开全局快速定位。".into());
+        }
+        if !registered && !quick_find_registered {
             return;
         }
         let mut message: MSG = std::mem::zeroed();
         while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
-            if message.message == WM_HOTKEY && message.wParam == 1 {
-                request_open(&app);
+            if message.message == WM_HOTKEY {
+                match message.wParam {
+                    CAPTURE_HOTKEY if registered => request_open(&app),
+                    QUICK_FIND_HOTKEY if quick_find_registered => quick_find::request_open(&app),
+                    _ => {}
+                }
             }
         }
-        UnregisterHotKey(std::ptr::null_mut(), 1);
-    });
+        if registered {
+            UnregisterHotKey(std::ptr::null_mut(), CAPTURE_HOTKEY as i32);
+        }
+        if quick_find_registered {
+            UnregisterHotKey(std::ptr::null_mut(), QUICK_FIND_HOTKEY as i32);
+        }
+    }).is_err() {
+        emit_native_error(&app, "无法启动全局快捷键，可从托盘打开快速记录和全局快速定位。".into());
+    }
 }
 
 pub fn run() {
@@ -1107,6 +1128,7 @@ pub fn run() {
         }
     };
     let store = Repository::new(directory.clone());
+    let deployment_receipt = std::env::var_os("EDGENOTE_INSTALL_READY_FILE").map(PathBuf::from);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             request_open(app)
@@ -1118,6 +1140,7 @@ pub fn run() {
             status: Mutex::new(RuntimeStatus::default()),
             window_creation: Mutex::new(()),
             workbench_request: Mutex::new(None),
+            quick_find_session: Mutex::new(None),
             note_geometry: Mutex::new(BTreeMap::new()),
             calendar_change: Mutex::new(()),
             entry_edit_claims: Mutex::default(),
@@ -1180,15 +1203,28 @@ pub fn run() {
             ack_app_flush,
             aux_windows::open_workbench,
             aux_windows::take_workbench_request,
+            quick_find::open_quick_find,
+            quick_find::close_quick_find,
+            quick_find::quick_find_navigate,
             aux_windows::aux_window_control,
             aux_windows::open_note_window,
             aux_windows::close_aux_window,
             aux_windows::set_note_window,
             aux_windows::start_aux_drag
         ])
-        .setup(|app| {
+        .setup(move |app| {
             // 单实例拦截完成后才读取库。损坏时仍可进入设置进行回退或恢复。
-            if let Ok(snapshot) = app.state::<Runtime>().store.load_snapshot() {
+            let initial_snapshot = app.state::<Runtime>().store.load_snapshot();
+            if deployment_receipt.is_some() {
+                let snapshot = initial_snapshot.as_ref().map_err(|message| std::io::Error::other(message.clone()))?;
+                if let Some(message) = &snapshot.save_error {
+                    return Err(std::io::Error::other(message.clone()).into());
+                }
+                if snapshot.saved_revision < snapshot.revision {
+                    return Err(std::io::Error::other("启动数据未保存完成。").into());
+                }
+            }
+            if let Ok(snapshot) = initial_snapshot {
                 let runtime = app.state::<Runtime>();
                 if let Ok(mut window) = runtime.window.lock() {
                     let settings = snapshot.data.settings;
@@ -1207,7 +1243,8 @@ pub fn run() {
             let exit = MenuItem::with_id(app, "exit", "退出悬笺", true, None::<&str>)?;
             let calendar = MenuItem::with_id(app, "calendar", "打开月历", true, None::<&str>)?;
             let reminder = MenuItem::with_id(app, "reminders", "待处理提醒", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &workbench, &calendar, &reminder, &exit])?;
+            let quick_find = MenuItem::with_id(app, "quick-find", "全局快速定位", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quick_find, &workbench, &calendar, &reminder, &exit])?;
             let app_icon = app.default_window_icon().cloned().ok_or("悬笺应用图标不可用")?;
             TrayIconBuilder::with_id("edgenote-tray")
                 .icon(app_icon)
@@ -1216,6 +1253,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => request_open(app),
+                    "quick-find" => quick_find::request_open(app),
                     "workbench" => aux_windows::request_workbench(app, None, None, None),
                     "calendar" => aux_windows::request_calendar_view(app),
                     "reminders" => {
@@ -1255,6 +1293,9 @@ pub fn run() {
                 .map_err(|_| "窗口状态暂不可用")?
                 .clone();
             current.arrange(&window, false).map_err(std::io::Error::other)?;
+            if let Some(path) = &deployment_receipt {
+                trial_package::announce_ready(path)?;
+            }
             start_shortcut_thread(app.handle().clone());
             let reminder_app = app.handle().clone();
             std::thread::spawn(move || {
@@ -1357,6 +1398,8 @@ pub fn run() {
                 let label = window.label();
                 if label == "main" {
                     let _ = window.emit("request-collapse", ());
+                } else if label == quick_find::LABEL {
+                    quick_find::request_close(window.app_handle());
                 } else {
                     let registered = window.state::<Runtime>().draft_editors.lock()
                         .is_ok_and(|editors| editors.contains(label));

@@ -115,14 +115,16 @@ module.exports = async function verifyLibraryHistory({
   assert.equal(normalized((await exported.textContent()).split(' · ')[1]), normalized(trialZip));
   assert.equal(digest(snapshotFile(dataDir)), dataHash);
   const verification = spawnSync('python', ['-X', 'utf8', '-c', [
-    'import hashlib, pathlib, sys, zipfile',
+    'import hashlib, json, pathlib, sys, zipfile',
     'with zipfile.ZipFile(sys.argv[1]) as package:',
     '    names = package.namelist()',
     '    notices = {"第三方许可/" + ("组件说明.md" if p.name == "README.md" else p.name) for p in pathlib.Path(sys.argv[3]).iterdir() if p.is_file()}',
-    '    assert set(names) == {"EdgeNote.exe", "一键部署.cmd", "试用说明.txt"} | notices and len(names) == len(set(names)), names',
+    '    assert set(names) == {"EdgeNote.exe", "一键部署.cmd", "部署悬笺.ps1", "部署清单.json", "试用说明.txt"} | notices and len(names) == len(set(names)), names',
     '    assert package.testzip() is None',
-    '    assert hashlib.sha256(package.read("EdgeNote.exe")).hexdigest() == sys.argv[2].lower()',
-  ].join('\n'), trialZip, digest(process.env.EDGENOTE_QA_EXE), path.join(__dirname, '..', '..', 'docs', 'third-party')], {
+    '    digest = hashlib.sha256(package.read("EdgeNote.exe")).hexdigest()',
+    '    assert digest == sys.argv[2].lower()',
+    '    assert json.loads(package.read("部署清单.json")) == {"format": 1, "application": "local.edgenote.prototype", "version": sys.argv[4], "sha256": digest}',
+  ].join('\n'), trialZip, digest(process.env.EDGENOTE_QA_EXE), path.join(__dirname, '..', '..', 'docs', 'third-party'), require('../../package.json').version], {
     encoding: 'utf8', windowsHide: true, timeout: 10000,
   });
   assert.equal(verification.status, 0, verification.error?.message || verification.stderr);
@@ -242,7 +244,7 @@ module.exports = async function verifyLibraryHistory({
   const title = '准备周五需求评审';
   await button(title, card('legacy-review')).click();
   const editor = bench.locator('form.workbench-editor');
-  const body = editor.getByRole('textbox', { name: '事项内容', exact: true });
+  const body = editor.getByRole('textbox', { name: '纸笺内容', exact: true });
   const tags = editor.getByRole('textbox', { name: '添加标签' });
   const firstUpdate = title + '\n记录设计组提出的两项补充。';
   await body.fill(firstUpdate);
@@ -302,7 +304,7 @@ module.exports = async function verifyLibraryHistory({
   await button('新建纸笺').click();
   const bookmark = '切换之后新记的一项';
   await body.fill(bookmark);
-  await button('创建事项', editor).click();
+  await button('创建纸笺', editor).click();
   await editor.waitFor({ state: 'hidden' });
   const added = (await state()).data.items.find(item => item.text === bookmark);
   assert(added);

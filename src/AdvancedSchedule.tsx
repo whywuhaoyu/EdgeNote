@@ -97,7 +97,7 @@ export default function AdvancedSchedule({ schedule, onChange, readOnly = false 
   };
 
   return <fieldset className="schedule-rule" aria-label="周期重复规则" disabled={readOnly}>
-    <ScheduleSwitch label="重复事项" description={repeatLabel(schedule)} checked={enabled} disabled={readOnly}
+    <ScheduleSwitch label="重复纸笺" description={repeatLabel(schedule)} checked={enabled} disabled={readOnly}
       onChange={checked => select(checked ? 'weekly' : 'none')} />
     {enabled && <>
       <div className="rule-frequencies" role="group" aria-label="选择重复周期">{frequencies.map(([frequency, label]) =>

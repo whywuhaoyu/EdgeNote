@@ -272,7 +272,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     menuFrame.left + menuFrame.width <= menuWork.right && menuFrame.top + menuFrame.height <= menuWork.bottom,
   '快捷菜单完整位于当前显示器工作区内');
   assert.equal(await main.locator('.island-feed-head').count(), 0, '右键不渲染事务面板标题栏');
-  assert.equal(await main.getByTestId('island-feed').count(), 0, '右键不渲染分类和事项列表');
+  assert.equal(await main.getByTestId('island-feed').count(), 0, '右键不渲染分类和纸笺列表');
   for (const name of ['快记', '完成首项', '偏好设置']) assert(await command(name).isVisible(), `快捷操作「${name}」可见`);
   report.floatingIsland.shortcutFrame = menuFrame;
   await shot(main, 'floating-island-shortcuts');

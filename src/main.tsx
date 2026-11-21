@@ -15,6 +15,11 @@ const view = query.get('view');
 const root = createRoot(document.getElementById('root')!);
 
 async function start() {
+  if (view === 'quick-find') {
+    const { default: QuickFind } = await import('./QuickFind');
+    root.render(<QuickFind />);
+    return;
+  }
   let migrationError = '';
   if (!view && isDesktop) {
     try {

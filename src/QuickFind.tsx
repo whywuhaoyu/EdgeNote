@@ -1,0 +1,214 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { closeQuickFind, navigateQuickFind, onNative } from './api';
+import { Icon } from './icons';
+import { islandThemeStyle, islandThemeTone } from './island-appearance';
+import { createQuickFindIndex, searchQuickFind } from './quick-find-search';
+import { useSnapshot } from './state';
+import type { QuickFindTarget } from './types';
+import './quick-find.css';
+
+const destinations = [
+  { section: 'today', title: '今日事务', icon: 'calendar' },
+  { section: 'all', title: '全部纸笺', icon: 'folderOpen' },
+  { section: 'calendar', title: '月历', icon: 'calendar' },
+] as const;
+
+const resultListId = 'quick-find-results';
+
+function highlighted(text: string, expression: RegExp | null) {
+  return expression ? text.split(expression).map((part, index) => index % 2 ? <mark key={index}>{part}</mark> : part) : text;
+}
+
+export default function QuickFind() {
+  const [opened, setOpened] = useState(true);
+  const { snapshot, error: storeError } = useSnapshot(false, opened);
+  const [query, setQuery] = useState('');
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [issue, setIssue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const composing = useRef(false);
+  const pending = useRef(false);
+  const session = useRef(0);
+  const priorGeneration = useRef<number>();
+
+  const items = opened ? snapshot?.data.items : undefined;
+  const categories = opened ? snapshot?.data.categories : undefined;
+  const searchIndex = useMemo(() => items && categories ? createQuickFindIndex(items, categories) : null, [items, categories]);
+  const searching = !!query.trim();
+  const term = query.trim().replace(/^[#＃]\s*/u, '');
+  const highlight = term ? new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'iu') : null;
+  const matches = useMemo(() => searching && searchIndex ? searchQuickFind(searchIndex, query, includeArchived) : [],
+    [searching, searchIndex, query, includeArchived]);
+  const generation = snapshot?.generation;
+  const choices = searching ? (generation === undefined ? [] : matches.map(match => ({
+    key: `entry-${generation}-${match.id}`,
+    title: match.title,
+    icon: match.kind === 'task' ? 'check' as const : 'note' as const,
+    category: match.category,
+    archived: match.archived,
+    snippet: match.snippet,
+    target: { kind: 'entry', id: match.id, generation, includeArchived } satisfies QuickFindTarget,
+  }))) : destinations.map(({ section, title, icon }) => ({
+    key: section, title, icon, category: '', archived: false, snippet: '',
+    target: { kind: 'section', section } satisfies QuickFindTarget,
+  }));
+  const selectedIndex = choices.findIndex(choice => choice.key === selected);
+  const index = Math.max(0, selectedIndex);
+  const activeChoice = choices[index];
+  const showSelection = !!activeChoice && (searching || selectedIndex >= 0);
+  const activeOptionId = showSelection ? `quick-find-option-${index}` : undefined;
+
+  useEffect(() => {
+    let mounted = true;
+    const focusSearch = () => input.current?.focus({ preventScroll: true });
+    const reset = () => {
+      session.current++;
+      composing.current = false;
+      pending.current = false;
+      setQuery('');
+      setIncludeArchived(false);
+      setSelected(null);
+      setIssue('');
+      setBusy(false);
+    };
+    const subscriptions = [
+      onNative('quick-find-shown', () => { reset(); setOpened(true); focusSearch(); }),
+      onNative('quick-find-hidden', () => { reset(); setOpened(false); }),
+    ].map(subscription => subscription.catch(() => {
+      if (mounted) setIssue('无法同步定位窗口，请重新打开。');
+      return () => {};
+    }));
+    focusSearch();
+    window.addEventListener('focus', focusSearch);
+    return () => {
+      mounted = false;
+      window.removeEventListener('focus', focusSearch);
+      for (const subscription of subscriptions) void subscription.then(unlisten => unlisten());
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (generation === undefined) return;
+    if (priorGeneration.current !== undefined && generation !== priorGeneration.current) {
+      setQuery('');
+      setIncludeArchived(false);
+      setSelected(null);
+      setIssue('资料库已切换，请重新搜索。');
+    }
+    priorGeneration.current = generation;
+  }, [generation]);
+
+  useLayoutEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [activeOptionId, activeChoice?.key, query]);
+
+  const run = async (action: () => Promise<void>) => {
+    if (pending.current) return;
+    const request = session.current;
+    pending.current = true;
+    setBusy(true);
+    setIssue('');
+    try { await action(); }
+    catch (reason) {
+      if (request === session.current) setIssue(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (request === session.current) {
+        pending.current = false;
+        setBusy(false);
+      }
+    }
+  };
+
+  const changeQuery = (value: string) => {
+    setQuery(value);
+    setSelected(null);
+    setIssue('');
+  };
+
+  const handleKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      void run(closeQuickFind);
+      return;
+    }
+    if (event.target !== input.current || event.altKey || event.ctrlKey || event.metaKey || !activeChoice) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (!event.repeat) void run(() => navigateQuickFind(activeChoice.target));
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = showSelection ? index + (event.key === 'ArrowDown' ? 1 : -1)
+        : event.key === 'ArrowDown' ? 0 : choices.length - 1;
+      setSelected(choices[Math.max(0, Math.min(next, choices.length - 1))].key);
+    }
+  };
+
+  const settings = snapshot?.data.settings;
+  const theme = settings?.islandTheme ?? settings?.paperPreset ?? 'warm';
+  const palette = settings?.islandPalette?.[theme];
+  const error = issue || storeError;
+  const noResults = searching && !matches.length;
+  const resultSummary = matches.length >= 40 ? '显示前 40 项' : matches.length ? `命中 ${matches.length} 项`
+    : snapshot ? '未命中结果' : '';
+
+  return <main className="quick-find" data-testid="quick-find" data-tone={islandThemeTone(theme, palette)}
+    data-rice-spec={theme === 'rice' && !palette || undefined}
+    style={islandThemeStyle(theme, palette)} aria-labelledby="quick-find-heading" onKeyDown={handleKeys}>
+    <header className="quick-find-header">
+      <h1 id="quick-find-heading"><Icon name="search" size={16} />全局快速定位</h1>
+      <button type="button" className="icon-button small quick-find-close" aria-label="关闭快速定位" disabled={busy}
+        onClick={() => { void run(closeQuickFind); }}><Icon name="close" size={16} /></button>
+    </header>
+    <div className="quick-find-controls">
+      <input ref={input} type="text" className="quick-find-search" role="combobox" value={query} aria-label="搜索纸笺" autoComplete="off"
+        aria-controls={resultListId} aria-expanded="true" aria-autocomplete="list" aria-activedescendant={activeOptionId}
+        placeholder="输入关键词快速定位…" spellCheck={false} onChange={event => changeQuery(event.target.value)}
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+      <label className="quick-find-archive" onClick={event => {
+        if (!event.detail) return;
+        const archive = event.currentTarget;
+        requestAnimationFrame(() => {
+          if (archive.contains(document.activeElement)) input.current?.focus({ preventScroll: true });
+        });
+      }}><input type="checkbox" checked={includeArchived} onChange={event => {
+        setIncludeArchived(event.target.checked); setSelected(null); setIssue('');
+      }} />含归档</label>
+    </div>
+    <section className="quick-find-content" data-empty={noResults || undefined} aria-labelledby="quick-find-group">
+      <h2 id="quick-find-group" className={noResults ? 'sr-only' : undefined}>{searching ? '搜索结果' : '常用入口'}</h2>
+      <div ref={list} id={resultListId} className="quick-find-list" data-results={searching || undefined}
+        role="listbox" aria-labelledby="quick-find-group" aria-busy={busy}>
+        {choices.map((choice, row) => <div id={`quick-find-option-${row}`} key={choice.key} className="quick-find-row"
+          role="option" aria-selected={showSelection && row === index} aria-disabled={busy || undefined}
+          onMouseDown={event => { event.preventDefault(); }} onClick={() => { void run(() => navigateQuickFind(choice.target)); }}>
+          <span className={`quick-find-row-icon${choice.icon === 'check' ? ' quick-find-task-icon' : ''}`}>
+            <Icon name={choice.icon} size={choice.icon === 'check' ? 11 : 15} />
+          </span>
+          <span className="quick-find-row-content"><span className="quick-find-row-title">{highlighted(choice.title, highlight)}</span>
+            {choice.snippet && <span className="quick-find-row-snippet">{highlighted(choice.snippet, highlight)}</span>}
+          </span>
+          {choice.category && <span className="quick-find-row-meta">{choice.archived && '归档 · '}{choice.category}</span>}
+        </div>)}
+      </div>
+      {noResults && <div className="quick-find-empty" role="status">
+        {!snapshot ? <p>{storeError ? '暂时无法读取资料库。' : '正在读取资料库…'}</p> : <>
+          <p>没有找到相关纸笺</p>
+          <small>{includeArchived ? '试试换一个关键词。' : '换一个关键词，或勾选含归档。'}</small>
+        </>}
+      </div>}
+    </section>
+    {error && <p className="quick-find-issue" role="alert">{error}</p>}
+    <footer className="quick-find-footer">
+      <span className="quick-find-count" aria-hidden={noResults || undefined}>{searching && resultSummary}</span>
+      <div className="quick-find-keys">
+        <span><kbd>↑</kbd><kbd>↓</kbd>选择</span>
+        <span><kbd>↵</kbd>回车定位</span>
+        <span><kbd>Esc</kbd>关闭</span>
+      </div>
+    </footer>
+  </main>;
+}

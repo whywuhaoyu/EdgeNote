@@ -20,6 +20,8 @@ const ISLAND_PANEL_HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 320..=900;
 const ISLAND_OPACITY_RANGE: std::ops::RangeInclusive<u8> = 80..=100;
 const DEFAULT_NOTE_CATEGORY_ID: &str = "default-note";
 const DEFAULT_TASK_CATEGORY_ID: &str = "default-task";
+const TEMPLATE_NAME_LIMIT: usize = 32;
+const TEMPLATE_TEXT_LIMIT: usize = 10_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -523,11 +525,62 @@ pub struct OccurrenceEdit {
     pub base_revision: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateFields {
+    pub id: String,
+    pub name: String,
+    pub favorite: bool,
+    pub kind: String,
+    pub category_id: Option<String>,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_styles: Vec<TextStyleSpan>,
+    pub tags: Vec<String>,
+    pub priority_level: PriorityLevel,
+    pub checklist: Vec<ChecklistItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntryTemplate {
+    #[serde(flatten)]
+    pub fields: TemplateFields,
+    pub revision: u64,
+}
+
+fn default_templates() -> Vec<EntryTemplate> {
+    [
+        ("meeting-minutes", "会议纪要", "会议纪要\n讨论事项：\n决定：\n跟进人："),
+        ("work-retrospective", "工作复盘", "工作复盘\n今天完成：\n待跟进：\n下一步："),
+        ("idea-note", "灵感随记", "灵感随记\n想法：\n可以先试："),
+    ]
+    .into_iter()
+    .map(|(id, name, text)| EntryTemplate {
+        revision: 1,
+        fields: TemplateFields {
+            id: id.into(),
+            name: name.into(),
+            favorite: false,
+            kind: "note".into(),
+            category_id: None,
+            text: text.into(),
+            text_styles: Vec::new(),
+            tags: Vec::new(),
+            priority_level: PriorityLevel::Normal,
+            checklist: Vec::new(),
+        },
+    })
+    .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppData {
     pub version: u32,
     pub items: Vec<Item>,
+    // 仅缺字段的旧库补入默认模板，显式空数组表示用户已删除全部模板。
+    #[serde(default = "default_templates")]
+    pub templates: Vec<EntryTemplate>,
     pub settings: Settings,
     pub draft: Draft,
     #[serde(default)]
@@ -543,6 +596,7 @@ impl Default for AppData {
         let mut data = Self {
             version: 1,
             items: Vec::new(),
+            templates: default_templates(),
             categories: Vec::new(),
             default_categories: None,
             drafts: BTreeMap::new(),
@@ -747,13 +801,39 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if !valid_category(&data.settings.island_category_id) {
         return Err("事务岛所选的分类不存在。".into());
     }
+    let mut template_ids = HashSet::new();
+    for template in &data.templates {
+        let fields = &template.fields;
+        if fields.id.trim().is_empty() || !template_ids.insert(fields.id.as_str()) || template.revision == 0 {
+            return Err("模板标识或版本无效。".into());
+        }
+        if fields.name.trim().is_empty() || fields.name.chars().count() > TEMPLATE_NAME_LIMIT {
+            return Err(format!("请输入 1 至 {TEMPLATE_NAME_LIMIT} 字的模板名称。"));
+        }
+        if fields.text.trim().is_empty() || fields.text.encode_utf16().count() > TEMPLATE_TEXT_LIMIT {
+            return Err(format!("请输入模板正文，最多 {TEMPLATE_TEXT_LIMIT} 字。"));
+        }
+        if !matches!(fields.kind.as_str(), "task" | "note") {
+            return Err("模板纸笺类型无效。".into());
+        }
+        if !valid_category(&fields.category_id) {
+            return Err("模板分类已不存在，请重新选择。".into());
+        }
+        validate_text_styles(&fields.text, &fields.text_styles)?;
+        let mut check_ids = HashSet::new();
+        if fields.tags.iter().any(|tag| tag.trim().is_empty()) || fields.checklist.iter().any(|line| {
+            line.id.trim().is_empty() || line.text.trim().is_empty() || line.done || !check_ids.insert(line.id.as_str())
+        }) {
+            return Err("模板的标签或清单条目无效。".into());
+        }
+    }
     for item in &data.items {
         validate_references(&item.references)?;
         validate_text_styles(&item.text, &item.text_styles)?;
         let mut check_ids = HashSet::new();
         if item.tags.iter().any(|tag| tag.trim().is_empty())
             || item.checklist.iter().any(|entry| entry.id.trim().is_empty() || entry.text.trim().is_empty() || !check_ids.insert(&entry.id)) {
-            return Err("便签标签或清单条目无效。".into());
+            return Err("纸笺标签或清单条目无效。".into());
         }
         for completed in &item.completed_dates {
             let parsed = chrono::NaiveDate::parse_from_str(completed, "%Y-%m-%d")
@@ -763,7 +843,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
             }
         }
         if !valid_category(&item.category_id) {
-            return Err("事项引用的分类不存在。".into());
+            return Err("纸笺引用的分类不存在。".into());
         }
         if let Some(schedule) = &item.schedule {
             validate_schedule(schedule)?;
@@ -790,7 +870,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
             }
         }
         if item.id.trim().is_empty() || !ids.insert(item.id.as_str()) {
-            return Err("便签标识为空或重复，已停止写入。".into());
+            return Err("纸笺标识为空或重复，已停止写入。".into());
         }
         if !matches!(item.kind.as_str(), "task" | "note")
             || item.text.trim().is_empty()
@@ -800,7 +880,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
             || chrono::DateTime::parse_from_rfc3339(&item.created_at).is_err()
             || chrono::DateTime::parse_from_rfc3339(&item.updated_at).is_err()
         {
-            return Err("便签类型、内容或时间字段不完整。".into());
+            return Err("纸笺类型、内容或时间字段不完整。".into());
         }
     }
     for draft in std::iter::once(&data.draft).chain(data.drafts.values()) {
@@ -820,7 +900,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         }
         if let Some(id) = &draft.editing_id {
             if !ids.contains(id.as_str()) {
-                return Err("编辑草稿引用的事项不存在。".into());
+                return Err("编辑草稿引用的纸笺不存在。".into());
             }
         }
     }

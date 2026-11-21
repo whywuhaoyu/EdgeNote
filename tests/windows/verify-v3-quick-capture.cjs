@@ -265,11 +265,11 @@ module.exports = async function verifyQuickCapture({
     await sleep(340);
     assert.equal(await app.getAttribute('data-mode'),'compact',dock + ' 仅悬停不展开');
     if (dock === 'top') {
-      const ring = capsule.locator('.island-focus-ring > .glyph');
-      const glyph = await ring.innerHTML();
+      const indicator = capsule.locator('.island-capsule-indicator');
+      const active = await indicator.getAttribute('data-active');
       await capsule.hover();
-      assert.ok(await ring.isVisible(), '悬停保留状态图标');
-      assert.equal(await ring.innerHTML(), glyph);
+      assert.ok(await indicator.isVisible(), '悬停保留状态点');
+      assert.equal(await indicator.getAttribute('data-active'), active);
       assert.equal(await capsule.getByText('展开',{exact:true}).count(), 0);
       assert.equal(await capsule.getAttribute('title'),null);
       await shot(main,'quick-capsule-hover');
@@ -299,13 +299,13 @@ module.exports = async function verifyQuickCapture({
   const original = '明早九点提醒我提交报价';
   const tomorrow = day(1);
   const itemsBefore = (await state()).data.items;
-  await captureShot('quick-base',104);
+  await captureShot('quick-base',320);
   await field.fill(original);
   await field.press('Enter');
   await review.waitFor();
   assert.equal(await review.locator('time').getAttribute('datetime'),tomorrow + 'T09:00');
   assert.match(await review.innerText(),/提交报价/);
-  await captureShot('quick-review',188);
+  await captureShot('quick-review',320);
   await field.press('Enter');
   await field.press('Enter');
   await sleep(350);
@@ -347,7 +347,7 @@ module.exports = async function verifyQuickCapture({
   await field.press('Enter');
   await review.getByText('未识别提醒时间',{exact:true}).waitFor();
   assert.ok(await button('保存并设提醒').isDisabled(),'未选择时间时不能创建提醒');
-  await captureShot('quick-no-time',188);
+  await captureShot('quick-no-time',320);
   await field.press('Enter');
   await field.press('Enter');
   await sleep(350);
@@ -399,7 +399,7 @@ module.exports = async function verifyQuickCapture({
   await app.locator('.island-reference-chip[data-kind=file]').waitFor();
   assert.equal(await field.inputValue(),title,'文件收录保留快记标题');
   assert.equal(await app.locator('.island-reference-chip').count(),2);
-  await captureShot('quick-references',150);
+  await captureShot('quick-references',320);
   await pasteLink(sameHost);
   const draftReferences = app.locator('.island-reference-chips');
   for (const name of linkLabels) {
@@ -418,7 +418,7 @@ module.exports = async function verifyQuickCapture({
   assert.deepEqual(referenceTask.references,expected);
   const diskSnapshot = JSON.parse(fs.readFileSync(path.join(dataDir,'edgenote-v3.json'),'utf8'));
   assert.deepEqual(diskSnapshot.data.items.find(item => item.id === referenceTask.id).references,expected);
-  const referenceSearch = bench.getByRole('searchbox',{name:'搜索事项和便签',exact:true});
+  const referenceSearch = bench.getByRole('searchbox',{name:'搜索纸笺和标签',exact:true});
   await referenceSearch.fill('先前筛选');
   await invoke(main,'open_workbench',{section:'all'});
   await wait(async () => await referenceSearch.inputValue() === '','工作台收到显示全部的原生请求');
@@ -466,8 +466,8 @@ module.exports = async function verifyQuickCapture({
     assert.ok(moved.applied);
     await wait(async () => (await app.getAttribute('class')).includes('dock-' + dock), '切换到 ' + dock);
     await invoke(main,'open_workbench',{section:'archive'});
-    const search = bench.getByRole('searchbox',{name:'搜索事项和便签',exact:true});
-    const archive = bench.getByRole('button',{name:'归档索引',exact:true});
+    const search = bench.getByRole('searchbox',{name:'搜索纸笺和标签',exact:true});
+    const archive = bench.locator('.rail-bottom').getByRole('button',{name:'归档',exact:true});
     await wait(async () => await archive.getAttribute('aria-pressed') === 'true','工作台预先停在归档');
     await search.fill('旧筛选');
     await openPeek();
@@ -475,7 +475,7 @@ module.exports = async function verifyQuickCapture({
     await fifth.waitFor();
     await fifth.scrollIntoViewIfNeeded();
     await main.locator('header.island-feed-head').getByRole('button',{name:'打开事务中心',exact:true}).click();
-    await bench.getByRole('heading',{name:'全部事项',exact:true}).waitFor();
+    await bench.getByRole('heading',{name:'全部纸笺',exact:true}).waitFor();
     assert.equal(await search.inputValue(),'','看板入口清除旧筛选');
     await bench.locator('[data-entry-id="today-fifth-test"]').getByRole('button',{name:laterTitle,exact:true}).waitFor();
   }
@@ -517,7 +517,7 @@ module.exports = async function verifyQuickCapture({
     const time = main.getByRole('textbox',{name:'快记截止时间',exact:true});
     await date.fill(day(1));
     await time.fill('16:30');
-    const repeat = main.getByRole('switch',{name:'重复事项',exact:true});
+    const repeat = main.getByRole('switch',{name:'重复纸笺',exact:true});
     await repeat.check();
     const thursday = button('周四');
     await thursday.click();
@@ -549,6 +549,7 @@ module.exports = async function verifyQuickCapture({
     await shot(main,'quick-' + surface + '-weekly');
 
     await button('快记截止').click();
+    await main.getByLabel('更多快记工具', { exact: true }).click();
     await button('快记格式').click();
     await field.press('Home');
     for (let i = 0; i < 3; i++) await field.press('Shift+ArrowRight');
@@ -583,14 +584,14 @@ module.exports = async function verifyQuickCapture({
   };
   await setDock({...beforeNarrow.data.settings,dock:'left',islandPanelHeight:320});
   await openCapture();
-  const back = button('返回事项');
+  const back = button('返回纸笺');
   assert.equal((await back.innerText()).trim(),'返回事项','返回按钮具有可见操作标签');
   await back.click();
   await field.waitFor({state:'hidden'});
   await quickAction();
   await field.fill('窄面板周期快记验收');
   await button('快记截止').click();
-  await main.getByRole('switch',{name:'重复事项',exact:true}).check();
+  await main.getByRole('switch',{name:'重复纸笺',exact:true}).check();
   const shift = main.getByRole('switch',{name:'遇休息日自动顺延',exact:true});
   await shift.scrollIntoViewIfNeeded();
   const bounds = await shift.evaluate(control => {

@@ -241,7 +241,7 @@ module.exports = async function verifyIslandContent({
   await peek();
   await assertFrame(510,'empty');
   assert.equal(await feedTab('全部').getAttribute('aria-selected'),'true');
-  await feed().getByText('暂无事项',{exact:true}).waitFor();
+  await feed().getByRole('heading',{name:'还没有纸笺',exact:true}).waitFor();
   await shot(main,'island-content-01-empty-hover');
   await collapse();
   pass('空库第一次悬停保持 576×510 的默认面板尺寸');
@@ -252,14 +252,14 @@ module.exports = async function verifyIslandContent({
 
   await invoke(main, 'open_workbench', {section:'today'});
   await bench.getByRole('heading', {name:'今日事务', exact:true}).waitFor();
-  await countIn('全部事项',0);
+  await countIn('全部纸笺',0);
   await countIn('便签',0);
   await countIn('待办',0);
   assert.equal(await cards().count(),0);
   await shot(bench,'island-content-02-today');
-  await boardButton('查看便签看板').click();
+  await boardButton('查看纸笺看板').click();
   await wait(async () => await cards().count() === 3, '便签看板可见便签、未排期与未来任务');
-  await countIn('全部事项',3);
+  await countIn('全部纸笺',3);
   await countIn('便签',2);
   await countIn('待办',1);
   assert.deepEqual((await cards().evaluateAll(elements => elements.map(element => element.dataset.entryId))).sort(),
@@ -363,7 +363,7 @@ module.exports = async function verifyIslandContent({
   await selectFeed('项目跟进');
   await assertFrame(510,'list');
   const complete = (verb, title) => feed().getByRole('checkbox',{name:`${verb}：${title}`,exact:true});
-  await complete('完成事项','确认今日交付').click();
+  await complete('完成纸笺','确认今日交付').click();
   const completed = () => feed().getByLabel('已完成',{exact:true});
   await completed().getByRole('button',{name:'确认今日交付',exact:true}).waitFor();
   assert.equal(await feed().getByLabel('未完成',{exact:true}).count(),0);
@@ -383,8 +383,8 @@ module.exports = async function verifyIslandContent({
   const boardUndo = boardEntry.getByRole('button',{name:'撤销此项完成：确认今日交付',exact:true});
   await boardUndo.waitFor();
   assert.equal(await boardEntry.locator('.entry-completed-status').innerText(),'已完成');
-  await bench.locator('summary[aria-label="筛选事项"]').click();
-  await bench.getByRole('navigation',{name:'事项状态',exact:true}).getByRole('button',{name:'已完成',exact:true}).click();
+  await bench.locator('summary[aria-label="筛选纸笺"]').click();
+  await bench.getByRole('navigation',{name:'纸笺状态',exact:true}).getByRole('button',{name:'已完成',exact:true}).click();
   await boardUndo.waitFor();
   await countIn('项目跟进',1);
   await shot(bench,'island-content-16-board-completed');
@@ -531,7 +531,7 @@ module.exports = async function verifyIslandContent({
   await inlineEntry.waitFor();
   assert.equal((await state()).data.items.find(item => item.text.startsWith('分类内快记验证')).categoryId, defaults.task);
   await inlineEntry.hover();
-  const bodyPreview = main.getByRole('complementary',{name:'事项正文预览'});
+  const bodyPreview = main.getByRole('complementary',{name:'纸笺正文预览'});
   await bodyPreview.getByText('这段正文应显示在悬笺自己的预览中。',{exact:true}).waitFor();
   assert.equal(await inlineEntry.getAttribute('title'),null);
   assert.ok(await bodyPreview.evaluate(node => {
@@ -569,7 +569,7 @@ module.exports = async function verifyIslandContent({
   await grip(bench,'待办').press('ArrowDown');
   await wait(async () => (await categoryOrder())[0] === projectCategory, '键盘可向下恢复分类');
   assert.equal(await bench.locator('.category-order-row :is(.order-up, .order-down)').count(),0,'分类行不显示上下箭头');
-  assert.equal(await bench.locator('.category-options').getByRole('button').first().getAttribute('aria-label'),'全部事项');
+  assert.equal(await bench.locator('.category-options').getByRole('button').first().getAttribute('aria-label'),'全部纸笺');
   await peek();
   const feedCategoryOrder = () => feed().getByRole('tab').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
   await wait(async () => (await feedCategoryOrder()).slice(0,4).join('|') === '全部|项目跟进|待办|便签', '事务岛采用看板自定义分类顺序');
@@ -667,32 +667,28 @@ module.exports = async function verifyIslandContent({
   const capsuleSettings = (await state()).data.settings;
   await change(main,{type:'setSettings',settings:{...capsuleSettings,islandWidth:320}});
   await compactWidth(320);
-  const ringLayout = await wait(() => capsule().evaluate(button => {
+  const progressLayout = await wait(() => capsule().evaluate(button => {
     if (innerWidth !== 320) return null;
     const surface = button.parentElement.getBoundingClientRect();
-    const ring = button.querySelector('.island-focus-track').getBoundingClientRect();
-    const glyph = button.querySelector('.island-focus-ring > .glyph').getBoundingClientRect();
-    const arc = button.querySelector('.island-focus-progress');
+    const indicator = button.querySelector('.island-capsule-indicator').getBoundingClientRect();
+    const progress = button.querySelector('.island-capsule-progress').getBoundingClientRect();
+    const fill = button.querySelector('.island-capsule-progress > i').getBoundingClientRect();
     const title = button.querySelector('.island-capsule-text');
     const timer = button.querySelector('time').getBoundingClientRect();
     const done = button.parentElement.querySelector('.island-compact-done').getBoundingClientRect();
-    return { top:ring.top - surface.top, bottom:surface.bottom - ring.bottom,
-      left:ring.left - surface.left, textGap:title.getBoundingClientRect().left - ring.right,
-      iconX:Math.abs(glyph.left + glyph.width / 2 - ring.left - ring.width / 2),
-      iconY:Math.abs(glyph.top + glyph.height / 2 - ring.top - ring.height / 2),
-      round:arc?.getAttribute('stroke-linecap'), offset:Number(arc?.getAttribute('stroke-dashoffset')),
+    return { left:indicator.left - surface.left, textGap:title.getBoundingClientRect().left - indicator.right,
+      centered:Math.abs(progress.top + progress.height / 2 - surface.top - surface.height / 2) <= 1,
+      fill:fill.width, track:progress.width,
       titleEllipsized:title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
-      timerClearsDone:timer.right < done.left && done.right < surface.right };
+      timerClearsDone:timer.right < progress.left && progress.right < done.left && done.right < surface.right };
   }), '最窄宽度下的 WebView 与原生胶囊同步');
-  assert.ok(ringLayout.top >= 7 && ringLayout.bottom >= 7 && ringLayout.left >= 15 && ringLayout.textGap >= 6,
-    '圆环与胶囊边缘和标题之间有留白');
-  assert.ok(ringLayout.iconX <= 1 && ringLayout.iconY <= 1,'时钟图标在圆环中心');
-  assert.ok(ringLayout.round === 'round' && ringLayout.offset > 0 && ringLayout.offset < 100,'倒计时使用圆头矢量进度');
-  assert.ok(ringLayout.titleEllipsized && ringLayout.timerClearsDone,'长标题省略，倒计时与完成按钮仍完整');
-  report.compactRingLayout = ringLayout;
-  await shot(main,'island-content-26b-compact-ring-narrow');
+  assert.ok(progressLayout.left >= 11 && progressLayout.textGap >= 6, '状态点与胶囊边缘和标题之间有留白');
+  assert.ok(progressLayout.centered && progressLayout.fill > 0 && progressLayout.fill < progressLayout.track, '倒计时线性进度有部分填充');
+  assert.ok(progressLayout.titleEllipsized && progressLayout.timerClearsDone,'长标题省略，倒计时、进度与完成按钮均可见');
+  report.compactProgressLayout = progressLayout;
+  await shot(main,'island-content-26b-compact-progress-narrow');
   await change(main,{type:'setSettings',settings:capsuleSettings});
-  pass('最窄顶部胶囊中时钟圆环居中，长标题省略，首项倒计时与完成按钮保留');
+  pass('最窄顶部胶囊中的状态点与横向进度居中，首项倒计时和完成按钮保留');
   await peek();
   const reminderPreview = feed().locator('.island-reminder-preview');
   await reminderPreview.getByText(reminderTitle,{exact:true}).waitFor();
@@ -785,7 +781,7 @@ module.exports = async function verifyIslandContent({
   await deleteCategory.click();
   await bench.getByRole('dialog',{name:'删除分类「研测分类」',exact:true}).getByRole('button',{name:'删除分类',exact:true}).click();
   await wait(async () => !(await categoryOrder()).includes(createdCategory.id),'分类已删除');
-  await boardButton('归档索引').click();
+  await bench.locator('.rail-bottom').getByRole('button',{name:'归档',exact:true}).click();
   const archivedEntry = bench.locator('[data-entry-id=archived-category-entry]');
   assert.equal(await archivedEntry.locator('.entry-category').textContent(),'归档');
   await archivedEntry.locator('.entry-open').click();
