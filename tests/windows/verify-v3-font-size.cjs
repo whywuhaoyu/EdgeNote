@@ -49,13 +49,13 @@ module.exports = async function verifyFontSize({
   await expectSize(preview(), previewFont, 120, '预览字号 120%');
   await expectSize(capsuleText(), 14, 120, '收起岛字号 120%');
   await shot(bench, 'font-size-120-settings');
-  await bench.getByRole('button', { name: '返回事务中心', exact: true }).click();
+  await bench.getByRole('button', { name: '返回纸笺中心', exact: true }).click();
   const entry = bench.locator('[data-entry-id="paper-a"]');
   await expectSize(entry.locator('.entry-open strong'), 14, 120, '事务面板列表字号 120%');
   await expectSize(entry.locator('.entry-summary'), 13, 120, '事务面板正文摘要字号 120%');
   await shot(bench, 'font-size-120-workbench');
 
-  const original = await wait(() => windowFor('悬笺 · 事务中心'), '工作台原生窗口');
+  const original = await wait(() => windowFor('悬笺 · 纸笺中心'), '工作台原生窗口');
   probe('resize', original.hwnd, Math.round(700 * original.dpi / 96), Math.round(520 * original.dpi / 96));
   await wait(() => bench.evaluate(() => innerWidth <= 704 && innerHeight <= 524), '700px 窄窗口');
   const controlEdges = await bench.locator('.workbench-titlebar').evaluate(header => {
@@ -87,7 +87,7 @@ module.exports = async function verifyFontSize({
   }, '字号 120% 保持展开面板的原生窗口几何');
   report.fontSizeFrame = frame;
   await shot(main, 'font-size-120-expanded');
-  pass('大字号用于事务面板、窄窗口、桌面便签及展开事务岛，展开窗保持原生尺寸');
+  pass('大字号用于事务面板、窄窗口、桌面便签及展开纸笺岛，展开窗保持原生尺寸');
 
   main = await restart();
   await expectSize(capsuleText(), 14, 120, '重启后收起岛恢复 120%');
@@ -96,7 +96,7 @@ module.exports = async function verifyFontSize({
   await reset().click();
   await wait(() => hasSaved(100), '字号恢复 100% 后写盘');
   await expectSize(preview(), previewFont, 100, '恢复默认字号后预览');
-  await expectSize(capsuleText(), 14, 100, '恢复默认字号后事务岛同步');
+  await expectSize(capsuleText(), 14, 100, '恢复默认字号后纸笺岛同步');
   assert(await reset().isDisabled());
   pass('重启保留字号选择，恢复默认字号后设置和真实界面同步回到 100%');
 };

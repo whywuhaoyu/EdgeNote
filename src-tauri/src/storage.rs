@@ -457,7 +457,7 @@ pub struct Settings {
     pub ui_font_scale: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub island_category_id: Option<String>,
-    // 旧数据缺少事务岛动效时，继续沿用全局减少动效设置。
+    // 旧数据缺少纸笺岛动效时，继续沿用全局减少动效设置。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub island_motion: Option<IslandMotion>,
     #[serde(default)]
@@ -823,7 +823,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if !ISLAND_OPACITY_RANGE.contains(&data.settings.island_compact_opacity)
         || !ISLAND_OPACITY_RANGE.contains(&data.settings.island_panel_opacity)
     {
-        return Err("事务岛纸面不透明度应为 80% 至 100%。".into());
+        return Err("纸笺岛纸面不透明度应为 80% 至 100%。".into());
     }
     if data.settings.surface_opacities.values().into_iter().flatten().any(|value| !(60..=100).contains(&value)) {
         return Err("界面不透明度应为 60% 至 100%。".into());
@@ -875,7 +875,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         return Err("默认分类的引用无效。".into());
     }
     if !valid_category(&data.settings.island_category_id) {
-        return Err("事务岛所选的分类不存在。".into());
+        return Err("纸笺岛所选的分类不存在。".into());
     }
     let mut view_ids = HashSet::new();
     let mut view_names = HashSet::new();

@@ -2,7 +2,7 @@
   color: var(--muted);
   font: var(--workbench-label-font);
 }
-.saved-views-rail :is(.saved-views-rail-choice, .saved-views-rail-more) {
+.saved-views-rail .saved-views-rail-choice {
   display: grid;
   align-items: center;
   gap: 6px;
@@ -37,12 +37,13 @@
 .saved-views-rail-empty > .glyph { color: var(--accent); }
 .saved-views-rail-empty > p { margin: 0; color: var(--ink); font: var(--workbench-label-font); }
 .saved-views-rail-empty > small { grid-column: 2; font: var(--workbench-hint-font); }
-.saved-views-rail-footer { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--workbench-divider); }
+.saved-views-rail-footer { margin-top: 7px; }
 .saved-views-rail .saved-views-rail-more {
-  grid-template-columns: minmax(0, 1fr) 13px;
-  min-height: 29px; color: var(--accent); font: var(--workbench-hint-font);
+  display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 29px;
+  padding: 2px 7px; border: 1px solid var(--workbench-rule); border-radius: 5px;
+  background: var(--paper); color: var(--accent); font: var(--workbench-hint-font);
 }
-.saved-views-rail-more > .glyph:last-child { transform: rotate(180deg); }
+.saved-views-rail .saved-views-rail-more:focus-visible { outline-offset: -3px; }
 
 .workbench-view-tools > .saved-view-filter-button {
   min-height: 28px;
@@ -255,7 +256,7 @@
   cursor: pointer;
 }
 .saved-view-status-options > label:has(input:checked) { background: var(--island-button, var(--accent)); color: var(--island-on-accent, #fff); }
-.saved-view-status-options > label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.saved-view-status-options > label:has(input:focus-visible) { outline: var(--focus-width) solid var(--accent); outline-offset: -2px; }
 .saved-view-status-options > label:has(input:checked:focus-visible) { outline-color: var(--island-on-accent, #fff); outline-offset: -3px; }
 .saved-view-status-options > label:has(input:disabled) { cursor: default; opacity: .55; }
 .saved-view-warning {

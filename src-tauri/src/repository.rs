@@ -1030,7 +1030,7 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
     if workspace.island_order.iter().any(|id| {
         !entries.contains_key(id.as_str()) || !ranked.insert(id.as_str())
     }) {
-        return Err("事务岛顺序包含无效或重复的纸笺。".into());
+        return Err("纸笺岛顺序包含无效或重复的纸笺。".into());
     }
     if workspace.floating_island_position.is_some_and(|position| {
         position.x > FloatingIslandPosition::SCALE || position.y > FloatingIslandPosition::SCALE
@@ -1604,7 +1604,7 @@ fn change(
         }
         Operation::SetIslandOrder { ids, expected_ids } => {
             if snapshot.workspace.island_order != expected_ids {
-                return Err("事务岛顺序已变化，请重新调整。".into());
+                return Err("纸笺岛顺序已变化，请重新调整。".into());
             }
             if ids == expected_ids {
                 return Ok(false);

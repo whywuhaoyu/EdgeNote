@@ -8,7 +8,7 @@ import type { QuickFindTarget } from './types';
 import './quick-find.css';
 
 const destinations = [
-  { section: 'today', title: '今日事务', icon: 'calendar' },
+  { section: 'today', title: '今日纸笺', icon: 'calendar' },
   { section: 'all', title: '全部纸笺', icon: 'folderOpen' },
   { section: 'calendar', title: '月历', icon: 'calendar' },
 ] as const;

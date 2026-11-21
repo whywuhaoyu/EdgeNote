@@ -36,6 +36,13 @@
   padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
 }
 .text-format-controls > .plain-button { min-height: 24px; min-width: 24px; padding: 2px 5px; }
+.text-format-actions {
+  display: flex; min-width: 0; margin-inline-start: auto; padding-inline-start: 5px; border-inline-start: 1px solid var(--line);
+}
+.text-format-actions .template-trigger {
+  min-height: 26px; max-width: 100%; padding: 2px 7px; color: var(--accent); font-size: 1.2rem;
+}
+.text-format-actions .template-trigger:hover { color: var(--accent-strong); }
 .text-format-controls .text-format-bold { font-weight: 700; }
 .text-format-controls .text-format-italic { font-family: var(--stitch-serif); font-style: italic; }
 .text-format-swatches {

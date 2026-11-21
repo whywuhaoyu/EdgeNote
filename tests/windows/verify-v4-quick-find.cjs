@@ -126,7 +126,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   const ready = () => wait(async () => (await input.inputValue()) === '' && !await includeArchived.isChecked(), '定位窗口已清空');
   const open = async () => { await invoke(main, 'open_quick_find'); await ready(); };
   await wait(async () => await input.evaluate(node => node === document.activeElement), '首次唤出自动聚焦搜索');
-  assert.deepEqual(await titles(), ['今日事务', '全部纸笺', '月历']);
+  assert.deepEqual(await titles(), ['今日纸笺', '全部纸笺', '月历']);
   report.quickFindColdOpenMs = Math.round(performance.now() - cold);
   const workArea = probe('monitor-work', frame.hwnd);
   assert(frame.left >= workArea.left && frame.top >= workArea.top);
@@ -192,7 +192,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   assert.match(await row('纸样参考').innerText(), /特殊检索短语在正文里/);
   await input.fill('');
   assert.equal(await input.inputValue(), '');
-  assert.deepEqual(await titles(), ['今日事务', '全部纸笺', '月历']);
+  assert.deepEqual(await titles(), ['今日纸笺', '全部纸笺', '月历']);
   await find.getByRole('button', { name: '关闭快速定位' }).click();
   await close();
   openFromNativeTray(getPid());
@@ -222,7 +222,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   assert(!windowFor(title));
   await listSearch.fill('局部范围遮挡目标');
   await toolbar.click();
-  await wait(() => windowFor(title), '事务中心按钮再次打开定位窗');
+  await wait(() => windowFor(title), '纸笺中心按钮再次打开定位窗');
   await ready();
   await input.fill(archiveTitle);
   await includeArchived.click();
@@ -324,7 +324,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   await change(bench, { type: 'deleteView', id: savedView.id, expectedRevision: savedRevision });
   await returnList.waitFor({ state: 'hidden' });
   await locateArchived();
-  await bench.getByRole('button', { name: '今日事务', exact: true }).click();
+  await bench.getByRole('button', { name: '今日纸笺', exact: true }).click();
   await returnList.waitFor({ state: 'hidden' });
   pass('全局定位可恢复工作台账和常用视图的原条件、输入、排序与滚动；删除原视图或主动换页会清除回程');
 

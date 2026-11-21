@@ -125,7 +125,7 @@ module.exports = async function verifyQuickCapture({
   const settings = bench.locator('.workbench-settings');
   const tab = name => bench.getByRole('tab', { name, exact: true });
   const button = name => main.getByRole('button', { name, exact: true });
-  const waitMode = expected => wait(async () => await app.getAttribute('data-mode') === expected, '事务岛 ' + expected);
+  const waitMode = expected => wait(async () => await app.getAttribute('data-mode') === expected, '纸笺岛 ' + expected);
   const nativeFrame = (title, width, height, dock) => wait(() => {
     const frame = windowFor(title);
     if (!frame) return null;
@@ -210,10 +210,10 @@ module.exports = async function verifyQuickCapture({
   await wait(async () => (await state()).data.settings.islandExpandTrigger === 'click'
     && await app.getAttribute('data-expand-trigger') === 'click', '应用并持久化仅点击展开');
   await wait(async () => await onlyClick.isChecked(), '仅点击展开已选中');
-  for (const name of ['外观','运行','数据与备份','停靠']) {
+  for (const name of ['通用','外观','运行','数据与备份','停靠']) {
     await tab(name).click();
     await wait(async () => await tab(name).getAttribute('aria-selected') === 'true', '切换设置页签 ' + name);
-    const frame = await nativeFrame('悬笺 · 事务中心',1060,720);
+    const frame = await nativeFrame('悬笺 · 纸笺中心',1060,720);
     assert.ok(!await bench.locator('.category-rail').isVisible(), name + ' 不出现工作台分类栏');
     const paneStart = await settings.evaluate(node => node.getBoundingClientRect().left);
     assert.ok(paneStart <= 4, name + ' 设置区从内容窗口左边开始，未给分类栏留白');
@@ -221,27 +221,26 @@ module.exports = async function verifyQuickCapture({
     if (name === '运行') {
       const runtime = bench.getByRole('region', { name: '运行设置', exact: true });
       const tiles = runtime.locator('.settings-runtime-option');
-      assert.equal(await tiles.count(), 2);
+      assert.equal(await tiles.count(), 1);
       assert.ok(await tiles.first().locator('#settings-autostart-hint').isVisible());
       assert.ok(await tiles.first().locator('[role=switch], button').isVisible());
-      assert.ok(await runtime.getByRole('button', { name: '调整月历透明度', exact: true }).isVisible());
+      assert.equal(await runtime.getByRole('button', { name: '调整月历透明度', exact: true }).count(), 0);
       assert.ok(await runtime.getByRole('button', { name: '退出应用', exact: true }).isVisible());
-      const [startup, calendar] = await Promise.all([tiles.first().boundingBox(), tiles.last().boundingBox()]);
-      assert.ok(startup && calendar && Math.abs(startup.y - calendar.y) < 1 && startup.x + startup.width < calendar.x,
-        '全宽窗口中，开机启动与月历透明度并排且顶边对齐');
+      const startup = await tiles.first().boundingBox();
+      assert.ok(startup, '开机启动保留在运行页');
       const spacing = await tiles.evaluateAll(nodes => nodes.map(node => {
         const { paddingInlineStart, paddingInlineEnd, minHeight } = getComputedStyle(node);
         return { start: parseFloat(paddingInlineStart), end: parseFloat(paddingInlineEnd), minimumHeight: parseFloat(minHeight) };
       }));
       assert.ok(spacing.every(({ start, end, minimumHeight }) => start >= 12 && end >= 12 && minimumHeight >= 64),
         '运行卡片保留左右留白和足够的操作高度');
-      modeReport.runtimeTiles = { startup, calendar, spacing };
+      modeReport.runtimeTiles = { startup, spacing };
       await shot(bench,'runtime-settings-compact');
     }
   }
   await wait(async () => await settings.locator('.settings-save-state').getAttribute('data-state') === 'ready','设置已保存');
   await shot(bench,'quick-trigger-settings');
-  pass('旧设置默认悬停，设置页四个页签保持原生尺寸并能选中仅点击展开');
+  pass('旧设置默认悬停，通用等设置页签保持原生尺寸并能选中仅点击展开');
 
   const colors = await readSettingsColors(bench);
   modeReport.settingsColors = colors;
@@ -289,11 +288,11 @@ module.exports = async function verifyQuickCapture({
   await collapse();
   await onlyClick.evaluate(node => node.click());
   await wait(async () => await app.getAttribute('data-expand-trigger') === 'click', '切回仅点击展开');
-  await bench.getByRole('button', { name: '返回事务中心', exact: true }).click();
+  await bench.getByRole('button', { name: '返回纸笺中心', exact: true }).click();
   await bench.locator('.workbench[data-view=list]').waitFor();
   assert.ok(await bench.locator('.category-rail').isVisible(), '返回后恢复工作台分类');
-  await nativeFrame('悬笺 · 事务中心',1060,720);
-  pass('顶部和两侧仅点击展开，清单快记入口可用，切回悬停即时生效，设置可返回事务中心');
+  await nativeFrame('悬笺 · 纸笺中心',1060,720);
+  pass('顶部和两侧仅点击展开，清单快记入口可用，切回悬停即时生效，设置可返回纸笺中心');
 
   await openCapture();
   const original = '明早九点提醒我提交报价';
@@ -474,13 +473,13 @@ module.exports = async function verifyQuickCapture({
     const fifth = main.getByRole('button',{name:laterTitle,exact:true});
     await fifth.waitFor();
     await fifth.scrollIntoViewIfNeeded();
-    await main.locator('header.island-feed-head').getByRole('button',{name:'打开事务中心',exact:true}).click();
+    await main.locator('header.island-feed-head').getByRole('button',{name:'打开纸笺中心',exact:true}).click();
     await bench.getByRole('heading',{name:'全部纸笺',exact:true}).waitFor();
     assert.equal(await search.inputValue(),'','看板入口清除旧筛选');
     await bench.locator('[data-entry-id="today-fifth-test"]').getByRole('button',{name:laterTitle,exact:true}).waitFor();
   }
   await shot(bench,'quick-today-board');
-  pass('顶部和左侧事务岛列表可滚动查到今日第五期，看板入口清除旧筛选后也能打开它');
+  pass('顶部和左侧纸笺岛列表可滚动查到今日第五期，看板入口清除旧筛选后也能打开它');
 
   await collapse();
   const current = await state();

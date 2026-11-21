@@ -182,7 +182,7 @@ export default function Island() {
   const previewTimer = useRef<ReturnType<typeof setTimeout>>();
   const previewSurface = useRef<HTMLElement>(null);
   const previewCloseButton = useRef<HTMLButtonElement>(null);
-  const openingWorkbench = useRef(false);
+  const openingWindow = useRef(false);
   const settings = snapshot?.data.settings;
   const dock = settings?.dock ?? 'top';
   useLayoutEffect(() => {
@@ -345,7 +345,7 @@ export default function Island() {
   captureRequestBlock.current = () => {
     if (captureSavePending) return pendingCaptureMessage;
     if (saving || savingCategory) return '正在保存，请稍候。';
-    if (composing.current || categoryForm || openingWorkbench.current) return '请先结束当前操作，再打开快记。';
+    if (composing.current || categoryForm || openingWindow.current) return '请先结束当前操作，再打开快记。';
     return '';
   };
   const openRequestedCapture = useRef<() => void>();
@@ -416,7 +416,7 @@ export default function Island() {
   useEffect(() => {
     if (mode !== 'floatMenu') return;
     const dismiss = () => {
-      if (requestedMode.current === 'floatMenu' && !openingWorkbench.current) switchRef.current('compact');
+      if (requestedMode.current === 'floatMenu' && !openingWindow.current) switchRef.current('compact');
     };
     window.addEventListener('blur', dismiss);
     return () => window.removeEventListener('blur', dismiss);
@@ -835,7 +835,7 @@ export default function Island() {
   };
   const canCollapsePeek = useRef<() => boolean>(() => false);
   canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !captureInPanel && !captureLocked &&
-    !categoryForm && !openingWorkbench.current && !previewTrigger;
+    !categoryForm && !openingWindow.current && !previewTrigger;
   const schedulePeekCollapse = (checkPointer = false) => {
     if (!canCollapsePeek.current()) return;
     cancelLeave();
@@ -928,10 +928,10 @@ export default function Island() {
     }).catch(report);
   }, [floatingCompact, floatingMotion.preview, snapshot?.generation]);
   const armCompactHover = () => {
-    if (requestedMode.current !== 'compact' || openingWorkbench.current || expandTrigger !== 'hover') return;
+    if (requestedMode.current !== 'compact' || openingWindow.current || expandTrigger !== 'hover') return;
     clearTimeout(hover.current);
     hover.current = setTimeout(() => {
-      if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current &&
+      if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWindow.current &&
           currentState.current?.data.settings.islandExpandTrigger !== 'click') switchRef.current('peek');
     }, expandDelay);
   };
@@ -952,9 +952,9 @@ export default function Island() {
     return mutate(reminder ? { type: 'reminderAction', key: reminder.key, action: 'complete' }
       : { type: 'setDone', id: item.id, date, done: !done }, snapshot?.generation);
   };
-  const handoffToWorkbench = async (open: () => Promise<void>) => {
-    if (openingWorkbench.current || captureLocked || savingCategory || composing.current) return;
-    openingWorkbench.current = true;
+  const handoffToWindow = async (open: () => Promise<void>) => {
+    if (openingWindow.current || captureLocked || savingCategory || composing.current) return;
+    openingWindow.current = true;
     clearTimeout(hover.current);
     cancelLeave();
     try {
@@ -967,15 +967,19 @@ export default function Island() {
       closeBodyPreview();
       switchMode('compact');
     } catch (reason) { report(reason); }
-    finally { openingWorkbench.current = false; }
+    finally { openingWindow.current = false; }
+  };
+  const validateEntryHandoff = (id: string, originalDate: string | undefined, generation: number | undefined) => {
+    const latest = currentState.current;
+    if (generation === undefined || latest?.generation !== generation) throw new Error('资料库已切换，请重新打开纸笺。');
+    const item = latest.data.items.find(value => value.id === id && !value.archived && !value.trashed);
+    if (!item || (originalDate && !occurrenceFor(item, originalDate))) throw new Error('这张纸笺或本期排期已发生变化。');
+    return generation;
   };
   const openWorkbench = (id: string, originalDate: string | undefined, intent: 'edit' | 'schedule' = 'edit', generation = snapshot?.generation) => {
-    void handoffToWorkbench(async () => {
-      const latest = currentState.current;
-      if (generation === undefined || latest?.generation !== generation) throw new Error('资料库已切换，请重新打开纸笺。');
-      const item = latest.data.items.find(value => value.id === id && !value.archived && !value.trashed);
-      if (!item || (originalDate && !occurrenceFor(item, originalDate))) throw new Error('这张纸笺或本期排期已发生变化。');
-      await api.openWorkbench(id, undefined, originalDate, { generation, intent });
+    void handoffToWindow(async () => {
+      const verifiedGeneration = validateEntryHandoff(id, originalDate, generation);
+      await api.openWorkbench(id, undefined, originalDate, { generation: verifiedGeneration, intent });
     });
   };
   const showFeedback = captureSavePending ? pendingCaptureMessage : snapshot?.saveError || error || status;
@@ -1059,7 +1063,7 @@ export default function Island() {
     if (generation === undefined || eventDrag.active || (!explicit && previewTrigger)) return;
     clearTimeout(previewTimer.current);
     const show = () => {
-      if (!anchor.isConnected || modeRef.current !== 'peek' || openingWorkbench.current ||
+      if (!anchor.isConnected || modeRef.current !== 'peek' || openingWindow.current ||
           currentState.current?.generation !== generation) return;
       const { top, bottom } = anchor.getBoundingClientRect();
       const inset = 8;
@@ -1201,7 +1205,7 @@ export default function Island() {
       '--island-ball-size': `${settings?.floatingIslandSize ?? floatingIslandSizeRange.default}px` } as CSSProperties}
     data-surface-translucent={paintOpacity < 100 || undefined}
     data-theme={islandTheme} data-tone={islandThemeTone(islandTheme, islandPalette)} data-compact-content={compactContent} data-motion={islandMotion} data-expand-trigger={expandTrigger}
-    aria-label={mode === 'peek' ? '悬笺快捷面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺悬浮球' : '悬笺事务岛'}
+    aria-label={mode === 'peek' ? '悬笺快捷面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺悬浮球' : '悬笺纸笺岛'}
     data-testid="app" data-expanded={mode === 'peek' || mode === 'capture'} data-mode={mode}
     data-surface-target={mode === 'floatMenu' ? undefined : surface}
     data-surface={paintMaterial} data-material={paintMaterial} data-material-reason="native-backdrop-disabled"
@@ -1245,13 +1249,13 @@ export default function Island() {
       shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}
       onQuickActions={() => {
-        if (requestedMode.current !== 'compact' || openingWorkbench.current) return;
+        if (requestedMode.current !== 'compact' || openingWindow.current) return;
         setStatus('');
         switchMode('floatMenu', true);
       }}
       generation={snapshot?.generation} onError={report}
       onExpand={() => {
-        if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current) switchMode('peek', true);
+        if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWindow.current) switchMode('peek', true);
       }} /> : <div className="island-compact-surface">
       <button className="island-capsule" type="button" data-testid="capsule" aria-expanded={false}
         aria-label={`${capsuleLabel}，展开快捷面板`}
@@ -1311,7 +1315,7 @@ export default function Island() {
           }
         }}><Icon name="check" size={15} />完成首项</button>
       <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={15} />偏好设置</button>
+        onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={15} />偏好设置</button>
       {showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
     </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}>
       {mode === 'peek' &&
@@ -1323,13 +1327,13 @@ export default function Island() {
             onClick={() => { if (captureInPanel) void closeInlineCapture(); else openInlineCapture(); }}>
             {captureInPanel ? <><Icon name="list" size={14} /><span>返回纸笺</span></> : <Icon name="plus" size={16} />}
           </button>
-          {!captureInPanel && <button className="island-feed-link" type="button" aria-label="打开事务中心" title="打开事务中心"
-            onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('all', activeCategory ?? undefined)); }}>
-            <Icon name="board" size={14} /><span>打开事务中心</span>
+          {!captureInPanel && <button className="island-feed-link" type="button" aria-label="打开纸笺中心" title="打开纸笺中心"
+            onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('all', activeCategory ?? undefined)); }}>
+            <Icon name="board" size={14} /><span>打开纸笺中心</span>
           </button>}
           {pinAction}
           <button className="icon-button small" type="button" aria-label="设置" title="偏好设置"
-            disabled={captureLocked} onClick={() => { void handoffToWorkbench(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
+            disabled={captureLocked} onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
           {foldAction}
         </header>}
       <div className={mode === 'peek' ? 'island-feed-layout' : 'island-capture-layout'} data-category-placement={mode === 'peek' ? categoryPlacement : undefined}>
@@ -1576,7 +1580,10 @@ export default function Island() {
           categoryLabel={categories.find(category => category.id === previewItem.categoryId)?.name}
           titleId="island-paper-reader-title" closeButtonRef={previewCloseButton} onClose={dismissBodyPreview}
           readOnlyPreview={!previewTrigger} busy={readerWrite.busy} feedback={readerWrite.feedback}
-          onEdit={() => openWorkbench(previewItem.id, bodyPreview.originalDate, 'edit', bodyPreview.generation)}
+          onEdit={() => { void handoffToWindow(async () => {
+            const generation = validateEntryHandoff(previewItem.id, bodyPreview.originalDate, bodyPreview.generation);
+            await api.openNoteWindow(previewItem.id, generation);
+          }); }}
           onAdjustSchedule={(previewOccurrence || !previewItem.schedule) ?
             () => openWorkbench(previewItem.id, bodyPreview.originalDate, 'schedule', bodyPreview.generation) : undefined}
           onCompletion={previewItem.kind === 'task' && (previewOccurrence || !previewItem.schedule) ? completePreview : undefined} />

@@ -59,7 +59,7 @@ export function SavedViewsRail({ views, activeId, getCounts, onOpen, onManage }:
     </div>}
     <div className="saved-views-rail-footer">
       <button type="button" className="saved-views-rail-more" aria-label="全部视图" aria-haspopup="dialog"
-        onClick={event => onManage(event.currentTarget)}><span>全部视图</span><Icon name="back" size={13} />
+        onClick={event => onManage(event.currentTarget)}><Icon name="list" size={15} /><span>全部视图</span>
       </button>
     </div>
   </section>;

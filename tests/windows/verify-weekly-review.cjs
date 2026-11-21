@@ -79,10 +79,10 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
   const openReview = async () => {
     const workbench = bench.locator('.workbench');
     if (await workbench.getAttribute('data-view') === 'settings') {
-      await button(bench, '返回事务中心').click({ timeout: 5000 });
-      await wait(async () => await workbench.getAttribute('data-view') === 'list', '离开数据设置，返回事务中心', 5000);
+      await button(bench, '返回纸笺中心').click({ timeout: 5000 });
+      await wait(async () => await workbench.getAttribute('data-view') === 'list', '离开数据设置，返回纸笺中心', 5000);
     }
-    await button(bench, '今日事务').click({ timeout: 5000 });
+    await button(bench, '今日纸笺').click({ timeout: 5000 });
     await button(bench, '周回顾').click({ timeout: 5000 });
     await review().getByRole('heading', { name: '周回顾', exact: true }).waitFor();
   };
@@ -105,7 +105,7 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
   const setComplete = (done, id, date) => change(bench, { type: 'setDone', id, date, done });
   const waitForRow = (key, id) => row(key, id).waitFor({ timeout: 5000 });
   const resize = async (width, height) => {
-    const native = windowFor('悬笺 · 事务中心');
+    const native = windowFor('悬笺 · 纸笺中心');
     assert(native);
     probe('resize', native.hwnd, Math.round(width * native.dpi / 96), Math.round(height * native.dpi / 96));
     await wait(() => bench.evaluate(([w, h]) => Math.abs(innerWidth - w) <= 2 && Math.abs(innerHeight - h) <= 2,
@@ -123,13 +123,13 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
 
   const original = await state();
   assert.equal(original.data.completionTrackingStartedOn, day(monday - 5));
-  await bench.getByRole('heading', { name: '今日事务', level: 1, exact: true }).waitFor({ timeout: 10000 });
+  await bench.getByRole('heading', { name: '今日纸笺', level: 1, exact: true }).waitFor({ timeout: 10000 });
   await button(bench, '纸笺看板').click();
   await bench.getByRole('heading', { name: '全部纸笺', level: 1, exact: true }).waitFor({ timeout: 5000 });
   await button(bench.locator('article[data-entry-id="c3-this-week"]'), '本周尚待处理纸笺').click();
   const inlineEditor = bench.locator('[data-entry-editor=edit]');
   await inlineEditor.waitFor();
-  await button(bench, '今日事务').click();
+  await button(bench, '今日纸笺').click();
   const scheduledDate = inlineEditor.getByRole('textbox', { name: '截止日期', exact: true });
   await scheduledDate.fill('2026-');
   assert.equal(await scheduledDate.getAttribute('aria-invalid'), 'true');
@@ -268,9 +268,9 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
   assert(await review().evaluate(element => element.scrollWidth <= element.clientWidth + 1
     && document.documentElement.scrollWidth <= innerWidth + 1));
   await shot(bench, 'weekly-review-06-narrow-dark');
-  await button(review(), '返回今日事务').click();
+  await button(review(), '返回今日纸笺').click();
   await review().waitFor({ state: 'hidden' });
-  pass('窄窗大字号深色主题可查看内容与返回今日事务，周回顾没有横向溢出');
+  pass('窄窗大字号深色主题可查看内容与返回今日纸笺，周回顾没有横向溢出');
   await resize(800, 540);
   await change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'warm', uiFontScale: 100 } });
   await wait(async () => await bench.locator('.workbench').getAttribute('data-theme') === 'warm', '恢复暖白周回顾截图尺寸');

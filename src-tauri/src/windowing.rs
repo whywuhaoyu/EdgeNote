@@ -367,7 +367,7 @@ pub fn arrange(
             island_panel_height, floating_position, floating_size, floating_shape,
         ));
     }).map_err(|error| error.to_string())?;
-    receive.recv().map_err(|_| "事务岛窗口已关闭。".to_string())?
+    receive.recv().map_err(|_| "纸笺岛窗口已关闭。".to_string())?
 }
 
 fn arrange_island_on_ui(
@@ -431,7 +431,7 @@ fn arrange_island_on_ui(
     if !fits(window_rect(window)?) {
         place()?;
         if !fits(window_rect(window)?) {
-            return Err("事务岛未能对齐目标显示器。".into());
+            return Err("纸笺岛未能对齐目标显示器。".into());
         }
     }
     // 裁剪略宽于 CSS 曲线，保留 WebView 的抗锯齿边缘。

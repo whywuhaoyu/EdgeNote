@@ -28,12 +28,12 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   await categoryDialog.waitFor({ state: 'hidden' });
   assert(await focused(createCategory), '关闭分类弹窗后焦点回到触发按钮');
 
-  const original = await wait(() => windowFor('悬笺 · 事务中心'), '工作台原生窗口');
+  const original = await wait(() => windowFor('悬笺 · 纸笺中心'), '工作台原生窗口');
   const scale = original.dpi / 96;
   const resize = async (width, height) => {
     probe('resize', original.hwnd, width, height);
     await wait(async () => {
-      const actual = windowFor('悬笺 · 事务中心');
+      const actual = windowFor('悬笺 · 纸笺中心');
       const viewport = await bench.evaluate(() => [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]);
       return actual?.hwnd === original.hwnd && Math.abs(actual.width - width) <= 1 && Math.abs(actual.height - height) <= 1 &&
         Math.abs(viewport[0] - width) <= 2 && Math.abs(viewport[1] - height) <= 2;
@@ -129,7 +129,7 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
       return true;
     }, '选择隔离目录内的合成附件或取消', 10000);
     await pressed;
-    await wait(() => addAttachment.isEnabled(), '文件选择返回事务中心');
+    await wait(() => addAttachment.isEnabled(), '文件选择返回纸笺中心');
   };
   const expandAttachments = async () => {
     await editor.locator('summary').filter({ hasText: '标签、清单与附件' }).click();

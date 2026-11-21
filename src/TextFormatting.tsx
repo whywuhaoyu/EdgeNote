@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type TextareaHTMLAttributes } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { remapTextStyles, sameTextStyles, selectionHasStyle, styleSelection, textareaDocument, textColors,
   type TextColor, type TextSelection, type TextStyle, type TextStyleSpan } from './text-styles';
 import './text-formatting.css';
@@ -30,6 +30,7 @@ type FormatterProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' 
   textStyles?: TextStyleSpan[];
   start?: number;
   showToolbar?: boolean;
+  toolbarActions?: ReactNode;
   writeText?: (value: string) => string;
   onEdit: (text: string, styles: TextStyleSpan[]) => void;
 };
@@ -54,7 +55,7 @@ function alignInk(input: HTMLTextAreaElement, ink: HTMLDivElement) {
 }
 
 export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>(function FormattedTextarea({
-  value: rawValue, text: rawText, textStyles: rawStyles = [], start: rawStart = 0, showToolbar = true, writeText, onEdit,
+  value: rawValue, text: rawText, textStyles: rawStyles = [], start: rawStart = 0, showToolbar = true, toolbarActions, writeText, onEdit,
   onCompositionStart, onCompositionEnd, disabled, ...textareaProps
 }, externalRef) {
   const { text, styles: textStyles, start } = textareaDocument(rawText, rawStyles, rawStart);
@@ -151,7 +152,9 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
   }
 
   return <div className="formatted-editor" data-format-toolbar={showToolbar}>
-    {showToolbar && <div className="text-format-controls" role="group" aria-label="正文格式" title={selectedWord ? undefined : '先选中文字，再设置格式'}>
+    {(showToolbar || toolbarActions) && <div className="text-format-controls" role="group"
+      aria-label={toolbarActions ? '正文工具' : '正文格式'} title={selectedWord || toolbarActions ? undefined : '先选中文字，再设置格式'}>
+      {showToolbar && <>
       <button type="button" className="plain-button text-format-bold" title="加粗（Ctrl+B）" aria-label="加粗" disabled={!canFormat}
         aria-pressed={selectionHasStyle(textStyles, selected, 'bold', true)} onMouseDown={event => event.preventDefault()} onClick={() => setStyle('bold')}>B</button>
       <button type="button" className="plain-button text-format-italic" title="斜体（Ctrl+I）" aria-label="斜体" disabled={!canFormat}
@@ -168,6 +171,8 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
       </div>
       <button type="button" className="plain-button" title="清除格式" aria-label="清除格式" disabled={!canFormat}
         onMouseDown={event => event.preventDefault()} onClick={() => applyStyle({ bold: false, italic: false, color: undefined })}>Tx</button>
+      </>}
+      {toolbarActions && <div className="text-format-actions">{toolbarActions}</div>}
     </div>}
     <textarea {...textareaProps} data-text-format-live={showInk || undefined} ref={node => {
       input.current = node;

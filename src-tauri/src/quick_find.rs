@@ -311,5 +311,5 @@ pub async fn quick_find_navigate(
         Ok(())
     })
     .await
-    .map_err(|error| format!("无法定位到事务中心：{error}"))?
+    .map_err(|error| format!("无法定位到纸笺中心：{error}"))?
 }

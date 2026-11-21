@@ -20,18 +20,18 @@ function fixtures(item, rule, day) {
   ];
 }
 
-module.exports = async function verifyPaperReading({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, day }) {
+module.exports = async function verifyPaperReading({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, day }) {
   const button = (holder, name) => holder.getByRole('button', { name, exact: true });
   const row = (id, original) => bench.locator(`[data-entry-id="${id}"]${original ? `[data-occurrence="${original}"]` : ''}`);
   const previewButton = (holder, title) => button(holder, `查看正文：${title}`);
   const reader = bench.locator('.workbench-paper-reader[open]');
   const active = locator => locator.evaluate(node => node === document.activeElement);
   const record = async id => (await state()).data.items.find(item => item.id === id);
-  const frame = await wait(() => windowFor('悬笺 · 事务中心'), '事务中心原生窗口');
+  const frame = await wait(() => windowFor('悬笺 · 纸笺中心'), '纸笺中心原生窗口');
   const resize = async (width, height) => {
     probe('resize', frame.hwnd, width, height);
     await wait(() => bench.evaluate(([width, height]) => Math.abs(innerWidth * devicePixelRatio - width) <= 2 &&
-      Math.abs(innerHeight * devicePixelRatio - height) <= 2, [width, height]), '事务中心窗口调整尺寸');
+      Math.abs(innerHeight * devicePixelRatio - height) <= 2, [width, height]), '纸笺中心窗口调整尺寸');
   };
 
   const occurrence = row('repeat-two', day(-1));
@@ -58,7 +58,7 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
   await body.press('Escape');
   await reader.waitFor({ state: 'hidden' });
   await wait(() => active(repeatTrigger), 'Esc 恢复到阅读触发键');
-  pass('事务中心键盘打开只读正文，长正文独立滚动，Esc 返回原按钮');
+  pass('纸笺中心键盘打开只读正文，长正文独立滚动，Esc 返回原按钮');
 
   const frameScale = frame.dpi / 96;
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite', uiFontScale: 120 } });
@@ -120,6 +120,15 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
   await button(editor, '关闭编辑').click();
   pass('无日期纸笺打开原排期字段，点标题仍进入编辑');
 
+  await previewButton(note, noteTitle).click();
+  await button(reader, '编辑正文').click();
+  await reader.waitFor({ state: 'hidden' });
+  const bodyEditor = await getPage('note');
+  await bodyEditor.locator('.note-window[data-editing=true]').waitFor();
+  assert.equal(await editor.count(), 0);
+  await button(bodyEditor, '关闭窗口').click();
+  pass('纸笺中心阅读浮层的编辑正文按钮直达同张纸笺的独立正文编辑');
+
   await button(bench.locator('.category-rail'), '归档').click();
   await previewButton(row('reader-archive'), archiveTitle).click();
   await reader.getByText('归档后仍可阅读正文。', { exact: true }).waitFor();
@@ -176,6 +185,18 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
   await content.fill('保留这段未保存的正文');
   await expand();
   await islandTrigger.click();
+  await button(islandReader, '编辑正文').click();
+  const islandBodyEditor = await wait(() => bench.context().pages().find(page => {
+    const query = new URL(page.url()).searchParams;
+    return query.get('view') === 'note' && query.get('id') === 'repeat-two';
+  }), '快捷面板直达同张纸笺的正文窗口');
+  await islandBodyEditor.locator('.note-window[data-editing=true]').waitFor();
+  assert.equal(await content.inputValue(), '保留这段未保存的正文');
+  await button(islandBodyEditor, '关闭窗口').click();
+  await islandBodyEditor.locator('.note-window[data-editing=true]').waitFor({ state: 'hidden' });
+  pass('快捷面板直接打开同张纸笺的独立正文，同时保留中心另一张纸笺的草稿');
+  await expand();
+  await islandTrigger.click();
   await button(islandReader, '调整排期').click();
   const protectedLocation = bench.getByRole('region', { name: '待打开的纸笺' });
   await protectedLocation.waitFor();
@@ -188,7 +209,7 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
   const schedule = bench.locator('.schedule-editor-dialog[open]');
   await schedule.waitFor();
   assert.match(await bench.locator('.schedule-editor-dialog .context-date').innerText(), new RegExp(day(-1)));
-  pass('快捷面板排期先保留事务中心的草稿，确认继续后打开原期');
+  pass('快捷面板排期先保留纸笺中心的草稿，确认继续后打开原期');
 
   const newDate = day(2);
   await schedule.getByRole('textbox', { name: '日期', exact: true }).fill(newDate);

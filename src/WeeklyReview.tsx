@@ -147,8 +147,8 @@ export default function WeeklyReview({ active, data, clock, period, onPeriodChan
   return <section ref={scrollBody} className="workbench-main weekly-review" data-testid="weekly-review"
     hidden={!active} aria-labelledby={headingId}>
     <div className="weekly-review-page">
-      <button type="button" className="text-button weekly-review-back" onClick={onBack} title="返回今日事务（Alt+←）"
-        aria-keyshortcuts="Alt+ArrowLeft"><Icon name="back" size={16} />返回今日事务</button>
+      <button type="button" className="text-button weekly-review-back" onClick={onBack} title="返回今日纸笺（Alt+←）"
+        aria-keyshortcuts="Alt+ArrowLeft"><Icon name="back" size={16} />返回今日纸笺</button>
       <header className="weekly-review-header">
         <div className="weekly-review-heading">
           <h1 id={headingId} ref={heading} tabIndex={-1}>周回顾</h1>

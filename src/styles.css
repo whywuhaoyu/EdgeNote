@@ -73,7 +73,8 @@
   --soft: #eee3d0;
   --green: #385d4d;
   --error: #9f4132;
-  --field-focus-width: 1px;
+  --focus-width: 1px;
+  --field-focus-width: var(--focus-width);
   --latin-font: Inter, "Work Sans";
   --chinese-sans: "Noto Sans SC", "Microsoft YaHei UI";
   --chinese-serif: "Noto Serif SC", "SimSun";
@@ -98,16 +99,16 @@ body { font-size: 1.5rem; }
 button, input, textarea, select { font: inherit; }
 button { border: 0; color: inherit; background: none; cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .58; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 2px;
+:where(button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: var(--focus-width) solid var(--accent); outline-offset: 2px;
 }
 :is(input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset]), select, textarea):focus-visible {
   outline-width: var(--field-focus-width);
   outline-offset: -1px;
 }
 @media (forced-colors: active) {
-  :root { --field-focus-width: 2px; }
-  :is(input, select, textarea):focus-visible { outline-color: Highlight; }
+  :root { --focus-width: 2px; }
+  :where(button, input, select, textarea, summary, [tabindex]):focus-visible { outline-color: Highlight; }
 }
 button { touch-action: manipulation; }
 svg, .glyph { flex: none; vertical-align: middle; }
@@ -119,19 +120,18 @@ svg, .glyph { flex: none; vertical-align: middle; }
 input, select, textarea { color: inherit; border: 1px solid #b2a99b; border-radius: 5px; background: #fdfaf3; }
 input, select { min-height: 32px; padding: 3px 6px; }
 :root {
-  --paper-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect width='18' height='18' rx='4' fill='%236b573a' fill-opacity='.10'/%3E%3Cpath d='m5.5 7.5 3.5 3 3.5-3' fill='none' stroke='%236b573a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --paper-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 6.75 3.5 2.5 3.5-2.5' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --paper-expand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8h7M8 4.5v7' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round'/%3E%3C/svg%3E");
+  --paper-collapse: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8h7' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round'/%3E%3C/svg%3E");
   --paper-caret-motion: 150ms ease;
 }
 :root[data-reduced-motion=true] { --paper-caret-motion: 0s linear; }
-[data-tone=dark] {
-  --paper-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Crect width='18' height='18' rx='4' fill='%23dedbea' fill-opacity='.12'/%3E%3Cpath d='m5.5 7.5 3.5 3 3.5-3' fill='none' stroke='%23dedbea' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
 .paper-select { position: relative; display: inline-grid; min-width: 0; max-width: 100%; vertical-align: middle; }
 .paper-select > select {
   appearance: none;
   min-width: 0;
   max-width: 100%;
-  padding-inline-end: 29px;
+  padding-inline-end: 26px;
 }
 .paper-select > select:open {
   outline: var(--field-focus-width) solid var(--accent);
@@ -140,16 +140,16 @@ input, select { min-height: 32px; padding: 3px 6px; }
 select:where(:not(:disabled, [multiple], [size])) { cursor: pointer; }
 .paper-select-indicator, .paper-disclosure::after {
   flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
+  width: 16px;
+  height: 16px;
   margin-inline-start: auto;
-  background: var(--paper-caret) center / contain no-repeat;
+  background-color: currentColor;
+  mask: var(--paper-caret) center / contain no-repeat;
 }
-.paper-select-indicator { pointer-events: none; transition: transform var(--paper-caret-motion), background-color var(--paper-caret-motion); }
+.paper-select-indicator { pointer-events: none; transition: transform var(--paper-caret-motion); }
 .paper-select > .paper-select-indicator { position: absolute; inset-inline-end: 5px; inset-block: 0; margin: auto 0; }
 .paper-select > .paper-select-indicator:has(+ select:disabled) { opacity: .55; }
-.paper-select-indicator:has(+ select:open) { transform: rotate(180deg); background-color: color-mix(in srgb, var(--accent) 7%, transparent); }
+.paper-select-indicator:has(+ select:open) { transform: rotate(180deg); }
 .paper-disclosure {
   display: flex;
   align-items: center;
@@ -161,31 +161,22 @@ select:where(:not(:disabled, [multiple], [size])) { cursor: pointer; }
 .paper-disclosure::-webkit-details-marker { display: none; }
 .paper-disclosure::after {
   content: '';
-  transform: rotate(-90deg);
-  transition: transform var(--paper-caret-motion), background-color var(--paper-caret-motion);
+  transition: transform var(--paper-caret-motion);
 }
-details[open] > .paper-disclosure::after {
-  transform: rotate(0);
-  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-.paper-disclosure[aria-expanded]::after { transform: none; }
-.paper-disclosure[aria-expanded=true]::after {
-  transform: rotate(180deg);
-  background-color: color-mix(in srgb, var(--accent) 10%, transparent);
-}
+summary.paper-disclosure::after { mask-image: var(--paper-expand); }
+details[open] > summary.paper-disclosure::after { mask-image: var(--paper-collapse); }
+button.paper-disclosure[aria-expanded=true]::after { transform: rotate(180deg); }
 .paper-disclosure:hover, .paper-disclosure:focus-visible { background-color: color-mix(in srgb, currentColor 7%, transparent); }
-.paper-disclosure:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.paper-disclosure:focus-visible { outline: var(--focus-width) solid currentColor; outline-offset: -2px; }
 @media (forced-colors: active) {
   .paper-select > select { appearance: auto; padding-inline-end: 6px; }
   .paper-select > select:open { outline-color: Highlight; }
   .paper-select > .paper-select-indicator { display: none; }
   .paper-select-indicator, .paper-disclosure::after {
     forced-color-adjust: none;
-    background: ButtonText;
-    clip-path: polygon(28% 37%, 50% 55%, 72% 37%, 78% 44%, 50% 67%, 22% 44%);
+    background-color: ButtonText;
   }
-  .paper-select-indicator:has(+ select:open),
-  details[open] > .paper-disclosure::after, .paper-disclosure[aria-expanded=true]::after { background-color: ButtonText; }
+  .paper-disclosure:focus-visible { outline-color: Highlight; }
 }
 input[type=checkbox] { min-height: auto; accent-color: var(--green); }
 textarea { line-height: 1.6; }

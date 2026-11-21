@@ -20,7 +20,10 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   }
   await button(library, '新建模板').click();
   await library.getByRole('textbox', { name: '模板名称' }).fill(name);
-  const taskType = button(library.getByRole('group', { name: '适用类型' }), '待办');
+  const typePicker = library.getByRole('group', { name: '默认类型' });
+  assert.equal(await button(typePicker, '普通纸笺').getAttribute('aria-pressed'), 'true');
+  await library.getByText('空白草稿会带入模板类型。', { exact: false }).waitFor();
+  const taskType = button(typePicker, '待办');
   await taskType.click();
   const category = (await state()).data.categories.find(item => item.name === '工作台账');
   assert(category);
@@ -66,7 +69,7 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
     ['task', category.id, 'urgent', ['发布'], true]);
   assert.equal(template.checklist[0].done, false);
   await shot(bench, 'template-library-management');
-  pass('模板可在事务中心建立并保存类型、分类、优先级、标签、清单和常用标识');
+  pass('模板可在纸笺中心建立并保存类型、分类、优先级、标签、清单和常用标识');
 
   const choose = async (page, keyboard = false) => {
     await button(page, '插入模板').click();
@@ -119,31 +122,47 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   const editor = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
   const noteCategory = (await state()).data.defaultCategories.note;
   const editorCategory = editor.getByRole('combobox', { name: '归属分类' });
+  const editorText = editor.getByRole('textbox', { name: '纸笺内容' });
+  const editorToolbar = editor.getByRole('group', { name: '正文工具', exact: true });
+  await button(editorToolbar, '插入模板').waitFor();
+  await button(editorToolbar, '加粗').waitFor();
   await editorCategory.selectOption(category.id);
   await editorCategory.selectOption(noteCategory);
   await choose(editor);
   assert.equal(await editorCategory.inputValue(), noteCategory);
-  assert.equal(await editor.getByRole('textbox', { name: '纸笺内容' }).inputValue(), body);
-  await editor.getByRole('textbox', { name: '纸笺内容' }).fill('独立的事项副本');
+  assert.equal(await editorText.inputValue(), body);
+  await editorText.fill('甲乙');
+  await editorText.evaluate(node => node.setSelectionRange(1, 1));
+  await choose(editor, true);
+  assert.equal(await editorText.inputValue(), `甲${body}乙`);
+  await wait(async () => editorText.evaluate((node, offset) => document.activeElement === node
+    && node.selectionStart === offset && node.selectionEnd === offset, body.length + 1), '插入后恢复正文焦点与光标');
+  await shot(bench, 'template-editor-toolbar');
+  await editorText.fill('独立的纸笺副本');
   await button(editor, '创建纸笺').click();
-  const created = await wait(async () => (await state()).data.items.find(item => item.text === '独立的事项副本'), '事务中心创建副本');
+  const created = await wait(async () => (await state()).data.items.find(item => item.text === '独立的纸笺副本'), '纸笺中心创建副本');
   assert.equal(created.kind, 'task');
   assert.equal(created.categoryId, noteCategory);
   assert.equal(created.checklist[0].done, false);
   const card = bench.locator(`article[data-entry-id="${created.id}"]`);
-  await card.getByLabel('更多：独立的事项副本').click();
+  await card.getByLabel('更多：独立的纸笺副本').click();
   await button(card, '另存为模板').click();
-  await library.getByRole('textbox', { name: '模板名称' }).fill('由事项另存');
+  await library.getByRole('textbox', { name: '模板名称' }).fill('由纸笺另存');
   await button(library, '保存模板').click();
-  const savedFromEntry = await wait(async () => (await state()).data.templates.find(item => item.name === '由事项另存'), '事项另存模板');
+  const savedFromEntry = await wait(async () => (await state()).data.templates.find(item => item.name === '由纸笺另存'), '纸笺另存模板');
   assert.equal(savedFromEntry.text, created.text);
   assert.equal(savedFromEntry.checklist[0].done, false);
   assert.equal(savedFromEntry.schedule, undefined);
-  await button(library, '删除模板').click();
-  await button(bench.getByRole('dialog', { name: '删除模板「由事项另存」？' }), '删除模板').click();
+  const remove = button(library, '删除模板');
+  assert(await remove.evaluate(node => {
+    const style = getComputedStyle(node);
+    return style.borderTopStyle === 'solid' && parseFloat(style.borderTopWidth) > 0 && Boolean(node.querySelector('svg'));
+  }), '删除模板是有边框和图标的按钮');
+  await remove.click();
+  await button(bench.getByRole('dialog', { name: '删除模板「由纸笺另存」？' }), '删除模板').click();
   await wait(async () => !(await state()).data.templates.some(item => item.id === savedFromEntry.id), '确认删除模板');
   assert((await state()).data.items.some(item => item.id === created.id));
-  pass('事务中心新建先改分类再明确选回默认，套用模板仍保留该分类；另存、删除模板保留原纸笺');
+  pass('在正文工具栏套用模板会保留明确选定的分类，非空内容在光标处插入并恢复正文焦点，删除模板保留原纸笺');
 
   const dataTab = bench.getByRole('tab', { name: '数据与备份', exact: true });
   const backupFile = path.join(run, '模板整库备份.json');
@@ -167,7 +186,7 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   assert.deepEqual(exported.data.templates.find(item => item.id === template.id), template);
   await settingsTab.click();
 
-  const original = windowFor('悬笺 · 事务中心');
+  const original = windowFor('悬笺 · 纸笺中心');
   assert(original);
   probe('resize', original.hwnd, Math.round(700 * original.dpi / 96), Math.round(520 * original.dpi / 96));
   await wait(async () => await bench.evaluate(() => Math.abs(innerWidth - 700) <= 2), '模板设置窄窗');

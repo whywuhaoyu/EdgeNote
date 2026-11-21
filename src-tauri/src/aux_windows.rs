@@ -110,7 +110,7 @@ pub async fn open_workbench(
     };
     tauri::async_runtime::spawn_blocking(move || open_workbench_inner(&app, request))
         .await
-        .map_err(|error| format!("无法打开事务中心：{error}"))?
+        .map_err(|error| format!("无法打开纸笺中心：{error}"))?
 }
 
 pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Result<(), String> {
@@ -125,7 +125,7 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
                 "workbench",
                 WebviewUrl::App("index.html?view=workbench".into()),
             )
-            .title("悬笺 · 事务中心")
+            .title("悬笺 · 纸笺中心")
             .inner_size(1060.0, 720.0)
             .min_inner_size(700.0, 520.0)
             .decorations(false)
@@ -155,7 +155,7 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
         *runtime
             .workbench_request
             .lock()
-            .map_err(|_| "事务中心请求暂不可用")? = Some(request);
+            .map_err(|_| "纸笺中心请求暂不可用")? = Some(request);
     }
     window
         .emit("workbench-request", ())
@@ -182,7 +182,7 @@ pub fn aux_window_control(source: WebviewWindow, action: AuxWindowAction) -> Res
                 .try_lock()
                 .map_err(|_| "请等待月历设置更新。")?,
         ),
-        _ => return Err("请从事务中心或月历标题栏操作窗口。".into()),
+        _ => return Err("请从纸笺中心或月历标题栏操作窗口。".into()),
     };
     let hwnd = source.hwnd().map_err(|error| error.to_string())?.0;
     if source.label() == "calendar" && unsafe { crate::calendar_window::has_embedded_parent(hwnd) }
@@ -192,7 +192,7 @@ pub fn aux_window_control(source: WebviewWindow, action: AuxWindowAction) -> Res
     let command = match action {
         AuxWindowAction::ToggleTopmost => {
             if source.label() != "workbench" {
-                return Err("请在事务中心中操作置顶。".into());
+                return Err("请在纸笺中心中操作置顶。".into());
             }
             let enable = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST == 0;
             let order = if enable { HWND_TOPMOST } else { HWND_NOTOPMOST };
@@ -226,13 +226,13 @@ pub fn take_workbench_request(
     app: AppHandle,
 ) -> Result<Option<WorkbenchRequest>, String> {
     if source.label() != "workbench" {
-        return Err("请在事务中心打开纸笺。".into());
+        return Err("请在纸笺中心打开纸笺。".into());
     }
     let runtime = app.state::<Runtime>();
     let mut request = runtime
         .workbench_request
         .lock()
-        .map_err(|_| "事务中心请求暂不可用")?;
+        .map_err(|_| "纸笺中心请求暂不可用")?;
     Ok(request.take())
 }
 
@@ -363,7 +363,7 @@ pub async fn open_note_window(
             // 在原生窗口创建、显示或聚焦前取得同一事项的独占编辑权。
             let claimed = claims
                 .claim(snapshot.generation, &id, &label)
-                .map_err(|_| "这张纸笺正在事务中心编辑。请先保存或取消。")?;
+                .map_err(|_| "这张纸笺正在纸笺中心编辑。请先保存或取消。")?;
             (snapshot, claimed)
         };
         let result = show_note_editor(&app, &runtime, &id, &label, &snapshot);
@@ -520,7 +520,7 @@ pub fn hide_aux_window(
                 let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
                 if let Some(generation) = generation {
                     if runtime.store.load_snapshot()?.generation != generation {
-                        return Err("数据已恢复，请重新确认事务中心状态。".into());
+                        return Err("数据已恢复，请重新确认纸笺中心状态。".into());
                     }
                 }
                 windowing::set_visible(source, false)?;

@@ -82,22 +82,24 @@ async function verifyCaretMotion({ bench, state, change, wait, shot, pass }) {
   const plan = editor.locator('summary.paper-disclosure').filter({ hasText: '截止与提醒' });
   const fold = () => plan.evaluate(node => {
     const icon = getComputedStyle(node, '::after');
-    return { open: node.parentElement.open, angle: icon.transform, seconds: parseFloat(icon.transitionDuration) };
+    return {
+      open: node.parentElement.open, image: icon.maskImage,
+      expand: icon.getPropertyValue('--paper-expand').trim(),
+      collapse: icon.getPropertyValue('--paper-collapse').trim(),
+    };
   });
-  const closed = { open: false, angle: 'matrix(0, -1, 1, 0, 0, 0)', seconds: .15 };
-  assert.deepEqual(await fold(), closed, '收起的编辑区标题箭头朝右');
-  await plan.press('Space');
-  await wait(async () => {
+  const showsFoldMark = async expectedOpen => {
     const icon = await fold();
-    return icon.open && icon.angle === 'matrix(1, 0, 0, 1, 0, 0)';
-  }, '键盘展开编辑区时箭头转向下方');
+    const mark = expectedOpen ? icon.collapse : icon.expand;
+    return icon.open === expectedOpen && mark !== '' && icon.image === mark;
+  };
+  assert(await showsFoldMark(false), '收起的编辑区标题显示加号');
   await plan.press('Space');
-  await wait(async () => {
-    const icon = await fold();
-    return !icon.open && icon.angle === closed.angle;
-  }, '键盘收起编辑区时箭头转回右侧');
+  await wait(() => showsFoldMark(true), '键盘展开编辑区时显示减号');
+  await plan.press('Space');
+  await wait(() => showsFoldMark(false), '键盘收起编辑区时重新显示加号');
   await editor.getByRole('button', { name: '取消', exact: true }).click();
-  pass('新建事项的分类和优先级原生列表，以及截止与提醒折叠栏跟随开合状态');
+  pass('新建纸笺的原生下拉随开合旋转，截止与提醒折叠栏随键盘切换加号和减号');
 
   await bench.getByRole('button', { name: '设置', exact: true }).click();
   await bench.getByRole('tab', { name: '停靠', exact: true }).click();
@@ -148,8 +150,8 @@ async function verifyCaretMotion({ bench, state, change, wait, shot, pass }) {
   for (const label of ['中文字体', '英文字体']) {
     await assertPickerMotion(bench.getByRole('combobox', { name: label, exact: true }), bench.keyboard, wait, label);
   }
-  await bench.getByRole('button', { name: '返回事务中心', exact: true }).click();
-  await bench.getByRole('navigation', { name: '事务中心导航', exact: true }).getByRole('button', { name: '月历', exact: true }).click();
+  await bench.getByRole('button', { name: '返回纸笺中心', exact: true }).click();
+  await bench.getByRole('navigation', { name: '纸笺中心导航', exact: true }).getByRole('button', { name: '月历', exact: true }).click();
   await bench.getByTestId('calendar-settings').click();
   await assertPickerMotion(bench.getByTestId('calendar-week-start'), bench.keyboard, wait, '月历周起始日');
   await assertPickerMotion(bench.getByTestId('calendar-category'), bench.keyboard, wait, '月历分类');

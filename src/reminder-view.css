@@ -20,7 +20,7 @@
 }
 
 .reminder-app[data-tone=dark] { --reminder-urgent: #ffb4a8; }
-.reminder-app :is(button, summary, [tabindex]):focus-visible { outline: 2px solid var(--reminder-accent); outline-offset: -2px; }
+.reminder-app :is(button, summary, [tabindex]):focus-visible { outline: var(--focus-width) solid var(--reminder-accent); outline-offset: -2px; }
 
 .reminder-window-bar, .reminder-window-bar > div { display: flex; align-items: center; }
 .reminder-window-bar {

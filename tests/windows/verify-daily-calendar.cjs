@@ -52,6 +52,52 @@ module.exports = async function verifyDailyCalendar({
     return choice;
   };
 
+  const openOpacitySettings = async () => {
+    await invoke(main, 'open_workbench', { section: 'settings' });
+    await bench.getByRole('tab', { name: '运行', exact: true }).click();
+    assert.equal(await bench.getByText('月历透明度', { exact: true }).count(), 0);
+    await bench.getByRole('tab', { name: '外观', exact: true }).click();
+    await bench.getByRole('group', { name: '外观对象', exact: true })
+      .getByRole('button', { name: '月历', exact: true }).click();
+    return bench.getByRole('slider', { name: '月历不透明度', exact: true });
+  };
+  await invoke(main, 'open_workbench', { section: 'settings' });
+  await bench.getByRole('tab', { name: '通用', exact: true }).click();
+  const limit = bench.getByRole('spinbutton', { name: '分类名称字数上限', exact: true });
+  const oldLimit = Number(await limit.inputValue());
+  const otherLimit = oldLimit === 32 ? 31 : oldLimit + 1;
+  await limit.fill(String(otherLimit));
+  await limit.press('Enter');
+  await wait(async () => (await state()).data.settings.categoryNameLimit === otherLimit, '通用页保存分类字数');
+  await shot(bench, 'general-category-limit');
+  await limit.fill(String(oldLimit));
+  await limit.press('Enter');
+  await wait(async () => (await state()).data.settings.categoryNameLimit === oldLimit, '恢复隔离库分类字数');
+  await bench.getByRole('tab', { name: '外观', exact: true }).click();
+  const themeChoice = name => bench.getByRole('radio', { name, exact: true });
+  assert(await themeChoice('暖白').isChecked());
+  await shot(bench, 'appearance-global-theme');
+  await themeChoice('石墨').evaluate(node => node.click());
+  await wait(async () => await main.getByTestId('app').getAttribute('data-theme') === 'graphite', '设置主题同步到纸笺岛');
+  await themeChoice('暖白').evaluate(node => node.click());
+  await wait(async () => await main.getByTestId('app').getAttribute('data-theme') === 'warm', '恢复隔离库暖白主题');
+  pass('通用设置可调整分类上限，全局主题独立展示并同步桌面入口');
+  let slider = await openOpacitySettings();
+  await slider.focus();
+  await slider.press('Home');
+  await wait(async () => (await state()).calendarPreferences.opacity === .35, '原页保存月历不透明度');
+  assert(!windowFor('悬笺 · 月历'), '从偏好设置调整不透明度不会打开独立月历');
+  await shot(bench, 'appearance-calendar-opacity');
+  let { page: desktop, surface: windowSurface } = await openDesktop();
+  await wait(() => windowSurface.evaluate(node => getComputedStyle(node).opacity === '0.35'), '独立月历采用设置的不透明度');
+  slider = await openOpacitySettings();
+  await slider.focus();
+  await slider.press('End');
+  await wait(() => windowSurface.evaluate(node => getComputedStyle(node).opacity === '1'), '已开月历同步不透明度');
+  await desktop.getByTestId('calendar-close').click();
+  await wait(() => !windowFor('悬笺 · 月历'), '关闭验收月历');
+  pass('月历不透明度在全局外观原页保存，不弹独立窗口，已开月历同步更新');
+
   let inline = await openInline();
   await inline.getByTestId('calendar-today').click();
   const inlineInput = quickInput(inline);
@@ -74,12 +120,20 @@ module.exports = async function verifyDailyCalendar({
   pass('内嵌月历空白跟随选中日，普通纸笺录入后锁定原日期且与换日解耦');
 
   await onDay(inline, today).focus();
+  assert.equal(await onDay(inline, today).getAttribute('aria-current'), 'date');
   assert.equal(await inline.getByRole('grid').getByRole('row').count(), 7);
   assert.equal(await inline.locator('.calendar-grid [tabindex="0"]').count(), 1);
   const dayEntry = onDay(inline, today).getByRole('button', { name: /换日后仍按原日期记录/ });
   assert.equal(await dayEntry.getAttribute('tabindex'), '-1');
   await bench.keyboard.press('ArrowRight');
   await wait(() => onDay(inline, tomorrow).evaluate(day => day === document.activeElement), '右方向键选中并聚焦次日');
+  assert.equal(await onDay(inline, tomorrow).getAttribute('aria-selected'), 'true');
+  assert.equal(await onDay(inline, tomorrow).getAttribute('aria-current'), null);
+  assert(await onDay(inline, tomorrow).evaluate(node => {
+    const style = getComputedStyle(node);
+    const width = parseFloat(style.outlineWidth);
+    return style.outlineStyle === 'dashed' && width > 0 && width <= 1;
+  }), '键盘焦点仍可见，细线允许随 DPI 对齐到实际像素');
   await bench.keyboard.press('Tab');
   assert.equal(await inline.locator('.calendar-agenda').evaluate(agenda => agenda.contains(document.activeElement)), true);
   await dayEntry.click();
@@ -95,7 +149,7 @@ module.exports = async function verifyDailyCalendar({
   await selectDay(inline, tomorrow);
   await inline.getByRole('button', { name: '改为选中日期' }).click();
   await wait(async () => (await state()).data.drafts?.[inlineId]?.schedule?.date === tomorrow, '明确改期已写入内嵌草稿');
-  let { page: desktop, surface: windowSurface } = await openDesktop();
+  ({ page: desktop, surface: windowSurface } = await openDesktop());
   assert.equal(await quickInput(windowSurface).inputValue(), '');
   const template = {
     id: 'daily-calendar-qa-template', name: '快填验收模板', favorite: true, kind: 'note',
@@ -254,14 +308,14 @@ module.exports = async function verifyDailyCalendar({
   }
 
   const initialSettings = (await state()).data.settings;
-  const latestFrame = windowFor('悬笺 · 事务中心');
+  const latestFrame = windowFor('悬笺 · 纸笺中心');
   const scale = latestFrame.dpi / 96;
   const width = Math.round(700 * scale);
   const height = Math.round(520 * scale);
   await change(main, { type: 'setSettings', settings: { ...initialSettings, islandTheme: 'graphite', uiFontScale: 120 } });
   probe('resize', latestFrame.hwnd, width, height);
   await wait(async () => {
-    const frame = windowFor('悬笺 · 事务中心');
+    const frame = windowFor('悬笺 · 纸笺中心');
     return frame?.width === width && frame?.height === height && await inline.isVisible() && await inline.getAttribute('data-tone') === 'dark';
   }, '已调整到 700×520 石墨色及 120% 字号');
   assert.equal(await onDay(inline, tomorrow).getAttribute('aria-selected'), 'true');

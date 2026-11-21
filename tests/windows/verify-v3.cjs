@@ -42,7 +42,7 @@ const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
 if ((dailyFlow || desktopEntry || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
-if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('事务岛内容验收须由 isolated-v3.py 启动');
+if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('纸笺岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.resolve(__dirname, '../../dist-native', releaseFolder, 'EdgeNote.exe'));
 const port = 19000 + process.pid % 10000;
 const endpoint = 'http://127.0.0.1:' + port;
@@ -75,7 +75,7 @@ const windowFor = title => probe('query', child.pid).windows.find(w => w.title =
 const getPage = view => wait(() => browser.contexts()[0].pages().find(p => new URL(p.url()).searchParams.get('view') === view),view);
 async function shot(page, name) {
   const view = new URL(page.url()).searchParams.get('view');
-  const title = {workbench:'悬笺 · 事务中心',calendar:'悬笺 · 月历',note:'悬笺 · 正文编辑',reminders:'悬笺 · 提醒','quick-find':'悬笺 · 全局快速定位'}[view] || '悬笺 EdgeNote';
+  const title = {workbench:'悬笺 · 纸笺中心',calendar:'悬笺 · 月历',note:'悬笺 · 正文编辑',reminders:'悬笺 · 提醒','quick-find':'悬笺 · 全局快速定位'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
   if (dailyFlow || desktopEntry || fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || weeklyReview || libraryHistory || workbenchEdit || paperReading || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
@@ -143,7 +143,7 @@ async function shot(page, name) {
       assert.equal(islandStyle.action.backgroundColor, 'rgb(239, 236, 224)');
     }
     if (name === '06-expanded-active') {
-      // “事务岛-动态分类与完成”将原来的大标题与 26px 倒计时压成一行专注信息。
+      // “纸笺岛-动态分类与完成”将原来的大标题与 26px 倒计时压成一行专注信息。
       assert.equal(islandStyle.title.fontSize, '14px');
       assert.equal(islandStyle.title.fontWeight, '600');
       assert.equal(islandStyle.timer.fontSize, '18px');
@@ -505,7 +505,7 @@ async function verify() {
     report.scope = 'windows-paper-reading';
     await invoke(main, 'open_workbench', { section: 'all' });
     const bench = await getPage('workbench');
-    await require('./verify-paper-reading.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, day });
+    await require('./verify-paper-reading.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, day });
     return;
   }
   if (savedViews) {
@@ -710,7 +710,7 @@ async function verify() {
   pass('点击提醒窗的 5 分钟后，展开面板下一提醒显示 '+hhmm+' 并逐秒倒数');
   await change(main,{type:'setFocus',action:'start',entryId:'pending',minutes:25});
   const runPart=async(name,fn)=>{try{await fn();}catch(e){report.errors.push(name+' '+String(e.stack||e));log(report.errors.at(-1));}};
-  await runPart('事务岛',islandFlow);
+  await runPart('纸笺岛',islandFlow);
   await invoke(main,'open_workbench',{});
   const bench=await getPage('workbench');
   const kit={main,bench,invoke,state,change,wait,shot,pass,getPage,day,probe,windowFor,visual};
@@ -725,7 +725,7 @@ async function verify() {
   const calendarRow=calendar.locator('.agenda-card').filter({has:calendar.getByTestId('agenda-entry-pending-'+day())});
   await wait(async()=>(await calendarRow.locator('.agenda-meta').innerText()).includes(hhmm),'月历同一期展示实际延期时间');
   pass('月历、小岛使用同一延后触发时间 '+hhmm);
-  if (windowFor('悬笺 · 事务中心')) await invoke(bench,'close_aux_window').catch(()=>{});
+  if (windowFor('悬笺 · 纸笺中心')) await invoke(bench,'close_aux_window').catch(()=>{});
   await calendar.getByTestId('calendar-close').click();
   await wait(()=>!windowFor('悬笺 · 提醒'),'等待前提醒保持隐藏');
   log('开始等待实际触发 '+new Date(target).toISOString());

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useAppConfirmation } from './AppConfirmation';
 import { Icon } from './icons';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
@@ -35,6 +35,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   const [working, setWorking] = useState(false);
   const [pendingMessage, setPendingMessage] = useState('');
   const [status, setStatus] = useState('');
+  const kindHelpId = useId();
   const shown = searchTemplates(templates, query);
   const activeId = edit && edit.revision !== null ? edit.template.id : selectedId;
   const selected = templates.find(item => item.id === activeId) ?? (activeId === undefined ? searchTemplates(templates, '')[0] : undefined);
@@ -80,7 +81,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   };
 
   return <section className="template-library" aria-label="纸笺模板">
-    <header><div><h2>纸笺模板</h2><p>保存常用的纸笺结构，在快记、事务中心或月历直接套用。</p></div>
+    <header><div><h2>纸笺模板</h2><p>保存常用的纸笺结构，在快记、纸笺中心或月历直接套用。</p></div>
       <button type="button" className="primary-button" disabled={locked} onClick={() => { void select(); }}><Icon name="plus" size={15} />新建模板</button>
     </header>
     {snapshot.saveError && <div className="template-save-message" role="alert">
@@ -109,15 +110,16 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
           <label>模板名称<input value={current.template.name} maxLength={templateNameLimit * 2}
             placeholder="例如：每周项目复盘" disabled={locked} aria-invalid={taken || nameLength > templateNameLimit || undefined}
             onChange={event => change({ name: event.target.value })} /></label>
-          <div className="template-kind"><span>适用类型</span><div role="group" aria-label="适用类型">
+          <div className="template-kind"><span>默认类型</span><div role="group" aria-label="默认类型" aria-describedby={kindHelpId}>
             {(['note', 'task'] as const).map(kind => <button type="button" key={kind} disabled={locked}
-              aria-pressed={current.template.kind === kind} onClick={() => change({ kind })}>{kind === 'note' ? '纸笺' : '待办'}</button>)}
+              aria-pressed={current.template.kind === kind} onClick={() => change({ kind })}>{kind === 'note' ? '普通纸笺' : '待办'}</button>)}
           </div></div>
           <label>归属分类<PaperSelect value={current.template.categoryId ?? ''} disabled={locked}
             onChange={event => change({ categoryId: event.target.value || null })}>
             <option value="">使用默认分类</option>
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </PaperSelect></label>
+          <p className="template-kind-help" id={kindHelpId}>空白草稿会带入模板类型。普通纸笺用于记录，待办会列入待办清单，并在到期未完成时提示逾期。</p>
         </div>
         <div className="template-editor-body">
           <span>模板正文</span>
@@ -152,7 +154,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
               void persist({ type: 'deleteTemplate', id: selected.id, expectedRevision: selected.revision }, '模板已删除。', () => {
                 setSelectedId(undefined); setEdit(undefined);
               });
-            }}>删除模板</button>}
+            }}><Icon name="trash" size={15} />删除模板</button>}
           {edit && <button type="button" className="plain-button" disabled={locked} onClick={async () => {
             if (await leave()) { setEdit(undefined); setStatus(''); }
           }}>取消</button>}

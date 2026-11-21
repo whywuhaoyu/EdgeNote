@@ -83,7 +83,7 @@
   border-style: dashed; border-color: var(--note-control-line); color: var(--accent);
 }
 .note-body-empty:hover:not(:disabled) { border-color: var(--accent); background: var(--surface); }
-.note-edit-action:focus-visible, .note-body-empty:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.note-edit-action:focus-visible, .note-body-empty:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: -2px; }
 .note-ownership {
   margin: 0; padding: 7px 10px; border-inline-start: 2px solid var(--accent); background: var(--surface);
   font: 400 1.2rem/1.8rem var(--stitch-sans);

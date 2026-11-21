@@ -122,7 +122,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   const matchResults = async ids => wait(async () => JSON.stringify(await visibleIds()) === JSON.stringify(ids), '列表显示 ' + ids.join(', '));
   const expectFocused = control => wait(() => control.evaluate(node => node === document.activeElement), '焦点返回预期入口');
   const resize = async (width, height) => {
-    const originalWindow = windowFor('悬笺 · 事务中心');
+    const originalWindow = windowFor('悬笺 · 纸笺中心');
     assert(originalWindow);
     const dpiScale = originalWindow.dpi / 96;
     probe('resize', originalWindow.hwnd, Math.round(width * dpiScale), Math.round(height * dpiScale));
@@ -362,13 +362,13 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
       bench.locator('.workbench-heading h1').allTextContents(), bench.getByRole('alertdialog').getByRole('heading').allTextContents(),
       find.getByRole('alert').allTextContents(),
     ]);
-    throw Error(`${error.message}，事务中心=${title.join('、')}，弹窗=${dialogs.join('、')}，定位提示=${issue.join('、')}，浮窗还在=${finderOpen()}`, { cause: error });
+    throw Error(`${error.message}，纸笺中心=${title.join('、')}，弹窗=${dialogs.join('、')}，定位提示=${issue.join('、')}，浮窗还在=${finderOpen()}`, { cause: error });
   }
 
   const checkBottomActions = async expectedCount => {
     const rows = await sidebar().locator('.rail-bottom .rail-action:visible').evaluateAll(nodes => nodes.map(node => {
       const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
-      const glyph = node.querySelector(':scope > .glyph')?.getBoundingClientRect();
+      const glyph = node.querySelector(':scope > :is(.glyph, .rail-theme-swatch)')?.getBoundingClientRect();
       const labels = [...node.querySelectorAll(':scope > span:not(.glyph), :scope > small')];
       return { left, right, top, bottom, width, height, iconVisible: Boolean(glyph?.width && glyph?.height),
         fits: node.scrollWidth <= node.clientWidth + 1 && labels.every(label => label.scrollWidth <= label.clientWidth + 1),
@@ -452,6 +452,35 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   const closeInfo = async (name, returnTo) => {
     const dialog = bench.getByRole('dialog', { name, exact: true });
     await dialog.waitFor();
+    if (name === '使用说明') {
+      const tone = await bench.locator('.workbench').getAttribute('data-tone');
+      const presentation = tone === 'dark' ? 'narrow-dark' : 'light';
+      const tabs = dialog.getByRole('tablist', { name: '说明主题' });
+      const guide = title => dialog.getByRole('tabpanel', { name: title, exact: true });
+      const topic = title => tabs.getByRole('tab', { name: title, exact: true });
+      assert.equal(await tabs.getByRole('tab').count(), 7);
+      await guide('快速记录').getByText('Ctrl+Alt+N', { exact: true }).waitFor();
+      await shot(bench, `guide-01-capture-${presentation}`);
+      await topic('快速记录').press('End');
+      assert.equal(await topic('数据与备份').getAttribute('aria-selected'), 'true');
+      await expectFocused(topic('数据与备份'));
+      await guide('数据与备份').getByText('当前资料会先保存为恢复前备份。', { exact: false }).waitFor();
+      assert(await dialog.evaluate(node => {
+        const bounds = node.getBoundingClientRect();
+        const content = node.querySelector('[role="tabpanel"]:not([hidden])');
+        const steps = content.querySelector('.workbench-guide-steps');
+        const action = content.querySelector('.workbench-guide-settings').getBoundingClientRect();
+        return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight
+          && steps.scrollWidth <= steps.clientWidth + 1 && action.top >= steps.getBoundingClientRect().bottom
+          && action.bottom <= bounds.bottom;
+      }), '窄窗和大字体下指南无横溢，备份入口始终在视窗内');
+      await shot(bench, `guide-02-backup-${presentation}`);
+      await topic('数据与备份').press('ArrowRight');
+      assert.equal(await topic('快速记录').getAttribute('aria-selected'), 'true');
+      await topic('分类与视图').click();
+      await guide('分类与视图').getByText('未来七天（含今天）', { exact: false }).waitFor();
+      pass(`使用说明七个主题可鼠标切换，键盘可直达备份并循环回到快记，${tone === 'dark' ? '石墨窄窗大字体' : '暖白窗口'}无横溢`);
+    }
     await bench.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     await expectFocused(returnTo);
@@ -477,8 +506,14 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await railTab('归档').click();
   await heading('归档').waitFor();
   await matchResults(['c2-archived']);
-  await railTab('设置').click();
+  await help.click();
+  await button(bench, '使用说明').click();
+  const guideDialog = bench.getByRole('dialog', { name: '使用说明', exact: true });
+  await guideDialog.getByRole('tab', { name: '数据与备份', exact: true }).click();
+  await button(guideDialog, '前往数据与备份').click();
+  await guideDialog.waitFor({ state: 'hidden' });
   await heading('全局设置').waitFor();
+  assert.equal(await bench.getByRole('tab', { name: '数据与备份', exact: true }).getAttribute('aria-selected'), 'true');
   pass('窄窗底栏四行整行可点，帮助浮层向上展开，归档、设置、版本更新记录和使用说明均打开正确内容');
 
   const backupFile = path.join(run, '常用视图整库备份.json');
@@ -513,7 +548,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     assert.equal(data.completionTrackingStartedOn, backup.completionTrackingStartedOn);
   };
   await compareData((await state()).data);
-  await button(bench, '返回事务中心').click();
+  await button(bench, '返回纸笺中心').click();
   await openManager();
   await chooseViewAction('归档前核对', '删除');
   await wait(async () => !await getView('归档前核对'), '删除视图');

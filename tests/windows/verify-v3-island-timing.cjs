@@ -4,7 +4,7 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   const app = () => main.getByTestId('app');
   const compactControl = '[data-testid=capsule]';
   const island = '[data-testid=app]';
-  const waitMode = mode => wait(async () => await app().getAttribute('data-mode') === mode, `事务岛进入 ${mode}`, 5000);
+  const waitMode = mode => wait(async () => await app().getAttribute('data-mode') === mode, `纸笺岛进入 ${mode}`, 5000);
   const tab = name => bench.getByRole('tab', { name, exact: true });
   const speed = name => bench.getByRole('combobox', { name, exact: true });
   const selectRadio = name => bench.getByRole('radio', { name, exact: true }).evaluate(input => input.click());

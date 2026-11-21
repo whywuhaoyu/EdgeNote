@@ -180,6 +180,7 @@ module.exports = async function verifyIslandContent({
   const selectAppearance = async () => {
     await invoke(main, 'open_workbench', {section:'settings'});
     await bench.getByRole('tab', {name:'外观', exact:true}).click();
+    await bench.getByRole('group', {name:'外观对象', exact:true}).getByRole('button', {name:'纸笺岛', exact:true}).click();
   };
   const contentRadio = name => bench.getByRole('group', {name:/^显示内容/}).getByRole('radio', {name, exact:true});
   const selectContent = async (label, value) => {
@@ -251,7 +252,7 @@ module.exports = async function verifyIslandContent({
   await seedEntry('future-task','下周安排部署','note',scheduled(7),defaults.task);
 
   await invoke(main, 'open_workbench', {section:'today'});
-  await bench.getByRole('heading', {name:'今日事务', exact:true}).waitFor();
+  await bench.getByRole('heading', {name:'今日纸笺', exact:true}).waitFor();
   await countIn('全部纸笺',0);
   await countIn('便签',0);
   await countIn('待办',0);
@@ -355,7 +356,7 @@ module.exports = async function verifyIslandContent({
     elements.map(element => +element.getBoundingClientRect().left.toFixed(2)));
   assert.equal(checkboxLefts.length,2);
   assert.equal(checkboxLefts[0],checkboxLefts[1],'有日期和无日期的其他待办复选框对齐');
-  const boardLink = () => main.locator('header.island-feed-head').getByRole('button', {name:'打开事务中心', exact:true});
+  const boardLink = () => main.locator('header.island-feed-head').getByRole('button', {name:'打开纸笺中心', exact:true});
   await boardLink().hover();
   assert.ok(!(await boardLink().evaluate(element => getComputedStyle(element).textDecorationLine)).includes('underline'),
     '看板入口悬停没有下划线');
@@ -398,7 +399,7 @@ module.exports = async function verifyIslandContent({
   await collapse();
   await selectAppearance();
   await selectContent('指定分类','category');
-  await bench.getByRole('combobox',{name:'事务岛展示分类',exact:true}).selectOption(defaults.note);
+  await bench.getByRole('combobox',{name:'纸笺岛展示分类',exact:true}).selectOption(defaults.note);
   await wait(async () => (await state()).data.settings.islandCategoryId === defaults.note, '指定显示便签分类已保存');
   const widthSettings = (await state()).data.settings;
   await change(main, {type:'setSettings', settings:{...widthSettings, islandExpandTrigger:'click'}});
@@ -461,7 +462,7 @@ module.exports = async function verifyIslandContent({
   await main.getByRole('button', {name:'发布回顾摘要',exact:true}).waitFor();
   await invoke(main, 'open_workbench', {section:'settings'});
   bench = await getPage('workbench');
-  await bench.getByRole('tab', {name:'外观', exact:true}).click();
+  await selectAppearance();
   assert.equal(await contentRadio('指定分类').isChecked(),true);
   assert.equal(await sizeSlider().inputValue(),'880');
   pass('顶部胶囊宽度、侧边收起长度与展开高度均驱动原生窗口，指定分类和三项尺寸在重启后保留');
@@ -547,6 +548,7 @@ module.exports = async function verifyIslandContent({
   await read.click();
   const reader = main.getByRole('dialog',{ name:'分类内快记验证',exact:true });
   await reader.getByRole('button',{ name:'调整排期',exact:true }).waitFor();
+  await reader.getByRole('button',{ name:'编辑正文',exact:true }).waitFor();
   await shot(main,'island-body-reader');
   await main.keyboard.press('Escape');
   await reader.waitFor({ state:'hidden' });
@@ -745,7 +747,7 @@ module.exports = async function verifyIslandContent({
   await change(main,{type:'saveCategory', id:'category-name-legacy', name:oldName});
   await invoke(main,'open_workbench',{section:'settings'});
   bench = await getPage('workbench');
-  await bench.getByRole('tab',{name:'外观',exact:true}).click();
+  await bench.getByRole('tab',{name:'通用',exact:true}).click();
   const nameLimit = bench.getByRole('spinbutton',{name:'分类名称字数上限',exact:true});
   await nameLimit.fill('4');
   await nameLimit.press('Enter');
@@ -813,10 +815,10 @@ module.exports.verifyCategoryTags = async function verifyCategoryTags(context) {
   await verifyStandaloneCategoryTags(context);
   await wait(async () => await app.getAttribute('data-mode') === 'peek', '保存快记后打开事务列表');
   await verifySidebarCreate(context);
-  const boardLink = main.locator('header.island-feed-head').getByRole('button', { name: '打开事务中心', exact: true });
+  const boardLink = main.locator('header.island-feed-head').getByRole('button', { name: '打开纸笺中心', exact: true });
   await shot(main, 'island-feed-panel-header');
   await boardLink.click();
-  await wait(async () => await app.getAttribute('data-mode') === 'compact', '打开事务中心时收起快捷面板');
+  await wait(async () => await app.getAttribute('data-mode') === 'compact', '打开纸笺中心时收起快捷面板');
   await bench.getByRole('heading', { name: '会议排期', exact: true }).waitFor();
-  pass('事务岛标题栏的事务面板按钮打开所选分类');
+  pass('快捷面板标题栏的纸笺中心按钮打开所选分类');
 };

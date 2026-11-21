@@ -37,7 +37,7 @@ impl EditorKind {
 
     fn occupied_message(self) -> String {
         match self {
-            Self::Workbench => "这项正在事务中心编辑，请先在那里保存或退出编辑。".into(),
+            Self::Workbench => "这项正在纸笺中心编辑，请先在那里保存或退出编辑。".into(),
             Self::Note => "这项正在编辑正文，请先在正文窗口保存或退出编辑。".into(),
         }
     }
@@ -112,7 +112,7 @@ pub(crate) async fn claim_entry_edit(
         if label != "workbench"
             && aux_windows::note_for_label(label).as_deref() != Some(id.as_str())
         {
-            return Err("请在该纸笺的正文窗口或事务中心中编辑。".into());
+            return Err("请在该纸笺的正文窗口或纸笺中心中编辑。".into());
         }
         let changed = {
             // 与原生显隐共用窗口序列，避免隐藏后才接受在途的编辑申请。

@@ -96,7 +96,7 @@ module.exports = async function verifyDailyCapture({ main, bench, invoke, state,
   };
   const tray = () => realCaptureInput ? realInput('TrayClick') : openFromNativeTray(getPid(), 1000);
   const hasFocus = () => field.evaluate(node => document.activeElement === node);
-  const waitMode = expected => wait(async () => await app.getAttribute('data-mode') === expected, '事务岛进入 ' + expected);
+  const waitMode = expected => wait(async () => await app.getAttribute('data-mode') === expected, '纸笺岛进入 ' + expected);
   const frame = () => windowFor('悬笺 EdgeNote');
   const frameBounds = ({ hwnd, left, top, width, height }) => ({ hwnd, left, top, width, height });
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -134,7 +134,7 @@ module.exports = async function verifyDailyCapture({ main, bench, invoke, state,
   await wait(async () => (await shortcutRows.nth(0).locator('.settings-shortcut-status').innerText()) ===
     (runtime.shortcutRegistered ? '可用' : '快速记录快捷键不可用，可从托盘打开。'), '快记热键显示实际状态');
   assert.equal(await shortcutRows.nth(1).locator('.settings-shortcut-status').innerText(),
-    runtime.quickFindShortcutRegistered ? '可用' : '定位快捷键不可用，可从托盘或事务中心打开。');
+    runtime.quickFindShortcutRegistered ? '可用' : '定位快捷键不可用，可从托盘或纸笺中心打开。');
   await shot(bench, 'daily-capture-runtime-shortcuts');
   pass('运行设置分别显示两组实际快捷键注册状态');
 

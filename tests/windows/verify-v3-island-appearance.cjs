@@ -83,8 +83,17 @@ module.exports = async function verifyIslandAppearance({
   const tab = name => bench.getByRole('tab',{name,exact:true});
   const radio = name => bench.getByRole('radio',{name,exact:true});
   const button = name => bench.getByRole('button',{name,exact:true});
+  const surfaceButton = name => bench.getByRole('group',{name:'外观对象',exact:true})
+    .getByRole('button',{name,exact:true});
+  const openAppearancePage = async name => {
+    if (await tab('外观').getAttribute('aria-selected') !== 'true') await tab('外观').click();
+    const surface = surfaceButton(name);
+    if (await surface.getAttribute('aria-pressed') !== 'true') await surface.click();
+  };
   const getSettings = async () => (await state()).data.settings;
   const select = async (label, key, value) => {
+    if (key === 'islandTheme') await openAppearancePage('主题');
+    if (['islandMotion','islandCompactContent','islandCategoryPlacement'].includes(key)) await openAppearancePage('纸笺岛');
     const option = radio(label);
     await option.evaluate(node => node.click());
     await wait(async () => await option.isChecked(), label + ' 选中');
@@ -161,9 +170,14 @@ module.exports = async function verifyIslandAppearance({
   const next = '仅用于验收的后续提醒';
   report.appearance = {frames:[],papers:[],motions:[],techContrast:[],topActions:[]};
   await tab('外观').click();
+  assert.equal(await surfaceButton('主题').getAttribute('aria-pressed'),'true');
   await wait(async () => await app.getAttribute('data-theme') === 'warm', '旧设置使用暖白纸色');
   assert.equal(await radio('暖白').isChecked(),true);
   assert.equal((await getSettings()).solidIslandFallback,true);
+  assert.equal(await radio('纸笺与提醒').count(),0,'主题页只提供全局配色');
+  await shot(bench,'01-global-theme');
+  await openAppearancePage('纸笺岛');
+  assert.equal(await radio('暖白').count(),0,'纸笺岛只提供自己的外观设置');
   assert.equal(await radio('纸笺与提醒').isChecked(),true);
   assert.equal(await radio('关闭').isChecked(),true);
   assert.equal(await app.getAttribute('data-motion'),'off');
@@ -171,6 +185,7 @@ module.exports = async function verifyIslandAppearance({
   await checkPaper('warm');
   pass('旧纸墨、实底与减少动效迁移，事务岛默认暖白且独立于全局纸墨');
   await shot(bench,'01-appearance-settings');
+  await tab('通用').click();
   const limit = bench.getByRole('spinbutton', { name: '分类名称字数上限', exact: true });
   const beforeLimit = Number(await limit.inputValue());
   assert.equal(await limit.evaluate(input => getComputedStyle(input).appearance), 'textfield');
@@ -187,13 +202,14 @@ module.exports = async function verifyIslandAppearance({
   await limit.fill(String(beforeLimit));
   await limit.press('Enter');
   await wait(async () => (await getSettings()).categoryNameLimit === beforeLimit, '恢复初始分类上限');
+  await openAppearancePage('纸笺岛');
   const aside = await bench.locator('.island-appearance-aside').evaluate(node => {
     const preview = node.querySelector('.island-preview-settings').getBoundingClientRect();
     const dimensions = node.querySelector('[aria-labelledby=island-dimension-title]').getBoundingClientRect();
     return { sameColumn: preview.left === dimensions.left, belowPreview: dimensions.top >= preview.bottom };
   });
   assert(aside.sameColumn && aside.belowPreview);
-  pass('主题步进控件能显示两位数并遵守边界，事务岛尺寸位于预览下方');
+  pass('通用分类字数控件支持两位数并遵守边界，纸笺岛尺寸位于预览下方');
 
   for (const theme of ['rice','mist','warm']) {
     await select(palette[theme].label,'islandTheme',theme);
@@ -217,6 +233,7 @@ module.exports = async function verifyIslandAppearance({
   await shot(main,'02-top-detail');
   pass('暖白、生宣、雾青反映到 Windows 窗口，原自动材质设置下使用同色纸面且没有系统矩形背景');
 
+  await openAppearancePage('纸笺岛');
   await button('预览左侧').click();
   await button('预览展开').click();
   assert.equal(await preview.getAttribute('data-dock'),'left');
@@ -230,12 +247,11 @@ module.exports = async function verifyIslandAppearance({
   assert.match(await app.getAttribute('class'),/dock-top/);
   pass('预览位置和收起展开可分别切换，不改变真实停靠');
 
-  const surfacePicker = bench.locator('.island-surface-picker');
   const ball = bench.locator('.island-preview-ball');
   const ballSize = bench.getByRole('slider', { name:'悬浮球大小', exact:true });
   const ballStyle = label => bench.getByRole('radio', { name:label, exact:true });
   const firstBallSettings = await getSettings();
-  const sphereMode = surfacePicker.getByRole('button', { name:'悬浮球', exact:true });
+  const sphereMode = surfaceButton('悬浮球');
   await sphereMode.click();
   assert.equal(await sphereMode.getAttribute('aria-pressed'),'true');
   await ball.waitFor();
@@ -388,10 +404,21 @@ module.exports = async function verifyIslandAppearance({
   }
   await change(main,{type:'setSettings',settings:firstBallSettings});
   await wait(async () => isDeepStrictEqual(await getSettings(),firstBallSettings), '恢复原球面显示方式');
-  await surfacePicker.getByRole('button', { name:'事务岛', exact:true }).click();
+  await openAppearancePage('纸笺岛');
   assert.equal(await preview.getAttribute('data-dock'),'right');
   assert.equal(await preview.getAttribute('data-state'),'compact');
-  assert.equal(await radio('暖白').isVisible(),true);
+  assert.equal(await radio('暖白').count(),0);
+  await openAppearancePage('主题');
+  assert.equal(await radio('暖白').isChecked(),true);
+  await openAppearancePage('快捷面板');
+  assert.equal(await preview.getAttribute('data-preview-object'),'quickPanel');
+  assert.equal(await preview.getAttribute('data-state'),'peek');
+  assert.equal(await radio('暖白').count(),0,'快捷面板页沿用全局主题');
+  await shot(bench,'03-quick-panel-expanded');
+  await button('预览快记').click();
+  assert.equal(await preview.getAttribute('data-state'),'capture');
+  await shot(bench,'03-quick-panel-capture');
+  await openAppearancePage('纸笺岛');
   assert.equal((await getSettings()).dock,'top');
   report.appearance.floatingBallLayout = { initial:layoutBefore, largest:largestBall, narrow:narrowBall };
   pass('左侧调整悬浮球样式、内容和尺寸，右侧即时预览，窄窗可操作且切回事务岛保留预览');
@@ -417,6 +444,10 @@ module.exports = async function verifyIslandAppearance({
   await setMode('compact');
   await select('仅显示概况','islandCompactContent','summary');
   await wait(async () => await app.getAttribute('data-compact-content') === 'summary', '概况生效');
+  assert.equal(await preview.getAttribute('data-state'),'compact');
+  assert.ok(await bench.locator('.island-appearance-pane').evaluate(pane => pane.scrollWidth <= pane.clientWidth + 1),
+    '仅显示概况时设置页保持在窗口宽度内');
+  await shot(bench,'04-summary-settings');
   assert.match(await capsule.textContent(), /今天\s*\d+\s*件/);
   const checkPrivate = async () => {
     const summary = await app.evaluate(node => ({
@@ -546,6 +577,7 @@ module.exports = async function verifyIslandAppearance({
   assert.deepEqual(pickRelated(await getSettings()),pickRelated(stableSettings));
   pass('恢复默认只还原四组选项，真实停靠与其它设置保持原值');
   await change(main,{type:'setSettings',settings:{...(await getSettings()),paperPreset:'warm'}});
+  await openAppearancePage('纸笺岛');
   await button('预览顶部').click();
   await button('预览收起').click();
   await shot(bench,'07-default-appearance');

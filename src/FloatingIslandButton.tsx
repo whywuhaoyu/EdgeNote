@@ -4,9 +4,10 @@ import { dragFloatingIsland, isDesktop } from './api';
 import { Icon } from './icons';
 import type { FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle, SurfaceMaterial } from './types';
 
-export function FloatingBallFace({ value, kind, progress = 0, subject, label, display = 'smart',
+export function FloatingBallFace({ value, count, kind, progress = 0, subject, label, display = 'smart',
   shape = 'circle', feedbackKey, motionEnabled = true }: {
   value: string | number;
+  count: number;
   kind?: 'focus' | 'deadline';
   progress?: number;
   subject?: string;
@@ -43,6 +44,7 @@ export function FloatingBallFace({ value, kind, progress = 0, subject, label, di
     H${left} A${radius} ${radius} 0 0 1 2 ${98 - radius}
     V${left} A${radius} ${radius} 0 0 1 ${left} 2 Z`;
   const showTitle = Boolean(subject && display !== 'count');
+  const capsuleReadout = capsule && showTitle;
   const showCountBadge = !capsule && !kind && display !== 'count';
   const ring = display === 'count' ? 0 : Math.max(0, Math.min(1, progress)) * 100;
   return <>
@@ -58,9 +60,10 @@ export function FloatingBallFace({ value, kind, progress = 0, subject, label, di
     </svg>
     <span ref={pulse} className="island-ball-feedback" aria-hidden="true" />
     <span className="island-ball-face" data-has-title={showTitle || undefined} data-has-badge={showCountBadge || undefined} aria-hidden="true">
-      <Icon name={kind === 'focus' ? 'hourglass' : kind === 'deadline' ? 'clock' : 'note'} size={kind ? 12 : 20} />
-      {capsule && showTitle && <strong className="island-ball-caption">{subject}</strong>}
-      <span data-wide={String(value).length > (showCountBadge ? 1 : 4) || undefined}>{value}</span>
+      {!capsuleReadout && <Icon name={kind === 'focus' ? 'hourglass' : kind === 'deadline' ? 'clock' : 'note'} size={kind ? 12 : 20} />}
+      {capsuleReadout && <strong className="island-ball-caption">{subject}</strong>}
+      {(!capsuleReadout || kind) && <span data-wide={String(value).length > (showCountBadge ? 1 : 4) || undefined}>{value}</span>}
+      {capsuleReadout && <small className="island-ball-capsule-badge">{count > 99 ? '99+' : count}</small>}
       {!capsule && showTitle && <strong className="island-ball-caption"><small>{label || '纸笺'}</small><b>{subject}</b></strong>}
       {display === 'count' && <small className="island-ball-count-label">待办</small>}
     </span>
@@ -182,7 +185,9 @@ export default function FloatingIslandButton({ count, activity, subject, materia
 
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     data-shape={shape} data-motion-enabled={motionEnabled || undefined}
-    aria-label={['悬浮球', display === 'count' ? undefined : subject, shownActivity?.title ?? `未完成 ${count} 项`, '展开快捷面板'].filter(Boolean).join('，')}
+    aria-label={['悬浮球', display === 'count' ? undefined : subject, shownActivity?.title,
+      !shownActivity || (shape === 'capsule' && subject) ? `未完成 ${count} 项` : undefined, '展开快捷面板'].filter(Boolean).join('，')}
+    title={shape === 'capsule' && display !== 'count' ? subject : undefined}
     aria-haspopup="menu"
     aria-keyshortcuts="Shift+F10 ContextMenu"
     onPointerEnter={event => { if (event.pointerType !== 'touch') setInteraction('hovering', true); }}
@@ -218,7 +223,7 @@ export default function FloatingIslandButton({ count, activity, subject, materia
       if (!gesture.current?.moved) onExpand();
     }}>
     <span className="island-ball-surface" data-shape={shape} data-surface={material} data-ball-style={skin} data-display={display} data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
-      <FloatingBallFace kind={shownActivity?.kind} value={shownActivity ? shownActivity.compactValue : count > 99 ? '99+' : count}
+      <FloatingBallFace kind={shownActivity?.kind} count={count} value={shownActivity ? shownActivity.compactValue : count > 99 ? '99+' : count}
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label}
         shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} motionEnabled={motionEnabled} />
     </span>

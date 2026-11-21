@@ -236,7 +236,7 @@ impl CalendarState {
             if let Some(reference) = reference {
                 place_on_workbench_monitor(hwnd, reference);
             }
-            // 临时抬高月历，遮挡它的事务中心仍保持原置顶设置。
+            // 临时抬高月历，遮挡它的纸笺中心仍保持原置顶设置。
             let raised = !pinned
                 && reference.is_some_and(|reference| {
                     IsWindowVisible(reference) != 0

@@ -31,11 +31,11 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     await bench.reload();
   }
 
-  const openCalendar = bench.getByRole('navigation', { name: '事务中心导航' }).getByRole('button', { name: '月历', exact: true });
+  const openCalendar = bench.getByRole('navigation', { name: '纸笺中心导航' }).getByRole('button', { name: '月历', exact: true });
   await openCalendar.click();
   const inlineCalendar = bench.getByTestId('calendar-app');
   await inlineCalendar.waitFor();
-  const workbenchWindow = windowFor('悬笺 · 事务中心');
+  const workbenchWindow = windowFor('悬笺 · 纸笺中心');
   assert.equal(await openCalendar.getAttribute('aria-pressed'), 'true');
   assert.equal(await bench.locator('.calendar-titlebar').count(), 0);
   assert.equal(windowFor('悬笺 · 月历'), undefined);
@@ -95,7 +95,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await inlineCalendar.getByTestId('calendar-category').selectOption('all');
   await bench.keyboard.press('Escape');
   await inlineSearch.fill('');
-  assert.equal(windowFor('悬笺 · 事务中心').hwnd, workbenchWindow.hwnd);
+  assert.equal(windowFor('悬笺 · 纸笺中心').hwnd, workbenchWindow.hwnd);
   assert.equal(windowFor('悬笺 · 月历'), undefined);
   await shot(bench, 'workbench-calendar-inline');
   pass('归档索引进入月历沿用工作台 HWND，按选中日期和分类创建、编辑，返回月历保留选中日期与筛选');
@@ -103,7 +103,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   const resizeWorkbench = async (width, height) => {
     probe('resize', workbenchWindow.hwnd, width, height);
     await wait(async () => {
-      const frame = windowFor('悬笺 · 事务中心');
+      const frame = windowFor('悬笺 · 纸笺中心');
       const [viewportWidth, viewportHeight] = await bench.evaluate(() => [
         Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio),
       ]);
@@ -148,7 +148,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     (report.limitations ??= []).push('隔离非输入桌面接受置顶请求但未设置 WS_EX_TOPMOST，未验证置顶工作台的真实窗口层级。');
   } else {
     await openDesktopCalendar();
-    await wait(() => probe('window-state', calendarWindow.hwnd).visible, '事务中心置顶时月历窗口显示');
+    await wait(() => probe('window-state', calendarWindow.hwnd).visible, '纸笺中心置顶时月历窗口显示');
     const measure = () => {
       const order = probe('z-order', calendarWindow.hwnd, workbenchWindow.hwnd);
       report.calendarZOrder = { order, calendar: probe('window-state', calendarWindow.hwnd), workbench: probe('window-state', workbenchWindow.hwnd) };
@@ -162,7 +162,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     assert.equal(probe('window-state', calendarWindow.hwnd).topmost, false);
     assert.ok(isPinned());
     await invoke(bench, 'aux_window_control', { action: 'toggleTopmost' });
-    pass('事务中心置顶时主动打开月历位于前方，隐藏后撤销临时置顶并保留事务中心置顶');
+    pass('纸笺中心置顶时主动打开月历位于前方，隐藏后撤销临时置顶并保留纸笺中心置顶');
   }
 
   const defaults = (await state()).calendarPreferences;

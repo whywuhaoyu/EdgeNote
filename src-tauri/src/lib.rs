@@ -457,6 +457,7 @@ fn get_calendar_preferences(runtime: State<'_, Runtime>) -> Result<CalendarPrefe
         .calendar
         .get()?
         .map_or(saved.clone(), |actual| CalendarPreferences {
+            opacity: saved.opacity,
             show_lunar: saved.show_lunar,
             gan_zhi: saved.gan_zhi,
             week_start: saved.week_start,
@@ -496,10 +497,12 @@ async fn calendar_preferences(
         };
         match (opacity, embedded, topmost) {
             (None, None, None) => {}
-            (Some(opacity), Some(embedded), Some(topmost)) => {
+            // 透明度由 WebView 绘制，独立月历关闭时也可以保存此项。
+            (Some(opacity), None, None) => preferences.opacity = opacity,
+            (opacity, Some(embedded), Some(topmost)) => {
                 let window = app.get_webview_window("calendar").ok_or("请先打开桌面月历")?;
                 preferences = runtime.calendar.apply(&window, CalendarPreferences {
-                    opacity,
+                    opacity: opacity.unwrap_or(saved.opacity),
                     embedded,
                     topmost,
                     ..preferences
@@ -511,6 +514,7 @@ async fn calendar_preferences(
             }
             _ => return Err("桌面月历的窗口设置不完整。".into()),
         }
+        calendar_window::validate(&preferences)?;
         publish_mutation(
             &app,
             runtime.store.apply(
@@ -656,7 +660,7 @@ fn mark_top_edge_listener_ready(
     runtime: State<'_, Runtime>,
 ) -> Result<(), String> {
     if source.label() != "main" {
-        return Err("只有事务岛可以确认顶边监听就绪。".into());
+        return Err("只有纸笺岛可以确认顶边监听就绪。".into());
     }
     let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
     state.top_edge_listener_ready = true;
@@ -671,7 +675,7 @@ fn ack_top_island_pointer(
     runtime: State<'_, Runtime>,
 ) -> Result<bool, String> {
     if source.label() != "main" {
-        return Err("只有事务岛可以确认鼠标位置。".into());
+        return Err("只有纸笺岛可以确认鼠标位置。".into());
     }
     let origin = {
         let state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
@@ -694,7 +698,7 @@ fn is_top_peek_pointer_outside(
     runtime: State<'_, Runtime>,
 ) -> Result<bool, String> {
     if source.label() != "main" {
-        return Err("只有事务岛可以检查面板的鼠标位置。".into());
+        return Err("只有纸笺岛可以检查面板的鼠标位置。".into());
     }
     let is_top_peek = {
         let state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
@@ -763,7 +767,7 @@ fn get_monitors(app: tauri::AppHandle) -> Result<Vec<MonitorChoice>, String> {
 #[tauri::command]
 async fn choose_capture_file(source: tauri::WebviewWindow) -> Result<Option<String>, String> {
     if !matches!(source.label(), "main" | "workbench") {
-        return Err("请从事务岛快记或事务中心选择文件。".into());
+        return Err("请从纸笺岛快记或纸笺中心选择文件。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let owner = source.hwnd().map_err(|error| error.to_string())?.0;
@@ -783,7 +787,7 @@ async fn open_entry_reference(
     generation: u64,
 ) -> Result<(), String> {
     if source.label() != "workbench" {
-        return Err("请从事务中心纸笺打开引用。".into());
+        return Err("请从纸笺中心纸笺打开引用。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();
@@ -831,7 +835,7 @@ async fn export_backup(
 #[tauri::command]
 async fn export_trial_package(source: tauri::WebviewWindow) -> Result<Option<String>, String> {
     if source.label() != "workbench" {
-        return Err("请从事务中心的设置导出部署包。".into());
+        return Err("请从纸笺中心的设置导出部署包。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let owner = source.hwnd().map_err(|_| "无法打开部署包保存窗口。")?.0;
@@ -972,7 +976,7 @@ fn replace_data(
     let mut workbench_request = runtime
         .workbench_request
         .lock()
-        .map_err(|_| "事务中心请求暂不可用")?;
+        .map_err(|_| "纸笺中心请求暂不可用")?;
     let (mut snapshot, entry_edits) = {
         let mut claims = runtime.entry_edit_claims.lock().map_err(|_| "编辑状态暂不可用")?;
         let snapshot = change(&runtime)?;
@@ -1028,7 +1032,7 @@ fn set_autostart(
     runtime: State<'_, Runtime>,
 ) -> Result<native_io::AutostartStatus, String> {
     if source.label() != "workbench" {
-        return Err("请在事务中心设置开机启动。".into());
+        return Err("请在纸笺中心设置开机启动。".into());
     }
     native_io::set_autostart(&runtime.directory, enabled)
 }
@@ -1204,7 +1208,7 @@ fn take_capture_request(
     runtime: State<'_, Runtime>,
 ) -> Result<bool, String> {
     if source.label() != "main" {
-        return Err("只有事务岛可以接收快速记录请求。".into());
+        return Err("只有纸笺岛可以接收快速记录请求。".into());
     }
     Ok(runtime.capture_requested.swap(false, Ordering::Relaxed))
 }
@@ -1448,7 +1452,7 @@ fn start_shortcut_thread(app: tauri::AppHandle) {
             emit_native_error(&app, "Ctrl+Alt+N 已被其他程序使用，可继续从边缘或托盘打开悬笺。".into());
         }
         if !quick_find_registered {
-            emit_native_error(&app, "Ctrl+Alt+F 已被其他程序使用，可从托盘或事务中心打开全局快速定位。".into());
+            emit_native_error(&app, "Ctrl+Alt+F 已被其他程序使用，可从托盘或纸笺中心打开全局快速定位。".into());
         }
         if !registered && !quick_find_registered {
             return;
@@ -1612,7 +1616,7 @@ pub fn run() {
                 };
             }
             let open = MenuItem::with_id(app, "open", "快速记录", true, None::<&str>)?;
-            let workbench = MenuItem::with_id(app, "workbench", "打开事务中心", true, None::<&str>)?;
+            let workbench = MenuItem::with_id(app, "workbench", "打开纸笺中心", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出悬笺", true, None::<&str>)?;
             let calendar = MenuItem::with_id(app, "calendar", "打开月历", true, None::<&str>)?;
             let reminder = MenuItem::with_id(app, "reminders", "待处理提醒", true, None::<&str>)?;

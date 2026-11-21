@@ -318,7 +318,7 @@ export default function NoteWindow({ id }: { id: string }) {
           {snapshot?.saveError && !pendingCommit &&
             <button className="text-button" type="button" disabled={busy} onClick={() => { void retrySave(); }}>重试</button>}
         </aside>}
-        {workbenchOwns && <p className="note-ownership" role="status">这张纸笺正在事务中心编辑。</p>}
+        {workbenchOwns && <p className="note-ownership" role="status">这张纸笺正在纸笺中心编辑。</p>}
         <section className="note-writing" aria-labelledby="note-body-label">
           {editing ? <label id="note-body-label" className="sr-only" htmlFor="note-body">正文</label>
             : <h2 id="note-body-label" className="sr-only">正文</h2>}

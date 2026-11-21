@@ -26,11 +26,11 @@ module.exports = async function verifyDailyToday({ main, bench, invoke, state, c
   await create('archive', 'note', '供测试的归档纸笺', null);
   await change(main, { type: 'setArchived', id: prefix + 'archive', archived: true });
 
-  await button('今日事务').click();
+  await button('今日纸笺').click();
   await row('note').waitFor();
   const scope = bench.locator('.entry-scope-group-heading');
   assert.deepEqual(await visibleIds(), ['pinned', 'task', 'note']);
-  assert.deepEqual(await scope.allTextContents(), ['待办2 项', '今日纸笺1 项']);
+  assert.deepEqual(await scope.allTextContents(), ['待办2 项', '普通纸笺1 项']);
   await shot(bench, 'daily-today-groups-light');
 
   await button('筛选纸笺').click();
@@ -53,17 +53,17 @@ module.exports = async function verifyDailyToday({ main, bench, invoke, state, c
   await sort.selectOption('date');
   await button('筛选逾期待办').click();
   await wait(async () => (await visibleIds()).join() === 'overdue', '逾期待办范围仅显示任务');
-  await button('今日事务').click();
+  await button('今日纸笺').click();
   await button('新建待办').click();
   const createDialog = bench.locator('.create-entry-dialog[open]');
-  const newText = '在今日事务新建的验收待办';
+  const newText = '在今日纸笺新建的验收待办';
   await createDialog.getByRole('textbox', { name: '纸笺内容' }).fill(newText);
   await createDialog.getByRole('button', { name: '创建纸笺', exact: true }).click();
   const saved = await wait(async () => (await state()).data.items.find(item => item.text === newText), '今日预填待办写入');
   assert.equal(saved.kind, 'task');
   assert.equal(saved.schedule.date, today);
   await bench.locator(`article[data-entry-id="${saved.id}"]`).waitFor();
-  pass('今日事务分组计数、当天双类型筛选、逾期仅待办、用户排序与新建预填均通过');
+  pass('今日纸笺分组计数、当天双类型筛选、逾期仅待办、用户排序与新建预填均通过');
 
   await button('纸笺看板').click();
   await bench.keyboard.press('Control+f');
@@ -105,10 +105,10 @@ module.exports = async function verifyDailyToday({ main, bench, invoke, state, c
 
   const previousSettings = (await state()).data.settings;
   await change(main, { type: 'setSettings', settings: { ...previousSettings, islandTheme: 'graphite', uiFontScale: 120 } });
-  const frame = await wait(() => windowFor('悬笺 · 事务中心'), '事务中心原生窗口');
+  const frame = await wait(() => windowFor('悬笺 · 纸笺中心'), '纸笺中心原生窗口');
   probe('resize', frame.hwnd, Math.round(700 * frame.dpi / 96), Math.round(520 * frame.dpi / 96));
   await wait(() => bench.evaluate(() => innerWidth <= 704 && innerHeight <= 524), '700×520 窄窗');
-  await button('今日事务').click();
+  await button('今日纸笺').click();
   await row('note').waitFor();
   assert.equal(await bench.locator('.workbench-titlebar').evaluate(bar => bar.scrollWidth <= bar.clientWidth + 1), true);
   const entryList = bench.locator('.entry-list');

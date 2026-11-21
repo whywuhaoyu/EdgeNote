@@ -78,7 +78,7 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
         {onAdjustSchedule && <button type="button" className="paper-reader-action" aria-disabled={blocked || undefined} onClick={blocked ? undefined : onAdjustSchedule}>
           <Icon name="calendar" size={15} />调整排期</button>}
         {onEdit && <button type="button" className="paper-reader-action paper-reader-edit" aria-disabled={blocked || undefined} onClick={blocked ? undefined : onEdit}>
-          <Icon name="pencil" size={15} />编辑纸笺</button>}
+          <Icon name="pencil" size={15} />编辑正文</button>}
       </div>}
     </footer>}
   </section>;

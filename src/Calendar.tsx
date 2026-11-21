@@ -227,15 +227,17 @@ export function CalendarView({ model, inline }: {
     setSettingsOpen(false);
   }, [viewActive]);
 
-  const applyPreferences = (next: Preferences, windowModeChange = false, viewUpdate?: Partial<Preferences>) => {
+  const applyPreferences = (next: Preferences, update: Partial<Preferences>) => {
     const version = ++preferenceVersion.current;
     const expectedGeneration = generation.current;
     preferencesRef.current = next; setPreferences(next); setPreferenceBusy(true);
     preferenceQueue.current = preferenceQueue.current.then(async () => {
       try {
         if (generation.current !== expectedGeneration) return;
+        const windowModeChange = update.embedded !== undefined || update.topmost !== undefined;
         if (isDesktop) await invoke('calendar_preferences', {
-          ...(insideWorkbench ? viewUpdate : { ...next, windowModeChange }), generation: expectedGeneration,
+          ...update, ...(windowModeChange ? { embedded: next.embedded, topmost: next.topmost, windowModeChange } : {}),
+          generation: expectedGeneration,
         });
         savedPreferences.current = next;
       } catch (reason) {
@@ -257,18 +259,21 @@ export function CalendarView({ model, inline }: {
     cancelPendingOpacity();
     opacityTimer.current = setTimeout(() => {
       opacityTimer.current = undefined;
-      applyPreferences(next);
+      applyPreferences(next, { opacity: next.opacity });
     }, 150);
   };
   const setting = (update: Partial<Preferences>) => {
+    const pendingOpacity = opacityTimer.current !== undefined ? { opacity: preferencesRef.current.opacity } : {};
     cancelPendingOpacity();
-    applyPreferences({ ...preferencesRef.current, ...update }, update.embedded !== undefined || update.topmost !== undefined, update);
+    applyPreferences({ ...preferencesRef.current, ...update }, { ...pendingOpacity, ...update });
   };
   const close = async () => {
     try {
       await flushQuickDraft();
       cancelPendingOpacity();
-      if (preferencesRef.current.opacity !== savedPreferences.current.opacity) applyPreferences(preferencesRef.current);
+      if (preferencesRef.current.opacity !== savedPreferences.current.opacity) {
+        applyPreferences(preferencesRef.current, { opacity: preferencesRef.current.opacity });
+      }
       await preferenceQueue.current;
       if (isDesktop) await invoke('close_calendar');
       else window.close();
@@ -395,7 +400,7 @@ export function CalendarView({ model, inline }: {
       override: followsSeries ? null : { ...exception, skipped: false } }, snapshot?.generation);
   };
   const dragRegion = isDesktop && !preferences.embedded ? true : undefined;
-  const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开事务中心失败：' + String(reason))); };
+  const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开纸笺中心失败：' + String(reason))); };
   const fillFromTemplate = (template: EntryTemplate) => {
     if (!data || !canQuickFill || quickSavingRef.current || pendingQuickSave.current || quickComposition.current) {
       throw new Error('请先结束当前快填操作。');
@@ -507,7 +512,7 @@ export function CalendarView({ model, inline }: {
         <i className="calendar-bookmark" aria-hidden="true" />悬笺<span className="calendar-brand-en">EdgeNote</span><span className="calendar-brand-view">月历</span>
       </div>
       <nav className="calendar-views" aria-label="悬笺视图">
-        <button type="button" onClick={() => openMain('today')}>今日事务</button>
+        <button type="button" onClick={() => openMain('today')}>今日纸笺</button>
         <button type="button" onClick={() => openMain('all')}>纸笺看板</button>
         <button type="button" onClick={() => openMain('archive')}>归档索引</button>
       </nav>

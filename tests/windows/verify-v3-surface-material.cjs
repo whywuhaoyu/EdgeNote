@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 
 module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report }) => {
-  const labels = { island:'事务岛', ball:'悬浮球', quickPanel:'快捷面板', workbench:'事务中心' };
+  const labels = { island:'纸笺岛', ball:'悬浮球', quickPanel:'快捷面板', workbench:'纸笺中心' };
   const modes = ['paper', 'frosted', 'clear', 'acrylic', 'gradient'];
   const materialLabels = ['实底纸面', '磨砂玻璃', '清透玻璃', '亚克力', '渐变玻璃'];
   const settings = async () => (await state()).data.settings;
@@ -43,13 +43,13 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   const changeDock = async dock => {
     const current = await settings();
     await change(main, { type:'setSettings', settings:{ ...current, dock, islandExpandTrigger:'click' } });
-    await wait(async () => (await app().getAttribute('class')).includes('dock-' + dock), '隔离事务岛 ' + dock);
+    await wait(async () => (await app().getAttribute('class')).includes('dock-' + dock), '隔离纸笺岛 ' + dock);
   };
 
   await bench.getByRole('tab', { name:'外观', exact:true }).click();
   assert.deepEqual(await controls().getByRole('button').evaluateAll(nodes => nodes.map(node => node.dataset.object)),
-    ['island','ball','quickPanel','workbench','typography']);
-  assert.equal(await controls().getByRole('button').evaluateAll(nodes => nodes.filter(node => node.querySelector('.glyph, .appearance-object-mark')).length), 5,
+    ['theme','island','ball','quickPanel','workbench','calendar','typography']);
+  assert.equal(await controls().getByRole('button').evaluateAll(nodes => nodes.filter(node => node.querySelector('.glyph, .appearance-object-mark')).length), 7,
     '外观选项都有各自图标');
   await go('island');
   assert.equal(await option('island').inputValue(), 'paper');
@@ -68,7 +68,7 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   const region = probe('region', windowFor('悬笺 EdgeNote').hwnd);
   assert.deepEqual(region.corners, [false,false,false,false]);
   assert.ok(region.center && region.edges.every(Boolean));
-  assert.notEqual(region.backdrop, 3, '透明事务岛保留原生裁剪');
+  assert.notEqual(region.backdrop, 3, '透明纸笺岛保留原生裁剪');
   await shot(main,'surface-live-island');
 
   await main.getByTestId('capsule').dispatchEvent('click');
@@ -96,7 +96,7 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   assert.match(await style(app(),'background-image'),/linear-gradient/);
   await shot(main,'surface-live-quick-panel');
   await fold();
-  pass('事务岛五种材质分别可见，悬浮球及快捷面板初始跟随事务岛，也可独立选择材质与不透明度');
+  pass('纸笺岛五种材质分别可见，悬浮球及快捷面板初始跟随纸笺岛，也可独立选择材质与不透明度');
 
   await go('workbench');
   await saveMaterial('workbench','frosted');
@@ -125,14 +125,14 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   await shot(bench,'surface-preview-island-light');
   pass('四处预览共享浅色和深色桌面样式，切换外观对象保留桌面选择');
 
-  await button('返回事务中心').click();
+  await button('返回纸笺中心').click();
   await center().locator('.workbench-heading h1').waitFor();
   assert.equal(await style(center(),'--material-alpha'),'66%');
-  const frame = windowFor('悬笺 · 事务中心');
-  assert(frame,'Windows 窗口使用事务中心名称');
+  const frame = windowFor('悬笺 · 纸笺中心');
+  assert(frame,'Windows 窗口使用纸笺中心名称');
   const backdrop = probe('backdrop',frame.hwnd).systemBackdrop;
   assert(backdrop === 3 || backdrop === null);
-  await button('最大化事务中心').click();
+  await button('最大化纸笺中心').click();
   await wait(async () => await center().getAttribute('data-maximized') === 'true' &&
     parseFloat(await style(center(),'--material-alpha')) >= 94, '最大化实际底色提高可读性');
   assert.equal((await settings()).surfaceOpacities.workbench,66,'最大化保护仅影响显示');
@@ -161,14 +161,14 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
     const bounds = node.getBoundingClientRect();
     return { width:bounds.width, height:bounds.height, centerGap:Math.abs((bounds.left + bounds.right - innerWidth) / 2) };
   });
-  assert(widePreview.width <= 1060 && widePreview.height <= 272 && widePreview.centerGap <= 32,
+  assert(widePreview.width <= 1060 && widePreview.height <= 330 && widePreview.centerGap <= 32,
     '最大化设置的预览保持居中和合理宽度');
   await shot(bench,'surface-settings-maximized');
-  await button('返回事务中心').click();
-  await button('还原事务中心').click();
+  await button('返回纸笺中心').click();
+  await button('还原纸笺中心').click();
   await wait(async () => await center().getAttribute('data-maximized') === null &&
     await style(center(),'--material-alpha') === '66%', '还原后恢复用户设定的透明度');
-  pass('事务中心最大化能稳定阅读，列表和标题对齐，恢复窗口保留用户设置');
+  pass('纸笺中心最大化能稳定阅读，列表和标题对齐，恢复窗口保留用户设置');
 
   main = await restart();
   await expectIsland('ball', 'acrylic', 73);
@@ -187,6 +187,6 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   await go('quickPanel');
   await button('恢复快捷面板材质默认不透明度').click();
   await wait(async () => (await settings()).surfaceOpacities.quickPanel === 86,'恢复快捷面板材质默认不透明度');
-  pass('重启后材质和四处绝对不透明度保留，跟随事务岛和恢复材质默认值可用');
+  pass('重启后材质和四处绝对不透明度保留，跟随纸笺岛和恢复材质默认值可用');
   report.surfaceChecks = { islandPaints, region, backdrop, wide, widePreview };
 };
