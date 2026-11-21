@@ -12,6 +12,6 @@ declare module 'lunar-javascript' {
     getFestivals(): string[];
   }
   export const Solar: {
-    fromYmd(year: number, month: number, day: number): { getLunar(): LunarDate };
+    fromYmd(year: number, month: number, day: number): { getLunar(): LunarDate; getFestivals(): string[] };
   };
 }

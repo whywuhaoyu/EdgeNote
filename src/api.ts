@@ -61,8 +61,16 @@ export async function takeCaptureRequest(): Promise<boolean> {
   return isDesktop ? invoke('take_capture_request') : false;
 }
 
+export async function markTopEdgeListenerReady(): Promise<void> {
+  if (isDesktop) await invoke('mark_top_edge_listener_ready');
+}
+
 export async function ackTopIslandPointer(epoch: number): Promise<boolean> {
   return isDesktop ? invoke('ack_top_island_pointer', { epoch }) : true;
+}
+
+export async function isTopPeekPointerOutside(): Promise<boolean> {
+  return isDesktop ? invoke('is_top_peek_pointer_outside') : false;
 }
 
 export async function dragFloatingIsland(dx: number, dy: number, commit: boolean, generation?: number): Promise<void> {

@@ -203,7 +203,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     await select(label);
     await wait(async () => await ballSurface().getAttribute('data-ball-style') === style &&
       await preview.locator('.island-preview-ball').getAttribute('data-ball-style') === style, label + '样式同步');
-    const sample = bench.locator(`.island-ball-style-sample[data-ball-style="${style}"]`);
+    const sample = preview.locator('.island-preview-ball');
     assert.deepEqual(await surfaceStyle(ballSurface()), await surfaceStyle(sample), label + '球面和设置示例配色及环形几何一致');
     await shot(main, 'floating-island-' + style);
   }

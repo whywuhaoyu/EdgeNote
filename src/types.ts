@@ -229,7 +229,7 @@ export type V2Operation =
   | { type: 'setChecklist'; id: string; expectedRevision: number; checklist: ChecklistItem[] }
   | { type: 'restoreEntryHistory'; id: string; revision: number; expectedRevision: number }
   | { type: 'setTrashed'; id: string; trashed: boolean }
-  | { type: 'setPriority'; id: string; priority: boolean }
+  | { type: 'setPriority'; id: string; priority: PriorityLevel | boolean }
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'saveDraft'; id: string; draft: Draft | null }
   | { type: 'saveTemplate'; template: Omit<EntryTemplate, 'revision'>; expectedRevision: number | null }

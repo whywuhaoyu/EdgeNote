@@ -1,12 +1,13 @@
 const assert = require('node:assert/strict');
 
-module.exports = async function verifyDesktopEntry({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, report, sleep }) {
+module.exports = async function verifyDesktopEntry({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPid, report, sleep }) {
   const native = () => windowFor('悬笺 EdgeNote');
   const app = main.getByTestId('app');
   const ball = main.getByTestId('floating-island-ball');
   const preview = bench.locator('.island-preview-ball');
   const timer = ball.locator('.island-ball-face > span');
   const previewState = bench.getByRole('group', { name: '悬浮球预览情景' });
+  const replayMorph = bench.getByRole('button', { name: '播放变形', exact: true });
   const update = async patch => change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, ...patch } });
   const select = name => bench.getByRole('radio', { name, exact: true }).evaluate(input => input.click());
   const mode = (name, height) => wait(async () => {
@@ -14,7 +15,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     return window && window.height === Math.round(height * window.dpi / 96) &&
       await app.getAttribute('data-mode') === name ? window : null;
   }, '原生入口进入 ' + name);
-  const observed = { shapes: [], sizes: [], previews: [], deferred: [
+  const observed = { shapes: [], sizes: [], previews: [], ballParity: [], deferred: [
     '隔离桌面无法控制系统鼠标，顶边驻留、保留前台焦点、实际越过顶边和鼠标移开未实测。',
     '顶置自动隐藏任务栏、真实全屏窗口与物理断开副屏需要相应桌面环境。',
   ] };
@@ -52,6 +53,22 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     return { shape, window, region, bounds };
   }
 
+  async function checkBallParity(shape, size) {
+    const sample = element => {
+      const style = getComputedStyle(element);
+      return { width: parseFloat(style.width), height: parseFloat(style.height), color: style.backgroundColor,
+        fill: style.backgroundImage, border: style.borderColor, filter: style.backdropFilter };
+    };
+    await frame(shape, size);
+    const runtime = await ball.locator('.island-ball-surface').evaluate(sample);
+    const simulated = await preview.evaluate(sample);
+    assert.ok(Math.abs(runtime.width - simulated.width) < 1 && Math.abs(runtime.height - simulated.height) < 1,
+      '预览和实机采用同一球面尺寸');
+    assert.deepEqual([runtime.color, runtime.fill, runtime.border, runtime.filter],
+      [simulated.color, simulated.fill, simulated.border, simulated.filter]);
+    observed.ballParity.push({ shape, size, runtime, simulated });
+  }
+
   await main.emulateMedia({ reducedMotion: 'no-preference' });
   await bench.emulateMedia({ reducedMotion: 'no-preference' });
   await update({ dock: 'float', islandTheme: 'warm', islandMotion: 'soft', reducedMotion: false,
@@ -64,11 +81,15 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     await select(label);
     await wait(async () => await preview.getAttribute('data-shape') === shape, label + '设置预览');
     observed.shapes.push(await outline(shape, 56));
+    await checkBallParity(shape, 56);
     await shot(main, 'desktop-entry-' + shape);
   }
   for (const size of [48, 96]) {
     await update({ floatingIslandSize: size });
     observed.sizes.push(await outline('capsule', size));
+    await wait(async () => await preview.evaluate(element => parseFloat(getComputedStyle(element).width)) === 2 * size - 2.5,
+      '预览更新短胶囊尺寸');
+    await checkBallParity('capsule', size);
     await shot(main, 'desktop-entry-capsule-' + size);
   }
   pass('Windows 获取三种悬浮球的原生窗口与命中区域，验证透明四角、可用边缘和中心，短胶囊在最小和最大尺寸均在工作区内');
@@ -102,35 +123,74 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   pass('合成滚轮事件实际改变圆角纸签和短胶囊尺寸，短胶囊原生拖动命令在屏边夹住并可还原落点');
 
   await update({ floatingIslandSize: 56, floatingIslandShape: 'rounded', floatingIslandAutoShape: true });
+  const previewFrame = bench.locator('.island-preview-ball-frame');
+  const previewCaption = preview.locator('.island-ball-caption');
+  await previewFrame.focus();
+  await bench.keyboard.press('Shift+Tab');
+  await bench.keyboard.press('Tab');
+  assert.equal(await previewFrame.evaluate(element => element.matches(':focus-visible')), true);
+  assert.equal(await previewCaption.isVisible(), true);
   await previewState.getByRole('button', { name: '专注', exact: true }).click();
   await wait(async () => await preview.getAttribute('data-activity') === 'focus', '悬浮球专注预览');
   assert.equal(await preview.getAttribute('data-shape'), 'rounded');
   await shot(bench, 'desktop-entry-preview-focus');
   await previewState.getByRole('button', { name: '临近截止', exact: true }).click();
-  await wait(async () => await preview.getAttribute('data-shape') === 'capsule', '临近截止预览模拟自动变形');
+  await wait(async () => await preview.getAttribute('data-shape') === 'rounded', '临近截止状态默认保留选定形态');
   assert.equal(await preview.getAttribute('data-activity'), 'deadline');
-  assert.match(await preview.innerText(), /校对纸张色样.*04:59/s);
+  assert.match(await preview.textContent(), /04:59/);
   const previewDeck = bench.locator('.appearance-desktop-preview');
   for (const [theme, tone, desktop] of [['warm', 'light', '浅色桌面'], ['graphite', 'dark', '深色桌面']]) {
     await update({ islandTheme: theme });
     await bench.getByRole('button', { name: desktop, exact: true }).click();
     await wait(async () => await previewDeck.getAttribute('data-tone') === tone &&
       await previewDeck.getAttribute('data-backdrop') === tone, '预览主题及背景 ' + tone);
-    await bench.getByRole('button', { name: '临近截止', exact: true }).scrollIntoViewIfNeeded();
+    const playbackStarted = performance.now();
+    await replayMorph.click();
+    await wait(async () => await preview.getAttribute('data-shape') === 'capsule', '播放临期变形');
     await shot(bench, 'desktop-entry-preview-' + tone);
     observed.previews.push({ theme, tone, shape: await preview.getAttribute('data-shape') });
+    await wait(async () => await preview.getAttribute('data-shape') === 'rounded', '临期播放一次后还原原形态');
+    assert.ok(performance.now() - playbackStarted >= 5900, '预览的胶囊停留约六秒');
   }
+  const settingsWindow = windowFor('悬笺 · 事务中心');
+  const dpiScale = settingsWindow.dpi / 96;
+  await update({ uiFontScale: 120, floatingIslandSize: 96, floatingIslandShape: 'capsule' });
+  probe('resize', settingsWindow.hwnd, Math.round(700 * dpiScale), Math.round(520 * dpiScale));
+  await wait(async () => await bench.evaluate(() => innerWidth <= 760) &&
+    await preview.getAttribute('data-shape') === 'capsule', '窄窗大字号预览');
+  await previewFrame.scrollIntoViewIfNeeded();
+  assert.equal(await previewFrame.evaluate(element => {
+    const stage = element.parentElement.getBoundingClientRect();
+    const content = element.getBoundingClientRect();
+    return content.left >= stage.left && content.right <= stage.right;
+  }), true, '窄窗最大短胶囊可完整显示');
+  await shot(bench, 'desktop-entry-preview-narrow-120');
+  await previewDeck.evaluate(node => { node.style.maxWidth = '130px'; });
+  await wait(async () => previewFrame.evaluate(element => {
+    const naturalWidth = parseFloat(getComputedStyle(element).width);
+    const renderedWidth = element.getBoundingClientRect().width;
+    return naturalWidth === 192 && renderedWidth < naturalWidth && renderedWidth <= element.parentElement.clientWidth;
+  }), '预览容器受限时整体等比缩小，球面不改变排版宽度');
+  await previewDeck.evaluate(node => { node.style.removeProperty('max-width'); });
+  probe('resize', settingsWindow.hwnd, settingsWindow.width, settingsWindow.height);
+  await update({ uiFontScale: 100, floatingIslandSize: 56, floatingIslandShape: 'rounded' });
   await update({ islandTheme: 'warm', reducedMotion: true });
-  await wait(async () => await preview.getAttribute('data-shape') === 'rounded', '关闭动效后预览保持手动形态');
+  await wait(async () => await replayMorph.isDisabled(), '关闭动效后停用播放');
   assert.match(await bench.locator('#ball-auto-shape-hint').innerText(), /暂停自动变形/);
-  await update({ reducedMotion: false });
-  pass('设置预览复用真实球面，覆盖专注、临近截止、浅深配色和应用减少动效');
+  await update({ reducedMotion: false, islandCompactContent: 'summary' });
+  await wait(async () => await replayMorph.isDisabled() && !(await preview.getAttribute('data-activity')),
+    '仅显示概况时没有临期信息或变形');
+  await update({ islandCompactContent: 'detail', floatingIslandDisplay: 'count' });
+  await wait(async () => await replayMorph.isDisabled() && !(await preview.getAttribute('data-activity')),
+    '纯计数模式保持固定形态');
+  await update({ floatingIslandDisplay: 'smart' });
+  pass('设置预览与实际球面使用相同尺寸和着色，临期播放一次后复原，并遵循减少动效、仅显示概况及纯计数');
 
   const due = new Date(Date.now() + 15 * 60_000);
   due.setSeconds(0, 0);
   const original = await frame('rounded');
   const id = 'desktop-entry-deadline';
-  const title = '校对纸张';
+  const title = '校对纸张色样';
   const taskCategory = (await state()).data.defaultCategories.task;
   const caption = ball.locator('.island-ball-caption');
   const setClock = async value => main.evaluate(timeMs => {
@@ -153,10 +213,10 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     await wait(async () => await timer.innerText() === '05:01', '五分钟范围外仍显示静态形态');
     assert.equal(await ball.getAttribute('data-shape'), 'rounded');
     const transitionStart = performance.now();
-    await setClock(due.getTime() - 5 * 60_000);
+    await setClock(due.getTime() - 299_000);
     const expanded = await frame('capsule');
-    assert.match(await caption.innerText(), /^校对纸张$/);
-    assert.match(await timer.innerText(), /^05:00$/);
+    assert.equal(await caption.innerText(), title);
+    assert.match(await timer.innerText(), /^04:59$/);
     assert.equal(expanded.left + expanded.width, original.left + original.width, '贴右边时向屏内延长');
     assert.equal(expanded.top, original.top);
     await shot(main, 'desktop-entry-deadline-morph');
@@ -314,6 +374,12 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     assert.equal(shown.width, expectedWidth);
     assert.equal(shown.left, area.left + Math.floor((area.right - area.left - shown.width) / 2));
     await shot(main, 'desktop-entry-secondary-top');
+    await bench.getByRole('tab', { name: '外观', exact: true }).click();
+    await bench.getByRole('button', { name: '悬浮球', exact: true }).click();
+    const settingsFrame = windowFor('悬笺 · 事务中心');
+    probe('move-to-monitor', settingsFrame.hwnd, getPid(), secondary.id);
+    await wait(async () => windowFor('悬笺 · 事务中心')?.dpi === shown.dpi &&
+      await bench.evaluate(() => devicePixelRatio) === secondary.scaleFactor, '悬浮球设置预览同步副屏原生 DPI');
     const onSecondary = [];
     for (const shape of ['rounded', 'capsule']) {
       await update({ dock: 'float', floatingIslandShape: shape });
@@ -321,9 +387,12 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
       assert.equal(floating.window.dpi, shown.dpi);
       assert.deepEqual(floating.bounds, area);
       assert.equal(await main.evaluate(() => devicePixelRatio), secondary.scaleFactor);
+      await wait(async () => await preview.getAttribute('data-shape') === shape, '副屏预览采用当前形态');
+      await checkBallParity(shape, 56);
       onSecondary.push(floating);
     }
     await shot(main, 'desktop-entry-secondary-capsule');
+    await shot(bench, 'desktop-entry-secondary-preview');
     observed.secondaryDisplay = { primaryDpi: top.dpi, selected: secondary, hidden, shown, area, floating: onSecondary };
     pass(`切换目标副屏后继续全隐，显示时顶部胶囊居中，圆角纸签及短胶囊原生轮廓与工作区随副屏 ${shown.dpi} DPI 同步`);
   } else {

@@ -123,6 +123,58 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   await autoCollapse();
   pass('原生窗口展开途中移出会继续收起，重新进入面板会取消等待中的收起');
 
+  const topAutoHide = bench.getByRole('switch', { name: '收起时藏到顶边', exact: true });
+  await topAutoHide.evaluate(input => input.click());
+  await wait(async () => (await state()).data.settings.topIslandAutoHide, '开启顶边全隐');
+  await main.evaluate(() => {
+    const nativeFetch = window.fetch;
+    window.edgeLeaveProbe = { count: 0, outside: true, restore: () => { window.fetch = nativeFetch; } };
+    window.fetch = (url, options) => {
+      if (!String(url).endsWith('/is_top_peek_pointer_outside')) return nativeFetch.call(window, url, options);
+      window.edgeLeaveProbe.count++;
+      // 隔离桌面无法提供交互光标。只替换 Win32 命中读取，不补发 WebView mouseout。
+      return Promise.resolve(new Response(JSON.stringify(window.edgeLeaveProbe.outside), {
+        headers: { 'Tauri-Response': 'ok', 'Content-Type': 'application/json' },
+      }));
+    };
+  });
+  try {
+    const peekFromTop = async epoch => {
+      await invoke(main, 'plugin:event|emit', { event: 'top-island-revealed', payload: epoch });
+      await sleep(100);
+      await main.locator(compactControl).dispatchEvent('mousemove', { clientX: 25, clientY: 8 });
+      await waitMode('peek');
+    };
+    await peekFromTop(61_111);
+    await waitMode('compact');
+    assert.equal(await main.evaluate(() => window.edgeLeaveProbe.count), 1);
+    await main.evaluate(() => { window.edgeLeaveProbe.outside = false; });
+    await peekFromTop(61_112);
+    await wait(async () => await main.evaluate(() => window.edgeLeaveProbe.count) === 2, '复查留在面板内的指针');
+    assert.equal(await app().getAttribute('data-mode'), 'peek', '实际指针仍在面板内时保持展开');
+    await autoCollapse();
+    await main.evaluate(() => { window.edgeLeaveProbe.outside = true; });
+    await peekFromTop(61_113);
+    await main.getByRole('button', { name: '固定展开', exact: true }).evaluate(button => button.click());
+    await sleep(550);
+    assert.equal(await app().getAttribute('data-mode'), 'peek', '固定面板优先于原生指针复查');
+    await invoke(main, 'plugin:event|emit', { event: 'request-collapse', payload: null });
+    await waitMode('compact');
+    await setTrigger('仅点击展开', 'click');
+    const previousChecks = await main.evaluate(() => window.edgeLeaveProbe.count);
+    await invoke(main, 'plugin:event|emit', { event: 'top-island-revealed', payload: 61_114 });
+    await sleep(100);
+    await main.locator(compactControl).dispatchEvent('click', { detail: 1 });
+    await waitMode('peek');
+    await waitMode('compact');
+    assert.equal(await main.evaluate(() => window.edgeLeaveProbe.count), previousChecks + 1);
+  } finally {
+    await main.evaluate(() => { window.edgeLeaveProbe.restore(); delete window.edgeLeaveProbe; });
+  }
+  await topAutoHide.evaluate(input => input.click());
+  await wait(async () => !(await state()).data.settings.topIslandAutoHide, '恢复可见收起态');
+  pass('顶边悬停或鼠标点击展开遗漏 WebView 离开事件时，复查原生命中后按原延时收起，尊重面板内指针及固定状态');
+
   await setSpeed('展开速度', 'islandExpandSpeed', 'slow');
   await setTrigger('仅点击展开', 'click');
   await main.locator(compactControl).dispatchEvent('mouseover', { relatedTarget: null });

@@ -1,21 +1,15 @@
 // 运行：node tests/calendar-utils.test.cjs
 // 使用项目已有的 TypeScript 转译源码，不生成文件、不启动浏览器或桌面窗口。
 const fs = require('node:fs');
-const path = require('node:path');
-const Module = require('node:module');
 const assert = require('node:assert/strict');
 const ts = require('typescript');
 const { Solar } = require('lunar-javascript');
 
-const file = path.resolve(__dirname, '../src/calendar-utils.ts');
-const compiled = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-}).outputText;
-const sourceModule = new Module(file, module);
-sourceModule.filename = file;
-sourceModule.paths = module.paths;
-sourceModule._compile(compiled, file);
-const utils = sourceModule.exports;
+require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, file);
+const utils = require('../src/calendar-utils.ts');
+const { calendarDayPreview, isOverdueCalendarTask, orderCalendarAgenda } = require('../src/calendar-display.ts');
 
 let assertions = 0;
 function equal(actual, expected) {
@@ -138,6 +132,10 @@ for (const [date, expected] of [['2026-01-02', false], ['2026-01-04', true], ['2
   equal(utils.occursOn(work, day(date)), expected);
 }
 equal(utils.hasWorkCalendar(2028), false);
+for (const [date, state] of [
+  ['2026-04-05', 'holiday'], ['2026-04-06', 'holiday'], ['2026-10-10', 'makeup'],
+  ['2027-02-14', 'makeup'], ['2028-01-08', 'weekend'], ['2028-01-10', 'workday'],
+]) equal(utils.calendarWorkStatus(day(date)), state);
 const rolled = { ...recurring, schedule: { ...schedule('2026-10-01', 'daily'), shiftHolidays: true }, completedDates: ['2026-10-02'] };
 equal(utils.occurrencesOn([rolled], day('2026-10-07')).length, 0);
 equal(utils.occurrencesOn([rolled], day('2026-10-08')).length, 8);
@@ -158,6 +156,34 @@ equal(utils.lunarFull(day('2026-02-17')), '正月初一');
 equal(utils.lunarLabel(day('2026-04-04')), '十七');
 equal(utils.lunarLabel(day('2026-04-05')), '清明');
 equal(utils.lunarFull(day('2026-11-17')), '十月初九');
+const festivalWithTerm = utils.calendarLunarDay(day('2027-08-08'));
+equal(festivalWithTerm.solarTerm, '立秋');
+equal(festivalWithTerm.festivals.includes('七夕节'), true);
+equal(festivalWithTerm.lunarDate, '七月初七');
+
+// 月历按实际排期排序。当天已完成的早班、普通纸笺和晚到期的重复待办可同时出现。
+const calendarDate = '2026-11-21';
+const rowFor = (id, time, properties = {}) => {
+  const { done = false, ...entryProps } = properties;
+  return { item: { ...item, id, ...entryProps }, date: calendarDate, originalDate: calendarDate, time, done };
+};
+const completedMorning = rowFor('completed-morning', '07:00', { done: true, priority: true });
+const noteMorning = rowFor('note-morning', '08:00', { kind: 'note', priority: true });
+const taskImportant = rowFor('task-important', '11:00', { priorityLevel: 'important' });
+const taskUrgent = rowFor('task-urgent', '12:00', { priority: true });
+const taskAllDay = rowFor('task-all-day', null);
+const calendarAgenda = orderCalendarAgenda([taskUrgent, taskAllDay, noteMorning, taskImportant, completedMorning]);
+const ids = values => values.map(value => value.item.id);
+equal(ids(calendarAgenda), ['completed-morning', 'note-morning', 'task-important', 'task-urgent', 'task-all-day']);
+equal(ids(calendarDayPreview(calendarAgenda, calendarDate, '09:00')), ['task-urgent', 'completed-morning']);
+equal(ids(calendarDayPreview(calendarAgenda, calendarDate, '11:01')), ['task-important', 'completed-morning']);
+equal(ids(calendarDayPreview(calendarAgenda.slice(0, 2), calendarDate, '09:00')), ['completed-morning', 'note-morning']);
+equal(isOverdueCalendarTask(taskImportant, calendarDate, '11:00'), false);
+equal(isOverdueCalendarTask(taskImportant, calendarDate, '11:01'), true);
+equal(isOverdueCalendarTask(taskAllDay, calendarDate, '23:59'), false);
+equal(isOverdueCalendarTask(taskAllDay, '2026-11-22', '00:00'), true);
+equal(isOverdueCalendarTask(completedMorning, calendarDate, '11:01'), false);
+equal(isOverdueCalendarTask(noteMorning, calendarDate, '11:01'), false);
 
 // 2025–2026 全部 730 天与独立的 Intl Chinese Calendar 对照，包含闰月。
 // “冬月/十一月”“腊月/十二月”“正月/一月”属于同义名称。

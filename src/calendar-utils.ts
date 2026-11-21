@@ -38,12 +38,17 @@ export function hasWorkCalendar(year: number): boolean {
   return Object.hasOwn(years, String(year));
 }
 
-export function isChinaWorkday(date: Date): boolean {
+export function calendarWorkStatus(date: Date): 'makeup' | 'holiday' | 'weekend' | 'workday' {
   const year = years[date.getFullYear()];
   const md = dateKey(date).slice(5);
-  if (year?.workdays.includes(md)) return true;
-  if (year?.holidays.some(([from, to]) => from <= md && md <= to)) return false;
-  return date.getDay() !== 0 && date.getDay() !== 6;
+  if (year?.workdays.includes(md)) return 'makeup';
+  if (year?.holidays.some(([from, to]) => from <= md && md <= to)) return 'holiday';
+  return date.getDay() === 0 || date.getDay() === 6 ? 'weekend' : 'workday';
+}
+
+export function isChinaWorkday(date: Date): boolean {
+  const status = calendarWorkStatus(date);
+  return status === 'workday' || status === 'makeup';
 }
 
 function offsetDay(date: Date, days: number): Date {
@@ -138,6 +143,10 @@ export function entriesOn(items: Entry[], date: Date): Entry[] {
 
 export interface Occurrence { item: Entry; originalDate: string; date: string; time: string | null; done: boolean }
 
+export function compareOccurrenceTime(a: Occurrence, b: Occurrence) {
+  return (a.time ?? '99:99').localeCompare(b.time ?? '99:99') || a.item.createdAt.localeCompare(b.item.createdAt);
+}
+
 function scheduleSpans(item: Entry) {
   const history = item.previousSchedules ?? [];
   return item.schedule
@@ -176,7 +185,7 @@ export function occurrencesOn(items: Entry[], day: Date): Occurrence[] {
       if (exception.date === date) ids.add(id);
     }
     return Array.from(ids, id => occurrenceFor(item, id)).filter((event): event is Occurrence => event !== null && event.date === date);
-  }).sort((a, b) => Number(a.done) - Number(b.done) || (a.time ?? '99:99').localeCompare(b.time ?? '99:99') || a.item.createdAt.localeCompare(b.item.createdAt));
+  }).sort((a, b) => Number(a.done) - Number(b.done) || compareOccurrenceTime(a, b));
 }
 
 export function upcomingOccurrence(item: Entry, from: string, accept: (value: Occurrence) => boolean = () => true,
@@ -243,18 +252,27 @@ export function monthDays(month: Date, weekStart: WeekStart = 'monday'): Date[] 
   return Array.from({ length: 42 }, (_, index) => localDay(start.getFullYear(), start.getMonth(), start.getDate() + index));
 }
 
-export function lunarLabel(date: Date): string {
-  const lunar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate()).getLunar();
+export function calendarLunarDay(date: Date) {
+  const solar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate());
+  const lunar = solar.getLunar();
   const solarTerm = lunar.getJieQi();
-  if (solarTerm) return solarTerm;
-  const festival = lunar.getFestivals()[0];
-  if (festival) return festival;
-  return lunar.getDay() === 1 ? `${lunar.getMonthInChinese()}月` : lunar.getDayInChinese();
+  const festivals = [...lunar.getFestivals(), ...solar.getFestivals().filter(name =>
+    name === '元旦节' || name === '劳动节' || name === '国庆节')];
+  const month = `${lunar.getMonthInChinese()}月`;
+  const day = lunar.getDayInChinese();
+  return {
+    lunarDate: `${month}${day}`, ganZhi: lunar.getDayInGanZhi(), solarTerm, festivals,
+    label: solarTerm || festivals[0] || (lunar.getDay() === 1 ? month : day),
+    phenology: solarTerm ? lunar.getWuHou() : '',
+  };
+}
+
+export function lunarLabel(date: Date): string {
+  return calendarLunarDay(date).label;
 }
 
 export function lunarFull(date: Date): string {
-  const lunar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate()).getLunar();
-  return `${lunar.getMonthInChinese()}月${lunar.getDayInChinese()}`;
+  return calendarLunarDay(date).lunarDate;
 }
 
 export const categoryColors = ['#547a9a', '#8a8b64', '#9b7d91', '#7b9690', '#ad8a62', '#808caa'];

@@ -9,10 +9,11 @@ import { FormattedTextarea } from './TextFormatting';
 import { islandThemeStyle, islandThemeTone } from './island-appearance';
 import { applyTemplate, templateInsertsText } from './templates';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
-import { entryPriority, priorityLabels, templateTextLimit, type CalendarPreferences as Preferences, type Draft, type Entry, type EntryTemplate, type Snapshot } from './types';
+import { entryPriority, priorityLabels, priorityLevels, templateTextLimit, type CalendarPreferences as Preferences, type Draft, type Entry, type EntryTemplate, type PriorityLevel, type Snapshot } from './types';
 import { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
-import { categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, lunarFull, lunarLabel, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
+import { calendarLunarDay, calendarWorkStatus, categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
+import { calendarDayPreview, isOverdueCalendarTask, orderCalendarAgenda } from './calendar-display';
 import './calendar.css';
 
 const initialPreferences: Preferences = { opacity: 1, embedded: false, topmost: false, showLunar: true, weekStart: 'sunday' };
@@ -20,6 +21,12 @@ const weekdayNames = ['日', '一', '二', '三', '四', '五', '六'];
 const sundayFirst = [0, 1, 2, 3, 4, 5, 6];
 const mondayFirst = [1, 2, 3, 4, 5, 6, 0];
 const repeatNames = { none: '', daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年', workday: '工作日' };
+const calendarModes = [
+  { label: '仅公历', showLunar: false, ganZhi: false },
+  { label: '公历·农历', showLunar: true, ganZhi: false },
+  { label: '干支节气', showLunar: true, ganZhi: true },
+] as const;
+const dayFlags = { holiday: { mark: '休', label: '放假' }, makeup: { mark: '班', label: '补班' } } as const;
 
 const blankQuickDraft: Draft = { text: '', kind: 'task', categoryId: null };
 type QuickSave = { id: string; generation: number; category: string; query: string };
@@ -65,10 +72,11 @@ export function CalendarView({ model, inline }: {
   model: Pick<ReturnType<typeof useSnapshot>, 'snapshot' | 'dispatch' | 'mutate' | 'reload' | 'error'>;
   inline?: InlineCalendar;
 }) {
-  const now = new Date();
+  const [now, setNow] = useState(() => new Date());
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1, 12));
   const [selected, setSelected] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12));
-  const [todayKey, setTodayKey] = useState(() => dateKey(now));
+  const todayKey = dateKey(now);
+  const localTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const { snapshot, error: storeError, dispatch, mutate, reload } = model;
   const data = snapshot?.data;
   const theme = data?.settings.islandTheme ?? 'warm';
@@ -136,6 +144,7 @@ export function CalendarView({ model, inline }: {
   const viewActive = inline?.active ?? true;
   const preferencesReady = !isDesktop || (generation.current !== undefined && preferencesGeneration === generation.current);
   const showLunar = preferences.showLunar;
+  const ganZhi = showLunar && Boolean(preferences.ganZhi);
   const weekStart = preferences.weekStart ?? 'sunday';
 
   useLayoutEffect(() => {
@@ -163,7 +172,7 @@ export function CalendarView({ model, inline }: {
   }, [registerDraftFlush]);
 
   useEffect(() => {
-    const clock = setInterval(() => setTodayKey(dateKey(new Date())), 30000);
+    const clock = setInterval(() => setNow(new Date()), 30000);
     return () => { clearTimeout(opacityTimer.current); clearInterval(clock); };
   }, []);
 
@@ -300,9 +309,14 @@ export function CalendarView({ model, inline }: {
       !item.trashed && (activeCategory === 'all' || (item.categoryId ?? 'uncategorized') === activeCategory) && matchesSearch(item, search));
   }, [data, activeCategory, query]);
   const days = useMemo(() => monthDays(month, weekStart), [month, weekStart]);
-  const monthItems = useMemo(() => new Map(days.map(day => [dateKey(day), occurrencesOn(visibleItems, day)])), [days, visibleItems]);
-  const selectedItems = useMemo(() => occurrencesOn(visibleItems, selected), [visibleItems, selected]);
+  const monthItems = useMemo(() => new Map(days.map(day => [dateKey(day), orderCalendarAgenda(occurrencesOn(visibleItems, day))])), [days, visibleItems]);
+  const lunarDays = useMemo(() => showLunar ? new Map(days.map(day => [dateKey(day), calendarLunarDay(day)])) : null, [days, showLunar]);
   const selectedKey = dateKey(selected);
+  const selectedItems = useMemo(() => monthItems.get(selectedKey) ?? orderCalendarAgenda(occurrencesOn(visibleItems, selected)),
+    [monthItems, selectedKey, visibleItems, selected]);
+  const selectedLunar = useMemo(() => lunarDays && (lunarDays.get(selectedKey) ?? calendarLunarDay(selected)), [lunarDays, selectedKey, selected]);
+  const selectedWorkStatus = calendarWorkStatus(selected);
+  const selectedFlag = selectedWorkStatus === 'holiday' || selectedWorkStatus === 'makeup' ? dayFlags[selectedWorkStatus] : null;
   const quickHasText = Boolean(quickDraft.text.trim());
   const quickTargetKey = quickHasText ? quickDraft.schedule?.date ?? selectedKey : selectedKey;
   const quickTargetDate = parseDay(quickTargetKey) ?? selected;
@@ -328,11 +342,13 @@ export function CalendarView({ model, inline }: {
     }
     return byItem;
   }, [snapshot?.reminders.receipts]);
-  const visibleTime = (value: Occurrence) => {
+  const postponedReminderTime = (value: Occurrence) => {
     const at = effectiveReminderAt(value.item, value, receipts.get(value.item.id) ?? []);
-    if (!at) return value.time;
+    if (!at) return null;
     const clock = at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    return dateKey(at) === value.date ? clock : dateKey(at).slice(5) + ' ' + clock;
+    const day = dateKey(at);
+    if (day === value.date) return clock === value.time ? null : clock;
+    return day.slice(5) + ' ' + clock;
   };
   const categoryName = (item: Occurrence['item']) => data?.categories.find(value => value.id === item.categoryId)?.name || '未分类';
   const issue = error || (!inline && !quickWriteError && !quickSavePending && (storeError || snapshot?.saveError));
@@ -475,9 +491,11 @@ export function CalendarView({ model, inline }: {
   }, [month]);
   const monthEvents = days.filter(day => day.getMonth() === month.getMonth()).flatMap(day => monthItems.get(dateKey(day)) ?? []);
   const weeks = Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, (week + 1) * 7));
-  const currentTask = selectedItems.find(value => !value.done);
-  const completedCount = selectedItems.filter(value => value.done).length;
-  const pendingCount = selectedItems.length - completedCount;
+  const selectedTasks = selectedItems.filter(value => value.item.kind === 'task');
+  const currentEntry = selectedItems.find(value => !value.done);
+  const completedCount = selectedTasks.filter(value => value.done).length;
+  const pendingCount = selectedTasks.length - completedCount;
+  const noteCount = selectedItems.length - selectedTasks.length;
 
   const Surface = inline ? 'section' : 'main';
   return <Surface className={`calendar-app ${inline ? 'calendar-inline' : preferences.embedded ? 'is-embedded' : ''} ${data?.settings.reducedMotion ? 'motion-reduced' : ''}`}
@@ -526,8 +544,9 @@ export function CalendarView({ model, inline }: {
       </div>
       <div className="calendar-actions">
         <div className="calendar-modes" role="group" aria-label="历法视图">
-          <button type="button" aria-pressed={!preferences.ganZhi} disabled={!preferencesReady} onClick={() => setting({ ganZhi: false, showLunar: true })}>公历·农历并列</button>
-          <button type="button" aria-pressed={!!preferences.ganZhi} disabled={!preferencesReady} onClick={() => setting({ ganZhi: true, showLunar: true })}>纯干支节气</button>
+          {calendarModes.map(({ label, ...mode }) => <button type="button" key={label}
+            aria-pressed={showLunar === mode.showLunar && ganZhi === mode.ganZhi}
+            disabled={!preferencesReady} onClick={() => setting(mode)}>{label}</button>)}
         </div>
         <div className="calendar-options" ref={settingsRef}>
           <button className="text-button calendar-preferences" type="button" aria-label="日历设置" title={activeCategory === 'all' ? '日历设置' : `日历设置（${selectedCategory?.name ?? '未分类'}）`} aria-expanded={settingsOpen}
@@ -546,8 +565,6 @@ export function CalendarView({ model, inline }: {
               <option value="all">全部分类</option><option value="uncategorized">未分类</option>
               {data?.categories.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}
             </PaperSelect></label>
-            <label className="calendar-option"><span>显示农历</span><input type="checkbox" data-testid="calendar-lunar" checked={showLunar} disabled={!preferencesReady}
-              onChange={event => setting({ showLunar: event.target.checked, ganZhi: false })} /></label>
             {inline ? isDesktop && <button className="text-button calendar-option calendar-desktop-launch" type="button"
               onClick={() => {
                 setSettingsOpen(false);
@@ -560,11 +577,17 @@ export function CalendarView({ model, inline }: {
                 disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded} onChange={event => setting({ topmost: event.target.checked })} /></label>
             </>}
             <div className="calendar-legend" role="group" aria-label="日期格标记">
-              <span>纸笺</span><span>节气</span><span>紧急纸笺</span>
+              {priorityLevels.map(priority => <span key={priority}>
+                <i className="calendar-priority-mark" data-priority={priority} aria-hidden="true" />{priorityLabels[priority]}
+              </span>)}
+              <span><i className="calendar-day-flag" data-work-status="holiday" aria-hidden="true">休</i>放假</span>
+              <span><i className="calendar-day-flag" data-work-status="makeup" aria-hidden="true">班</i>补班</span>
             </div>
           </div>}
         </div>
       </div>
+      {!hasWorkCalendar(month.getFullYear()) && <span className="calendar-workday-notice"
+        title="工作日按周一至周五计算，节假日顺延保留原日期">{month.getFullYear()} 年调休数据未收录</span>}
     </div>
     <div className="calendar-content">
       <section className="calendar-grid-area" aria-label="月历">
@@ -575,11 +598,16 @@ export function CalendarView({ model, inline }: {
           {week.map(date => {
             const key = dateKey(date);
             const items = monthItems.get(key) ?? [];
-            const lunar = showLunar ? Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate()).getLunar() : null;
-            const solarTerm = lunar?.getJieQi();
-            return <div key={key} role="gridcell" aria-label={key} aria-current={key === todayKey ? 'date' : undefined}
-              aria-selected={key === selectedKey} tabIndex={key === selectedKey ? 0 : -1} data-testid={`calendar-day-${key}`} data-weekday={date.getDay()}
-              className={`calendar-day${date.getMonth() === month.getMonth() ? '' : ' other-month'}${key === todayKey ? ' is-today' : ''}${key === selectedKey ? ' is-selected' : ''}${solarTerm ? ' solar-term' : ''}`}
+            const previewItems = calendarDayPreview(items, todayKey, localTime);
+            const lunar = lunarDays?.get(key);
+            const lunarLabel = lunar && (ganZhi ? [lunar.ganZhi, lunar.solarTerm].filter(Boolean).join(' · ')
+              : lunar.solarTerm || lunar.festivals[0] || lunar.lunarDate);
+            const workStatus = calendarWorkStatus(date);
+            const flag = workStatus === 'holiday' || workStatus === 'makeup' ? dayFlags[workStatus] : null;
+            const dayDescription = [key, flag?.label ?? (workStatus === 'weekend' ? '周末' : ''), lunarLabel].filter(Boolean).join('，');
+            return <div key={key} role="gridcell" aria-label={dayDescription} aria-current={key === todayKey ? 'date' : undefined}
+              aria-selected={key === selectedKey} tabIndex={key === selectedKey ? 0 : -1} data-testid={`calendar-day-${key}`} data-work-status={workStatus}
+              className={`calendar-day${date.getMonth() === month.getMonth() ? '' : ' other-month'}${key === todayKey ? ' is-today' : ''}${key === selectedKey ? ' is-selected' : ''}${lunar?.solarTerm ? ' solar-term' : ''}`}
               onClick={() => setSelected(date)} onDoubleClick={() => { setSelected(date); void add(date); }} onKeyDown={event => {
                 if (event.target !== event.currentTarget) return;
                 if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelected(date); return; }
@@ -596,23 +624,28 @@ export function CalendarView({ model, inline }: {
                 requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-testid="calendar-day-${dateKey(target)}"]`)?.focus());
               }}>
               <div className="day-heading">
-                <span className="day-number">{preferences.ganZhi && lunar ? lunar.getDayInGanZhi() : date.getDate()}</span>
+                <span className="day-number">{date.getDate()}</span>
                 {key === todayKey && <span className="calendar-today-tag">今天</span>}
-                {showLunar && <span className="lunar-date">{solarTerm || (preferences.ganZhi ? '' : lunarLabel(date))}</span>}
+                {flag && <span className="calendar-day-flag" data-work-status={workStatus} title={flag.label}>{flag.mark}</span>}
               </div>
+              {lunarLabel && <span className="lunar-date" title={lunarLabel}>{lunarLabel}</span>}
               <div className="day-events">
-                {items.slice(0, 2).map(value => {
-                  const time = visibleTime(value);
-                  const description = time ? `${time} · ${value.item.text}` : value.item.text;
+                {previewItems.map(value => {
+                  const time = value.time;
+                  const priority = entryPriority(value.item);
+                  const overdue = isOverdueCalendarTask(value, todayKey, localTime);
+                  const description = [time, value.item.text, priorityLabels[priority], overdue && '已逾期'].filter(Boolean).join(' · ');
                   return <button type="button" tabIndex={-1} key={`${value.item.id}-${value.originalDate}`} className={`calendar-event${value.done ? ' done' : ''}`}
-                    data-priority={entryPriority(value.item)} title={description}
+                    data-priority={priority} data-overdue={overdue || undefined} title={description}
                     aria-label={`编辑纸笺 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
                     onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setSelected(date); void edit(value); }}>
+                    <i className="calendar-priority-mark" data-priority={priority} aria-hidden="true" />
                     <span className="event-time">{time}</span><span>{value.item.text.split('\n')[0]}</span>
                   </button>;
                 })}
-                {items.length > 2 && <span className="more-events">另有 {items.length - 2} 项</span>}
-                {solarTerm && lunar && <span className="calendar-phenology"><i aria-hidden="true">✳</i>初候{lunar.getWuHou()}</span>}
+                {items.length > previewItems.length && <span className="more-events" title={`另有 ${items.length - previewItems.length} 项`}>
+                  +{items.length - previewItems.length}
+                </span>}
               </div>
             </div>;
           })}</div>)}
@@ -622,12 +655,18 @@ export function CalendarView({ model, inline }: {
         <div className="agenda-date">
           <div className="agenda-day-heading">
             <h2><i className="calendar-bookmark" aria-hidden="true" />{selected.getMonth() + 1}月{selected.getDate()}日</h2>
+            <span className="agenda-weekday">星期{weekdayNames[selected.getDay()]}</span>
             {selectedKey === todayKey && <span>今天</span>}
+            {selectedFlag && <span className="agenda-day-flag" data-work-status={selectedWorkStatus}>{selectedFlag.label}</span>}
           </div>
           <div className="agenda-summary">
-            <span>星期{weekdayNames[selected.getDay()]}{showLunar && ` · 农历${lunarFull(selected)}`}</span>
-            <span>{pendingCount} 项待办{completedCount > 0 && ` · ${completedCount} 项已完成`}</span>
+            {selectedLunar && <span>{ganZhi ? `${selectedLunar.ganZhi}日 · ` : ''}农历{selectedLunar.lunarDate}</span>}
+            <span className="agenda-count">{pendingCount} 项待办 · {noteCount} 张纸笺{completedCount > 0 && ` · ${completedCount} 项已完成`}</span>
           </div>
+          {(selectedLunar?.solarTerm || Boolean(selectedLunar?.festivals.length)) && <div className="agenda-calendar-context">
+            {selectedLunar?.solarTerm && <span className="agenda-solar-term">{selectedLunar.solarTerm}{selectedLunar.phenology && ` · ${selectedLunar.phenology}`}</span>}
+            {selectedLunar?.festivals.map(festival => <span key={festival}>{festival}</span>)}
+          </div>}
         </div>
         <div className="agenda-list" role="group" aria-label="当日纸笺" tabIndex={!selectedItems.length && !skippedItems.length ? 0 : undefined}>
           {!data && !issue ? <p className="calendar-empty">正在读取…</p> : !selectedItems.length && !skippedItems.length && <p className="calendar-empty">
@@ -637,32 +676,42 @@ export function CalendarView({ model, inline }: {
             const [title, ...lines] = value.item.text.split('\n');
             const details = lines.join('\n').trim();
             const schedule = scheduleForOccurrence(value.item, value.originalDate);
-            const time = visibleTime(value);
+            const reminderTime = postponedReminderTime(value);
             const priority = entryPriority(value.item);
+            const isTask = value.item.kind === 'task';
+            const overdue = isOverdueCalendarTask(value, todayKey, localTime);
             const repeating = Boolean(schedule && schedule.repeat !== 'none');
             const overridden = Boolean(value.item.overrides?.[value.originalDate]);
-            const showOccurrenceActions = (value === currentTask || overridden) && !value.done;
-            return <article className={`agenda-card${value.done ? ' done' : ''}`} key={`${value.item.id}-${value.originalDate}`}>
+            const showOccurrenceActions = (value === currentEntry || overridden) && !value.done;
+            return <article className={`agenda-card${value.done ? ' done' : ''}`} key={`${value.item.id}-${value.originalDate}`}
+              data-priority={priority} data-overdue={overdue || undefined} data-kind={value.item.kind}>
               <div className="agenda-row">
-                <input type="checkbox" checked={value.done} disabled={busy} onChange={() => { void toggleDone(value); }}
+                {isTask ? <input type="checkbox" checked={value.done} disabled={busy} onChange={() => { void toggleDone(value); }}
                   aria-label={`${value.done ? '撤销' : '完成'} ${value.originalDate} ${title}`} />
+                  : <button className="agenda-note-mark" type="button" aria-label={`${title}完成状态`} aria-pressed={value.done}
+                    title={value.done ? '撤销完成' : '标记完成'} disabled={busy} onClick={() => { void toggleDone(value); }}>
+                    <Icon name={value.done ? 'check' : 'note'} size={15} />
+                  </button>}
                 <div className="agenda-item-content">
                   <button type="button" className="agenda-item" data-testid={`agenda-entry-${value.item.id}-${value.originalDate}`} onClick={() => { void edit(value); }}>
+                    {(isTask || value.time) && <time className="agenda-time" dateTime={`${value.date}${value.time ? `T${value.time}` : ''}`}>{value.time || '全天'}</time>}
                     <span className="agenda-item-title">{title}</span>
                   </button>
                   <div className="agenda-meta">
-                    <span className="agenda-time" title={time !== value.time ? '原排期 ' + (value.time || '') : undefined}>{time !== value.time ? '提醒 ' : ''}{time || '全天'}</span>
+                    {overdue && <span className="agenda-overdue">已逾期</span>}
+                    {!isTask && value.done && <span>已完成</span>}
+                    {reminderTime && <span className="agenda-reminder">提醒改至 {reminderTime}</span>}
                     {schedule && repeating && <span className="agenda-repeat">{repeatNames[schedule.repeat]}重复</span>}
-                    {priority !== 'normal' && <span className="agenda-priority-label" data-priority={priority}>{priorityLabels[priority]}</span>}
                     <span className="agenda-category"><i className="agenda-marker" style={{ background: categoryColor(value.item.categoryId) }} />{categoryName(value.item)}</span>
                     {value.date !== value.originalDate && <span>原定 {value.originalDate.slice(5)}</span>}
                   </div>
                   {details && <p className="agenda-details">{details}</p>}
                 </div>
-                <button type="button" className="icon-button small agenda-priority"
-                  aria-label={priority === 'urgent' ? '取消高优先级' : '设为高优先级'}
-                  title={priority === 'urgent' ? '取消高优先级' : '设为高优先级'} aria-pressed={priority === 'urgent'} disabled={!isDesktop || busy}
-                  onClick={() => void mutate({ type: 'setPriority', id: value.item.id, priority: priority !== 'urgent' }, snapshot?.generation)}><Icon name="alert" size={15} /></button>
+                <PaperSelect containerClassName="agenda-priority" aria-label={`${title}的优先级`}
+                  data-priority={priority} value={priority} disabled={!isDesktop || busy}
+                  onChange={event => void mutate({ type: 'setPriority', id: value.item.id, priority: event.currentTarget.value as PriorityLevel }, snapshot?.generation)}>
+                  {priorityLevels.map(level => <option key={level} value={level}>{priorityLabels[level]}</option>)}
+                </PaperSelect>
               </div>
               {(showOccurrenceActions || repeating || overridden) && <div className="agenda-occurrence-actions">
                 {showOccurrenceActions && <>
@@ -735,8 +784,6 @@ export function CalendarView({ model, inline }: {
     </div>
     <footer className="calendar-status">
       <span>{inline ? '月历' : preferences.embedded ? '嵌入桌面' : '独立窗口'} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
-      {!hasWorkCalendar(month.getFullYear()) && visibleItems.some(item => item.schedule?.repeat === 'workday' || item.schedule?.shiftHolidays) &&
-        <span className="calendar-workday-notice">此年未收录调休：工作日按周一至周五，顺延保留原日期</span>}
       <span className="calendar-month-summary">本月 {monthEvents.length} 项安排 · {monthEvents.filter(value => value.done).length} 项已完成</span>
       {inline?.status || (snapshot && !snapshot.saveError && snapshot.savedRevision < snapshot.revision && <span role="status">正在保存</span>)}
     </footer>

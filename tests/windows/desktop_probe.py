@@ -68,6 +68,35 @@ elif cmd == 'resize':
         raise RuntimeError('只能调整可见的测试窗口')
     if not u.SetWindowPos(w.HWND(hwnd), None, 0, 0, width, height, 0x0002 | 0x0004 | 0x0010):
         raise ctypes.WinError()
+elif cmd == 'move-to-monitor':
+    hwnd, pid = (int(value) for value in sys.argv[2:4])
+    device = sys.argv[4]
+    owner = w.DWORD()
+    u.GetWindowThreadProcessId(w.HWND(hwnd), ctypes.byref(owner))
+    if owner.value != pid or not u.IsWindowVisible(w.HWND(hwnd)):
+        raise RuntimeError('只能移动本次验收进程的可见窗口')
+
+    class MonitorInfoEx(ctypes.Structure):
+        _fields_ = [('size', w.DWORD), ('monitor', w.RECT), ('work', w.RECT),
+                    ('flags', w.DWORD), ('device', w.WCHAR * 32)]
+
+    positions = {}
+    monitor_callback = ctypes.WINFUNCTYPE(w.BOOL, w.HANDLE, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+    u.GetMonitorInfoW.argtypes = [w.HANDLE, ctypes.POINTER(MonitorInfoEx)]
+    u.EnumDisplayMonitors.argtypes = [w.HDC, ctypes.POINTER(w.RECT), monitor_callback, w.LPARAM]
+
+    @monitor_callback
+    def collect(monitor, _dc, _bounds, _data):
+        info = MonitorInfoEx(size=ctypes.sizeof(MonitorInfoEx))
+        if u.GetMonitorInfoW(monitor, ctypes.byref(info)):
+            positions[info.device] = (info.work.left + 24, info.work.top + 24)
+        return True
+
+    if not u.EnumDisplayMonitors(None, None, collect, 0) or device not in positions:
+        raise RuntimeError('没有找到指定的测试显示器')
+    x, y = positions[device]
+    if not u.SetWindowPos(w.HWND(hwnd), None, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010):
+        raise ctypes.WinError()
 elif cmd == 'z-order':
     targets = {int(value) for value in sys.argv[2:]}
     hwnd = u.GetTopWindow(None)

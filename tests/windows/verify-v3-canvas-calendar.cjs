@@ -61,7 +61,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await change(main, { type: 'saveCategory', id: categoryId, name: '月历工作台验收' });
   await inlineCalendar.getByTestId('next-month').click();
   const selectedDay = inlineCalendar.getByRole('gridcell', { selected: true });
-  const selectedDate = await selectedDay.getAttribute('aria-label');
+  const selectedDate = (await selectedDay.getAttribute('data-testid')).replace('calendar-day-', '');
   await inlineSettings.click();
   await inlineCalendar.getByTestId('calendar-category').selectOption(categoryId);
   await bench.keyboard.press('Escape');
@@ -82,13 +82,13 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.equal(await editDialog.locator('textarea').first().inputValue(), calendarNote);
   await editDialog.getByRole('button', { name: '关闭编辑', exact: true }).click();
   await editDialog.waitFor({ state: 'hidden' });
-  assert.equal(await selectedDay.getAttribute('aria-label'), selectedDate);
+  assert.equal(await selectedDay.getAttribute('data-testid'), `calendar-day-${selectedDate}`);
   await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
   await bench.locator('.rail-bottom').getByRole('button', { name: '归档', exact: true }).click();
   await inlineCalendar.waitFor({ state: 'hidden' });
   await invoke(main, 'open_workbench', { section: 'calendar' });
   await inlineCalendar.waitFor();
-  assert.equal(await selectedDay.getAttribute('aria-label'), selectedDate);
+  assert.equal(await selectedDay.getAttribute('data-testid'), `calendar-day-${selectedDate}`);
   assert.equal(await inlineSearch.inputValue(), calendarNote);
   await inlineSettings.click();
   assert.equal(await inlineCalendar.getByTestId('calendar-category').inputValue(), categoryId);

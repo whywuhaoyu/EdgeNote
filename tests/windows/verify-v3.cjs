@@ -577,7 +577,7 @@ async function verify() {
     await invoke(main,'open_workbench',{section:'settings'});
     const bench=await getPage('workbench');
     if (desktopEntry) {
-      await require('./verify-desktop-entry.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report, sleep });
+      await require('./verify-desktop-entry.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPid: () => child.pid, restart, getPage, report, sleep });
       return;
     }
     if (fontSize || surfaceMaterial) {

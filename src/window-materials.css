@@ -27,7 +27,7 @@
   --material-paper: var(--ball-paper);
   background: var(--material-fill);
 }
-.island-floating-ball:hover > .island-ball-surface[data-surface] {
+.island-ball-frame:hover > .island-ball-surface[data-surface] {
   --material-paper: color-mix(in srgb, var(--ball-accent) 9%, var(--ball-paper));
 }
 /* 窗口底色只铺一次。标题、分类和页脚保留轻微层次，事项卡继续使用实底。 */
@@ -56,7 +56,6 @@
 .island-preview:is([data-surface-translucent], [data-surface]:not([data-surface=paper])) .island-preview-list {
   background: transparent;
 }
-.island-preview .island-ball-surface[data-surface] { backdrop-filter: var(--material-preview-filter, none); }
 @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
   :is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface] {
     --material-fill: var(--material-paper);

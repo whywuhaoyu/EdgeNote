@@ -180,7 +180,7 @@ export default function FloatingIslandButton({ count, activity, subject, materia
     }
   };
 
-  return <button ref={button} type="button" className="island-floating-ball" data-testid="floating-island-ball" data-island-motion-part
+  return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     data-shape={shape} data-motion-enabled={motionEnabled || undefined}
     aria-label={['悬浮球', display === 'count' ? undefined : subject, shownActivity?.title ?? `未完成 ${count} 项`, '展开快捷面板'].filter(Boolean).join('，')}
     aria-haspopup="menu"

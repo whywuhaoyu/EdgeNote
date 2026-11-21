@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FloatingIslandShape, Focus } from './types';
 
 const deadlineThreshold = 5 * 60_000;
-const capsuleDuration = 6_000;
+export const floatingCapsuleDuration = 6_000;
 
 type Approach = { key: string; near: boolean };
 export type FloatingInteraction = { hovering: boolean; interacting: boolean };
@@ -82,7 +82,7 @@ export function useFloatingEntryMotion({ generation, enabled, visible, motion, a
       if (activePreview.current !== current) return;
       current.expired = true;
       if (!interaction.current.hovering && !interaction.current.interacting) stopPreview();
-    }, capsuleDuration);
+    }, floatingCapsuleDuration);
   }, [generation, occurrenceKey, dueAt, now, visible, motion, autoShape, stopPreview]);
 
   const focusId = focus?.entryId;

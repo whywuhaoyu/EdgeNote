@@ -416,30 +416,59 @@
 .island-preview[data-dock=top] > div { top: 3%; left: 50%; transform: translateX(-50%); }
 .island-preview[data-dock=left] > div { top: 50%; left: 0; transform: translateY(-50%); border-radius: 0 5px 5px 0; }
 .island-preview[data-dock=right] > div { top: 50%; right: 0; transform: translateY(-50%); border-radius: 5px 0 0 5px; }
-.island-ball-appearance { gap: 14px; }
+.island-ball-appearance { grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: 14px; }
 .island-ball-appearance > section, .island-ball-controls { padding: 14px; border-radius: 7px; }
 .island-ball-preview-settings { align-content: start; }
 .island-ball-preview-settings .island-preview-header, .island-ball-preview-settings .island-preview-footer { margin: 0; }
+.island-ball-preview-settings .island-preview-header { padding-bottom: 8px; border-bottom: 1px solid var(--settings-line); }
+.island-ball-preview-settings button[data-activity=deadline][aria-pressed=true] { color: var(--error); }
 .island-ball-preview-settings .island-preview {
-  height: clamp(154px, 19vw, 212px); aspect-ratio: auto;
-  display: grid; place-items: center; border-radius: 5px;
+  height: clamp(154px, 23vw, 276px); aspect-ratio: auto;
+  display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; border-radius: 5px;
 }
-.island-preview[data-dock=float] .island-preview-ball { width: var(--preview-ball-size); aspect-ratio: 1; }
-.island-preview[data-dock=float] .island-preview-ball[data-shape=capsule] {
-  width: min(calc(100% - 24px), calc(var(--preview-ball-size) * 2)); aspect-ratio: 2;
+.island-ball-preview-settings .island-preview[data-backdrop=light] {
+  background: repeating-linear-gradient(135deg, #a6b1c01f 0 1px, transparent 1px 12px), #e7edf3;
+}
+.island-ball-preview-settings .island-preview[data-backdrop=dark] {
+  background: repeating-linear-gradient(135deg, #a4afc51f 0 1px, transparent 1px 12px), #232a39;
+}
+.island-preview .island-preview-ball-frame { width: var(--island-ball-width); height: var(--island-ball-size); }
+.island-ball-preview-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.island-ball-play {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 2px 8px;
+  border: 1px solid var(--settings-primary); border-radius: 4px; color: var(--settings-primary);
+}
+.island-ball-play:hover:not(:disabled) { background: var(--settings-selection); }
+.island-ball-play:disabled { border-color: var(--settings-line); }
+.island-ball-preview-settings .island-preview-footer { padding-top: 7px; border-top: 1px solid var(--settings-line); }
+.island-ball-preview-settings .island-preview-footer .island-settings-segments { border: 0; padding: 0; background: transparent; }
+.island-ball-preview-settings .island-preview-footer button {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding-inline: 4px;
+}
+.island-ball-preview-settings .island-preview-footer button[aria-pressed=true] {
+  background: transparent; border-color: transparent; color: var(--settings-ink);
+}
+.island-ball-preview-settings .island-preview-footer button::before {
+  content: ""; width: 12px; height: 12px; border: 1px solid var(--settings-outline); border-radius: 50%;
+}
+.island-ball-preview-settings .island-preview-footer button[aria-pressed=true]::before {
+  border-color: var(--settings-primary); background: var(--settings-primary); box-shadow: inset 0 0 0 2px var(--settings-paper);
 }
 .island-ball-controls { align-content: start; gap: 11px; }
+.island-ball-controls h2 { padding-bottom: 8px; border-bottom: 1px solid var(--settings-line); }
 .island-ball-style-options {
-  --island-compact-alpha: 100%;
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
 }
 .island-ball-style-choice {
-  display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 82px; padding: 6px;
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 33px; padding: 6px;
   border: 1px solid var(--settings-line); border-radius: 5px; background: var(--settings-paper);
   color: var(--settings-ink); font: var(--workbench-label-font); cursor: pointer;
 }
 .island-ball-style-choice:hover, .island-ball-style-choice:has(input:checked) { border-color: var(--settings-primary); }
-.island-ball-style-choice:has(input:checked) { background: var(--settings-selection); font-weight: 600; }
+.island-ball-style-choice:has(input:checked) {
+  background: var(--settings-selection); color: var(--settings-primary); font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--settings-primary);
+}
 .island-ball-style-choice:has(input:focus-visible) { outline: 2px solid var(--settings-primary); outline-offset: 2px; }
 .island-ball-shape-options .island-ball-style-choice { gap: 5px; min-height: 62px; }
 .island-ball-shape-sample {
@@ -449,10 +478,17 @@
 }
 .island-ball-shape-sample[data-shape=rounded] { border-radius: 28%; }
 .island-ball-shape-sample[data-shape=capsule] { width: 44px; height: 23px; border-radius: 999px; }
-.island-ball-style-sample { width: 44px; height: 44px; }
+.island-ball-shape-selected {
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--settings-primary); color: var(--settings-paper);
+}
 .island-ball-controls .island-width-setting { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
 .island-ball-controls .island-width-track { grid-column: 1 / -1; grid-row: 2; }
 .island-ball-controls .island-width-actions { grid-column: 2; grid-row: 1; }
+.island-ball-size-range {
+  display: flex; justify-content: space-between; margin-top: -7px;
+  color: var(--settings-muted); font: var(--workbench-hint-font);
+}
 .island-ball-controls p { margin-top: -5px; }
 .island-ball-controls .island-width-actions button, .island-ball-controls .island-size-input { min-height: 28px; }
 .island-preview[data-dock=top] .island-preview-capsule {
@@ -592,8 +628,7 @@
   .island-appearance-page[data-surface=ball] { padding-block: 10px 12px; }
   .island-ball-appearance > section, .island-ball-controls { padding: 10px; }
   .island-ball-controls { gap: 8px; }
-  .island-ball-style-choice { min-height: 68px; gap: 4px; padding: 5px; }
-  .island-ball-style-sample { width: 36px; height: 36px; }
+  .island-ball-style-choice { gap: 4px; padding: 5px; }
 }
 @media (max-width: 640px) {
   .island-ball-appearance { grid-template-columns: 1fr; }

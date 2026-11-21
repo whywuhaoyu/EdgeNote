@@ -164,6 +164,11 @@ export default function Island() {
   const hover = useRef<ReturnType<typeof setTimeout>>();
   const leave = useRef<ReturnType<typeof setTimeout>>();
   const topEdge = useRef<{ epoch: number; waitingForMotion: boolean; pointerAck: 'idle' | 'pending' | 'ready' }>();
+  const checkTopPeekPointer = useRef(false);
+  const cancelLeave = () => {
+    clearTimeout(leave.current);
+    leave.current = undefined;
+  };
   const floatingOverride = useRef(false);
   const requestedFloatingOverride = useRef(false);
   const [floatingPreview, setFloatingPreview] = useState(false);
@@ -210,7 +215,7 @@ export default function Island() {
     if (dock === 'top' && settings?.topIslandAutoHide) return;
     if (!topEdge.current) return;
     clearTimeout(hover.current);
-    clearTimeout(leave.current);
+    cancelLeave();
     topEdge.current = undefined;
   }, [dock, settings?.topIslandAutoHide]);
   const { stage, flush } = useDraftPersistence(dispatch, draftId, snapshot?.generation);
@@ -286,14 +291,14 @@ export default function Island() {
     const saveError = result ? result.saveError : currentState.current?.saveError;
     if (saveError) throw new Error(saveError);
   }, reload, report);
-  const switchMode = (next: IslandMode, activate = false) => {
+  const switchMode = (next: IslandMode, activate = false, pointerClick = false) => {
     if (savingCategory && next !== modeRef.current) return;
     if (captureLocked && (next === 'compact' || (captureInPanel && next === 'capture'))) {
       report(captureSavePending ? pendingCaptureMessage : '快记正在保存。');
       return;
     }
     clearTimeout(hover.current);
-    clearTimeout(leave.current);
+    cancelLeave();
     requestedMode.current = next;
     transition.current = transition.current.then(async () => {
       if (next === 'compact' && (modeRef.current === 'capture' || captureInPanel)) {
@@ -303,7 +308,10 @@ export default function Island() {
         if (failure) throw new Error(failure);
       }
       const nativeMode = next === 'capture' ? captureLayoutRef.current : next;
+      const enteredFromTopEdge = next === 'peek' && (!activate || pointerClick) &&
+        modeRef.current === 'compact' && Boolean(topEdge.current);
       await api.setIslandMode(nativeMode, dock, activate);
+      checkTopPeekPointer.current = enteredFromTopEdge;
       floatingOverride.current = false;
       setFloatingPreview(false);
       topEdge.current = undefined;
@@ -343,7 +351,7 @@ export default function Island() {
       return;
     }
     clearTimeout(hover.current);
-    clearTimeout(leave.current);
+    cancelLeave();
     transition.current = transition.current.then(async () => {
       if (requestedMode.current !== expected || modeRef.current !== expected) return;
       const blocked = captureRequestBlock.current?.();
@@ -369,11 +377,35 @@ export default function Island() {
   const scheduleTopEdgeCollapse = (epoch: number) => {
     if (topEdge.current?.epoch !== epoch || requestedMode.current !== 'compact') return;
     clearTimeout(hover.current);
-    clearTimeout(leave.current);
+    cancelLeave();
     leave.current = setTimeout(() => {
       if (topEdge.current?.epoch === epoch && requestedMode.current === 'compact') switchRef.current('compact');
     }, islandSpeedTiming[appearance.current.collapseSpeed].collapseDelay);
   };
+  const topEdgeSnapshotReady = Boolean(snapshot);
+  useEffect(() => {
+    if (!api.isDesktop || !topEdgeSnapshotReady) return;
+    let alive = true;
+    const reveal = api.onNative<number>('top-island-revealed', epoch => {
+      const settings = currentState.current?.data.settings;
+      if (!alive || !settings?.topIslandAutoHide || settings.dock !== 'top' || requestedMode.current !== 'compact') return;
+      clearTimeout(hover.current);
+      cancelLeave();
+      topEdge.current = { epoch, waitingForMotion: true, pointerAck: 'idle' };
+    });
+    const departure = api.onNative<number>('top-island-pointer-left', epoch => {
+      if (alive) scheduleTopEdgeCollapse(epoch);
+    });
+    // 原生启动回执可能先于 WebView；顶边启用前先保证唤出和离开都有接收方。
+    void Promise.all([reveal, departure]).then(() => {
+      if (alive) return api.markTopEdgeListenerReady();
+    }).catch(report);
+    return () => {
+      alive = false;
+      void reveal.then(stop => stop()).catch(() => undefined);
+      void departure.then(stop => stop()).catch(() => undefined);
+    };
+  }, [topEdgeSnapshotReady]);
   useEffect(() => {
     if (mode !== 'floatMenu') return;
     const dismiss = () => {
@@ -396,7 +428,7 @@ export default function Island() {
   }, [status]);
 
   useLayoutEffect(() => () => clearTimeout(hover.current), [dock, expandTrigger, expandDelay]);
-  useLayoutEffect(() => () => clearTimeout(leave.current), [dock, collapseDelay]);
+  useLayoutEffect(() => cancelLeave, [dock, collapseDelay]);
 
   const closeBodyPreview = () => { clearTimeout(previewTimer.current); setBodyPreview(null); };
   const dismissBodyPreview = () => {
@@ -408,7 +440,7 @@ export default function Island() {
     (document.activeElement === previewTrigger || previewSurface.current?.contains(document.activeElement)));
   useLayoutEffect(() => {
     if (!previewTrigger) return;
-    clearTimeout(leave.current);
+    cancelLeave();
     previewSurface.current?.querySelector<HTMLButtonElement>('header > button')?.focus({ preventScroll: true });
   }, [previewTrigger]);
   useEffect(() => {
@@ -422,16 +454,6 @@ export default function Island() {
     ] as const) {
       void api.onNative(name, action).then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
     }
-    void api.onNative<number>('top-island-revealed', epoch => {
-      const settings = currentState.current?.data.settings;
-      if (!alive || !settings?.topIslandAutoHide || settings.dock !== 'top' || requestedMode.current !== 'compact') return;
-      clearTimeout(hover.current);
-      clearTimeout(leave.current);
-      topEdge.current = { epoch, waitingForMotion: true, pointerAck: 'idle' };
-    }).then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
-    void api.onNative<number>('top-island-pointer-left', epoch => {
-      if (alive) scheduleTopEdgeCollapse(epoch);
-    }).then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
     void api.onNative<{ message: string }>('native-error', ({ message }) => { if (alive) report(message); })
       .then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
     void api.onNative('focus-finished', () => { if (alive) setStatus('专注时间结束'); })
@@ -441,7 +463,7 @@ export default function Island() {
       void api.onNative('reminders-changed', loadDue).then(cleanup => { if (alive) cleanups.push(cleanup); else cleanup(); }).catch(report);
       loadDue();
     }
-    return () => { alive = false; clearTimeout(hover.current); clearTimeout(leave.current); clearTimeout(previewTimer.current); cleanups.forEach(fn => fn()); };
+    return () => { alive = false; clearTimeout(hover.current); cancelLeave(); clearTimeout(previewTimer.current); cleanups.forEach(fn => fn()); };
   }, []);
 
   useEffect(() => {
@@ -513,7 +535,7 @@ export default function Island() {
   const openInlineCapture = () => {
     if (captureLocked || savingCategory || composing.current) return;
     closeBodyPreview();
-    clearTimeout(leave.current);
+    cancelLeave();
     setStatus('');
     if (activeCategory && activeCategory !== draftRef.current.categoryId && !hasCaptureContent(draftRef.current)) {
       changeDraft({ ...draftRef.current, categoryId: activeCategory });
@@ -583,7 +605,7 @@ export default function Island() {
   const openCategoryDialog = (trigger: HTMLButtonElement, fromCapture: boolean) => {
     if (!snapshot || captureLocked || savingCategory || composing.current) return;
     closeBodyPreview();
-    clearTimeout(leave.current);
+    cancelLeave();
     if (mode === 'peek') switchMode('peek', true);
     setCategoryForm({ id: crypto.randomUUID(), name: '', trigger, fromCapture });
   };
@@ -796,16 +818,33 @@ export default function Island() {
     const allPending = fillOrderSlots([...new Set(pending.map(row => row.item.id))], ordered);
     return saveIslandOrder(fillOrderSlots(savedOrder, allPending));
   };
-  const schedulePeekCollapse = () => {
-    if (requestedMode.current !== 'peek' || pinned || captureInPanel || categoryForm || openingWorkbench.current || previewOwnsFocus()) return;
-    clearTimeout(leave.current);
-    leave.current = setTimeout(() => {
-      if (requestedMode.current === 'peek' && !openingWorkbench.current && !previewOwnsFocus()) switchRef.current('compact');
+  const canCollapsePeek = useRef<() => boolean>(() => false);
+  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !captureInPanel && !captureLocked &&
+    !categoryForm && !openingWorkbench.current && !previewOwnsFocus();
+  const schedulePeekCollapse = (checkPointer = false) => {
+    if (!canCollapsePeek.current()) return;
+    cancelLeave();
+    const timer = setTimeout(() => {
+      const collapse = () => {
+        if (leave.current === timer && canCollapsePeek.current()) switchRef.current('compact');
+      };
+      if (checkPointer) {
+        void api.isTopPeekPointerOutside().then(outside => { if (outside) collapse(); }).catch(report);
+      } else {
+        collapse();
+      }
     }, collapseDelay);
+    leave.current = timer;
   };
+  useEffect(() => {
+    if (mode !== 'peek' || !checkTopPeekPointer.current) return;
+    checkTopPeekPointer.current = false;
+    // 窗口变高到面板渲染完成之间，WebView 可能漏掉移出事件。
+    schedulePeekCollapse(true);
+  }, [mode]);
   const eventDrag = useOrderDrag(moveEvent, orderSaving, '.island-feed-scroll', () => {
     closeBodyPreview();
-    clearTimeout(leave.current);
+    cancelLeave();
   }, () => {
     const surface = islandSurface.current;
     if (surface && !surface.matches(':hover')) schedulePeekCollapse();
@@ -902,7 +941,7 @@ export default function Island() {
     if (openingWorkbench.current || captureLocked || savingCategory || composing.current) return;
     openingWorkbench.current = true;
     clearTimeout(hover.current);
-    clearTimeout(leave.current);
+    cancelLeave();
     closeBodyPreview();
     try {
       if (captureInPanel) {
@@ -986,7 +1025,7 @@ export default function Island() {
       }}><Icon name="sort" size={15} />恢复默认排序</button>}
     </div>}
   </div>;
-  const pinAction = <button type="button" className="icon-button small island-pin" aria-pressed={pinned} title={pinned ? '恢复自动收起' : '固定展开'} aria-label={pinned ? '恢复自动收起' : '固定展开'} onClick={() => { clearTimeout(leave.current); setPinned(!pinned); }}>
+  const pinAction = <button type="button" className="icon-button small island-pin" aria-pressed={pinned} title={pinned ? '恢复自动收起' : '固定展开'} aria-label={pinned ? '恢复自动收起' : '固定展开'} onClick={() => { cancelLeave(); setPinned(!pinned); }}>
     <Icon name="pin" size={16} />
   </button>;
   const foldAction = <button className="icon-button island-fold" type="button" aria-label="收起快捷面板" title="收起快捷面板" data-direction={sidePeek ? dock : undefined} disabled={captureLocked} onClick={() => switchMode('compact')}>
@@ -1128,11 +1167,11 @@ export default function Island() {
     data-testid="app" data-expanded={mode === 'peek' || mode === 'capture'} data-mode={mode}
     data-surface-target={mode === 'floatMenu' ? undefined : surface}
     data-surface={paintMaterial} data-material={paintMaterial} data-material-reason="native-backdrop-disabled"
-    onMouseEnter={() => clearTimeout(leave.current)}
+    onMouseEnter={cancelLeave}
     onMouseMove={() => {
       const edge = topEdge.current;
       if (!edge || requestedMode.current !== 'compact') return;
-      clearTimeout(leave.current);
+      cancelLeave();
       if (edge.pointerAck !== 'idle') return;
       edge.pointerAck = 'pending';
       void api.ackTopIslandPointer(edge.epoch).then(
@@ -1185,7 +1224,7 @@ export default function Island() {
           armCompactHover();
         }}
         onMouseLeave={() => clearTimeout(hover.current)}
-        onClick={() => switchMode('peek', true)}>
+        onClick={event => switchMode('peek', true, event.detail > 0)}>
         {dock === 'top' ? <i className="island-capsule-indicator" aria-hidden="true" data-island-motion-part
           data-active={Boolean(glanceActivity || compactSubject) || undefined} data-urgent={glanceActivity?.urgent || compactOverdue || undefined} />
           : <><span className="island-edge-arrow" data-direction={dock === 'left' ? 'right' : 'left'} aria-hidden="true" data-island-motion-part><StitchIcon name="down" size={15} /></span><i className="island-bookmark" aria-hidden="true" data-island-motion-part /></>}

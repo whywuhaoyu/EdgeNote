@@ -317,6 +317,15 @@ pub enum PriorityUpdate {
     Legacy(bool),
 }
 
+impl From<PriorityUpdate> for PriorityLevel {
+    fn from(value: PriorityUpdate) -> Self {
+        match value {
+            PriorityUpdate::Level(level) => level,
+            PriorityUpdate::Legacy(urgent) => urgent.into(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "type",
@@ -354,7 +363,7 @@ pub enum Operation {
     },
     SetPriority {
         id: String,
-        priority: bool,
+        priority: PriorityUpdate,
     },
     SetChecklist {
         id: String,
@@ -1188,10 +1197,7 @@ fn change(
                 Ok::<_, String>(styles)
             }).transpose()?;
             let text = trimmed.to_owned();
-            let priority_level = priority.map(|value| match value {
-                PriorityUpdate::Legacy(urgent) => urgent.into(),
-                PriorityUpdate::Level(level) => level,
-            });
+            let priority_level = priority.map(PriorityLevel::from);
             let tags = tags.map(|raw| {
                 let mut result = Vec::new();
                 for tag in raw {

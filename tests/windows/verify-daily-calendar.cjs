@@ -12,6 +12,7 @@ module.exports = async function verifyDailyCalendar({
   const inlineId = 'calendar-inline';
   const windowId = 'calendar-window';
   const onDay = (surface, date) => surface.getByTestId(`calendar-day-${date}`);
+  const selectDay = (surface, date) => onDay(surface, date).locator('.day-number').click();
   const quickInput = surface => surface.getByTestId('calendar-quick-entry');
   const targetDay = surface => surface.locator('#calendar-quick-target time').getAttribute('datetime');
   const dayDraft = (text, kind, date) => ({
@@ -59,7 +60,7 @@ module.exports = async function verifyDailyCalendar({
   await inline.getByRole('button', { name: '纸笺', exact: true }).click();
   const first = '换日后仍按原日期记录';
   await inlineInput.fill(first);
-  await onDay(inline, tomorrow).click();
+  await selectDay(inline, tomorrow);
   assert.equal(await targetDay(inline), today);
   await inline.getByRole('button', { name: '改为选中日期' }).waitFor();
   await shot(bench, 'daily-calendar-01-locked-day');
@@ -91,7 +92,7 @@ module.exports = async function verifyDailyCalendar({
   const keepInline = '内嵌月历继续核对';
   await inline.getByTestId('calendar-today').click();
   await inlineInput.fill(keepInline);
-  await onDay(inline, tomorrow).click();
+  await selectDay(inline, tomorrow);
   await inline.getByRole('button', { name: '改为选中日期' }).click();
   await wait(async () => (await state()).data.drafts?.[inlineId]?.schedule?.date === tomorrow, '明确改期已写入内嵌草稿');
   let { page: desktop, surface: windowSurface } = await openDesktop();
@@ -130,6 +131,128 @@ module.exports = async function verifyDailyCalendar({
   assert.equal(reopenedDraft.checklist[0].text, template.checklist[0].text);
   pass('独立、内嵌各自保存草稿，重新打开与整进程重启能还原日期、类型、正文和模板字段');
 
+  const saveCalendarEntry = (id, text, kind, priority, date, time, repeat = 'none') => change(main, {
+    type: 'saveEntry', id, expectedRevision: null, text, kind, priority, categoryId: null,
+    schedule: { date, time, repeat, remind: false },
+  });
+  await saveCalendarEntry('calendar-early-note', '08 点的纸笺', 'note', 'normal', tomorrow, '08:00');
+  await saveCalendarEntry('calendar-important', '重要的交稿待办', 'task', 'important', tomorrow, '09:30');
+  await saveCalendarEntry('calendar-urgent', '下午的紧急待办', 'task', 'urgent', tomorrow, '16:00', 'daily');
+  const upcomingCell = onDay(windowSurface, tomorrow);
+  await selectDay(windowSurface, tomorrow);
+  const rows = windowSurface.locator('.agenda-card');
+  const lateTodo = rows.filter({ hasText: '下午的紧急待办' });
+  await lateTodo.waitFor();
+  assert.deepEqual(await upcomingCell.locator('.calendar-event').evaluateAll(nodes => nodes.map(node => node.dataset.priority)), ['urgent', 'normal']);
+  assert.equal(await upcomingCell.locator('.more-events').innerText(), '+1');
+  assert.deepEqual(await rows.locator('.agenda-item-title').allTextContents(), ['08 点的纸笺', '重要的交稿待办', '下午的紧急待办']);
+  assert.equal(await rows.filter({ hasText: '08 点的纸笺' }).getByRole('checkbox').count(), 0);
+  assert.match(await windowSurface.locator('.agenda-summary').innerText(), /2 项待办.*1 张纸笺/s);
+  const priority = lateTodo.getByRole('combobox', { name: /优先级/ });
+  for (const value of ['important', 'normal', 'urgent']) {
+    await priority.selectOption(value);
+    await wait(async () => {
+      const item = (await state()).data.items.find(entry => entry.id === 'calendar-urgent');
+      return (item.priorityLevel ?? (item.priority ? 'urgent' : 'normal')) === value;
+    }, `重复待办精确设置优先级 ${value}`);
+  }
+  const lateCheckbox = lateTodo.getByRole('checkbox');
+  await lateCheckbox.click();
+  await wait(async () => (await state()).data.items.find(entry => entry.id === 'calendar-urgent').completedDates.includes(tomorrow), '完成只写入当前期');
+  await wait(() => lateCheckbox.isChecked(), '已完成状态同步到月历');
+  assert.deepEqual((await state()).data.items.find(entry => entry.id === 'calendar-urgent').completedDates, [tomorrow]);
+  await lateCheckbox.click();
+  await wait(async () => !(await state()).data.items.find(entry => entry.id === 'calendar-urgent').completedDates.includes(tomorrow), '撤销本期完成');
+  const yesterday = day(-1);
+  await saveCalendarEntry('calendar-past-note', '历史普通纸笺', 'note', 'normal', yesterday, '08:00');
+  await saveCalendarEntry('calendar-past-task', '原排期已逾期', 'task', 'normal', yesterday, '09:00');
+  await change(main, { type: 'setDone', id: 'calendar-past-note', date: yesterday, done: true });
+  await selectDay(windowSurface, yesterday);
+  const pastTask = rows.filter({ hasText: '原排期已逾期' });
+  const pastNote = rows.filter({ hasText: '历史普通纸笺' });
+  const noteToggle = pastNote.getByRole('button', { name: '历史普通纸笺完成状态', exact: true });
+  await pastTask.locator('.agenda-overdue').waitFor();
+  assert.equal(await noteToggle.getAttribute('aria-pressed'), 'true');
+  assert.match(await pastNote.innerText(), /已完成/);
+  assert.equal(await pastNote.locator('.agenda-overdue').count(), 0);
+  await noteToggle.click();
+  await wait(async () => await noteToggle.getAttribute('aria-pressed') === 'false', '普通纸笺可撤销完成，保留原记录');
+  await pastNote.getByRole('button', { name: '跳过本次' }).waitFor();
+  await noteToggle.click();
+  await wait(async () => await noteToggle.getAttribute('aria-pressed') === 'true', '可从纸笺图标再次标记完成');
+  assert.match(await windowSurface.locator('.agenda-summary').innerText(), /1 项待办.*1 张纸笺/s);
+  await pastTask.getByRole('checkbox').click();
+  await wait(async () => !(await pastTask.locator('.agenda-overdue').isVisible()), '已完成待办移除逾期标记');
+  await selectDay(windowSurface, tomorrow);
+  await shot(desktop, 'refined-calendar-standalone-light');
+  pass('月格最多两张并保留优先待办，详情按原排期排序、分计数，支持三档优先级与按期完成撤销');
+
+  const mode = (surface, title) => surface.getByRole('button', { name: title, exact: true });
+  inline = await openInline();
+  await mode(inline, '仅公历').click();
+  await wait(async () => await mode(windowSurface, '仅公历').getAttribute('aria-pressed') === 'true', '仅公历同步到独立月历');
+  assert.equal(await windowSurface.locator('.lunar-date').count(), 0);
+  await mode(windowSurface, '干支节气').click();
+  await wait(async () => await mode(inline, '干支节气').getAttribute('aria-pressed') === 'true', '干支节气同步到内嵌月历');
+  assert.equal(await upcomingCell.locator('.day-number').innerText(), String(Number(tomorrow.slice(-2))));
+  const browse = async (surface, year, month) => {
+    const heading = surface.getByTestId('calendar-month');
+    const target = year * 12 + month;
+    const parts = (await heading.innerText()).match(/(\d+)年\s+(\d+)月/);
+    const current = Number(parts[1]) * 12 + Number(parts[2]);
+    const move = surface.getByTestId(target > current ? 'next-month' : 'previous-month');
+    for (let index = 0; index < Math.abs(target - current); index++) await move.click();
+    assert.equal(await heading.innerText(), `${year}年 ${month}月`);
+  };
+  await browse(windowSurface, 2026, 10);
+  assert.equal(await onDay(windowSurface, '2026-10-01').locator('.calendar-day-flag').innerText(), '休');
+  assert.equal(await onDay(windowSurface, '2026-10-10').locator('.calendar-day-flag').innerText(), '班');
+  assert.equal(await onDay(windowSurface, '2026-10-11').locator('.calendar-day-flag').count(), 0);
+  const stitchDay = '2026-10-07';
+  await saveCalendarEntry('calendar-stitch-urgent', '交付校样', 'task', 'urgent', stitchDay, '09:00');
+  await saveCalendarEntry('calendar-stitch-important', '校对目录\n对照影宋本页码进行双人交叉核对', 'task', 'important', stitchDay, '14:30');
+  await saveCalendarEntry('calendar-stitch-done', '寄出样张', 'task', 'normal', stitchDay, '16:00');
+  await change(main, { type: 'setDone', id: 'calendar-stitch-done', date: stitchDay, done: true });
+  await saveCalendarEntry('calendar-stitch-note', '纸张验收说明\n确认纸张克重与颜色，对照样张记录。', 'note', 'normal', stitchDay, null);
+  await mode(windowSurface, '公历·农历').click();
+  await selectDay(windowSurface, stitchDay);
+  await rows.filter({ hasText: '纸张验收说明' }).waitFor();
+  assert.equal(await onDay(windowSurface, stitchDay).locator('.more-events').innerText(), '+2');
+  const stitchFrame = windowFor('悬笺 · 月历');
+  const stitchScale = stitchFrame.dpi / 96;
+  probe('resize', stitchFrame.hwnd, Math.round(1180 * stitchScale), Math.round(760 * stitchScale));
+  await wait(async () => await desktop.evaluate(() => innerWidth > 1100), '月历定稿宽窗对照尺寸');
+  await shot(desktop, 'refined-calendar-stitch-october');
+  probe('resize', stitchFrame.hwnd, stitchFrame.width, stitchFrame.height);
+  await browse(windowSurface, 2027, 8);
+  await selectDay(windowSurface, '2027-08-08');
+  const lunarDetails = windowSurface.locator('.agenda-calendar-context');
+  assert.match(await lunarDetails.innerText(), /立秋/);
+  assert.match(await lunarDetails.innerText(), /七夕节/);
+  await shot(desktop, 'refined-calendar-terms-overlap');
+  await browse(windowSurface, 2028, 1);
+  assert.match(await windowSurface.locator('.calendar-workday-notice').innerText(), /2028 年调休数据未收录/);
+  assert.equal(await onDay(windowSurface, '2028-01-08').locator('.calendar-day-flag').count(), 0);
+  await mode(windowSurface, '公历·农历').click();
+  inline = await openInline();
+  await wait(async () => await mode(inline, '公历·农历').getAttribute('aria-pressed') === 'true', '恢复原历法显示');
+  await windowSurface.getByTestId('calendar-today').click();
+  await selectDay(inline, tomorrow);
+  pass('三档历法跨窗口同步，日格仅标官方休班，同日节气节日都进入详情，未收录年份明确提示');
+
+  const secondScreen = (await invoke(main, 'get_monitors')).find(monitor => !monitor.primary);
+  if (secondScreen) {
+    const frame = windowFor('悬笺 · 月历');
+    probe('move-to-monitor', frame.hwnd, getPid(), secondScreen.id);
+    await wait(async () => windowFor('悬笺 · 月历')?.dpi === Math.round(96 * secondScreen.scaleFactor) &&
+      await desktop.evaluate(() => devicePixelRatio) === secondScreen.scaleFactor, '原生月历与 WebView 同步副屏缩放');
+    await selectDay(windowSurface, tomorrow);
+    assert.equal(await windowSurface.locator('.calendar-grid').isVisible(), true);
+    assert.equal(await windowSurface.evaluate(node => node.clientWidth > 0 && node.clientWidth === node.scrollWidth), true);
+    await shot(desktop, 'refined-calendar-secondary');
+    pass('独立月历移到副屏后，Win32 和 WebView2 按实际 DPI 更新，仍可选择日期并读取详情');
+  }
+
   const initialSettings = (await state()).data.settings;
   const latestFrame = windowFor('悬笺 · 事务中心');
   const scale = latestFrame.dpi / 96;
@@ -139,9 +262,10 @@ module.exports = async function verifyDailyCalendar({
   probe('resize', latestFrame.hwnd, width, height);
   await wait(async () => {
     const frame = windowFor('悬笺 · 事务中心');
-    return frame?.width === width && frame?.height === height && await inline.getAttribute('data-tone') === 'dark';
+    return frame?.width === width && frame?.height === height && await inline.isVisible() && await inline.getAttribute('data-tone') === 'dark';
   }, '已调整到 700×520 石墨色及 120% 字号');
-  assert.equal(await inline.evaluate(node => node.clientWidth === node.scrollWidth), true);
+  assert.equal(await onDay(inline, tomorrow).getAttribute('aria-selected'), 'true');
+  assert.equal(await inline.evaluate(node => node.clientWidth > 0 && node.clientWidth === node.scrollWidth), true);
   await shot(bench, 'daily-calendar-03-narrow-dark-120');
   probe('resize', latestFrame.hwnd, latestFrame.width, latestFrame.height);
   await change(main, { type: 'setSettings', settings: initialSettings });
@@ -208,7 +332,8 @@ module.exports = async function verifyDailyCalendar({
   const newInline = dayDraft('另一资料库内嵌纸笺草稿', 'note', day(2));
   const newDesktop = dayDraft('另一资料库独立待办草稿', 'task', day(3));
   fs.writeFileSync(alternative, JSON.stringify({
-    ...readDisk(), items: [], drafts: { [inlineId]: newInline, [windowId]: newDesktop },
+    ...readDisk(), items: [], completionRecords: [], completionTrackingStartedOn: undefined,
+    drafts: { [inlineId]: newInline, [windowId]: newDesktop },
   }));
   const preview = await pickFile('preview_library', { rollback: false }, '选择旧库文件', alternative);
   const switched = await invoke(bench, 'switch_library', { token: preview.token });

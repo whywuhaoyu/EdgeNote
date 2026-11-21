@@ -43,6 +43,7 @@ struct WindowState {
     floating_shape_override: Option<FloatingIslandShape>,
     top_auto_hide: bool,
     top_auto_hide_blocked: bool,
+    top_edge_listener_ready: bool,
     top_edge_revealed: bool,
     top_edge_epoch: u32,
     top_pointer_origin: Option<(i32, i32)>,
@@ -59,6 +60,10 @@ impl WindowState {
     fn waiting_for_top_edge(&self) -> bool {
         self.mode == IslandMode::Compact && self.dock == "top" && self.top_auto_hide
             && !self.top_auto_hide_blocked && !self.top_edge_revealed
+    }
+
+    fn watching_top_edge(&self) -> bool {
+        self.top_edge_listener_ready && self.waiting_for_top_edge() && !self.suppressed
     }
 
     fn reset_top_edge(&mut self) {
@@ -646,6 +651,20 @@ fn set_island_mode(
 }
 
 #[tauri::command]
+fn mark_top_edge_listener_ready(
+    source: tauri::WebviewWindow,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    if source.label() != "main" {
+        return Err("只有事务岛可以确认顶边监听就绪。".into());
+    }
+    let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+    state.top_edge_listener_ready = true;
+    runtime.window_changed.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
 fn ack_top_island_pointer(
     epoch: u32,
     source: tauri::WebviewWindow,
@@ -667,6 +686,26 @@ fn ack_top_island_pointer(
         runtime.window_changed.notify_one();
     }
     Ok(state.pending_top_pointer(epoch).is_none())
+}
+
+#[tauri::command]
+fn is_top_peek_pointer_outside(
+    source: tauri::WebviewWindow,
+    runtime: State<'_, Runtime>,
+) -> Result<bool, String> {
+    if source.label() != "main" {
+        return Err("只有事务岛可以检查面板的鼠标位置。".into());
+    }
+    let is_top_peek = {
+        let state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        state.mode == IslandMode::Peek && state.dock == "top" && state.top_auto_hide
+    };
+    if !is_top_peek {
+        return Ok(false);
+    }
+    Ok(windowing::cursor_position()
+        .and_then(|point| windowing::island_region_contains(&source, point))
+        == Some(false))
 }
 
 #[tauri::command]
@@ -1210,7 +1249,7 @@ fn reveal_top_edge(window: &tauri::WebviewWindow, epoch: u32, zone: windowing::T
         }
         let current = {
             let Ok(mut state) = runtime.window.lock() else { return };
-            if state.top_edge_epoch != epoch || !state.waiting_for_top_edge() || state.suppressed
+            if state.top_edge_epoch != epoch || !state.watching_top_edge()
                 || windowing::top_edge_zone(&main, state.monitor.as_deref(), state.island_width).ok() != Some(zone)
                 || (state.hide_fullscreen
                     && windowing::fullscreen_on_selected(&main, state.monitor.as_deref()))
@@ -1308,7 +1347,7 @@ fn watch_island_window(app: tauri::AppHandle) {
             next_refresh = now + Duration::from_millis(800);
         }
         let Ok(current) = runtime.window.lock().map(|state| state.clone()) else { break };
-        if current.waiting_for_top_edge() && !current.suppressed {
+        if current.watching_top_edge() {
             if !target.is_some_and(|(epoch, _)| epoch == current.top_edge_epoch) {
                 dwell = TopEdgeDwell::default();
                 target = windowing::top_edge_zone(&window, current.monitor.as_deref(), current.island_width)
@@ -1325,7 +1364,7 @@ fn watch_island_window(app: tauri::AppHandle) {
         }
         let Ok(state) = runtime.window.lock() else { break };
         let mut timeout = next_refresh.saturating_duration_since(Instant::now());
-        if state.waiting_for_top_edge() && !state.suppressed {
+        if state.watching_top_edge() {
             timeout = timeout.min(Duration::from_millis(50));
         } else if state.top_pointer_origin.is_some() {
             // 首次鼠标移动交给 WebView 之前，只检查露出的窗口轮廓。
@@ -1481,6 +1520,7 @@ pub fn run() {
                 floating_shape_override: None,
                 top_auto_hide: false,
                 top_auto_hide_blocked: false,
+                top_edge_listener_ready: false,
                 top_edge_revealed: false,
                 top_edge_epoch: 0,
                 top_pointer_origin: None,
@@ -1499,7 +1539,9 @@ pub fn run() {
             entry_history,
             set_island_mode,
             take_capture_request,
+            mark_top_edge_listener_ready,
             ack_top_island_pointer,
+            is_top_peek_pointer_outside,
             drag_floating_island,
             get_monitors,
             choose_capture_file,
