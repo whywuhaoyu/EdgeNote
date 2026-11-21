@@ -27,6 +27,7 @@ export interface QuickFindResult {
   exactTitle: boolean;
   category: string;
   archived: boolean;
+  updatedAt: number;
   snippet: string;
 }
 
@@ -50,12 +51,12 @@ export function createQuickFindIndex(items: readonly Entry[], categories: readon
       kind: item.kind,
       category: names.get(item.categoryId ?? '') ?? '未分类',
       archived: item.archived,
-      updatedAt: Date.parse(item.updatedAt) || 0,
+      updatedAt: Date.parse(item.updatedAt),
       title: searchable(title.trim()),
       body: searchable(body.trim()),
       tags: (item.tags ?? []).map(searchable),
     };
-  }).sort((left, right) => right.updatedAt - left.updatedAt);
+  }).sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
 }
 
 function findMatch(record: SearchRecord, term: string, tagsOnly: boolean): Match | null {
@@ -130,6 +131,7 @@ export function searchQuickFind(index: QuickFindIndex, query: string, includeArc
     exactTitle: match.rank === 0,
     category: match.record.category,
     archived: match.record.archived,
+    updatedAt: match.record.updatedAt,
     snippet: resultSnippet(match, term),
   }));
 }

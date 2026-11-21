@@ -199,7 +199,16 @@
 .quick-find-list[data-results] .quick-find-row:not([aria-selected=true]) .quick-find-row-icon { color: var(--find-muted); }
 .quick-find-row-content { display: grid; flex: 1; min-width: 0; gap: 3px; }
 .quick-find-row-title { font-weight: 540; }
-.quick-find-row-snippet { color: var(--find-muted); font-size: 1.1rem; }
+.quick-find-row-detail { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--find-muted); font-size: 1.1rem; }
+.quick-find-row-updated {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--find-muted);
+  font-size: 1.05rem;
+  font-family: var(--stitch-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 
 .quick-find-row-title, .quick-find-row-snippet, .quick-find-row-meta {
   display: block;
@@ -211,12 +220,8 @@
 
 .quick-find-row mark { background: transparent; color: var(--find-accent); font-weight: 730; }
 .quick-find-row-meta {
-  max-width: 32%;
-  padding: 4px 6px;
-  border-radius: 4px;
-  background: var(--find-field);
-  color: var(--find-muted);
-  font-size: 1.1rem;
+  flex: none;
+  max-width: 38%;
 }
 
 .quick-find-content[data-empty] { padding-block: 0; }

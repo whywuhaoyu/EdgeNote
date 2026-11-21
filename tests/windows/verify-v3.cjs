@@ -29,6 +29,7 @@ const quickCapture = process.argv.includes('--quick-capture');
 const caretMotion = process.argv.includes('--caret-motion');
 const libraryHistory = process.argv.includes('--library-history');
 const workbenchEdit = process.argv.includes('--workbench-edit');
+const paperReading = process.argv.includes('--paper-reading');
 const templates = process.argv.includes('--templates');
 const quickFind = process.argv.includes('--quick-find');
 const savedViews = process.argv.includes('--saved-views');
@@ -40,7 +41,7 @@ const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
-if ((dailyFlow || desktopEntry || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if ((dailyFlow || desktopEntry || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('事务岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.resolve(__dirname, '../../dist-native', releaseFolder, 'EdgeNote.exe'));
 const port = 19000 + process.pid % 10000;
@@ -76,7 +77,7 @@ async function shot(page, name) {
   const view = new URL(page.url()).searchParams.get('view');
   const title = {workbench:'悬笺 · 事务中心',calendar:'悬笺 · 月历',note:'悬笺 · 正文编辑',reminders:'悬笺 · 提醒','quick-find':'悬笺 · 全局快速定位'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
-  if (dailyFlow || desktopEntry || fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || weeklyReview || libraryHistory || workbenchEdit || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
+  if (dailyFlow || desktopEntry || fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || weeklyReview || libraryHistory || workbenchEdit || paperReading || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
     const expectedHeight = {
       '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':320, '06-capture-schedule':320,
@@ -98,7 +99,7 @@ async function shot(page, name) {
     }, name + ' 独立便签 HWND 与 WebView 尺寸同步');
   }
   if (!quickFind) await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations:'disabled' });
-  if (dailyFlow || desktopEntry || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
+  if (dailyFlow || desktopEntry || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
   if (native) {
     const nativePath = path.join(run,name+'-hwnd.png');
     const capture = () => {
@@ -203,7 +204,7 @@ async function shot(page, name) {
       }
     }
   }
-  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(quickFind ? {windowFile:name+'-hwnd.png'} : dailyFlow || desktopEntry || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || savedViews || weeklyReview || libraryHistory || workbenchEdit || canvasCalendar ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
+  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(quickFind ? {windowFile:name+'-hwnd.png'} : dailyFlow || desktopEntry || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || savedViews || weeklyReview || libraryHistory || workbenchEdit || paperReading || canvasCalendar ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
 }
 function seed() {
   fs.mkdirSync(dataDir);
@@ -223,6 +224,8 @@ function seed() {
     items.splice(0, items.length, ...require('./verify-v4-quick-find.cjs').fixtures(item, 1000));
   } else if (savedViews) {
     items.splice(0, items.length, ...require('./verify-saved-views.cjs').fixtures(item, rule, day));
+  } else if (paperReading) {
+    items.splice(0, items.length, ...require('./verify-paper-reading.cjs').fixtures(item, rule, day));
   } else if (dailyFlow || desktopEntry || islandContent) {
     items.length = 0;
   } else if (islandAppearance) {
@@ -496,6 +499,13 @@ async function verify() {
     report.scope = 'windows-quick-find';
     await require('./verify-v4-quick-find.cjs')({ main, invoke, state, change, wait, shot, pass, probe,
       windowFor, getPage, report, run, dataDir, getPid: () => child.pid });
+    return;
+  }
+  if (paperReading) {
+    report.scope = 'windows-paper-reading';
+    await invoke(main, 'open_workbench', { section: 'all' });
+    const bench = await getPage('workbench');
+    await require('./verify-paper-reading.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, day });
     return;
   }
   if (savedViews) {

@@ -211,13 +211,19 @@ export interface EntryHistoryRecord {
 export type QuickFindTarget = { kind: 'entry'; id: string; generation: number; includeArchived: boolean }
   | { kind: 'savedView'; id: string; generation: number }
   | { kind: 'section'; section: 'today' | 'all' | 'calendar' };
+export interface WorkbenchEntryHandoff {
+  generation: number;
+  intent: 'edit' | 'schedule';
+}
 export interface WorkbenchRequest {
   section?: 'today' | 'all' | 'tasks' | 'notes' | 'archive' | 'settings' | 'calendar' | null;
   entryId?: string | null;
   date?: string | null;
   occurrenceDate?: string | null;
   categoryId?: string | null;
+  entryHandoff?: WorkbenchEntryHandoff | null;
   fromQuickFind?: boolean;
+  canReturnToList?: boolean;
   reveal?: { id: string; generation: number; includeArchived: boolean } | null;
   savedView?: { id: string; generation: number } | null;
 }

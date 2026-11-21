@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, LibraryInfo, LibraryPreview, Monitor, Mutation, QuickFindTarget, Snapshot, V2Operation, WorkbenchRequest, validateData } from './types';
+import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, LibraryInfo, LibraryPreview, Monitor, Mutation, QuickFindTarget, Snapshot, V2Operation, WorkbenchEntryHandoff, WorkbenchRequest, validateData } from './types';
 
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 const DEMO_KEY = 'edgenote-browser-preview-v1';
@@ -77,8 +77,8 @@ export async function dragFloatingIsland(dx: number, dy: number, commit: boolean
   if (isDesktop && generation !== undefined) await invoke('drag_floating_island', { dx, dy, commit, generation });
 }
 
-export async function openWorkbench(entryId?: string, date?: string, occurrenceDate?: string): Promise<void> {
-  if (isDesktop) await invoke('open_workbench', { entryId, date, occurrenceDate });
+export async function openWorkbench(entryId?: string, date?: string, occurrenceDate?: string, entryHandoff?: WorkbenchEntryHandoff): Promise<void> {
+  if (isDesktop) await invoke('open_workbench', { entryId, date, occurrenceDate, entryHandoff });
   else window.open(`${location.pathname}?view=workbench`, 'edgenote-workbench');
 }
 

@@ -217,7 +217,9 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await manager().getByRole('textbox', { name: '视图名称', exact: true }).fill(renamed);
   await button(manager(), '保存').click();
   await wait(() => getView(renamed), '保存重命名后视图');
-  await button(manager(), '上移视图：最近收集').press('Enter');
+  const moveUp = button(manager(), '上移视图：最近收集');
+  await wait(async () => !await moveUp.isDisabled(), '重命名界面解锁排序');
+  await moveUp.press('Enter');
   await wait(async () => (await state()).data.savedViews[3].name === '最近收集', '键盘激活上移第 5 项');
   await shot(bench, 'saved-views-04-manager-light');
   await button(manager(), '打开视图：' + renamed).click();
@@ -311,6 +313,24 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     await wait(() => bench.evaluate(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2,
       [width, height]), `实际 ${width}×${height} 窗口`);
   };
+  const checkBottomActions = async expectedCount => {
+    const rows = await sidebar().locator('.rail-bottom .rail-action:visible').evaluateAll(nodes => nodes.map(node => {
+      const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
+      const glyph = node.querySelector(':scope > .glyph')?.getBoundingClientRect();
+      const labels = [...node.querySelectorAll(':scope > span:not(.glyph), :scope > small')];
+      return { left, right, top, bottom, width, height, iconVisible: Boolean(glyph?.width && glyph?.height),
+        fits: node.scrollWidth <= node.clientWidth + 1 && labels.every(label => label.scrollWidth <= label.clientWidth + 1),
+        reachable: node.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
+    }));
+    assert.equal(rows.length, expectedCount, '底栏应显示当前窗口高度的入口行数');
+    for (const [index, row] of rows.entries()) {
+      assert(row.height >= 27 && row.width >= 130 && row.fits && row.reachable && row.iconVisible,
+        `底栏第 ${index + 1} 行应整行可点且图标和文字不裁切，实测 ${JSON.stringify(row)}`);
+      assert(Math.abs(row.left - rows[0].left) <= 1 && Math.abs(row.right - rows[0].right) <= 1,
+        `底栏第 ${index + 1} 行应和主题行对齐`);
+      if (index > 0) assert(row.top >= rows[index - 1].bottom + 1, `底栏第 ${index + 1} 行应与上一行留有间距`);
+    }
+  };
   await resize(700, 520);
   await change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite', uiFontScale: 120 } });
   await wait(() => bench.evaluate(() => document.querySelector('.workbench')?.dataset.theme === 'graphite'
@@ -336,6 +356,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   assert(await headerReachable(viewTab), '滚到分类末尾后无需向上滚动即可打开常用视图');
   assert(Math.abs((await viewTab.boundingBox()).y - startTop) <= 1, '分类滚动不会移动常用视图入口');
   assert(await headerReachable(button(sidebar(), '新建分类')), '窄窗滚动时仍可新建分类');
+  await checkBottomActions(4);
   await shot(bench, 'saved-views-09-sidebar-narrow-categories-dark');
   await viewTab.press('Enter');
   await expectRailTab('常用视图');
@@ -368,6 +389,41 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await shot(bench, 'saved-views-09-sidebar-narrow-dark');
   pass('700×520 石墨窄窗及 120% 字号下，滚到 30 多个分类末尾仍看得到两个入口；键盘切换不改当前结果，可访问四条视图和管理入口');
 
+  const help = railTab('帮助与更新');
+  const infoNames = ['版本更新记录', '使用说明'];
+  const expectFocused = control => wait(() => control.evaluate(node => node === document.activeElement), '焦点返回侧栏入口');
+  const closeInfo = async (name, returnTo) => {
+    const dialog = bench.getByRole('dialog', { name, exact: true });
+    await dialog.waitFor();
+    await bench.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await expectFocused(returnTo);
+  };
+  await help.press('Enter');
+  await wait(async () => await help.getAttribute('aria-expanded') === 'true', '帮助与更新已展开');
+  const helpBounds = await help.boundingBox();
+  for (const name of infoNames) {
+    const entry = button(bench, name);
+    const bounds = await entry.boundingBox();
+    assert(bounds && bounds.y + bounds.height <= helpBounds.y + 1 && await headerReachable(entry), `${name}浮层入口在帮助按钮上方且可点击`);
+  }
+  await shot(bench, 'saved-views-14-sidebar-help-narrow-dark');
+  await bench.keyboard.press('Escape');
+  await wait(async () => await help.getAttribute('aria-expanded') === 'false', 'Esc 收起帮助浮层');
+  await expectFocused(help);
+  for (const name of infoNames) {
+    await help.click();
+    await button(bench, name).click();
+    assert.equal(await help.getAttribute('aria-expanded'), 'false', '打开信息弹窗后帮助浮层已收起');
+    await closeInfo(name, help);
+  }
+  await railTab('归档').click();
+  await heading('归档').waitFor();
+  await matchResults(['c2-archived']);
+  await railTab('设置').click();
+  await heading('全局设置').waitFor();
+  pass('窄窗底栏四行整行可点，帮助浮层向上展开，归档、设置、版本更新记录和使用说明均打开正确内容');
+
   const backupFile = path.join(run, '常用视图整库备份.json');
   const selectFile = async (control, title, filename, save = false) => {
     const clicked = control.click();
@@ -385,7 +441,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     await invoke(main, 'open_workbench', { section: 'settings' });
     await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
   }
-  await openDataSettings();
+  await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
   await selectFile(button(bench, '导出完整备份'), '保存悬笺备份', backupFile, true);
   const backup = await wait(() => {
     try { return JSON.parse(fs.readFileSync(backupFile, 'utf8')).data; }
@@ -424,6 +480,16 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await wait(async () => await bench.locator('.workbench').getAttribute('data-theme') === 'warm', '800×540 暖白主题');
   await expectRailTab('分类');
   await shot(bench, 'saved-views-10-stitch-categories');
+  await resize(800, 640);
+  await checkBottomActions(5);
+  await shot(bench, 'saved-views-15-sidebar-full-light');
+  for (const name of infoNames) {
+    const trigger = railTab(name);
+    await trigger.click();
+    await closeInfo(name, trigger);
+  }
+  pass('800×640 暖白模式的底栏五行对齐，版本更新记录和使用说明可直接打开');
+  await resize(800, 540);
   await openRailView(principal);
   await rail().locator('.saved-views-rail-more').scrollIntoViewIfNeeded();
   await shot(bench, 'saved-views-11-stitch-selected');

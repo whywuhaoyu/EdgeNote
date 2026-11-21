@@ -437,7 +437,7 @@ async fn calendar_request_edit(
     {
         return Err("这张纸笺已不存在，请刷新日历。".into());
     }
-    aux_windows::open_workbench(app, Some(id), None, occurrence_date, None, None).await
+    aux_windows::open_workbench(app, Some(id), None, occurrence_date, None, None, None).await
 }
 
 #[tauri::command]
@@ -447,7 +447,7 @@ async fn calendar_request_new(date: String, app: tauri::AppHandle) -> Result<(),
     if parsed.format("%Y-%m-%d").to_string() != date {
         return Err("日期格式不正确。".into());
     }
-    aux_windows::open_workbench(app, None, Some(date), None, None, None).await
+    aux_windows::open_workbench(app, None, Some(date), None, None, None, None).await
 }
 
 #[tauri::command]

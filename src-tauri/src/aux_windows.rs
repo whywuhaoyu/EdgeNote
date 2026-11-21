@@ -29,9 +29,25 @@ pub struct WorkbenchRequest {
     occurrence_date: Option<String>,
     section: Option<WorkbenchSection>,
     category_id: Option<String>,
+    entry_handoff: Option<WorkbenchEntryHandoff>,
     reveal: Option<RevealRequest>,
     saved_view: Option<SavedViewRequest>,
     from_quick_find: bool,
+    can_return_to_list: bool,
+}
+
+#[derive(Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkbenchEntryIntent {
+    Edit,
+    Schedule,
+}
+
+#[derive(Clone, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbenchEntryHandoff {
+    generation: u64,
+    intent: WorkbenchEntryIntent,
 }
 
 #[derive(Clone, Serialize)]
@@ -50,9 +66,14 @@ pub struct SavedViewRequest {
 }
 
 impl WorkbenchRequest {
-    pub fn quick_find(section: WorkbenchSection, reveal: Option<RevealRequest>) -> Self {
+    pub fn quick_find(
+        section: WorkbenchSection,
+        reveal: Option<RevealRequest>,
+        from_workbench: bool,
+    ) -> Self {
         Self {
             section: Some(section),
+            can_return_to_list: from_workbench && reveal.is_some(),
             reveal,
             from_quick_find: true,
             ..Self::default()
@@ -76,6 +97,7 @@ pub async fn open_workbench(
     occurrence_date: Option<String>,
     section: Option<WorkbenchSection>,
     category_id: Option<String>,
+    entry_handoff: Option<WorkbenchEntryHandoff>,
 ) -> Result<(), String> {
     let request = WorkbenchRequest {
         entry_id,
@@ -83,6 +105,7 @@ pub async fn open_workbench(
         occurrence_date,
         section,
         category_id,
+        entry_handoff,
         ..WorkbenchRequest::default()
     };
     tauri::async_runtime::spawn_blocking(move || open_workbench_inner(&app, request))

@@ -536,15 +536,24 @@ module.exports = async function verifyIslandContent({
   const bodyPreview = main.getByRole('complementary',{name:'纸笺正文预览'});
   await bodyPreview.getByText('这段正文应显示在悬笺自己的预览中。',{exact:true}).waitFor();
   assert.equal(await inlineEntry.getAttribute('title'),null);
+  assert.equal(await bodyPreview.getByRole('button',{ name:'调整排期',exact:true }).count(), 0);
   assert.ok(await bodyPreview.evaluate(node => {
     const rect = node.getBoundingClientRect();
     return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
   }), '正文浮层不得越过事务面板');
   await shot(main,'island-body-preview');
   await main.getByRole('button',{name:'关闭正文预览',exact:true}).click();
+  const read = boardButton('查看正文：分类内快记验证',main);
+  await read.click();
+  const reader = main.getByRole('dialog',{ name:'分类内快记验证',exact:true });
+  await reader.getByRole('button',{ name:'调整排期',exact:true }).waitFor();
+  await shot(main,'island-body-reader');
+  await main.keyboard.press('Escape');
+  await reader.waitFor({ state:'hidden' });
+  assert.ok(await read.evaluate(node => node === document.activeElement),'主动阅读层关闭后焦点返回查看正文');
   await boardLink().click();
   await mode('compact');
-  pass('分类位置可切换，快记独立显示并保留草稿；正文预览不越界，打开看板自动收起');
+  pass('分类位置可切换，快记独立显示并保留草稿；悬停预览不越界，主动阅读关闭后返回焦点，打开看板自动收起');
 
   const categoryOrder = async () => (await state()).data.categories.map(entry => entry.id);
   const visibleCategoryOrder = () => bench.locator('.category-order-row').evaluateAll(rows => rows.map(row => row.dataset.orderId));

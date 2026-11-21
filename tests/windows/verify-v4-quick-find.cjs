@@ -7,6 +7,7 @@ const { performance } = require('node:perf_hooks');
 const title = '悬笺 · 全局快速定位';
 const needle = '核对全局检索';
 const archiveTitle = '旧版归档定位签';
+const duplicateTitle = '同名纸笺验收';
 
 function fixtures(item, size) {
   const items = [
@@ -16,6 +17,10 @@ function fixtures(item, size) {
     item('find-archive', archiveTitle + '\n已归档仍保留原事项。', 'note', null, { archived: true }),
     item('find-trash', '废纸篓私密定位签', 'note', null, { trashed: true }),
     item('find-deleted', '随后删除定位签', 'note'),
+    item('find-duplicate-old', duplicateTitle + '\n旧稿已经交付。', 'note', null,
+      { updatedAt: '2026-11-17T01:30:00Z' }),
+    item('find-duplicate-new', duplicateTitle + '\n等插图确认后再交付。', 'note', null,
+      { updatedAt: '2026-11-19T06:42:00Z' }),
   ];
   for (let index = 0; items.length < size; index++) {
     items.push(item('find-load-' + index, '检索压测 ' + index + '\n' + '逐项核对、整理交付资料。'.repeat(40) +
@@ -130,9 +135,20 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   await shot(find, 'quick-find-01-entry');
   pass('冷启动按需显示真实置顶浮窗，首屏只有三个快捷入口并聚焦搜索框');
 
+  await input.fill(duplicateTitle);
+  await wait(async () => await row(duplicateTitle).count() === 2, '两张同名纸笺');
+  const timestamps = row(duplicateTitle).locator('time');
+  assert.deepEqual(await timestamps.evaluateAll(nodes => nodes.map(node => node.dateTime)),
+    ['2026-11-19T06:42:00.000Z', '2026-11-17T01:30:00.000Z']);
+  assert.match(await row(duplicateTitle).first().innerText(), /等插图确认后再交付/);
+  assert.match(await row(duplicateTitle).last().innerText(), /旧稿已经交付/);
+  await shot(find, 'quick-find-duplicate-titles');
+  pass('同名纸笺按原有更新时间排序，各有时间、摘要及分类');
+
   await input.fill(needle);
   await row(needle).waitFor();
   assert.deepEqual(await titles(), [needle, needle + '附件']);
+  assert.equal(await find.locator('.quick-find-row-updated').count(), 0);
   await shot(find, 'quick-find-02-results');
   await invoke(main, 'open_quick_find');
   assert.equal(windowFor(title).hwnd, frame.hwnd);
@@ -191,8 +207,9 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   const bench = await getPage('workbench');
   const located = id => bench.locator('[data-entry-id="' + id + '"][data-quick-located="true"]');
   await located('find-active').waitFor();
+  assert.equal(await bench.getByRole('button', { name: '返回原列表', exact: true }).count(), 0);
   assert.equal(await bench.locator('[data-entry-editor]').count(), 0);
-  assert.equal(await located('find-active').evaluate(node => {
+  assert.equal(await bench.locator('[data-entry-id="find-active"]').evaluate(node => {
     const box = node.getBoundingClientRect();
     return box.bottom > 0 && box.top < innerHeight && node === document.activeElement;
   }), true);
@@ -221,6 +238,10 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   await bench.getByRole('button', { name: '新建纸笺' }).click();
   const editor = bench.getByRole('textbox', { name: '纸笺内容' });
   await editor.fill('验收保留的未保存草稿');
+  await invoke(main, 'open_workbench', { entryId: 'find-second', entryHandoff: {
+    generation: (await state()).generation, intent: 'edit',
+  } });
+  await bench.getByText('打开纸笺的请求已保留。处理完当前编辑后可以继续。', { exact: true }).waitFor();
   await open();
   await input.fill(needle);
   await row(needle).waitFor();
@@ -240,7 +261,72 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   await located('find-active').waitFor();
   await deferred.waitFor({ state: 'hidden' });
   assert.equal(await bench.locator('[data-entry-editor]').count(), 0);
-  pass('有未保存编辑时保留原草稿与定位目标，处理完草稿后可主动继续定位');
+  pass('有未保存编辑时保留原草稿，打开与定位连续请求只保留最近目标，处理完草稿后可主动继续');
+
+  const returnList = bench.getByRole('button', { name: '返回原列表', exact: true });
+  const benchTitle = text => bench.getByRole('heading', { name: text, exact: true });
+  const list = bench.getByRole('region', { name: '纸笺列表', exact: true });
+  const listSort = bench.getByLabel('排序', { exact: true });
+  const locateArchived = async () => {
+    await toolbar.click();
+    await wait(() => windowFor(title), '从当前列表打开定位窗');
+    await ready();
+    await input.fill(archiveTitle);
+    await includeArchived.click();
+    await row(archiveTitle).click();
+    await close();
+    await located('find-archive').waitFor();
+    await returnList.waitFor();
+  };
+  const setListScroll = () => list.evaluate(node => {
+    node.scrollTop = 550;
+    if (node.scrollTop < 500) throw Error('验收列表不能滚动到预定位置');
+    return node.scrollTop;
+  });
+  const checkListScroll = async top => {
+    assert.equal(await list.evaluate(node => node.scrollTop), top);
+    assert.equal(await list.evaluate(node => node === document.activeElement), true);
+  };
+  await bench.getByRole('button', { name: '工作台账', exact: true }).click();
+  await benchTitle('工作台账').waitFor();
+  await listSearch.fill('检索压测');
+  await listSort.selectOption('title');
+  const categoryScroll = await setListScroll();
+  await locateArchived();
+  await shot(bench, 'quick-find-return-to-list');
+  await returnList.click();
+  await benchTitle('工作台账').waitFor();
+  assert.equal(await listSearch.inputValue(), '检索压测');
+  assert.equal(await listSort.inputValue(), 'title');
+  await checkListScroll(categoryScroll);
+
+  const savedView = { id: 'qa-return-view', name: '定位回程验收视图', sortMode: 'date',
+    filters: { keyword: '', categoryId: 'work', kind: 'note', tags: ['压测标签'], priority: 'all', status: 'all', deadline: 'all' } };
+  await change(bench, { type: 'saveView', view: savedView, expectedRevision: null });
+  await bench.getByRole('button', { name: '常用视图', exact: true }).click();
+  const savedViewButton = bench.getByRole('button', { name: savedView.name, exact: true });
+  await savedViewButton.click();
+  await benchTitle(savedView.name).waitFor();
+  await listSearch.fill('逐项核对');
+  await listSort.selectOption('new');
+  const viewScroll = await setListScroll();
+  await locateArchived();
+  await returnList.click();
+  await benchTitle(savedView.name).waitFor();
+  assert.equal(await savedViewButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(await listSearch.inputValue(), '逐项核对');
+  assert.equal(await listSort.inputValue(), 'new');
+  assert.match(await bench.locator('.saved-view-conditions').innerText(), /#压测标签/);
+  await checkListScroll(viewScroll);
+
+  await locateArchived();
+  const savedRevision = (await state()).data.savedViews.find(value => value.id === savedView.id).revision;
+  await change(bench, { type: 'deleteView', id: savedView.id, expectedRevision: savedRevision });
+  await returnList.waitFor({ state: 'hidden' });
+  await locateArchived();
+  await bench.getByRole('button', { name: '今日事务', exact: true }).click();
+  await returnList.waitFor({ state: 'hidden' });
+  pass('全局定位可恢复工作台账和常用视图的原条件、输入、排序与滚动；删除原视图或主动换页会清除回程');
 
   await open();
   await input.fill('随后删除定位签');
@@ -255,13 +341,21 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   pass('搜索已显示结果随后移入废纸篓时会自动移除，过时结果直达请求由原生层拒绝');
 
   report.quickFindPerformance = [await measureVisibleResults(input, 1000)];
-  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite' } });
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite', uiFontScale: 120 } });
   await wait(async () => (await find.getByTestId('quick-find').getAttribute('data-tone')) === 'dark', '已切换石墨深色定位窗');
-  await input.fill(needle);
-  await row(needle).waitFor();
+  await input.fill(duplicateTitle);
+  await wait(async () => await timestamps.count() === 2, '深色大字号显示同名纸笺更新时间');
+  assert(await timestamps.evaluateAll(nodes => nodes.every(node => {
+    const time = node.getBoundingClientRect();
+    const detail = node.parentElement.getBoundingClientRect();
+    return document.documentElement.hasAttribute('data-large-font') && time.left >= detail.left && time.right <= detail.right + 1;
+  })));
   await shot(find, 'quick-find-07-dark');
 
-  await invoke(bench, 'open_workbench', { section: 'today' });
+  await input.press('Escape');
+  await close();
+  await locateArchived();
+  await open();
   const previousGeneration = (await state()).generation;
   const legacyDir = path.join(run, '新资料库');
   fs.mkdirSync(legacyDir);
@@ -287,6 +381,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   assert.equal(changed.applied, true);
   assert(changed.snapshot.generation > previousGeneration);
   assert.equal(changed.snapshot.data.items.length, 10000);
+  await returnList.waitFor({ state: 'hidden' });
   await ready();
   await find.getByRole('alert').filter({ hasText: '资料库已切换' }).waitFor();
   await assert.rejects(invoke(find, 'quick_find_navigate', {
@@ -297,7 +392,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   report.quickFindPerformance.push(await measureVisibleResults(input, 10000));
   await input.press('Escape');
   await close();
-  pass('真实切换本地资料库后查询重置，同标识旧代次请求无法打开新资料；千条和万条热态首条结果均小于目标');
+  pass('真实切换资料库后清除查询与回程，同标识旧代次请求无法打开新资料；千条和万条热态首条结果均小于目标');
 };
 
 module.exports.fixtures = fixtures;

@@ -51,6 +51,7 @@ impl ForegroundWindow {
 
 pub struct Session {
     origin: Option<ForegroundWindow>,
+    from_workbench: bool,
 }
 
 #[derive(Deserialize)]
@@ -83,7 +84,11 @@ pub enum Target {
     },
 }
 
-fn workbench_request(runtime: &Runtime, target: Target) -> Result<WorkbenchRequest, String> {
+fn workbench_request(
+    runtime: &Runtime,
+    target: Target,
+    from_workbench: bool,
+) -> Result<WorkbenchRequest, String> {
     ensure_not_restoring(runtime)?;
     let (section, reveal) = match target {
         Target::SavedView { id, generation } => {
@@ -137,7 +142,7 @@ fn workbench_request(runtime: &Runtime, target: Target) -> Result<WorkbenchReque
             )
         }
     };
-    Ok(WorkbenchRequest::quick_find(section, reveal))
+    Ok(WorkbenchRequest::quick_find(section, reveal, from_workbench))
 }
 
 fn place(window: &WebviewWindow, origin: Option<ForegroundWindow>) -> Result<(), String> {
@@ -170,13 +175,18 @@ fn place(window: &WebviewWindow, origin: Option<ForegroundWindow>) -> Result<(),
         .map_err(|error| error.to_string())
 }
 
-fn open(app: &AppHandle) -> Result<(), String> {
+fn open(app: &AppHandle, from_toolbar: bool) -> Result<(), String> {
     let runtime = app.state::<Runtime>();
     let mut session = runtime
         .quick_find_session
         .lock()
         .map_err(|_| "全局定位窗口暂不可用。")?;
     let origin = ForegroundWindow::capture();
+    let from_workbench = from_toolbar || origin.is_some_and(|origin| {
+        app.get_webview_window("workbench")
+            .and_then(|window| window.hwnd().ok())
+            .is_some_and(|handle| handle.0 as isize == origin.handle)
+    });
     let window = match app.get_webview_window(LABEL) {
         Some(window) if session.is_some() => return windowing::activate_window(&window),
         Some(window) => window,
@@ -204,7 +214,7 @@ fn open(app: &AppHandle) -> Result<(), String> {
     };
     place(&window, origin)?;
     windowing::set_visible(&window, true)?;
-    *session = Some(Session { origin });
+    *session = Some(Session { origin, from_workbench });
     let _ = window.emit("quick-find-shown", ());
     windowing::activate_window(&window)
 }
@@ -245,7 +255,7 @@ fn close(app: &AppHandle) -> Result<(), String> {
 pub fn request_open(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(message) = open(&app) {
+        if let Err(message) = open(&app, false) {
             crate::emit_native_error(&app, message);
         }
     });
@@ -261,8 +271,9 @@ pub fn request_close(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub async fn open_quick_find(app: AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || open(&app))
+pub async fn open_quick_find(source: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    let from_toolbar = source.label() == "workbench";
+    tauri::async_runtime::spawn_blocking(move || open(&app, from_toolbar))
         .await
         .map_err(|error| format!("无法打开全局快速定位：{error}"))?
 }
@@ -292,10 +303,8 @@ pub async fn quick_find_navigate(
             .quick_find_session
             .lock()
             .map_err(|_| "全局定位窗口暂不可用。")?;
-        if session.is_none() {
-            return Err("请重新打开全局快速定位。".into());
-        }
-        let request = workbench_request(&runtime, target)?;
+        let current = session.as_ref().ok_or("请重新打开全局快速定位。")?;
+        let request = workbench_request(&runtime, target, current.from_workbench)?;
         aux_windows::open_workbench_inner(&app, request)?;
         hide(&source, None)?;
         *session = None;

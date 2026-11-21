@@ -16,6 +16,11 @@ const destinations = [
 const resultListId = 'quick-find-results';
 const resultLimit = 40;
 const viewLimit = 8;
+const shortUpdateDate = new Intl.DateTimeFormat('zh-CN', {
+  month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+const fullUpdateDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+const titleKey = (title: string) => title.normalize('NFKC').toLocaleLowerCase('zh-CN');
 
 function highlighted(text: string, expression: RegExp | null) {
   return expression ? text.split(expression).map((part, index) => index % 2 ? <mark key={index}>{part}</mark> : part) : text;
@@ -60,6 +65,7 @@ export default function QuickFind() {
     category: '常用视图',
     archived: false,
     snippet: '',
+    updatedAt: undefined,
     target: { kind: 'savedView', id: view.id, generation } satisfies QuickFindTarget,
   }));
   const entryChoices = generation === undefined ? [] : matches.map(match => ({
@@ -70,13 +76,20 @@ export default function QuickFind() {
     category: match.category,
     archived: match.archived,
     snippet: match.snippet,
+    updatedAt: match.updatedAt,
     target: { kind: 'entry', id: match.id, generation, includeArchived } satisfies QuickFindTarget,
   }));
   const choices = searching ? [...entryChoices, ...viewChoices].sort((left, right) => left.rank - right.rank).slice(0, resultLimit)
     : destinations.map(({ section, title, icon }) => ({
-    key: section, title, icon, category: '', archived: false, snippet: '',
+    key: section, title, icon, category: '', archived: false, snippet: '', updatedAt: undefined,
     target: { kind: 'section', section } satisfies QuickFindTarget,
   }));
+  const titleCounts = new Map<string, number>();
+  for (const choice of choices) {
+    if (choice.target.kind !== 'entry') continue;
+    const key = titleKey(choice.title);
+    titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1);
+  }
   const selectedIndex = choices.findIndex(choice => choice.key === selected);
   const index = Math.max(0, selectedIndex);
   const activeChoice = choices[index];
@@ -205,17 +218,26 @@ export default function QuickFind() {
       <h2 id="quick-find-group" className={noResults ? 'sr-only' : undefined}>{searching ? '搜索结果' : '常用入口'}</h2>
       <div ref={list} id={resultListId} className="quick-find-list" data-results={searching || undefined}
         role="listbox" aria-labelledby="quick-find-group" aria-busy={busy}>
-        {choices.map((choice, row) => <div id={`quick-find-option-${row}`} key={choice.key} className="quick-find-row"
-          role="option" aria-selected={showSelection && row === index} aria-disabled={busy || undefined}
-          onMouseDown={event => { event.preventDefault(); }} onClick={() => { void run(() => navigateQuickFind(choice.target)); }}>
-          <span className={`quick-find-row-icon${choice.icon === 'check' ? ' quick-find-task-icon' : ''}`}>
-            <Icon name={choice.icon} size={choice.icon === 'check' ? 11 : 15} />
-          </span>
-          <span className="quick-find-row-content"><span className="quick-find-row-title">{highlighted(choice.title, highlight)}</span>
-            {choice.snippet && <span className="quick-find-row-snippet">{highlighted(choice.snippet, highlight)}</span>}
-          </span>
-          {choice.category && <span className="quick-find-row-meta">{choice.archived && '归档 · '}{choice.category}</span>}
-        </div>)}
+        {choices.map((choice, row) => {
+          const updated = choice.updatedAt !== undefined && Number.isFinite(choice.updatedAt) &&
+            (titleCounts.get(titleKey(choice.title)) ?? 0) > 1 ? new Date(choice.updatedAt) : null;
+          return <div id={`quick-find-option-${row}`} key={choice.key} className="quick-find-row"
+            role="option" aria-selected={showSelection && row === index} aria-disabled={busy || undefined}
+            onMouseDown={event => { event.preventDefault(); }} onClick={() => { void run(() => navigateQuickFind(choice.target)); }}>
+            <span className={`quick-find-row-icon${choice.icon === 'check' ? ' quick-find-task-icon' : ''}`}>
+              <Icon name={choice.icon} size={choice.icon === 'check' ? 11 : 15} />
+            </span>
+            <span className="quick-find-row-content"><span className="quick-find-row-title">{highlighted(choice.title, highlight)}</span>
+              {(choice.category || choice.snippet || updated) && <span className="quick-find-row-detail">
+                {choice.category && <span className="quick-find-row-meta">{choice.archived && '归档 · '}{choice.category}</span>}
+                {choice.category && choice.snippet && <span aria-hidden="true">·</span>}
+                {choice.snippet && <span className="quick-find-row-snippet">{highlighted(choice.snippet, highlight)}</span>}
+                {updated && <time className="quick-find-row-updated" dateTime={updated.toISOString()}
+                  title={`更新于 ${fullUpdateDate.format(updated)}`} aria-label={`更新于 ${fullUpdateDate.format(updated)}`}>{shortUpdateDate.format(updated)}</time>}
+              </span>}
+            </span>
+          </div>;
+        })}
       </div>
       {noResults && <div className="quick-find-empty" role="status">
         {!snapshot ? <p>{storeError ? '暂时无法读取资料库。' : '正在读取资料库…'}</p> : <>
