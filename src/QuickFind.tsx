@@ -14,6 +14,8 @@ const destinations = [
 ] as const;
 
 const resultListId = 'quick-find-results';
+const resultLimit = 40;
+const viewLimit = 8;
 
 function highlighted(text: string, expression: RegExp | null) {
   return expression ? text.split(expression).map((part, index) => index % 2 ? <mark key={index}>{part}</mark> : part) : text;
@@ -45,28 +47,33 @@ export default function QuickFind() {
   const generation = snapshot?.generation;
   const viewQuery = query.trim().normalize('NFKC').toLocaleLowerCase('zh-CN');
   const matchedViews = opened && viewQuery && !viewQuery.startsWith('#')
-    ? (snapshot?.data.savedViews ?? []).filter(view => view.name.normalize('NFKC').toLocaleLowerCase('zh-CN').includes(viewQuery))
-      .sort((a, b) => Number(b.name.normalize('NFKC').toLocaleLowerCase('zh-CN') === viewQuery)
-        - Number(a.name.normalize('NFKC').toLocaleLowerCase('zh-CN') === viewQuery))
+    ? (snapshot?.data.savedViews ?? []).flatMap(view => {
+      const name = view.name.normalize('NFKC').toLocaleLowerCase('zh-CN');
+      return name.includes(viewQuery) ? [{ view, rank: name === viewQuery ? 1 : 3 }] : [];
+    }).sort((left, right) => left.rank - right.rank)
     : [];
-  const viewChoices = generation === undefined ? [] : matchedViews.slice(0, 8).map(view => ({
+  const viewChoices = generation === undefined ? [] : matchedViews.slice(0, viewLimit).map(({ view, rank }) => ({
     key: `view-${generation}-${view.id}`,
     title: view.name,
+    rank,
     icon: 'filter' as const,
     category: '常用视图',
     archived: false,
     snippet: '',
     target: { kind: 'savedView', id: view.id, generation } satisfies QuickFindTarget,
   }));
-  const choices = searching ? (generation === undefined ? [] : [...viewChoices, ...matches.slice(0, 40 - viewChoices.length).map(match => ({
+  const entryChoices = generation === undefined ? [] : matches.map(match => ({
     key: `entry-${generation}-${match.id}`,
     title: match.title,
+    rank: match.exactTitle ? 0 : 2,
     icon: match.kind === 'task' ? 'check' as const : 'note' as const,
     category: match.category,
     archived: match.archived,
     snippet: match.snippet,
     target: { kind: 'entry', id: match.id, generation, includeArchived } satisfies QuickFindTarget,
-  }))]) : destinations.map(({ section, title, icon }) => ({
+  }));
+  const choices = searching ? [...entryChoices, ...viewChoices].sort((left, right) => left.rank - right.rank).slice(0, resultLimit)
+    : destinations.map(({ section, title, icon }) => ({
     key: section, title, icon, category: '', archived: false, snippet: '',
     target: { kind: 'section', section } satisfies QuickFindTarget,
   }));
@@ -167,7 +174,7 @@ export default function QuickFind() {
   const palette = settings?.islandPalette?.[theme];
   const error = issue || storeError;
   const noResults = searching && !choices.length;
-  const resultSummary = choices.length >= 40 || matchedViews.length > viewChoices.length
+  const resultSummary = choices.length >= resultLimit || matchedViews.length > viewChoices.length
     ? `显示前 ${choices.length} 项` : choices.length ? `命中 ${choices.length} 项`
     : snapshot ? '未命中结果' : '';
 

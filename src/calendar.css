@@ -216,11 +216,11 @@
 .calendar-weekdays [data-weekday="0"], .calendar-day[data-weekday="0"] .day-number { color: var(--calendar-red); }
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-rows: 32px repeat(6, minmax(0, 1fr));
   flex: 1;
   min-height: 0;
 }
+.calendar-week-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 0; }
 .calendar-day {
   position: relative;
   display: flex;
@@ -233,8 +233,8 @@
   border-bottom: 1px solid var(--calendar-grid-line);
   cursor: pointer;
 }
-.calendar-day:nth-child(7n) { border-right: 0; }
-.calendar-day:nth-last-child(-n + 7) { border-bottom: 0; }
+.calendar-day:last-child { border-right: 0; }
+.calendar-week-row:last-child .calendar-day { border-bottom: 0; }
 .calendar-day.other-month { color: var(--calendar-muted); background: var(--calendar-chrome); }
 .calendar-day:hover { background: var(--calendar-hover); }
 .calendar-day.is-selected {
@@ -473,7 +473,26 @@
 .calendar-template-bar > .template-trigger svg { flex: none; }
 .calendar-template-bar > .template-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .calendar-template-bar > small { min-width: 0; font-size: 1.05rem; text-align: end; }
-.calendar-quick-kind { align-self: flex-end; min-height: 22px; padding: 0 6px; color: var(--calendar-accent); font-size: 1.1rem; }
+.calendar-quick-kind {
+  display: inline-flex; align-self: flex-start; border: 1px solid var(--calendar-rule); border-radius: 4px; overflow: hidden;
+}
+.calendar-quick-kind > button {
+  padding: 3px 9px; color: var(--calendar-muted); font-size: 1.1rem; line-height: 1.5rem;
+}
+.calendar-quick-kind > button + button { border-inline-start: 1px solid var(--calendar-rule); }
+.calendar-quick-kind > button[aria-pressed=true] {
+  background: var(--calendar-selected); color: var(--calendar-accent); font-weight: 600;
+}
+.calendar-quick-kind > button:focus-visible { outline-offset: -2px; }
+.calendar-quick-target, .calendar-quick-error {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 6px;
+  min-width: 0; margin: 0; color: var(--calendar-muted); font-size: 1.1rem; line-height: 1.6rem;
+}
+.calendar-quick-target time { color: var(--calendar-ink); font-weight: 550; }
+.calendar-quick-target .text-button, .calendar-quick-error .text-button {
+  min-height: 22px; padding: 0 4px; color: var(--calendar-accent); font: inherit;
+}
+.calendar-quick-error { color: var(--calendar-red); }
 .agenda-quick-input { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; padding: 6px 9px; border: 1px solid var(--calendar-rule); border-radius: 5px; background: var(--calendar-paper); color: var(--calendar-muted); }
 .agenda-quick-input:focus-within { border-color: var(--calendar-accent); }
 .agenda-quick-input > .formatted-editor { flex: 1; }

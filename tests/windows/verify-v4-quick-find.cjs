@@ -24,7 +24,7 @@ function fixtures(item, size) {
   return items;
 }
 
-function openFromNativeTray(pid) {
+function openFromNativeTray(pid, command = 1005) {
   // 隔离桌面无 Explorer。对测试进程自己的托盘消息窗口发送同一菜单命令。
   const code = [
     'import ctypes as c, ctypes.wintypes as w, os, sys',
@@ -59,9 +59,9 @@ function openFromNativeTray(pid) {
     '    return True',
     'u.EnumWindows(enum,0)',
     'assert len(found) == 1 and owns(found[0]), "找不到唯一匹配的隔离托盘消息窗口"',
-    'assert u.PostMessageW(found[0], 0x0111, 1005, 0), c.WinError(c.get_last_error())',
+    'assert u.PostMessageW(found[0], 0x0111, int(sys.argv[2]), 0), c.WinError(c.get_last_error())',
   ].join('\n');
-  const sent = spawnSync('python', ['-X', 'utf8', '-c', code, String(pid)], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+  const sent = spawnSync('python', ['-X', 'utf8', '-c', code, String(pid), String(command)], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
   assert.equal(sent.status, 0, sent.stderr || sent.error?.message);
 }
 
@@ -225,17 +225,22 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   await input.fill(needle);
   await row(needle).waitFor();
   await input.press('Enter');
-  const warning = bench.getByRole('alertdialog', { name: '请先处理当前窗口' });
-  await warning.waitFor();
+  const deferred = bench.locator('.workbench-location-banner');
+  await deferred.waitFor();
+  await bench.getByText('定位请求已保留。处理完当前编辑后可以继续。', { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), '验收保留的未保存草稿');
   assert.equal(await located('find-active').count(), 0);
   await shot(bench, 'quick-find-06-dirty-draft');
-  await warning.getByRole('button', { name: '继续处理' }).click();
   await bench.getByRole('button', { name: '关闭编辑' }).click();
   await bench.getByRole('dialog', { name: '放弃当前草稿' }).getByRole('button', { name: '放弃草稿' }).click();
   await editor.waitFor({ state: 'hidden' });
   await close();
-  pass('有未保存编辑时只提示先处理当前窗口，现存草稿未修改或自动保存');
+  await shot(bench, 'quick-find-06b-deferred');
+  await deferred.getByRole('button', { name: '继续定位' }).click();
+  await located('find-active').waitFor();
+  await deferred.waitFor({ state: 'hidden' });
+  assert.equal(await bench.locator('[data-entry-editor]').count(), 0);
+  pass('有未保存编辑时保留原草稿与定位目标，处理完草稿后可主动继续定位');
 
   await open();
   await input.fill('随后删除定位签');
@@ -296,3 +301,4 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
 };
 
 module.exports.fixtures = fixtures;
+module.exports.openFromNativeTray = openFromNativeTray;

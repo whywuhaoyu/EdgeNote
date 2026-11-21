@@ -33,8 +33,8 @@ export async function openDesktopCalendar(showPreferences = false): Promise<void
   else window.open(`${location.origin}${location.pathname}?view=calendar${showPreferences ? '&preferences=1' : ''}`, 'edgenote-calendar', 'width=1000,height=760');
 }
 
-export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; quickFindShortcutRegistered: boolean; reminderError: string | null }> {
-  return isDesktop ? invoke('get_runtime_status') : { shortcutRegistered: true, quickFindShortcutRegistered: true, reminderError: null };
+export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; quickFindShortcutRegistered: boolean; reminderError: string | null; topIslandAutoHideBlocked: boolean }> {
+  return isDesktop ? invoke('get_runtime_status') : { shortcutRegistered: true, quickFindShortcutRegistered: true, reminderError: null, topIslandAutoHideBlocked: false };
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {
@@ -53,8 +53,16 @@ export function applyOperation(generation: number, operation: V2Operation): Prom
 }
 
 export type IslandMode = 'compact' | 'peek' | 'floatMenu' | 'capture' | 'captureSchedule' | 'captureReferences' | 'captureReview' | 'captureDetails' | 'capturePicker';
-export async function setIslandMode(mode: IslandMode, dock: Dock, activate = false): Promise<void> {
-  if (isDesktop) await invoke('set_island_mode', { mode, dock, activate });
+export async function setIslandMode(mode: IslandMode, dock: Dock, activate = false, floatingShapeOverride?: 'capsule'): Promise<void> {
+  if (isDesktop) await invoke('set_island_mode', { mode, dock, activate, floatingShapeOverride });
+}
+
+export async function takeCaptureRequest(): Promise<boolean> {
+  return isDesktop ? invoke('take_capture_request') : false;
+}
+
+export async function ackTopIslandPointer(epoch: number): Promise<boolean> {
+  return isDesktop ? invoke('ack_top_island_pointer', { epoch }) : true;
 }
 
 export async function dragFloatingIsland(dx: number, dy: number, commit: boolean, generation?: number): Promise<void> {

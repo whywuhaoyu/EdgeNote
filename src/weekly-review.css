@@ -5,6 +5,45 @@
   scrollbar-color: color-mix(in srgb, var(--muted) 48%, transparent) transparent;
 }
 
+.weekly-review[hidden] { display: none; }
+
+.workbench-review-return { padding: 9px var(--workbench-margin) 0; }
+.workbench-review-return .text-button {
+  min-height: 27px;
+  padding-inline: 0 7px;
+  font: var(--workbench-label-font);
+}
+
+.workbench-location-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  padding: 6px 14px;
+  border-inline-start: 3px solid var(--error);
+  border-block-end: 1px solid var(--workbench-rule);
+  background: color-mix(in srgb, var(--accent) 6%, var(--workbench-table));
+  color: var(--ink);
+  font: var(--workbench-label-font);
+}
+.workbench-location-banner > p, .workbench-location-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.workbench-location-banner > p > .glyph { flex: none; color: var(--accent); }
+.workbench-location-actions { margin-inline-start: auto; }
+.workbench-location-actions > button { min-height: 28px; white-space: nowrap; }
+.workbench-editor-location {
+  margin: 0;
+  padding: 6px 14px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+  color: var(--ink);
+  font: var(--workbench-hint-font);
+}
+
 .weekly-review-page {
   width: min(100%, 900px);
   margin-inline: auto;

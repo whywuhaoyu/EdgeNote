@@ -121,7 +121,7 @@ export function savedViewRows(items: readonly Entry[], categories: readonly Cate
     } else {
       if (!scheduled) continue;
       if (filters.deadline === 'overdue') {
-        if (filters.status === 'completed') continue;
+        if (item.kind !== 'task' || filters.status === 'completed') continue;
         occurrence = earliestOpenOccurrence(item, today);
         if (!occurrence || !(occurrence.date < today || occurrence.time && occurrence.time < localTime)) continue;
       } else {

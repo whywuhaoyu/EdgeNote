@@ -24,6 +24,7 @@ export interface QuickFindResult {
   id: string;
   kind: EntryKind;
   title: string;
+  exactTitle: boolean;
   category: string;
   archived: boolean;
   snippet: string;
@@ -126,6 +127,7 @@ export function searchQuickFind(index: QuickFindIndex, query: string, includeArc
     id: match.record.id,
     kind: match.record.kind,
     title: match.record.title.raw || '未命名纸笺',
+    exactTitle: match.rank === 0,
     category: match.record.category,
     archived: match.record.archived,
     snippet: resultSnippet(match, term),

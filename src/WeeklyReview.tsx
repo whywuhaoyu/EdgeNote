@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { islandTextTitle } from './island-text';
 import type { AppData } from './types';
@@ -9,6 +9,7 @@ type ReviewGroupId = 'created' | 'completed' | 'pending' | 'upcoming';
 const rowsPerPage = 8;
 
 interface WeeklyReviewProps {
+  active: boolean;
   data: AppData;
   clock: Date;
   period: WeeklyReviewPeriod;
@@ -38,7 +39,7 @@ function ReviewGroup({ id, title, rows, empty, coverage, categoryNames, onLocate
   empty: string;
   coverage?: WeeklyReviewData['coverage'];
   categoryNames: ReadonlyMap<string, string>;
-  onLocate: WeeklyReviewProps['onLocate'];
+  onLocate: (id: string, trigger: HTMLButtonElement) => void;
 }) {
   const regionId = useId();
   const [openByUser, setOpenByUser] = useState<boolean>();
@@ -88,7 +89,7 @@ function ReviewGroup({ id, title, rows, empty, coverage, categoryNames, onLocate
             <button type="button" className="weekly-review-row" aria-label={`定位纸笺：${title}`}
               aria-describedby={`${categoryId} ${datesId}`}
               title={title} data-entry-id={item.id} data-occurrence-date={!repeated ? occurrenceDate ?? undefined : undefined}
-              onClick={() => onLocate(item.id)}>
+              onClick={event => onLocate(item.id, event.currentTarget)}>
               <span className="weekly-review-row-mark" aria-hidden="true">{id === 'completed' && <Icon name="check" size={10} />}</span>
               <span className="weekly-review-row-title">
                 <span title={title}>{title}</span>
@@ -117,10 +118,11 @@ function ReviewGroup({ id, title, rows, empty, coverage, categoryNames, onLocate
   </section>;
 }
 
-export default function WeeklyReview({ data, clock, period, onPeriodChange, onBack, onLocate, onWrite }: WeeklyReviewProps) {
+export default function WeeklyReview({ active, data, clock, period, onPeriodChange, onBack, onLocate, onWrite }: WeeklyReviewProps) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const scrollBody = useRef<HTMLElement>(null);
+  const readingPosition = useRef<{ top: number; trigger?: HTMLButtonElement }>({ top: 0 });
   const review = useMemo(() => weeklyReview(data, period, clock), [data, period, clock]);
   const categoryNames = useMemo(() => new Map(data.categories.map(category => [category.id, category.name])), [data.categories]);
   const range = weekLabel(review.week);
@@ -131,10 +133,19 @@ export default function WeeklyReview({ data, clock, period, onPeriodChange, onBa
     { id: 'upcoming', title: period === 'this' ? '下周安排' : '本周安排', empty: '这周没有待办安排。' },
   ] as const;
 
-  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
-  useEffect(() => { scrollBody.current?.scrollTo({ top: 0 }); }, [period]);
+  useLayoutEffect(() => {
+    readingPosition.current = { top: 0 };
+    scrollBody.current?.scrollTo({ top: 0 });
+  }, [period]);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const { top, trigger } = readingPosition.current;
+    (trigger?.isConnected ? trigger : heading.current)?.focus({ preventScroll: true });
+    scrollBody.current?.scrollTo({ top });
+  }, [active]);
 
-  return <section ref={scrollBody} className="workbench-main weekly-review" data-testid="weekly-review" aria-labelledby={headingId}>
+  return <section ref={scrollBody} className="workbench-main weekly-review" data-testid="weekly-review"
+    hidden={!active} aria-labelledby={headingId}>
     <div className="weekly-review-page">
       <button type="button" className="text-button weekly-review-back" onClick={onBack} title="返回今日事务（Alt+←）"
         aria-keyshortcuts="Alt+ArrowLeft"><Icon name="back" size={16} />返回今日事务</button>
@@ -160,7 +171,11 @@ export default function WeeklyReview({ data, clock, period, onPeriodChange, onBa
       </header>
       <div className="weekly-review-groups">
         {groups.map(group => <ReviewGroup key={`${period}-${group.id}`} {...group} rows={review[group.id]}
-          coverage={group.id === 'completed' ? review.coverage : undefined} categoryNames={categoryNames} onLocate={onLocate} />)}
+          coverage={group.id === 'completed' ? review.coverage : undefined} categoryNames={categoryNames}
+          onLocate={(id, trigger) => {
+            readingPosition.current = { top: scrollBody.current?.scrollTop ?? 0, trigger };
+            onLocate(id);
+          }} />)}
       </div>
     </div>
   </section>;

@@ -82,6 +82,7 @@ test('逾期取最早未完成期，跨规则、改期与跳过，定时分界�
   });
   const items = [recurring, today, entry('exactly-now', { schedule: schedule('2026-11-21', '13:00') }),
     entry('all-day', { schedule: schedule('2026-11-21') }), entry('unscheduled'),
+    entry('note', { kind: 'note', schedule: schedule('2026-11-19') }),
     entry('done', { schedule: schedule('2026-11-19'), done: true })];
   assert.deepEqual(periods(query(items, { deadline: 'overdue' })), [
     ['series', '2026-11-19', '2026-11-19', false],

@@ -27,6 +27,7 @@ import { fillOrderSlots, moveInOrder, prioritizeOrder } from './order-model';
 import { DateField, TimeField } from './ScheduleFields';
 import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
+import { useFloatingEntryMotion } from './floating-entry-motion';
 import PaperSelect from './PaperSelect';
 import './island.css';
 import './island-activity.css';
@@ -162,6 +163,11 @@ export default function Island() {
   const transition = useRef(Promise.resolve());
   const hover = useRef<ReturnType<typeof setTimeout>>();
   const leave = useRef<ReturnType<typeof setTimeout>>();
+  const topEdge = useRef<{ epoch: number; waitingForMotion: boolean; pointerAck: 'idle' | 'pending' | 'ready' }>();
+  const floatingOverride = useRef(false);
+  const requestedFloatingOverride = useRef(false);
+  const [floatingPreview, setFloatingPreview] = useState(false);
+  const [systemReducedMotion, setSystemReducedMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const previewTimer = useRef<ReturnType<typeof setTimeout>>();
   const previewSurface = useRef<HTMLElement>(null);
   const openingWorkbench = useRef(false);
@@ -181,6 +187,12 @@ export default function Island() {
   const expandDelay = islandSpeedTiming[expandSpeed].expandDelay;
   const collapseDelay = islandSpeedTiming[collapseSpeed].collapseDelay;
   const islandMotion = settings?.reducedMotion ? 'off' : settings?.islandMotion ?? 'system';
+  useEffect(() => {
+    const preference = matchMedia('(prefers-reduced-motion: reduce)');
+    const changed = () => setSystemReducedMotion(preference.matches);
+    preference.addEventListener('change', changed);
+    return () => preference.removeEventListener('change', changed);
+  }, []);
   const islandSurface = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (mode !== 'compact' || !restoreBallFocus.current) return;
@@ -194,6 +206,13 @@ export default function Island() {
   const previousDock = useRef(dock);
   const currentState = useRef(snapshot);
   currentState.current = snapshot;
+  useEffect(() => {
+    if (dock === 'top' && settings?.topIslandAutoHide) return;
+    if (!topEdge.current) return;
+    clearTimeout(hover.current);
+    clearTimeout(leave.current);
+    topEdge.current = undefined;
+  }, [dock, settings?.topIslandAutoHide]);
   const { stage, flush } = useDraftPersistence(dispatch, draftId, snapshot?.generation);
   const sidePeek = mode === 'peek' && (dock === 'left' || dock === 'right');
   const summaryCompact = compactContent === 'summary';
@@ -285,6 +304,9 @@ export default function Island() {
       }
       const nativeMode = next === 'capture' ? captureLayoutRef.current : next;
       await api.setIslandMode(nativeMode, dock, activate);
+      floatingOverride.current = false;
+      setFloatingPreview(false);
+      topEdge.current = undefined;
       if (next === 'capture') {
         appliedCaptureLayout.current = nativeMode;
         if (modeRef.current !== 'capture') setStatus('');
@@ -304,6 +326,54 @@ export default function Island() {
   };
   const switchRef = useRef(switchMode);
   switchRef.current = switchMode;
+  const captureRequestBlock = useRef<() => string>();
+  captureRequestBlock.current = () => {
+    if (captureSavePending) return pendingCaptureMessage;
+    if (saving || savingCategory) return '正在保存，请稍候。';
+    if (composing.current || categoryForm || openingWorkbench.current) return '请先结束当前操作，再打开快记。';
+    return '';
+  };
+  const openRequestedCapture = useRef<() => void>();
+  openRequestedCapture.current = () => {
+    const blocked = captureRequestBlock.current?.();
+    if (blocked) { report(blocked); return; }
+    const expected = requestedMode.current;
+    if (expected !== 'capture' && !(expected === 'peek' && captureInPanel)) {
+      switchMode('capture', true);
+      return;
+    }
+    clearTimeout(hover.current);
+    clearTimeout(leave.current);
+    transition.current = transition.current.then(async () => {
+      if (requestedMode.current !== expected || modeRef.current !== expected) return;
+      const blocked = captureRequestBlock.current?.();
+      if (blocked) { report(blocked); return; }
+      await api.setIslandMode(expected === 'capture' ? appliedCaptureLayout.current : 'peek', appearance.current.dock, true);
+      editor.current?.focus({ preventScroll: true });
+    }).catch(report);
+  };
+  const captureReady = Boolean(snapshot || error);
+  useEffect(() => {
+    if (!api.isDesktop || !captureReady) return;
+    let active = true;
+    const consume = () => {
+      if (!active) return;
+      void api.takeCaptureRequest().then(requested => {
+        if (active && requested) openRequestedCapture.current?.();
+      }).catch(report);
+    };
+    const subscription = api.onNative('capture-requested', consume);
+    void subscription.then(consume).catch(report);
+    return () => { active = false; void subscription.then(stop => stop()).catch(() => undefined); };
+  }, [captureReady]);
+  const scheduleTopEdgeCollapse = (epoch: number) => {
+    if (topEdge.current?.epoch !== epoch || requestedMode.current !== 'compact') return;
+    clearTimeout(hover.current);
+    clearTimeout(leave.current);
+    leave.current = setTimeout(() => {
+      if (topEdge.current?.epoch === epoch && requestedMode.current === 'compact') switchRef.current('compact');
+    }, islandSpeedTiming[appearance.current.collapseSpeed].collapseDelay);
+  };
   useEffect(() => {
     if (mode !== 'floatMenu') return;
     const dismiss = () => {
@@ -347,11 +417,21 @@ export default function Island() {
     window.addEventListener('resize', closeBodyPreview);
     cleanups.push(() => window.removeEventListener('resize', closeBodyPreview));
     for (const [name, action] of [
-      ['request-open', () => switchRef.current('capture', true)],
+      ['request-open', () => openRequestedCapture.current?.()],
       ['request-collapse', () => switchRef.current('compact')],
     ] as const) {
       void api.onNative(name, action).then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
     }
+    void api.onNative<number>('top-island-revealed', epoch => {
+      const settings = currentState.current?.data.settings;
+      if (!alive || !settings?.topIslandAutoHide || settings.dock !== 'top' || requestedMode.current !== 'compact') return;
+      clearTimeout(hover.current);
+      clearTimeout(leave.current);
+      topEdge.current = { epoch, waitingForMotion: true, pointerAck: 'idle' };
+    }).then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
+    void api.onNative<number>('top-island-pointer-left', epoch => {
+      if (alive) scheduleTopEdgeCollapse(epoch);
+    }).then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
     void api.onNative<{ message: string }>('native-error', ({ message }) => { if (alive) report(message); })
       .then(cleanup => alive ? cleanups.push(cleanup) : cleanup()).catch(report);
     void api.onNative('focus-finished', () => { if (alive) setStatus('专注时间结束'); })
@@ -367,7 +447,7 @@ export default function Island() {
   useEffect(() => {
     if (!currentState.current) return;
     const stored = currentState.current.data.drafts?.[draftId];
-    setDraft(stored || { text: '', kind: 'note', categoryId: currentState.current.data.defaultCategories?.note ?? null });
+    setDraft(stored || { text: '', kind: 'note', categoryId: null });
     updatePendingTag('');
     setTagsOpen(false);
     setScheduleOpen(false);
@@ -392,7 +472,7 @@ export default function Island() {
   const changeDraft = (next: Draft) => {
     if (next.categoryId && next.categoryId === draftRef.current.categoryId && snapshot &&
         !categories.some(category => category.id === next.categoryId)) {
-      next = { ...next, categoryId: defaults?.[next.kind] ?? null };
+      next = { ...next, categoryId: null };
     }
     draftRef.current = next; setDraft(next); stage(next);
   };
@@ -543,10 +623,10 @@ export default function Island() {
     setCategoryPanel(false);
   };
   const finishCaptureSave = () => {
-    const next = { text: '', kind: 'note' as const, categoryId: draftCategory };
+    const next = { text: '', kind: 'note' as const, categoryId: null };
     draftRef.current = next;
     setDraft(next);
-    if (captureInPanel && activeCategory && next.categoryId !== activeCategory) setFeedCategory(next.categoryId);
+    if (captureInPanel && activeCategory && draftCategory !== activeCategory) setFeedCategory(draftCategory);
     setCaptureInPanel(false);
     setCaptureSavePending(false);
     closeCaptureOptions();
@@ -767,6 +847,40 @@ export default function Island() {
   const capsuleLabel = [compactText, glanceActivity?.title].filter(Boolean).join('，');
   const compactDone = compactOccurrence?.done ?? compactSubject?.done ?? false;
   const canComplete = compactSubject && (compactOccurrence || !compactSubject.schedule || compactSubject.schedule.repeat === 'none');
+  const floatingShape = settings?.floatingIslandShape ?? 'circle';
+  const floatingDisplay = settings?.floatingIslandDisplay ?? 'smart';
+  const floatingCompact = mode === 'compact' && dock === 'float';
+  const motionEnabled = islandMotion !== 'off' && !systemReducedMotion;
+  const floatingMotion = useFloatingEntryMotion({
+    generation: snapshot?.generation, enabled: dock === 'float', visible: floatingCompact, motion: motionEnabled,
+    autoShape: Boolean(settings?.floatingIslandAutoShape) && floatingShape !== 'capsule' && floatingDisplay !== 'count',
+    baseShape: floatingShape,
+    occurrenceKey: floatingCompact && compactSubject && compactOccurrence && !compactDone
+      ? JSON.stringify([compactSubject.id, compactOccurrence.originalDate]) : undefined,
+    dueAt: compactDueAt?.getTime(), now: timerNow, focus,
+  });
+  requestedFloatingOverride.current = floatingMotion.preview;
+  useEffect(() => {
+    if (!floatingCompact || floatingOverride.current === floatingMotion.preview) return;
+    const desired = floatingMotion.preview;
+    const generation = snapshot?.generation;
+    transition.current = transition.current.then(async () => {
+      if (requestedMode.current !== 'compact' || modeRef.current !== 'compact' ||
+          currentState.current?.generation !== generation || currentState.current?.data.settings.dock !== 'float' ||
+          requestedFloatingOverride.current !== desired || floatingOverride.current === desired) return;
+      await api.setIslandMode('compact', 'float', false, desired ? 'capsule' : undefined);
+      floatingOverride.current = desired;
+      setFloatingPreview(desired);
+    }).catch(report);
+  }, [floatingCompact, floatingMotion.preview, snapshot?.generation]);
+  const armCompactHover = () => {
+    if (requestedMode.current !== 'compact' || openingWorkbench.current || expandTrigger !== 'hover') return;
+    clearTimeout(hover.current);
+    hover.current = setTimeout(() => {
+      if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current &&
+          currentState.current?.data.settings.islandExpandTrigger !== 'click') switchRef.current('peek');
+    }, expandDelay);
+  };
   const resizeBall = (steps: number) => {
     const generation = currentState.current?.generation;
     if (!api.isDesktop || generation === undefined || currentState.current?.data.settings.dock !== 'float' ||
@@ -1015,8 +1129,23 @@ export default function Island() {
     data-surface-target={mode === 'floatMenu' ? undefined : surface}
     data-surface={paintMaterial} data-material={paintMaterial} data-material-reason="native-backdrop-disabled"
     onMouseEnter={() => clearTimeout(leave.current)}
+    onMouseMove={() => {
+      const edge = topEdge.current;
+      if (!edge || requestedMode.current !== 'compact') return;
+      clearTimeout(leave.current);
+      if (edge.pointerAck !== 'idle') return;
+      edge.pointerAck = 'pending';
+      void api.ackTopIslandPointer(edge.epoch).then(
+        ready => { edge.pointerAck = ready ? 'ready' : 'idle'; },
+        reason => { edge.pointerAck = 'idle'; report(reason); },
+      );
+    }}
     onMouseLeave={() => {
       clearTimeout(hover.current);
+      if (dock === 'top' && mode === 'compact' && settings?.topIslandAutoHide && topEdge.current) {
+        scheduleTopEdgeCollapse(topEdge.current.epoch);
+        return;
+      }
       // 展开请求等待原生窗口变更时，鼠标也可能已经移出了胶囊。
       if (!eventDrag.active) schedulePeekCollapse();
     }}
@@ -1035,7 +1164,9 @@ export default function Island() {
     }}>
     {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton count={compactPending.length} activity={glanceActivity}
       subject={summaryCompact || !compactSubject ? undefined : compactText}
-      material={paintMaterial} skin={settings?.floatingIslandStyle ?? 'paper'} display={settings?.floatingIslandDisplay ?? 'smart'} onResize={resizeBall}
+      material={paintMaterial} skin={settings?.floatingIslandStyle ?? 'paper'} display={floatingDisplay} onResize={resizeBall}
+      shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
+      onInteractionChange={floatingMotion.onInteractionChange}
       onQuickActions={() => {
         if (requestedMode.current !== 'compact' || openingWorkbench.current) return;
         setStatus('');
@@ -1047,13 +1178,11 @@ export default function Island() {
       }} /> : <div className="island-compact-surface">
       <button className="island-capsule" type="button" data-testid="capsule" aria-expanded={false}
         aria-label={`${capsuleLabel}，展开快捷面板`}
-        onMouseEnter={() => {
-          if (requestedMode.current !== 'compact' || openingWorkbench.current || expandTrigger !== 'hover') return;
-          clearTimeout(hover.current);
-          hover.current = setTimeout(() => {
-            if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWorkbench.current &&
-              currentState.current?.data.settings.islandExpandTrigger !== 'click') switchRef.current('peek');
-          }, expandDelay);
+        onMouseEnter={() => { if (!topEdge.current?.waitingForMotion) armCompactHover(); }}
+        onMouseMove={event => {
+          if (!topEdge.current?.waitingForMotion || event.clientY < 6) return;
+          topEdge.current.waitingForMotion = false;
+          armCompactHover();
         }}
         onMouseLeave={() => clearTimeout(hover.current)}
         onClick={() => switchMode('peek', true)}>
@@ -1261,11 +1390,12 @@ export default function Island() {
         </div>}
         {categoryPanel && <div className="island-category-field" id="capture-category" data-testid="capture-category">
           <Icon name={selectedCategoryIcon} size={15} />
-          <PaperSelect containerClassName="island-category-select" aria-label="选择快记分类" value={draftCategory ?? ''} onChange={event => {
+          <PaperSelect containerClassName="island-category-select" aria-label="选择快记分类" value={draft.categoryId ?? ''} onChange={event => {
             const id = event.target.value || null;
             changeDraft({ ...draftRef.current, categoryId: id });
             if (captureInPanel) setFeedCategory(id);
           }}>
+            <option value="">使用默认分类</option>
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </PaperSelect>
           <button type="button" className="plain-button" onClick={event => openCategoryDialog(event.currentTarget, true)}>
@@ -1281,8 +1411,7 @@ export default function Island() {
               if (!snapshot || captureLocked || composing.current) throw new Error('请先结束当前输入。');
               commitPendingTags();
               const active = draftRef.current;
-              const explicitCategory = captureInPanel && activeCategory ? active.categoryId ?? activeCategory :
-                active.categoryId !== defaults?.[active.kind] ? active.categoryId ?? undefined : undefined;
+              const explicitCategory = active.categoryId ?? (captureInPanel ? activeCategory ?? undefined : undefined);
               const applied = applyTemplate(template, active, snapshot.data, 20000, editor.current?.selectionEnd, explicitCategory);
               clearReview();
               changeDraft(applied.draft);

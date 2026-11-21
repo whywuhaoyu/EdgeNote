@@ -15,12 +15,12 @@ use reminders::DueReminder;
 use repository::{BackupPreview, FloatingIslandPosition, HistoryRecord, LibraryInfo, LibraryPreview, Mutation, Operation, Repository, Snapshot};
 use serde::Serialize;
 use storage::{
-    DEFAULT_FLOATING_ISLAND_SIZE, DEFAULT_ISLAND_PANEL_HEIGHT, DEFAULT_ISLAND_SIDE_LENGTH,
-    DEFAULT_ISLAND_WIDTH,
+    FloatingIslandShape, DEFAULT_FLOATING_ISLAND_SIZE, DEFAULT_ISLAND_PANEL_HEIGHT,
+    DEFAULT_ISLAND_SIDE_LENGTH, DEFAULT_ISLAND_WIDTH,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
@@ -38,13 +38,51 @@ struct WindowState {
     island_panel_height: u16,
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
+    floating_shape: FloatingIslandShape,
+    floating_auto_shape: bool,
+    floating_shape_override: Option<FloatingIslandShape>,
+    top_auto_hide: bool,
+    top_auto_hide_blocked: bool,
+    top_edge_revealed: bool,
+    top_edge_epoch: u32,
+    top_pointer_origin: Option<(i32, i32)>,
     hide_fullscreen: bool,
     suppressed: bool,
     manual_until: Instant,
 }
 
 impl WindowState {
+    fn active_floating_shape(&self) -> FloatingIslandShape {
+        self.floating_shape_override.unwrap_or(self.floating_shape)
+    }
+
+    fn waiting_for_top_edge(&self) -> bool {
+        self.mode == IslandMode::Compact && self.dock == "top" && self.top_auto_hide
+            && !self.top_auto_hide_blocked && !self.top_edge_revealed
+    }
+
+    fn reset_top_edge(&mut self) {
+        self.top_edge_revealed = false;
+        self.top_edge_epoch = self.top_edge_epoch.wrapping_add(1);
+        self.top_pointer_origin = None;
+    }
+
+    fn pending_top_pointer(&self, epoch: u32) -> Option<(i32, i32)> {
+        (self.top_edge_epoch == epoch).then_some(self.top_pointer_origin).flatten()
+    }
+
+    fn finish_top_pointer(&mut self, epoch: u32) -> bool {
+        if self.pending_top_pointer(epoch).is_none() {
+            return false;
+        }
+        self.top_pointer_origin = None;
+        true
+    }
+
     fn arrange(&self, window: &tauri::WebviewWindow, activate: bool) -> Result<(), String> {
+        if self.suppressed || self.waiting_for_top_edge() {
+            return windowing::set_visible(window, false);
+        }
         windowing::arrange(
             window,
             self.mode,
@@ -56,6 +94,7 @@ impl WindowState {
             self.island_panel_height,
             self.floating_position,
             self.floating_size,
+            self.active_floating_shape(),
         )
     }
 }
@@ -64,10 +103,12 @@ struct Runtime {
     store: Repository,
     directory: PathBuf,
     window: Mutex<WindowState>,
+    window_changed: Condvar,
     calendar: CalendarState,
     status: Mutex<RuntimeStatus>,
     window_creation: Mutex<()>,
     workbench_request: Mutex<Option<aux_windows::WorkbenchRequest>>,
+    capture_requested: AtomicBool,
     quick_find_session: Mutex<Option<quick_find::Session>>,
     note_geometry: Mutex<BTreeMap<String, Instant>>,
     calendar_change: Mutex<()>,
@@ -124,6 +165,7 @@ struct RuntimeStatus {
     shortcut_registered: bool,
     quick_find_shortcut_registered: bool,
     reminder_error: Option<String>,
+    top_island_auto_hide_blocked: bool,
 }
 
 #[derive(Serialize)]
@@ -190,21 +232,38 @@ async fn apply_operation(
 
 fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, reposition: bool) {
     let runtime = app.state::<Runtime>();
+    let settings = &snapshot.data.settings;
+    let main = app.get_webview_window("main");
+    let blocked = settings.dock == "top" && settings.top_island_auto_hide && main.as_ref()
+        .is_some_and(|main| windowing::top_auto_hide_bar(main, settings.monitor.as_deref()));
     let Ok(mut window) = runtime.window.lock() else {
         return;
     };
-    let settings = &snapshot.data.settings;
     let size_changed = match window.mode {
         IslandMode::Compact if settings.dock == "top" => window.island_width != settings.island_width,
         IslandMode::Compact if settings.dock != "float" => window.island_side_length != settings.island_side_length,
         IslandMode::Peek => window.island_panel_height != settings.island_panel_height,
         _ => false,
     };
+    let edge_changed = window.dock != settings.dock || window.monitor != settings.monitor
+        || window.island_width != settings.island_width
+        || window.top_auto_hide != settings.top_island_auto_hide
+        || window.top_auto_hide_blocked != blocked || reposition;
+    let shape_changed = window.floating_shape != settings.floating_island_shape
+        || window.floating_auto_shape != settings.floating_island_auto_shape
+        || window.dock != settings.dock;
     let changed = window.dock != settings.dock
         || window.monitor != settings.monitor
+        || (settings.dock == "top" && window.mode == IslandMode::Compact && edge_changed)
         || (settings.dock == "float" && (window.floating_position != snapshot.workspace.floating_island_position
-            || window.floating_size != settings.floating_island_size))
+            || window.floating_size != settings.floating_island_size || shape_changed))
         || size_changed;
+    if edge_changed {
+        window.reset_top_edge();
+    }
+    if shape_changed || settings.dock != "float" {
+        window.floating_shape_override = None;
+    }
     window.dock = settings.dock.clone();
     window.monitor = settings.monitor.clone();
     window.island_width = settings.island_width;
@@ -212,18 +271,36 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     window.island_panel_height = settings.island_panel_height;
     window.floating_position = snapshot.workspace.floating_island_position;
     window.floating_size = settings.floating_island_size;
+    window.floating_shape = settings.floating_island_shape;
+    window.floating_auto_shape = settings.floating_island_auto_shape;
+    window.top_auto_hide = settings.top_island_auto_hide;
+    window.top_auto_hide_blocked = blocked;
     window.hide_fullscreen = settings.hide_fullscreen;
     let current = window.clone();
     drop(window);
+    update_top_edge_status(app, blocked);
+    runtime.window_changed.notify_one();
     if let Some(workbench) = app.get_webview_window("workbench") {
         windowing::apply_workbench_backdrop(&workbench, settings.workbench_surface);
     }
     if (changed || reposition) && !current.suppressed {
-        if let Some(window) = app.get_webview_window("main") {
+        if let Some(window) = main {
             if let Err(message) = current.arrange(&window, false) {
                 emit_native_error(app, message);
             }
         }
+    }
+}
+
+fn update_top_edge_status(app: &tauri::AppHandle, blocked: bool) {
+    let runtime = app.state::<Runtime>();
+    let changed = runtime.status.lock().is_ok_and(|mut status| {
+        let previous = status.top_island_auto_hide_blocked;
+        status.top_island_auto_hide_blocked = blocked;
+        previous != blocked
+    });
+    if changed {
+        let _ = app.emit("runtime-status-changed", ());
     }
 }
 
@@ -514,6 +591,7 @@ fn set_island_mode(
     mode: IslandMode,
     activate: bool,
     dock: String,
+    floating_shape_override: Option<FloatingIslandShape>,
     app: tauri::AppHandle,
     runtime: State<'_, Runtime>,
 ) -> Result<(), String> {
@@ -523,9 +601,28 @@ fn set_island_mode(
     if mode == IslandMode::FloatMenu && dock != "float" {
         return Err("只有桌面悬浮球可以打开快捷菜单。".into());
     }
+    if floating_shape_override.is_some_and(|shape| shape != FloatingIslandShape::Capsule
+        || dock != "float" || mode != IslandMode::Compact)
+    {
+        return Err("自动形态仅适用于收起的悬浮球。".into());
+    }
     let (current, changed) = {
         let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
-        let changed = state.mode != mode || state.dock != dock || state.suppressed;
+        let moved = state.mode != mode || state.dock != dock;
+        let override_shape = if dock != "float" || !state.floating_auto_shape {
+            None
+        } else if mode == IslandMode::Compact {
+            floating_shape_override
+        } else {
+            // 展开期间保留入口轮廓作为定位参考，下一次收起重新使用请求的形态。
+            state.floating_shape_override
+        };
+        let changed = moved || state.suppressed || state.top_edge_revealed
+            || state.floating_shape_override != override_shape;
+        if moved || state.top_edge_revealed {
+            state.reset_top_edge();
+        }
+        state.floating_shape_override = override_shape;
         state.mode = mode;
         state.dock = dock;
         if activate {
@@ -534,17 +631,42 @@ fn set_island_mode(
         }
         (state.clone(), changed)
     };
+    runtime.window_changed.notify_one();
     if current.suppressed {
         return Ok(());
     }
     let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
     if !changed {
-        if activate && !window.is_focused().map_err(|e| e.to_string())? {
+        if activate && !current.waiting_for_top_edge() && !window.is_focused().map_err(|e| e.to_string())? {
             windowing::activate_window(&window)?;
         }
         return Ok(());
     }
     current.arrange(&window, activate)
+}
+
+#[tauri::command]
+fn ack_top_island_pointer(
+    epoch: u32,
+    source: tauri::WebviewWindow,
+    runtime: State<'_, Runtime>,
+) -> Result<bool, String> {
+    if source.label() != "main" {
+        return Err("只有事务岛可以确认鼠标位置。".into());
+    }
+    let origin = {
+        let state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        let Some(origin) = state.pending_top_pointer(epoch) else { return Ok(true) };
+        origin
+    };
+    let moved_inside = windowing::cursor_position()
+        .filter(|&point| point != origin)
+        .is_some_and(|point| windowing::island_region_contains(&source, point) == Some(true));
+    let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+    if moved_inside && state.finish_top_pointer(epoch) {
+        runtime.window_changed.notify_one();
+    }
+    Ok(state.pending_top_pointer(epoch).is_none())
 }
 
 #[tauri::command]
@@ -566,7 +688,8 @@ async fn drag_floating_island(
         return Err("只有收起的悬浮球可以移动。".into());
     }
     let position = windowing::drag_floating_island(
-        &source, current.monitor.as_deref(), current.floating_position, current.floating_size, dx, dy,
+        &source, current.monitor.as_deref(), current.floating_position, current.floating_size,
+        current.active_floating_shape(), dx, dy,
     )?;
     if commit && (dx != 0.0 || dy != 0.0) {
         let result = runtime.store.apply(generation, Operation::SetFloatingIslandPosition { position })?;
@@ -824,6 +947,9 @@ fn replace_data(
     if let Some(entry_edits) = entry_edits {
         edit_claims::emit_owners(app, entry_edits);
     }
+    if let Ok(mut window) = runtime.window.lock() {
+        window.floating_shape_override = None;
+    }
     refresh_window_settings(app, &snapshot, true);
     if let Some(window) = app.get_webview_window("calendar") {
         if let Err(message) = runtime
@@ -912,7 +1038,7 @@ fn register_draft_editor(
     runtime: State<'_, Runtime>,
 ) -> Result<(), String> {
     let label = source.label();
-    if label == "main" || label == "workbench" || label.starts_with("note-") {
+    if matches!(label, "main" | "workbench" | "calendar") || label.starts_with("note-") {
         runtime
             .draft_editors
             .lock()
@@ -1028,18 +1154,207 @@ async fn exit_app(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn request_open(app: &tauri::AppHandle) {
-    let runtime = app.state::<Runtime>();
-    let current = if let Ok(mut state) = runtime.window.lock() {
-        state.mode = IslandMode::Capture;
-        state.suppressed = false;
-        state.manual_until = Instant::now() + Duration::from_secs(5);
-        state.clone()
-    } else {
+    // 窗口就绪前也保留一次请求，尺寸和焦点由快记完成草稿检查后再更改。
+    app.state::<Runtime>().capture_requested.store(true, Ordering::Relaxed);
+    let _ = app.emit_to("main", "capture-requested", ());
+}
+
+#[tauri::command]
+fn take_capture_request(
+    source: tauri::WebviewWindow,
+    runtime: State<'_, Runtime>,
+) -> Result<bool, String> {
+    if source.label() != "main" {
+        return Err("只有事务岛可以接收快速记录请求。".into());
+    }
+    Ok(runtime.capture_requested.swap(false, Ordering::Relaxed))
+}
+
+#[derive(Default)]
+struct TopEdgeDwell {
+    armed: bool,
+    since: Option<Instant>,
+}
+
+impl TopEdgeDwell {
+    fn reached(&mut self, inside: Option<bool>, now: Instant) -> bool {
+        match inside {
+            Some(false) => {
+                self.armed = true;
+                self.since = None;
+                false
+            }
+            Some(true) if self.armed => {
+                let since = *self.since.get_or_insert(now);
+                if now.saturating_duration_since(since) < Duration::from_millis(250) {
+                    return false;
+                }
+                *self = Self::default();
+                true
+            }
+            _ => {
+                self.since = None;
+                false
+            }
+        }
+    }
+}
+
+fn reveal_top_edge(window: &tauri::WebviewWindow, epoch: u32, zone: windowing::TopEdgeZone) {
+    let main = window.clone();
+    if let Err(error) = window.run_on_main_thread(move || {
+        let app = main.app_handle();
+        let runtime = app.state::<Runtime>();
+        if ensure_not_restoring(&runtime).is_err() {
+            return;
+        }
+        let current = {
+            let Ok(mut state) = runtime.window.lock() else { return };
+            if state.top_edge_epoch != epoch || !state.waiting_for_top_edge() || state.suppressed
+                || windowing::top_edge_zone(&main, state.monitor.as_deref(), state.island_width).ok() != Some(zone)
+                || (state.hide_fullscreen
+                    && windowing::fullscreen_on_selected(&main, state.monitor.as_deref()))
+                || windowing::top_auto_hide_bar(&main, state.monitor.as_deref())
+            {
+                return;
+            }
+            let Some(origin) = zone.cursor_in_zone() else { return };
+            state.top_edge_revealed = true;
+            state.top_pointer_origin = Some(origin);
+            state.clone()
+        };
+        let _ = main.emit_to("main", "top-island-revealed", epoch);
+        if let Err(message) = current.arrange(&main, false) {
+            if let Ok(mut state) = runtime.window.lock() {
+                if state.top_edge_epoch == epoch && state.top_edge_revealed {
+                    state.reset_top_edge();
+                }
+            }
+            emit_native_error(app, message);
+        }
+        runtime.window_changed.notify_one();
+    }) {
+        emit_native_error(window.app_handle(), error.to_string());
+    }
+}
+
+fn check_top_pointer_departure(window: &tauri::WebviewWindow, runtime: &Runtime, state: &WindowState) {
+    let Some(origin) = state.top_pointer_origin else { return };
+    let Some(point) = windowing::cursor_position().filter(|&point| point != origin) else { return };
+    if windowing::island_region_contains(window, point) != Some(false) {
         return;
+    }
+    let send = runtime.window.lock().is_ok_and(|mut current| current.finish_top_pointer(state.top_edge_epoch));
+    if send {
+        let _ = window.emit_to("main", "top-island-pointer-left", state.top_edge_epoch);
+    }
+}
+
+fn refresh_island_display(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    fingerprint: &mut String,
+) {
+    let runtime = app.state::<Runtime>();
+    let Ok(previous) = runtime.window.lock().map(|state| state.clone()) else { return };
+    let fullscreen = previous.hide_fullscreen && Instant::now() > previous.manual_until
+        && windowing::fullscreen_on_selected(window, previous.monitor.as_deref());
+    let blocked = previous.dock == "top" && previous.top_auto_hide
+        && windowing::top_auto_hide_bar(window, previous.monitor.as_deref());
+    let new_fingerprint = windowing::screen_fingerprint(window);
+    let screens_changed = *fingerprint != new_fingerprint;
+    let (current, changed) = {
+        let Ok(mut state) = runtime.window.lock() else { return };
+        if state.monitor != previous.monitor || state.dock != previous.dock
+            || state.top_auto_hide != previous.top_auto_hide || state.hide_fullscreen != previous.hide_fullscreen
+        {
+            return;
+        }
+        let suppressed = fullscreen && Instant::now() > state.manual_until;
+        let changed = state.suppressed != suppressed || state.top_auto_hide_blocked != blocked;
+        state.suppressed = suppressed;
+        state.top_auto_hide_blocked = blocked;
+        if changed || screens_changed {
+            state.reset_top_edge();
+        }
+        (state.clone(), changed)
     };
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = current.arrange(&window, true);
-        let _ = window.emit("request-open", ());
+    update_top_edge_status(app, blocked);
+    if (changed || screens_changed) && (!current.suppressed || changed) {
+        if let Err(message) = current.arrange(window, false) {
+            emit_native_error(app, message);
+        }
+    }
+    if screens_changed {
+        *fingerprint = new_fingerprint;
+        let _ = app.emit("monitors-changed", ());
+        if let Err(message) = aux_windows::restore_notes(app, true) {
+            emit_native_error(app, message);
+        }
+    }
+}
+
+fn watch_island_window(app: tauri::AppHandle) {
+    let runtime = app.state::<Runtime>();
+    let mut fingerprint = String::new();
+    let mut next_refresh = Instant::now();
+    let mut target = None;
+    let mut dwell = TopEdgeDwell::default();
+    loop {
+        let Some(window) = app.get_webview_window("main") else { break };
+        let now = Instant::now();
+        if now >= next_refresh {
+            refresh_island_display(&app, &window, &mut fingerprint);
+            next_refresh = now + Duration::from_millis(800);
+        }
+        let Ok(current) = runtime.window.lock().map(|state| state.clone()) else { break };
+        if current.waiting_for_top_edge() && !current.suppressed {
+            if !target.is_some_and(|(epoch, _)| epoch == current.top_edge_epoch) {
+                dwell = TopEdgeDwell::default();
+                target = windowing::top_edge_zone(&window, current.monitor.as_deref(), current.island_width)
+                    .ok().map(|zone| (current.top_edge_epoch, zone));
+            }
+            if let Some((epoch, zone)) = target {
+                if dwell.reached(zone.cursor_inside(), Instant::now()) {
+                    reveal_top_edge(&window, epoch, zone);
+                }
+            }
+        } else {
+            target = None;
+            check_top_pointer_departure(&window, &runtime, &current);
+        }
+        let Ok(state) = runtime.window.lock() else { break };
+        let mut timeout = next_refresh.saturating_duration_since(Instant::now());
+        if state.waiting_for_top_edge() && !state.suppressed {
+            timeout = timeout.min(Duration::from_millis(50));
+        } else if state.top_pointer_origin.is_some() {
+            // 首次鼠标移动交给 WebView 之前，只检查露出的窗口轮廓。
+            timeout = timeout.min(Duration::from_millis(100));
+        }
+        if runtime.window_changed.wait_timeout(state, timeout).is_err() {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod top_edge_tests {
+    use super::*;
+
+    #[test]
+    fn staying_at_the_edge_while_hiding_does_not_immediately_reveal_again() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let mut dwell = TopEdgeDwell::default();
+        assert!(!dwell.reached(Some(true), at(0)));
+        assert!(!dwell.reached(Some(true), at(400)));
+        assert!(!dwell.reached(Some(false), at(500)));
+        assert!(!dwell.reached(Some(true), at(510)));
+        assert!(!dwell.reached(Some(false), at(550)));
+        assert!(!dwell.reached(Some(true), at(600)));
+        assert!(!dwell.reached(Some(true), at(849)));
+        assert!(dwell.reached(Some(true), at(850)));
+        assert!(!dwell.reached(Some(true), at(1200)));
     }
 }
 
@@ -1089,6 +1404,7 @@ fn start_shortcut_thread(app: tauri::AppHandle) {
             status.shortcut_registered = registered;
             status.quick_find_shortcut_registered = quick_find_registered;
         }
+        let _ = app.emit("runtime-status-changed", ());
         if !registered {
             emit_native_error(&app, "Ctrl+Alt+N 已被其他程序使用，可继续从边缘或托盘打开悬笺。".into());
         }
@@ -1140,6 +1456,7 @@ pub fn run() {
             status: Mutex::new(RuntimeStatus::default()),
             window_creation: Mutex::new(()),
             workbench_request: Mutex::new(None),
+            capture_requested: AtomicBool::new(false),
             quick_find_session: Mutex::new(None),
             note_geometry: Mutex::new(BTreeMap::new()),
             calendar_change: Mutex::new(()),
@@ -1149,6 +1466,7 @@ pub fn run() {
             flush_received: Condvar::new(),
             lifecycle: Mutex::new(()),
             restoring: Mutex::new(None),
+            window_changed: Condvar::new(),
             window: Mutex::new(WindowState {
                 mode: IslandMode::Compact,
                 dock: "top".into(),
@@ -1158,6 +1476,14 @@ pub fn run() {
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
                 floating_position: None,
                 floating_size: DEFAULT_FLOATING_ISLAND_SIZE,
+                floating_shape: FloatingIslandShape::Circle,
+                floating_auto_shape: false,
+                floating_shape_override: None,
+                top_auto_hide: false,
+                top_auto_hide_blocked: false,
+                top_edge_revealed: false,
+                top_edge_epoch: 0,
+                top_pointer_origin: None,
                 hide_fullscreen: true,
                 suppressed: false,
                 manual_until: Instant::now(),
@@ -1172,6 +1498,8 @@ pub fn run() {
             edit_claims::get_entry_edit_owners,
             entry_history,
             set_island_mode,
+            take_capture_request,
+            ack_top_island_pointer,
             drag_floating_island,
             get_monitors,
             choose_capture_file,
@@ -1235,6 +1563,9 @@ pub fn run() {
                     window.island_panel_height = settings.island_panel_height;
                     window.floating_position = snapshot.workspace.floating_island_position;
                     window.floating_size = settings.floating_island_size;
+                    window.floating_shape = settings.floating_island_shape;
+                    window.floating_auto_shape = settings.floating_island_auto_shape;
+                    window.top_auto_hide = settings.top_island_auto_hide;
                     window.hide_fullscreen = settings.hide_fullscreen;
                 };
             }
@@ -1286,12 +1617,14 @@ pub fn run() {
                 .build(app)?;
             let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
             windowing::configure_app_frame(&window).map_err(std::io::Error::other)?;
-            let current = app
-                .state::<Runtime>()
-                .window
-                .lock()
-                .map_err(|_| "窗口状态暂不可用")?
-                .clone();
+            let current = {
+                let app_state = app.state::<Runtime>();
+                let mut state = app_state.window.lock().map_err(|_| "窗口状态暂不可用")?;
+                state.top_auto_hide_blocked = state.dock == "top" && state.top_auto_hide
+                    && windowing::top_auto_hide_bar(&window, state.monitor.as_deref());
+                state.clone()
+            };
+            update_top_edge_status(app.handle(), current.top_auto_hide_blocked);
             current.arrange(&window, false).map_err(std::io::Error::other)?;
             if let Some(path) = &deployment_receipt {
                 trial_package::announce_ready(path)?;
@@ -1351,45 +1684,7 @@ pub fn run() {
                 }
             });
             let app_handle = app.handle().clone();
-            std::thread::spawn(move || {
-                let mut fingerprint = String::new();
-                loop {
-                    std::thread::sleep(Duration::from_millis(800));
-                    let Some(window) = app_handle.get_webview_window("main") else {
-                        break;
-                    };
-                    let runtime = app_handle.state::<Runtime>();
-                    let current = match runtime.window.lock() {
-                        Ok(state) => state.clone(),
-                        Err(_) => break,
-                    };
-                    let should_hide = current.hide_fullscreen
-                        && Instant::now() > current.manual_until
-                        && windowing::fullscreen_on_selected(&window, current.monitor.as_deref());
-                    if should_hide != current.suppressed {
-                        if let Ok(mut state) = runtime.window.lock() {
-                            state.suppressed = should_hide;
-                        }
-                        if should_hide {
-                            let _ = windowing::set_visible(&window, false);
-                        } else {
-                            let _ = current.arrange(&window, false);
-                        }
-                    }
-                    let new_fingerprint = windowing::screen_fingerprint(&window);
-                    if fingerprint != new_fingerprint {
-                        fingerprint = new_fingerprint;
-                        let latest = runtime.window.lock().ok().map(|state| state.clone());
-                        if let Some(state) = latest.filter(|state| !state.suppressed) {
-                            let _ = state.arrange(&window, false);
-                        }
-                        let _ = app_handle.emit("monitors-changed", ());
-                        if let Err(message) = aux_windows::restore_notes(&app_handle, true) {
-                            emit_native_error(&app_handle, message);
-                        }
-                    }
-                }
-            });
+            std::thread::spawn(move || watch_island_window(app_handle));
             Ok(())
         })
         .on_window_event(|window, event| match event {

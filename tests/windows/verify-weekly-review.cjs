@@ -194,15 +194,32 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
   await shot(bench, 'weekly-review-03-previous-partial');
   pass('实际完成日独立于原排期、改期和最后编辑时间，多期完成归入同一张纸笺，上周标出追踪起始日');
 
+  const createdToggle = group('created').getByRole('button', { name: /新增纸笺/ });
+  await createdToggle.click();
+  assert.equal(await createdToggle.getAttribute('aria-expanded'), 'false');
+  await review().evaluate(node => { node.scrollTop = 96; });
+  await row('completed', 'c3-last-archived').scrollIntoViewIfNeeded();
+  const readingTop = await review().evaluate(node => node.scrollTop);
+  assert.ok(readingTop > 0, '从已经滚动的回顾页开始定位');
   await reveal('completed', 'c3-last-archived');
   await bench.getByRole('heading', { name: '归档', exact: true }).waitFor();
-  await openReview();
+  await shot(bench, 'weekly-review-04a-return');
+  await button(bench, '返回周回顾').click();
+  await review().waitFor();
+  assert.equal(await button(review(), '上周').getAttribute('aria-pressed'), 'true');
+  assert.equal(await createdToggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(await row('completed', 'c3-last-archived').evaluate(node => node === document.activeElement), true);
+  assert.ok(Math.abs(await review().evaluate(node => node.scrollTop) - readingTop) <= 1);
+  assert.equal(await button(bench, '返回周回顾').count(), 0);
+  await shot(bench, 'weekly-review-04b-returned');
   await selectWeek('本周');
   await reveal('completed', 'c3-shifted');
   await bench.getByRole('heading', { name: '全部纸笺', exact: true }).waitFor();
   await shot(bench, 'weekly-review-04-reveal');
-  pass('回顾中的延期周期纸笺及归档纸笺定位到原行并聚焦，不打开编辑器');
+  pass('回顾定位到原行并聚焦，不打开编辑器；从归档返回时恢复上周、折叠状态、阅读位置和焦点');
 
+  await button(bench, '纸笺看板').click();
+  assert.equal(await button(bench, '返回周回顾').count(), 0);
   await openReview();
   await selectWeek('本周');
   await openGroup('completed');

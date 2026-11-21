@@ -1,16 +1,18 @@
 use crate::repository::FloatingIslandPosition;
-use crate::storage::SurfaceMaterial;
+use crate::storage::{FloatingIslandShape, SurfaceMaterial};
 use std::mem::size_of;
 use std::ptr::null_mut;
 use tauri::{Manager, Monitor, WebviewWindow};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CombineRgn, CreateEllipticRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
-    MonitorFromPoint, MonitorFromWindow, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGN_OR,
+    GetWindowRgn, MonitorFromPoint, MonitorFromWindow, PtInRegion, SetWindowRgn, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, RGN_OR,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+use windows_sys::Win32::UI::Shell::{SHAppBarMessage, APPBARDATA, ABE_TOP, ABM_GETAUTOHIDEBAREX};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowRect, IsChild, IsWindowVisible,
+    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect, IsChild, IsWindowVisible,
     IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GA_ROOTOWNER, HWND_NOTOPMOST,
     HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
 };
@@ -140,6 +142,85 @@ fn monitor_work_area(monitor: &Monitor) -> RECT {
     }
 }
 
+pub fn top_auto_hide_bar(window: &WebviewWindow, selected: Option<&str>) -> bool {
+    let Ok(monitor) = selected_monitor(window, selected) else { return false };
+    let position = monitor.position();
+    let size = monitor.size();
+    let mut bar = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        uEdge: ABE_TOP,
+        rc: RECT {
+            left: position.x,
+            top: position.y,
+            right: position.x + size.width as i32,
+            bottom: position.y + size.height as i32,
+        },
+        ..Default::default()
+    };
+    unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut bar) != 0 }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TopEdgeZone {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl TopEdgeZone {
+    fn for_work_area(area: RECT, scale: f64, width: u16) -> Self {
+        let width = ((f64::from(width.min(360)) * scale).round() as i32)
+            .clamp(1, (area.right - area.left).max(1));
+        let left = area.left + (area.right - area.left - width) / 2;
+        let depth = ((6.0 * scale).round() as i32).clamp(1, (area.bottom - area.top).max(1));
+        Self { left, top: area.top, right: left + width, bottom: area.top + depth }
+    }
+
+    fn contains(self, (x, y): (i32, i32)) -> bool {
+        (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+
+    pub fn cursor_inside(self) -> Option<bool> {
+        cursor_position().map(|point| self.contains(point))
+    }
+
+    pub fn cursor_in_zone(self) -> Option<(i32, i32)> {
+        cursor_position().filter(|&point| self.contains(point))
+    }
+}
+
+pub fn cursor_position() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    (unsafe { GetCursorPos(&mut point) } != 0).then_some((point.x, point.y))
+}
+
+pub fn island_region_contains(window: &WebviewWindow, (x, y): (i32, i32)) -> Option<bool> {
+    let hwnd = window.hwnd().ok()?.0;
+    if unsafe { IsWindowVisible(hwnd) } == 0 {
+        return None;
+    }
+    let rect = window_rect(window).ok()?;
+    if !(rect.left..rect.right).contains(&x) || !(rect.top..rect.bottom).contains(&y) {
+        return Some(false);
+    }
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        if region.is_null() {
+            return None;
+        }
+        let result = (GetWindowRgn(hwnd, region) != 0)
+            .then(|| PtInRegion(region, x - rect.left, y - rect.top) != 0);
+        DeleteObject(region);
+        result
+    }
+}
+
+pub fn top_edge_zone(window: &WebviewWindow, selected: Option<&str>, width: u16) -> Result<TopEdgeZone, String> {
+    let monitor = selected_monitor(window, selected)?;
+    Ok(TopEdgeZone::for_work_area(monitor_work_area(&monitor), monitor.scale_factor(), width))
+}
+
 fn floating_side(area: RECT, scale: f64, size: u16) -> i32 {
     ((f64::from(size) * scale).round() as i32)
         .min(area.right - area.left)
@@ -147,15 +228,15 @@ fn floating_side(area: RECT, scale: f64, size: u16) -> i32 {
         .max(1)
 }
 
-fn floating_bounds(area: RECT, scale: f64, side: i32) -> RECT {
+fn floating_bounds(area: RECT, scale: f64, width: i32, height: i32) -> RECT {
     let wanted = (FLOATING_ISLAND_MARGIN * scale).round() as i32;
-    let margin_x = wanted.min((area.right - area.left - side).max(0) / 2);
-    let margin_y = wanted.min((area.bottom - area.top - side).max(0) / 2);
+    let margin_x = wanted.min((area.right - area.left - width).max(0) / 2);
+    let margin_y = wanted.min((area.bottom - area.top - height).max(0) / 2);
     RECT {
         left: area.left + margin_x,
         top: area.top + margin_y,
-        right: area.right - margin_x - side,
-        bottom: area.bottom - margin_y - side,
+        right: area.right - margin_x - width,
+        bottom: area.bottom - margin_y - height,
     }
 }
 
@@ -170,31 +251,76 @@ fn floating_location(bounds: RECT, saved: Option<FloatingIslandPosition>) -> POI
     })
 }
 
-fn floating_drag_location(bounds: RECT, origin: POINT, scale: f64, dx: f64, dy: f64) -> (POINT, FloatingIslandPosition) {
-    let coordinate = |start: i32, end: i32, original: i32, delta: f64| {
-        let next = original.saturating_add((delta * scale).round() as i32).clamp(start, end);
-        let relative = if start == end { FloatingIslandPosition::SCALE } else {
-            (f64::from(next - start) / f64::from(end - start)
-                * f64::from(FloatingIslandPosition::SCALE)).round() as u16
-        };
-        (next, relative)
-    };
-    let (x, relative_x) = coordinate(bounds.left, bounds.right, origin.x, dx);
-    let (y, relative_y) = coordinate(bounds.top, bounds.bottom, origin.y, dy);
-    (POINT { x, y }, FloatingIslandPosition { x: relative_x, y: relative_y })
+struct FloatingFrame {
+    width: i32,
+    height: i32,
+    bounds: RECT,
+    square_bounds: RECT,
 }
 
-fn floating_panel_origin(area: RECT, origin: POINT, side: i32, width: i32, height: i32) -> (i32, i32) {
+impl FloatingFrame {
+    fn new(area: RECT, scale: f64, size: u16, shape: FloatingIslandShape) -> Self {
+        let height = floating_side(area, scale, size);
+        let width = match shape {
+            FloatingIslandShape::Capsule => (height * 2).min(area.right - area.left).max(1),
+            _ => height,
+        };
+        Self {
+            width,
+            height,
+            bounds: floating_bounds(area, scale, width, height),
+            square_bounds: floating_bounds(area, scale, height, height),
+        }
+    }
+
+    fn expansion(&self) -> i32 {
+        (self.width - self.height) / 2
+    }
+
+    fn origin(&self, saved: Option<FloatingIslandPosition>) -> POINT {
+        let square = floating_location(self.square_bounds, saved);
+        POINT {
+            x: (square.x - self.expansion()).clamp(self.bounds.left, self.bounds.right),
+            y: square.y,
+        }
+    }
+
+    fn drag(&self, saved: Option<FloatingIslandPosition>, scale: f64, dx: f64, dy: f64) -> (POINT, FloatingIslandPosition) {
+        let origin = self.origin(saved);
+        let square = floating_location(self.square_bounds, saved);
+        let shift = |from: i32, delta: f64, start: i32, end: i32| {
+            from.saturating_add((delta * scale).round() as i32).clamp(start, end)
+        };
+        let x = shift(origin.x, dx, self.bounds.left, self.bounds.right);
+        let y = shift(origin.y, dy, self.bounds.top, self.bounds.bottom);
+        let base_x = if x == origin.x { square.x }
+            else if x == self.bounds.left { self.square_bounds.left }
+            else if x == self.bounds.right { self.square_bounds.right }
+            else { (x + self.expansion()).clamp(self.square_bounds.left, self.square_bounds.right) };
+        let relative = |value: i32, start: i32, end: i32| {
+            if start == end { return FloatingIslandPosition::SCALE; }
+            (f64::from(value - start) / f64::from(end - start)
+                * f64::from(FloatingIslandPosition::SCALE)).round() as u16
+        };
+        (POINT { x, y }, FloatingIslandPosition {
+            x: relative(base_x, self.square_bounds.left, self.square_bounds.right),
+            y: relative(y, self.square_bounds.top, self.square_bounds.bottom),
+        })
+    }
+}
+
+fn floating_panel_origin(area: RECT, origin: POINT, frame: &FloatingFrame, width: i32, height: i32) -> (i32, i32) {
     // 展开的面板覆盖球原来的落点，悬停展开时光标不会直接落在窗外。
-    let inside = |start: i32, end: i32, anchor: i32, length: i32| {
-        let edge = if anchor + side / 2 > start + (end - start) / 2 {
-            anchor + side - length
+    let inside = |start: i32, end: i32, anchor: i32, compact_length: i32, length: i32| {
+        let edge = if anchor + compact_length / 2 > start + (end - start) / 2 {
+            anchor + compact_length - length
         } else {
             anchor
         };
         edge.clamp(start, end - length)
     };
-    (inside(area.left, area.right, origin.x, width), inside(area.top, area.bottom, origin.y, height))
+    (inside(area.left, area.right, origin.x, frame.width, width),
+        inside(area.top, area.bottom, origin.y, frame.height, height))
 }
 
 pub fn drag_floating_island(
@@ -202,14 +328,14 @@ pub fn drag_floating_island(
     selected: Option<&str>,
     saved: Option<FloatingIslandPosition>,
     floating_size: u16,
+    shape: FloatingIslandShape,
     dx: f64,
     dy: f64,
 ) -> Result<FloatingIslandPosition, String> {
     let monitor = selected_monitor(window, selected)?;
     let scale = monitor.scale_factor();
     let area = monitor_work_area(&monitor);
-    let bounds = floating_bounds(area, scale, floating_side(area, scale, floating_size));
-    let (next, position) = floating_drag_location(bounds, floating_location(bounds, saved), scale, dx, dy);
+    let (next, position) = FloatingFrame::new(area, scale, floating_size, shape).drag(saved, scale, dx, dy);
     let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
     if unsafe { SetWindowPos(hwnd, null_mut(), next.x, next.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) } == 0 {
         return Err("暂时无法移动悬浮球。".into());
@@ -228,6 +354,7 @@ pub fn arrange(
     island_panel_height: u16,
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
+    floating_shape: FloatingIslandShape,
 ) -> Result<(), String> {
     let monitor = selected_monitor(window, selected)?;
     let target = window.clone();
@@ -237,7 +364,7 @@ pub fn arrange(
     window.run_on_main_thread(move || {
         let _ = send.send(arrange_island_on_ui(
             &target, mode, activate, &dock, &monitor, island_width, island_side_length,
-            island_panel_height, floating_position, floating_size,
+            island_panel_height, floating_position, floating_size, floating_shape,
         ));
     }).map_err(|error| error.to_string())?;
     receive.recv().map_err(|_| "事务岛窗口已关闭。".to_string())?
@@ -254,11 +381,12 @@ fn arrange_island_on_ui(
     island_panel_height: u16,
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
+    floating_shape: FloatingIslandShape,
 ) -> Result<(), String> {
     let scale = monitor.scale_factor();
     let area = monitor_work_area(monitor);
     let float_compact = mode == IslandMode::Compact && dock == "float";
-    let side = floating_side(area, scale, floating_size);
+    let floating_frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
     let (width, height) = match mode {
         IslandMode::Peek if matches!(dock, "top" | "float") => (576.0, f64::from(island_panel_height)),
         IslandMode::Peek => (360.0, f64::from(island_panel_height)),
@@ -270,13 +398,13 @@ fn arrange_island_on_ui(
         IslandMode::Compact if float_compact => (f64::from(floating_size), f64::from(floating_size)),
         IslandMode::Compact => (38.0, f64::from(island_side_length)),
     };
-    let (w, h) = if float_compact { (side, side) } else {
+    let (w, h) = if float_compact { (floating_frame.width, floating_frame.height) } else {
         (((width * scale).round() as i32).min(area.right - area.left).max(1),
          ((height * scale).round() as i32).min(area.bottom - area.top).max(1))
     };
     let (x, y) = if dock == "float" {
-        let origin = floating_location(floating_bounds(area, scale, side), floating_position);
-        if float_compact { (origin.x, origin.y) } else { floating_panel_origin(area, origin, side, w, h) }
+        let origin = floating_frame.origin(floating_position);
+        if float_compact { (origin.x, origin.y) } else { floating_panel_origin(area, origin, &floating_frame, w, h) }
     } else {
         let x = match dock {
             "left" => area.left,
@@ -313,10 +441,17 @@ fn arrange_island_on_ui(
         (IslandMode::Peek, "left" | "right") => 6.0,
         _ => 10.0,
     };
-    let diameter = (((radius * 2.0) * scale).round() as i32).clamp(1, w.min(h));
+    let diameter = if float_compact {
+        match floating_shape {
+            FloatingIslandShape::Rounded => (f64::from(h) * 0.56).round() as i32,
+            _ => h,
+        }
+    } else {
+        ((radius * 2.0) * scale).round() as i32
+    }.clamp(1, w.min(h));
     unsafe {
         // GDI 的圆角矩形会少算右、下各一像素，补齐窗口直边。
-        let region = if float_compact {
+        let region = if float_compact && floating_shape == FloatingIslandShape::Circle {
             CreateEllipticRgn(0, 0, w + 1, h + 1)
         } else {
             CreateRoundRectRgn(0, 0, w + 1, h + 1, diameter, diameter)
@@ -460,27 +595,63 @@ mod edge_tests {
     fn floating_island_stays_inside_scaled_work_area_and_panel_covers_anchor() {
         let area = RECT { left: -1640, top: -120, right: 0, bottom: 700 };
         let scale = 1.25;
-        let side = floating_side(area, scale, crate::storage::DEFAULT_FLOATING_ISLAND_SIZE);
-        assert_eq!(side, 70);
-        let bounds = floating_bounds(area, scale, side);
-        let start = floating_location(bounds, None);
+        let size = crate::storage::DEFAULT_FLOATING_ISLAND_SIZE;
+        let frame = FloatingFrame::new(area, scale, size, FloatingIslandShape::Circle);
+        assert_eq!(frame.height, 70);
+        let start = frame.origin(None);
         assert_eq!((start.x, start.y), (-90, 610));
 
-        let (moved, saved) = floating_drag_location(bounds, start, scale, -80.0, -100.0);
+        let (moved, saved) = frame.drag(None, scale, -80.0, -100.0);
         assert_eq!((moved.x, moved.y), (-190, 485));
-        let restored = floating_location(bounds, Some(saved));
+        let restored = frame.origin(Some(saved));
         assert_eq!((restored.x, restored.y), (moved.x, moved.y));
 
-        let (corner, _) = floating_drag_location(bounds, moved, scale, -8000.0, -8000.0);
+        let (corner, _) = frame.drag(Some(saved), scale, -8000.0, -8000.0);
         assert_eq!((corner.x, corner.y), (-1620, -100));
         let (width, height) = (720, 638);
         for anchor in [start, restored, corner] {
-            let (x, y) = floating_panel_origin(area, anchor, side, width, height);
+            let (x, y) = floating_panel_origin(area, anchor, &frame, width, height);
             assert!(x >= area.left && x + width <= area.right);
             assert!(y >= area.top && y + height <= area.bottom);
-            assert!(x <= anchor.x && anchor.x + side <= x + width);
-            assert!(y <= anchor.y && anchor.y + side <= y + height);
+            assert!(x <= anchor.x && anchor.x + frame.width <= x + width);
+            assert!(y <= anchor.y && anchor.y + frame.height <= y + height);
         }
+    }
+
+    #[test]
+    fn capsule_grows_inward_and_round_trips_drag_in_canonical_ball_coordinates() {
+        let area = RECT { left: -1640, top: -120, right: 0, bottom: 700 };
+        let circle = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Circle);
+        let rounded = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Rounded);
+        let capsule = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Capsule);
+        let right = circle.origin(None);
+        let extended = capsule.origin(None);
+        assert_eq!(rounded.origin(None).x, right.x);
+        assert_eq!(extended.x + capsule.width, right.x + circle.width);
+        assert_eq!(extended.y, right.y);
+
+        let (moved, saved) = capsule.drag(None, 1.25, -40.0, -32.0);
+        assert_eq!((moved.x, moved.y), (extended.x - 50, extended.y - 40));
+        let restored = capsule.origin(Some(saved));
+        assert_eq!((restored.x, restored.y), (moved.x, moved.y));
+        assert_eq!(circle.origin(Some(saved)).x + circle.width / 2, moved.x + capsule.width / 2);
+
+        let (x, y) = floating_panel_origin(area, extended, &capsule, 270, 150);
+        assert!(x <= extended.x && x + 270 >= extended.x + capsule.width);
+        assert!(y <= extended.y && y + 150 >= extended.y + capsule.height);
+    }
+
+    #[test]
+    fn top_edge_is_tied_to_work_area_and_scaled_only_on_the_target_display() {
+        let zone = TopEdgeZone::for_work_area(
+            RECT { left: -1600, top: -160, right: 0, bottom: 680 },
+            1.25, 576,
+        );
+        assert_eq!(zone, TopEdgeZone { left: -1025, top: -160, right: -575, bottom: -152 });
+        assert!(zone.contains((-800, -153)));
+        assert!(!zone.contains((-800, -161)));
+        assert!(!zone.contains((-800, -152)));
+        assert!(!zone.contains((0, -159)));
     }
 }
 

@@ -441,6 +441,12 @@ pub struct Settings {
     pub floating_island_size: u16,
     #[serde(default)]
     pub floating_island_style: FloatingIslandStyle,
+    #[serde(default, skip_serializing_if = "FloatingIslandShape::is_circle")]
+    pub floating_island_shape: FloatingIslandShape,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub floating_island_auto_shape: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub top_island_auto_hide: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floating_island_display: Option<FloatingIslandDisplay>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -462,6 +468,21 @@ pub struct Settings {
     pub island_collapse_speed: IslandSpeed,
     #[serde(default = "default_category_name_limit")]
     pub category_name_limit: u16,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FloatingIslandShape {
+    #[default]
+    Circle,
+    Rounded,
+    Capsule,
+}
+
+impl FloatingIslandShape {
+    fn is_circle(&self) -> bool {
+        *self == Self::Circle
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -672,6 +693,9 @@ impl Default for AppData {
                 surface_opacities: SurfaceOpacities::default(),
                 floating_island_size: DEFAULT_FLOATING_ISLAND_SIZE,
                 floating_island_style: FloatingIslandStyle::default(),
+                floating_island_shape: FloatingIslandShape::Circle,
+                floating_island_auto_shape: false,
+                top_island_auto_hide: false,
                 floating_island_display: None,
                 chinese_font: None,
                 english_font: None,
@@ -1023,6 +1047,12 @@ mod tests {
         assert!(saved["settings"].get("islandCategoryId").is_none());
         assert_eq!(saved["settings"]["islandExpandTrigger"], "hover");
         assert!(saved["settings"].get("islandMotion").is_none());
+        assert_eq!(data.settings.floating_island_shape, FloatingIslandShape::Circle);
+        assert!(!data.settings.floating_island_auto_shape);
+        assert!(!data.settings.top_island_auto_hide);
+        for key in ["floatingIslandShape", "floatingIslandAutoShape", "topIslandAutoHide"] {
+            assert!(saved["settings"].get(key).is_none(), "{key}");
+        }
         assert_eq!(data.settings.island_surface, SurfaceMaterial::Paper);
         assert_eq!(data.settings.workbench_surface, SurfaceMaterial::Paper);
         assert_eq!(data.settings.ui_font_scale, 100);
@@ -1030,6 +1060,22 @@ mod tests {
             assert!(saved["settings"].get(key).is_none(), "{key}");
         }
         assert!(validate(&data).is_ok());
+    }
+
+    #[test]
+    fn desktop_entry_preferences_round_trip_without_runtime_state() {
+        let mut data = AppData::default();
+        data.settings.floating_island_shape = FloatingIslandShape::Rounded;
+        data.settings.floating_island_auto_shape = true;
+        data.settings.top_island_auto_hide = true;
+        let saved = serde_json::to_value(&data).unwrap();
+        assert_eq!(saved["settings"]["floatingIslandShape"], "rounded");
+        assert_eq!(saved["settings"]["floatingIslandAutoShape"], true);
+        assert_eq!(saved["settings"]["topIslandAutoHide"], true);
+        let restored: AppData = serde_json::from_value(saved).unwrap();
+        assert_eq!(restored.settings.floating_island_shape, FloatingIslandShape::Rounded);
+        assert!(restored.settings.floating_island_auto_shape);
+        assert!(restored.settings.top_island_auto_hide);
     }
 
     #[test]

@@ -32,6 +32,7 @@ test('标题精确、前缀、包含、标签、正文依次排序，同档按�
   assert.deepEqual(ids(searchQuickFind(index, ' 发布 ')),
     ['exact-new', 'exact-old', 'prefix', 'contains', 'tag', 'body']);
   assert.deepEqual(ids(searchQuickFind(index, '发布', false, 2)), ['exact-new', 'exact-old']);
+  assert.deepEqual(searchQuickFind(index, '发布').map(result => result.exactTitle), [true, true, false, false, false, false]);
   assert.equal(searchQuickFind(index, '发布').at(-2).snippet, '#发布准备');
   assert.equal(searchQuickFind(index, '发布').at(-1).snippet, '准备发布说明');
 });

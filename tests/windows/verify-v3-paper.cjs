@@ -5,11 +5,12 @@ const path = require('node:path');
 const { assertPickerMotion, pickerIndicator } = require('./verify-v3-caret-motion.cjs');
 
 function isolatedSnapshotPath() {
-  assert.match(process.env.EDGENOTE_QA_DESKTOP ?? '', /^EdgeNoteQA\d+$/);
+  const inputDesktopTest = process.argv.includes('--daily-capture-input');
+  assert.match(process.env.EDGENOTE_QA_DESKTOP ?? '', inputDesktopTest ? /^Default$/ : /^EdgeNoteQA\d+$/);
   const work = fs.realpathSync(path.resolve(__dirname, '../../work'));
   const run = fs.realpathSync(process.env.EDGENOTE_QA_DIR);
   assert.equal(path.dirname(run), work);
-  assert.match(path.basename(run), /^paid-v3-[a-z0-9_-]+$/i);
+  assert.match(path.basename(run), inputDesktopTest ? /^paid-v3-real-entry-[a-z0-9_-]+$/i : /^paid-v3-[a-z0-9_-]+$/i);
   const expected = path.join(run, 'data', 'edgenote-v3.json');
   assert.equal(fs.realpathSync(expected), expected, '隔离资料文件不得通过重解析点指向别处');
   assert.ok(fs.statSync(expected).isFile());

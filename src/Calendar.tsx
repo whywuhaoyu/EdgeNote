@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Solar } from 'lunar-javascript';
 import { auxWindowControl, isDesktop, onNative, openDesktopCalendar, openWorkbench } from './api';
@@ -8,6 +8,7 @@ import TemplatePicker from './TemplatePicker';
 import { FormattedTextarea } from './TextFormatting';
 import { islandThemeStyle, islandThemeTone } from './island-appearance';
 import { applyTemplate, templateInsertsText } from './templates';
+import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { entryPriority, priorityLabels, templateTextLimit, type CalendarPreferences as Preferences, type Draft, type Entry, type EntryTemplate, type Snapshot } from './types';
 import { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
@@ -22,6 +23,15 @@ const repeatNames = { none: '', daily: '每天', weekly: '每周', monthly: '每
 
 const blankQuickDraft: Draft = { text: '', kind: 'task', categoryId: null };
 type QuickSave = { id: string; generation: number; category: string; query: string };
+
+function CalendarDraftRegistration({ flush, reload, report }: {
+  flush: () => Promise<unknown>;
+  reload: () => Promise<unknown>;
+  report: (reason: unknown) => void;
+}) {
+  useNativeDraftFlush(flush, reload, report);
+  return null;
+}
 
 function matchesSearch(item: Entry, search: string) {
   return !search || item.text.toLocaleLowerCase().includes(search) ||
@@ -47,18 +57,19 @@ interface InlineCalendar {
   setQuery: (value: string | ((current: string) => string)) => void;
   onEdit: (item: Entry, originalDate: string, adjustOccurrence: boolean) => Promise<void>;
   onCreate: (date: string, categoryId?: string) => Promise<void>;
+  registerDraftFlush?: (flush: (() => Promise<unknown>) | null) => void;
   status?: ReactNode;
 }
 
 export function CalendarView({ model, inline }: {
-  model: Pick<ReturnType<typeof useSnapshot>, 'snapshot' | 'dispatch' | 'mutate' | 'error'>;
+  model: Pick<ReturnType<typeof useSnapshot>, 'snapshot' | 'dispatch' | 'mutate' | 'reload' | 'error'>;
   inline?: InlineCalendar;
 }) {
   const now = new Date();
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1, 12));
   const [selected, setSelected] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12));
   const [todayKey, setTodayKey] = useState(() => dateKey(now));
-  const { snapshot, error: storeError, dispatch, mutate } = model;
+  const { snapshot, error: storeError, dispatch, mutate, reload } = model;
   const data = snapshot?.data;
   const theme = data?.settings.islandTheme ?? 'warm';
   const palette = data?.settings.islandPalette?.[theme];
@@ -69,14 +80,32 @@ export function CalendarView({ model, inline }: {
   const [desktopQuery, setDesktopQuery] = useState('');
   const query = inline?.query ?? desktopQuery;
   const setQuery = inline?.setQuery ?? setDesktopQuery;
+  const draftId = inline ? 'calendar-inline' : 'calendar-window';
   const [quickDraft, setQuickDraft] = useState<Draft>(blankQuickDraft);
+  const quickDraftRef = useRef(quickDraft);
+  const [quickGeneration, setQuickGeneration] = useState<number>();
+  const canQuickFill = isDesktop && snapshot !== null && quickGeneration === snapshot.generation;
   const [quickSaving, setQuickSaving] = useState(false);
+  const quickSavingRef = useRef(false);
   const [quickSavePending, setQuickSavePending] = useState<QuickSave | null>(null);
+  const pendingQuickSave = useRef<QuickSave | null>(null);
+  const setSavePending = (value: QuickSave | null) => {
+    pendingQuickSave.current = value;
+    setQuickSavePending(value);
+  };
+  const [quickWriteError, setQuickWriteError] = useState('');
+  const quickWriteErrorRef = useRef('');
+  const reportQuickWrite = (message: string) => {
+    quickWriteErrorRef.current = message;
+    setQuickWriteError(message);
+  };
   const [appliedTemplateName, setAppliedTemplateName] = useState<string | null>(null);
   const templateApplied = appliedTemplateName !== null;
+  const multilineQuickDraft = templateApplied || quickDraft.text.includes('\n');
   const quickLocked = quickSaving || Boolean(quickSavePending);
   const quickRef = useRef<HTMLTextAreaElement>(null);
   const quickComposition = useRef(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(() => !inline && new URLSearchParams(location.search).get('preferences') === '1');
   const [category, setCategory] = useState('all');
   const selectedCategory = data?.categories.find(value => value.id === category);
@@ -93,11 +122,45 @@ export function CalendarView({ model, inline }: {
   const settingsRef = useRef<HTMLDivElement>(null);
   const generation = useRef(snapshot?.generation);
   generation.current = snapshot?.generation;
+  const { stage: stageQuickDraft, flush: flushStagedQuickDraft } = useDraftPersistence(async (operation, expectedGeneration) => {
+    try {
+      const result = await dispatch(operation, expectedGeneration);
+      if (generation.current === expectedGeneration) reportQuickWrite(result.saveError || '');
+      return result;
+    } catch (reason) {
+      if (generation.current === expectedGeneration) reportQuickWrite(String(reason));
+      throw reason;
+    }
+  }, draftId, snapshot?.generation);
   const insideWorkbench = Boolean(inline);
   const viewActive = inline?.active ?? true;
   const preferencesReady = !isDesktop || (generation.current !== undefined && preferencesGeneration === generation.current);
   const showLunar = preferences.showLunar;
   const weekStart = preferences.weekStart ?? 'sunday';
+
+  useLayoutEffect(() => {
+    const stored = snapshot?.data.drafts?.[draftId] ?? blankQuickDraft;
+    quickDraftRef.current = stored;
+    setQuickDraft(stored);
+    setQuickGeneration(snapshot?.generation);
+    setSavePending(null);
+    setAppliedTemplateName(null);
+    reportQuickWrite('');
+  }, [draftId, snapshot?.generation]);
+
+  const flushQuickDraft = async () => {
+    if (quickComposition.current || quickSavingRef.current) throw new Error('请先结束当前月历快填操作。');
+    await flushStagedQuickDraft();
+    if (pendingQuickSave.current) throw new Error('月历纸笺尚未写入本机，请重试保存。');
+    if (quickWriteErrorRef.current) throw new Error(quickWriteErrorRef.current);
+  };
+  const flushQuickDraftRef = useRef(flushQuickDraft);
+  flushQuickDraftRef.current = flushQuickDraft;
+  const registerDraftFlush = inline?.registerDraftFlush;
+  useLayoutEffect(() => {
+    registerDraftFlush?.(() => flushQuickDraftRef.current());
+    return () => registerDraftFlush?.(null);
+  }, [registerDraftFlush]);
 
   useEffect(() => {
     const clock = setInterval(() => setTodayKey(dateKey(new Date())), 30000);
@@ -193,12 +256,24 @@ export function CalendarView({ model, inline }: {
     applyPreferences({ ...preferencesRef.current, ...update }, update.embedded !== undefined || update.topmost !== undefined, update);
   };
   const close = async () => {
-    cancelPendingOpacity();
-    if (preferencesRef.current.opacity !== savedPreferences.current.opacity) applyPreferences(preferencesRef.current);
-    await preferenceQueue.current;
-    if (isDesktop) await invoke('close_calendar').catch(reason => setError(String(reason)));
-    else window.close();
+    try {
+      await flushQuickDraft();
+      cancelPendingOpacity();
+      if (preferencesRef.current.opacity !== savedPreferences.current.opacity) applyPreferences(preferencesRef.current);
+      await preferenceQueue.current;
+      if (isDesktop) await invoke('close_calendar');
+      else window.close();
+    } catch (reason) { setError(String(reason)); }
   };
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!isDesktop || insideWorkbench) return;
+    let active = true;
+    const stop = onNative('request-aux-close', () => { if (active) void closeRef.current(); });
+    void stop.catch(reason => { if (active) setError(String(reason)); });
+    return () => { active = false; void stop.then(off => off(), () => {}); };
+  }, [insideWorkbench]);
   const edit = async (event: Occurrence, adjustOccurrence = false) => {
     try {
       if (inline) await inline.onEdit(event.item, event.originalDate, adjustOccurrence);
@@ -228,6 +303,20 @@ export function CalendarView({ model, inline }: {
   const monthItems = useMemo(() => new Map(days.map(day => [dateKey(day), occurrencesOn(visibleItems, day)])), [days, visibleItems]);
   const selectedItems = useMemo(() => occurrencesOn(visibleItems, selected), [visibleItems, selected]);
   const selectedKey = dateKey(selected);
+  const quickHasText = Boolean(quickDraft.text.trim());
+  const quickTargetKey = quickHasText ? quickDraft.schedule?.date ?? selectedKey : selectedKey;
+  const quickTargetDate = parseDay(quickTargetKey) ?? selected;
+  const updateQuickDraft = (value: Draft, target = quickDraftRef.current.schedule?.date ?? selectedKey) => {
+    const hasText = Boolean(value.text.trim());
+    const hadText = Boolean(quickDraftRef.current.text.trim());
+    const next: Draft = {
+      ...value,
+      schedule: hasText ? { date: target, time: null, remind: false, repeat: 'none' } : null,
+    };
+    quickDraftRef.current = next;
+    setQuickDraft(next);
+    if (hasText || hadText) stageQuickDraft(hasText ? next : null);
+  };
   const skippedItems = useMemo(() => visibleItems.filter(item => !item.archived).flatMap(item =>
     Object.entries(item.overrides ?? {}).flatMap(([originalDate, exception]) =>
       exception.skipped && exception.date === selectedKey ? [{ item, originalDate, exception }] : [])), [visibleItems, selectedKey]);
@@ -246,7 +335,7 @@ export function CalendarView({ model, inline }: {
     return dateKey(at) === value.date ? clock : dateKey(at).slice(5) + ' ' + clock;
   };
   const categoryName = (item: Occurrence['item']) => data?.categories.find(value => value.id === item.categoryId)?.name || '未分类';
-  const issue = error || (!inline && (storeError || snapshot?.saveError));
+  const issue = error || (!inline && !quickWriteError && !quickSavePending && (storeError || snapshot?.saveError));
   const toggleDone = (event: Occurrence) => mutate({ type: 'setDone', id: event.item.id, date: event.originalDate, done: !event.done }, snapshot?.generation);
   const windowAction = (action: 'minimize' | 'toggleMaximize') => {
     void auxWindowControl(action).then(setMaximized).catch(reason => setError(String(reason)));
@@ -292,9 +381,11 @@ export function CalendarView({ model, inline }: {
   const dragRegion = isDesktop && !preferences.embedded ? true : undefined;
   const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开事务中心失败：' + String(reason))); };
   const fillFromTemplate = (template: EntryTemplate) => {
-    if (!data || quickLocked || quickComposition.current) throw new Error('请先结束当前快填操作。');
-    const next = applyTemplate(template, quickDraft, data, templateTextLimit, quickRef.current?.selectionStart, selectedCategory?.id);
-    setQuickDraft(next.draft);
+    if (!data || !canQuickFill || quickSavingRef.current || pendingQuickSave.current || quickComposition.current) {
+      throw new Error('请先结束当前快填操作。');
+    }
+    const next = applyTemplate(template, quickDraftRef.current, data, templateTextLimit, quickRef.current?.selectionStart, selectedCategory?.id);
+    updateQuickDraft(next.draft);
     setAppliedTemplateName(template.name);
     requestAnimationFrame(() => {
       quickRef.current?.focus({ preventScroll: true });
@@ -303,10 +394,12 @@ export function CalendarView({ model, inline }: {
   };
   const finishQuickSave = (result: Snapshot, attempt: QuickSave) => {
     const saved = result.data.items.find(item => item.id === attempt.id);
-    if (!saved) return;
+    if (!saved || generation.current !== attempt.generation) return;
+    quickDraftRef.current = blankQuickDraft;
     setQuickDraft(blankQuickDraft);
     setAppliedTemplateName(null);
-    setQuickSavePending(null);
+    setSavePending(null);
+    reportQuickWrite('');
     // 未分类视图中的新事项仍落入实际分类，提交后同步筛选以便看到该事项。
     const savedCategory = saved.categoryId ?? 'uncategorized';
     setCategory(current => current === attempt.category && current !== 'all' ? savedCategory : current);
@@ -314,36 +407,66 @@ export function CalendarView({ model, inline }: {
   };
   useEffect(() => {
     if (!snapshot || !quickSavePending) return;
-    if (snapshot.generation !== quickSavePending.generation) {
-      setQuickSavePending(null);
-      setError('已切换数据目录。这条快填写入未在当前库中完成，输入仍已保留。');
-    } else if (!snapshot.saveError && snapshot.savedRevision >= snapshot.revision) {
+    if (snapshot.generation === quickSavePending.generation && !snapshot.saveError && snapshot.savedRevision >= snapshot.revision) {
       finishQuickSave(snapshot, quickSavePending);
     }
   }, [snapshot, quickSavePending]);
-  const saveQuickEntry = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!isDesktop || !snapshot || !quickDraft.text.trim() || quickComposition.current || quickSaving) return;
+  const retryQuickDraft = async () => {
+    if (!canQuickFill || !snapshot || quickComposition.current || quickSavingRef.current || pendingQuickSave.current) return;
+    const expectedGeneration = snapshot.generation;
+    quickSavingRef.current = true;
     setQuickSaving(true);
     setError('');
     try {
-      if (quickSavePending) {
-        await dispatch({ type: 'retrySave' }, quickSavePending.generation);
+      const current = quickDraftRef.current;
+      stageQuickDraft(current.text.trim() ? current : null);
+      const result = await flushStagedQuickDraft();
+      if (result?.saveError && generation.current === expectedGeneration) {
+        const retried = await dispatch({ type: 'retrySave' }, expectedGeneration);
+        if (generation.current === expectedGeneration) reportQuickWrite(retried.saveError || '');
+      }
+    } catch (reason) {
+      if (generation.current === expectedGeneration) reportQuickWrite(String(reason));
+    } finally {
+      quickSavingRef.current = false;
+      setQuickSaving(false);
+    }
+  };
+  const saveQuickEntry = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const current = quickDraftRef.current;
+    if (!canQuickFill || !snapshot || !current.text.trim() || quickComposition.current || quickSavingRef.current) return;
+    const expectedGeneration = snapshot.generation;
+    quickSavingRef.current = true;
+    setQuickSaving(true);
+    setError('');
+    try {
+      const pending = pendingQuickSave.current;
+      if (pending) {
+        if (pending.generation !== expectedGeneration) return;
+        const result = await dispatch({ type: 'retrySave' }, expectedGeneration);
+        if (!result.saveError) finishQuickSave(result, pending);
         return;
       }
-      const attempt = { id: crypto.randomUUID(), generation: snapshot.generation, category, query };
-      const { kind, text, textStyles, tags, checklist } = quickDraft;
-      const categoryId = selectedCategory?.id ?? data?.categories.find(value => value.id === quickDraft.categoryId)?.id
+      // 先等草稿队列，避免较晚的 saveDraft 重新写回已提交的内容。
+      await flushStagedQuickDraft();
+      if (generation.current !== expectedGeneration) return;
+      const attempt = { id: crypto.randomUUID(), generation: expectedGeneration, category, query };
+      const { kind, text, textStyles, tags, checklist } = current;
+      const categoryId = selectedCategory?.id ?? data?.categories.find(value => value.id === current.categoryId)?.id
         ?? data?.defaultCategories?.[kind] ?? null;
       const result = await dispatch({ type: 'saveEntry', id: attempt.id, expectedRevision: null, kind, text, textStyles, tags,
-        checklist, priority: entryPriority(quickDraft), categoryId,
-        schedule: { date: selectedKey, time: null, remind: false, repeat: 'none' } }, attempt.generation);
+        checklist, priority: entryPriority(current), categoryId, draftId,
+        schedule: { date: current.schedule?.date ?? selectedKey, time: null, remind: false, repeat: 'none' } }, expectedGeneration);
       if (generation.current !== attempt.generation) return;
-      if (result.saveError) setQuickSavePending(attempt);
+      if (result.saveError) setSavePending(attempt);
       else finishQuickSave(result, attempt);
-    } catch {
-      // 失败原因由快照钩子显示，保留输入供再次提交。
-    } finally { setQuickSaving(false); }
+    } catch (reason) {
+      if (generation.current === expectedGeneration) setError(String(reason));
+    } finally {
+      quickSavingRef.current = false;
+      setQuickSaving(false);
+    }
   };
   const monthLabel = `${month.getFullYear()}年 ${month.getMonth() + 1}月`;
   const monthLunar = useMemo(() => {
@@ -351,6 +474,7 @@ export function CalendarView({ model, inline }: {
     return lunar.getYearInGanZhi() + lunar.getYearShengXiao() + '年 · ' + lunar.getMonthZhi() + '月';
   }, [month]);
   const monthEvents = days.filter(day => day.getMonth() === month.getMonth()).flatMap(day => monthItems.get(dateKey(day)) ?? []);
+  const weeks = Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, (week + 1) * 7));
   const currentTask = selectedItems.find(value => !value.done);
   const completedCount = selectedItems.filter(value => value.done).length;
   const pendingCount = selectedItems.length - completedCount;
@@ -359,6 +483,7 @@ export function CalendarView({ model, inline }: {
   return <Surface className={`calendar-app ${inline ? 'calendar-inline' : preferences.embedded ? 'is-embedded' : ''} ${data?.settings.reducedMotion ? 'motion-reduced' : ''}`}
     data-testid="calendar-app" data-theme={theme} data-tone={tone} hidden={!viewActive}
     style={inline ? undefined : { ...islandThemeStyle(theme, palette), opacity: preferences.opacity }}>
+    {!inline && <CalendarDraftRegistration flush={flushQuickDraft} reload={reload} report={reason => setError(String(reason))} />}
     {inline ? <form id={calendarCreateFormId} onSubmit={event => { event.preventDefault(); void add(); }} /> : <header className="calendar-titlebar">
       <div className="calendar-brand" data-tauri-drag-region={dragRegion}>
         <i className="calendar-bookmark" aria-hidden="true" />悬笺<span className="calendar-brand-en">EdgeNote</span><span className="calendar-brand-view">月历</span>
@@ -443,10 +568,11 @@ export function CalendarView({ model, inline }: {
     </div>
     <div className="calendar-content">
       <section className="calendar-grid-area" aria-label="月历">
-        <div className="calendar-weekdays">{(weekStart === 'monday' ? mondayFirst : sundayFirst)
-          .map(day => <span key={day} data-weekday={day}>周{weekdayNames[day]}</span>)}</div>
-        <div className="calendar-grid" role="grid" aria-label={monthLabel}>
-          {days.map(date => {
+        <div ref={gridRef} className="calendar-grid" role="grid" aria-label={monthLabel}>
+          <div className="calendar-weekdays" role="row">{(weekStart === 'monday' ? mondayFirst : sundayFirst)
+            .map(day => <span key={day} role="columnheader" data-weekday={day}>周{weekdayNames[day]}</span>)}</div>
+          {weeks.map(week => <div className="calendar-week-row" role="row" key={dateKey(week[0])}>
+          {week.map(date => {
             const key = dateKey(date);
             const items = monthItems.get(key) ?? [];
             const lunar = showLunar ? Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate()).getLunar() : null;
@@ -464,8 +590,10 @@ export function CalendarView({ model, inline }: {
                 const target = parseDay(key)!;
                 target.setDate(target.getDate() + offset);
                 setSelected(target);
-                if (!monthItems.has(dateKey(target))) setMonth(new Date(target.getFullYear(), target.getMonth(), 1, 12));
-                requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-testid="calendar-day-${dateKey(target)}"]`)?.focus());
+                if (target.getFullYear() !== month.getFullYear() || target.getMonth() !== month.getMonth()) {
+                  setMonth(new Date(target.getFullYear(), target.getMonth(), 1, 12));
+                }
+                requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-testid="calendar-day-${dateKey(target)}"]`)?.focus());
               }}>
               <div className="day-heading">
                 <span className="day-number">{preferences.ganZhi && lunar ? lunar.getDayInGanZhi() : date.getDate()}</span>
@@ -476,7 +604,7 @@ export function CalendarView({ model, inline }: {
                 {items.slice(0, 2).map(value => {
                   const time = visibleTime(value);
                   const description = time ? `${time} · ${value.item.text}` : value.item.text;
-                  return <button key={`${value.item.id}-${value.originalDate}`} className={`calendar-event${value.done ? ' done' : ''}`}
+                  return <button type="button" tabIndex={-1} key={`${value.item.id}-${value.originalDate}`} className={`calendar-event${value.done ? ' done' : ''}`}
                     data-priority={entryPriority(value.item)} title={description}
                     aria-label={`编辑纸笺 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
                     onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setSelected(date); void edit(value); }}>
@@ -487,7 +615,7 @@ export function CalendarView({ model, inline }: {
                 {solarTerm && lunar && <span className="calendar-phenology"><i aria-hidden="true">✳</i>初候{lunar.getWuHou()}</span>}
               </div>
             </div>;
-          })}
+          })}</div>)}
         </div>
       </section>
       <aside className="calendar-agenda" aria-label="选中日期纸笺">
@@ -501,7 +629,7 @@ export function CalendarView({ model, inline }: {
             <span>{pendingCount} 项待办{completedCount > 0 && ` · ${completedCount} 项已完成`}</span>
           </div>
         </div>
-        <div className="agenda-list">
+        <div className="agenda-list" role="group" aria-label="当日纸笺" tabIndex={!selectedItems.length && !skippedItems.length ? 0 : undefined}>
           {!data && !issue ? <p className="calendar-empty">正在读取…</p> : !selectedItems.length && !skippedItems.length && <p className="calendar-empty">
             {query.trim() || activeCategory !== 'all' ? '这一天没有符合筛选的安排' : '这一天还没有安排'}
           </p>}
@@ -556,31 +684,51 @@ export function CalendarView({ model, inline }: {
         <footer className="agenda-footer">
           <form className="agenda-quick-entry" onSubmit={event => { void saveQuickEntry(event); }}>
             <div className="calendar-template-bar">
-              {viewActive && <TemplatePicker templates={data?.templates ?? []} disabled={quickLocked || !isDesktop || !data}
+              {viewActive && <TemplatePicker templates={data?.templates ?? []} disabled={quickLocked || !canQuickFill}
                 textOnly={templateInsertsText(quickDraft)} label="插入模板纸笺" shortLabel={appliedTemplateName ?? '模板'} onApply={fillFromTemplate} />}
-              <small>{templateApplied ? `${quickDraft.kind === 'task' ? '待办' : '纸笺'} · Ctrl+Enter 保存` : '回车添加待办'}</small>
+              <small>{multilineQuickDraft ? 'Ctrl+Enter 保存' : '回车添加'}</small>
             </div>
             <div className="agenda-quick-controls">
-              <div className="agenda-quick-input"><FormattedTextarea ref={quickRef} rows={templateApplied ? 4 : 1}
-                aria-label="为选中日期快速添加纸笺" placeholder={inline ? '添加纸笺…' : '添加待办或纸笺…'} data-testid="calendar-quick-entry"
+              <div className="agenda-quick-input"><FormattedTextarea ref={quickRef} rows={multilineQuickDraft ? 4 : 1}
+                aria-label="月历快填内容" aria-describedby="calendar-quick-target" placeholder={inline ? '添加纸笺…' : '添加待办或纸笺…'} data-testid="calendar-quick-entry"
                 value={quickDraft.text} text={quickDraft.text} textStyles={quickDraft.textStyles} showToolbar={false}
-                disabled={!isDesktop || !snapshot} readOnly={quickLocked} maxLength={templateTextLimit}
-                onEdit={(text, textStyles) => { if (!quickLocked) setQuickDraft(current => ({ ...current, text, textStyles })); }}
+                disabled={!canQuickFill} readOnly={quickLocked} maxLength={templateTextLimit}
+                onEdit={(text, textStyles) => {
+                  if (canQuickFill && !quickSavingRef.current && !pendingQuickSave.current) updateQuickDraft({ ...quickDraftRef.current, text, textStyles });
+                }}
                 onCompositionStart={() => { quickComposition.current = true; }} onCompositionEnd={() => { quickComposition.current = false; }}
                 onKeyDown={event => {
-                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
-                  if (event.ctrlKey || (!templateApplied && !event.shiftKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || quickComposition.current || event.keyCode === 229) return;
+                  if (event.ctrlKey || (!multilineQuickDraft && !event.shiftKey)) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
                 }} /></div>
-              <button className="primary-button" type="submit" disabled={!quickDraft.text.trim() || quickSaving || !isDesktop || !snapshot || Boolean(inline && quickSavePending)}>
-                {quickSavePending ? inline ? '待写入' : '重试保存' : '添加'}
+              <button className="primary-button" type="submit" disabled={!quickHasText || quickSaving || !canQuickFill}>
+                {quickSavePending ? '重试保存' : '添加到月历'}
               </button>
             </div>
-            {templateApplied && quickDraft.kind === 'note' && <button className="text-button calendar-quick-kind" type="button" disabled={quickLocked}
-              onClick={() => {
-                setQuickDraft(current => ({ ...current, kind: 'task', categoryId: current.categoryId === data?.defaultCategories?.note ? null : current.categoryId }));
-                setAppliedTemplateName(null);
-                quickRef.current?.focus({ preventScroll: true });
-              }}>改为待办</button>}
+            <div className="calendar-quick-kind" role="group" aria-label="快填类型">
+              {(['task', 'note'] as const).map(kind => <button key={kind} type="button"
+                aria-pressed={quickDraft.kind === kind} disabled={quickLocked || !canQuickFill}
+                onClick={() => {
+                  const current = quickDraftRef.current;
+                  if (quickComposition.current || quickSavingRef.current || pendingQuickSave.current || current.kind === kind) return;
+                  updateQuickDraft({ ...current, kind, categoryId: current.categoryId === data?.defaultCategories?.[current.kind] ? null : current.categoryId });
+                }}>{kind === 'task' ? '待办' : '纸笺'}</button>)}
+            </div>
+            <div className="calendar-quick-target">
+              <span id="calendar-quick-target" aria-live="polite">保存到 <time dateTime={quickTargetKey} title={quickTargetKey}>
+                {quickTargetDate.getFullYear() !== selected.getFullYear() && `${quickTargetDate.getFullYear()}年`}
+                {quickTargetDate.getMonth() + 1}月{quickTargetDate.getDate()}日
+              </time></span>
+              {quickHasText && quickTargetKey !== selectedKey && <button className="text-button" type="button" disabled={quickLocked || !canQuickFill}
+                onClick={() => {
+                  if (!quickComposition.current && !quickSavingRef.current && !pendingQuickSave.current) updateQuickDraft(quickDraftRef.current, selectedKey);
+                }}>改为选中日期</button>}
+            </div>
+            {quickSavePending ? <p className="calendar-quick-error" role="alert">纸笺尚未写入本机，草稿已保留。</p>
+              : quickWriteError && <div className="calendar-quick-error">
+                <span role="alert" title={quickWriteError}>快填草稿尚未写入本机。</span>
+                <button className="text-button" type="button" disabled={quickLocked} onClick={() => { void retryQuickDraft(); }}>重试写入草稿</button>
+              </div>}
           </form>
         </footer>
       </aside>

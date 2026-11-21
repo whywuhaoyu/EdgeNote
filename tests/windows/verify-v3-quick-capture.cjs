@@ -585,7 +585,7 @@ module.exports = async function verifyQuickCapture({
   await setDock({...beforeNarrow.data.settings,dock:'left',islandPanelHeight:320});
   await openCapture();
   const back = button('返回纸笺');
-  assert.equal((await back.innerText()).trim(),'返回事项','返回按钮具有可见操作标签');
+  assert.equal((await back.innerText()).trim(),'返回纸笺','返回按钮具有可见操作标签');
   await back.click();
   await field.waitFor({state:'hidden'});
   await quickAction();

@@ -44,20 +44,16 @@ export function SavedViewsRail({ views, activeId, getCounts, onOpen, onManage }:
   onOpen: (id: string) => void;
   onManage: (trigger: HTMLButtonElement) => void;
 }) {
-  const [expanded, setExpanded] = useState(Boolean(activeId));
-  const rowsId = useId();
-  const counts = useMemo(() => expanded ? getCounts?.() : undefined, [expanded, getCounts]);
-  useEffect(() => { if (activeId) setExpanded(true); }, [activeId]);
+  const counts = useMemo(() => getCounts?.(), [getCounts]);
   return <section className="saved-views-rail" aria-label="常用视图">
-    <button type="button" className="saved-views-disclosure" aria-expanded={expanded} aria-controls={rowsId}
-      onClick={() => setExpanded(value => !value)}><Icon name="down" size={14} /><span>常用视图</span>
-      {views.length > 0 && <small>{expanded ? `${Math.min(4, views.length)}/${views.length}` : `${views.length} 项`}</small>}
-    </button>
-    <div className="saved-views-rail-rows" id={rowsId} hidden={!expanded}>
+    {views.length ? <div className="saved-views-rail-rows">
       {views.slice(0, 4).map(view => <button type="button" key={view.id} className="saved-views-rail-choice"
         title={view.name} aria-label={view.name} aria-pressed={view.id === activeId} onClick={() => onOpen(view.id)}>
+        <Icon name="filter" size={16} />
         <span>{view.name}</span>{counts && <small aria-hidden="true">{counts.get(view.id) ?? 0}</small>}
       </button>)}
+    </div> : <p className="saved-views-rail-empty">暂无常用视图</p>}
+    <div className="saved-views-rail-footer">
       <button type="button" className="saved-views-rail-more" aria-label="全部视图" aria-haspopup="dialog"
         onClick={event => onManage(event.currentTarget)}><Icon name="settings" size={14} />
         <span>全部视图{views.length > 0 && ` (${views.length})`}</span><Icon name="back" size={13} />

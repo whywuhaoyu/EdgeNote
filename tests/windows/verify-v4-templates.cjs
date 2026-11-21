@@ -117,12 +117,18 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await invoke(main, 'open_workbench', { section: 'all' });
   await button(bench, '新建纸笺').click();
   const editor = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
+  const noteCategory = (await state()).data.defaultCategories.note;
+  const editorCategory = editor.getByRole('combobox', { name: '归属分类' });
+  await editorCategory.selectOption(category.id);
+  await editorCategory.selectOption(noteCategory);
   await choose(editor);
+  assert.equal(await editorCategory.inputValue(), noteCategory);
   assert.equal(await editor.getByRole('textbox', { name: '纸笺内容' }).inputValue(), body);
   await editor.getByRole('textbox', { name: '纸笺内容' }).fill('独立的事项副本');
   await button(editor, '创建纸笺').click();
   const created = await wait(async () => (await state()).data.items.find(item => item.text === '独立的事项副本'), '事务中心创建副本');
   assert.equal(created.kind, 'task');
+  assert.equal(created.categoryId, noteCategory);
   assert.equal(created.checklist[0].done, false);
   const card = bench.locator(`article[data-entry-id="${created.id}"]`);
   await card.getByLabel('更多：独立的事项副本').click();
@@ -137,7 +143,7 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await button(bench.getByRole('dialog', { name: '删除模板「由事项另存」？' }), '删除模板').click();
   await wait(async () => !(await state()).data.templates.some(item => item.id === savedFromEntry.id), '确认删除模板');
   assert((await state()).data.items.some(item => item.id === created.id));
-  pass('事务中心可从模板新建事项、从已有事项另存模板，删模板保持原事项');
+  pass('事务中心新建先改分类再明确选回默认，套用模板仍保留该分类；另存、删除模板保留原纸笺');
 
   const dataTab = bench.getByRole('tab', { name: '数据与备份', exact: true });
   const backupFile = path.join(run, '模板整库备份.json');

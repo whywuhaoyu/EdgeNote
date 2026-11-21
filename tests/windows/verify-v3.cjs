@@ -12,6 +12,18 @@ const fontSize = process.argv.includes('--font-size');
 const islandContent = process.argv.includes('--island-content');
 const islandCategoryTags = process.argv.includes('--island-category-tags');
 const islandFloat = process.argv.includes('--island-float');
+const desktopEntry = process.argv.includes('--desktop-entry');
+const realCaptureInput = process.argv.includes('--daily-capture-input');
+const dailyCapture = realCaptureInput || process.argv.includes('--daily-capture');
+if (realCaptureInput) {
+  assert.equal(process.env.EDGENOTE_QA_DESKTOP, 'Default');
+  const actualRun = fs.realpathSync(run);
+  assert.equal(path.dirname(actualRun), fs.realpathSync(path.resolve(__dirname, '../../work')));
+  assert.match(path.basename(actualRun), /^paid-v3-real-entry-[a-z0-9_-]+$/i);
+}
+const dailyCalendar = process.argv.includes('--daily-calendar');
+const dailyWorkbench = process.argv.includes('--daily-workbench');
+const dailyFlow = dailyCapture || dailyCalendar || dailyWorkbench;
 const islandTiming = process.argv.includes('--island-timing');
 const quickCapture = process.argv.includes('--quick-capture');
 const caretMotion = process.argv.includes('--caret-motion');
@@ -28,14 +40,14 @@ const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
-if ((islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if ((dailyFlow || desktopEntry || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('事务岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.resolve(__dirname, '../../dist-native', releaseFolder, 'EdgeNote.exe'));
 const port = 19000 + process.pid % 10000;
 const endpoint = 'http://127.0.0.1:' + port;
 const dataDir = path.join(run, 'data');
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const report = { exe, sha256: digest(exe), ...(fontSize ? {scope:'windows-font-size'} : surfaceMaterial ? {scope:'windows-surface-material'} : rules ? {scope:'windows-schedule-rules'} : workbenchEdit ? {scope:'windows-workbench-edit'} : canvasCalendar ? {scope:'windows-canvas-calendar'} : libraryHistory ? {scope:'windows-library-history'} : caretMotion ? {scope:'windows-caret-motion'} : quickCapture ? {scope:'windows-quick-capture'} : islandFloat ? {scope:'windows-island-float'} : islandTiming ? {scope:'windows-island-timing'} : islandCategoryTags ? {scope:'windows-island-category-tags'} : islandContent ? {scope:'windows-island-content'} : islandAppearance ? {scope:'windows-island-appearance'} : visual ? {scope:'windows-stitch-visual'} : {}), checks: [], captures: [], errors: [] };
+const report = { exe, sha256: digest(exe), ...(desktopEntry ? {scope:'windows-desktop-entry'} : fontSize ? {scope:'windows-font-size'} : surfaceMaterial ? {scope:'windows-surface-material'} : rules ? {scope:'windows-schedule-rules'} : workbenchEdit ? {scope:'windows-workbench-edit'} : canvasCalendar ? {scope:'windows-canvas-calendar'} : libraryHistory ? {scope:'windows-library-history'} : caretMotion ? {scope:'windows-caret-motion'} : quickCapture ? {scope:'windows-quick-capture'} : islandFloat ? {scope:'windows-island-float'} : islandTiming ? {scope:'windows-island-timing'} : islandCategoryTags ? {scope:'windows-island-category-tags'} : islandContent ? {scope:'windows-island-content'} : islandAppearance ? {scope:'windows-island-appearance'} : visual ? {scope:'windows-stitch-visual'} : {}), checks: [], captures: [], errors: [] };
 let main, child, browser;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const log = value => fs.appendFileSync(path.join(run, 'progress.log'), new Date().toISOString() + ' ' + value + '\n');
@@ -64,7 +76,7 @@ async function shot(page, name) {
   const view = new URL(page.url()).searchParams.get('view');
   const title = {workbench:'悬笺 · 事务中心',calendar:'悬笺 · 月历',note:'悬笺 · 正文编辑',reminders:'悬笺 · 提醒','quick-find':'悬笺 · 全局快速定位'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
-  if (fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || weeklyReview || libraryHistory || workbenchEdit || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
+  if (dailyFlow || desktopEntry || fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || weeklyReview || libraryHistory || workbenchEdit || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
     const expectedHeight = {
       '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':320, '06-capture-schedule':320,
@@ -86,7 +98,7 @@ async function shot(page, name) {
     }, name + ' 独立便签 HWND 与 WebView 尺寸同步');
   }
   if (!quickFind) await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations:'disabled' });
-  if (visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
+  if (dailyFlow || desktopEntry || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
   if (native) {
     const nativePath = path.join(run,name+'-hwnd.png');
     const capture = () => {
@@ -191,7 +203,7 @@ async function shot(page, name) {
       }
     }
   }
-  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(quickFind ? {windowFile:name+'-hwnd.png'} : visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || savedViews || weeklyReview || libraryHistory || workbenchEdit || canvasCalendar ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
+  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(quickFind ? {windowFile:name+'-hwnd.png'} : dailyFlow || desktopEntry || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || savedViews || weeklyReview || libraryHistory || workbenchEdit || canvasCalendar ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
 }
 function seed() {
   fs.mkdirSync(dataDir);
@@ -203,7 +215,7 @@ function seed() {
     fs.writeFileSync(file, JSON.stringify(require('./verify-weekly-review.cjs').seed(item, rule, day)));
     return digest(file);
   }
-  const items = [item('paper-a','评审纪要\n讨论交付日期与回访事项。','note',rule(2,islandAppearance ? '09:15' : null)),item('paper-b','书单\n下周的三本书。','note'),
+  const items = desktopEntry ? [] : [item('paper-a','评审纪要\n讨论交付日期与回访事项。','note',rule(2,islandAppearance ? '09:15' : null)),item('paper-b','书单\n下周的三本书。','note'),
     item('repeat-two','校对设计样张','task',rule(-1,'14:30','daily'),{overrides:{[day(-1)]:{date:day(),time:'13:00',skipped:false}}}),
     item('pending','准备周五需求评审\n核对本周里程碑。','task',rule(0,'00:00','none',!fontSize && !surfaceMaterial && !islandAppearance && !islandTiming && !quickCapture && !libraryHistory && !workbenchEdit && !canvasCalendar)),
     item('agenda-four','寄出样品','task',rule(0,'15:00'))];
@@ -211,7 +223,7 @@ function seed() {
     items.splice(0, items.length, ...require('./verify-v4-quick-find.cjs').fixtures(item, 1000));
   } else if (savedViews) {
     items.splice(0, items.length, ...require('./verify-saved-views.cjs').fixtures(item, rule, day));
-  } else if (islandContent) {
+  } else if (dailyFlow || desktopEntry || islandContent) {
     items.length = 0;
   } else if (islandAppearance) {
     items.push(item('appearance-reminder','仅用于验收的后续提醒','task',rule(1,'08:30','none',true)));
@@ -221,7 +233,7 @@ function seed() {
   }
   const seed = {version:2,generation:1,revision:1,data:{version:1,items,
     settings:{dock:'top',monitor:null,hideFullscreen:true,...(islandAppearance ? {paperPreset:'rice',reducedMotion:true,solidIslandFallback:true} : quickFind ? {paperPreset:'rice',islandTheme:'rice'} : savedViews ? {paperPreset:'warm',islandTheme:'warm'} : islandContent || quickCapture ? {solidIslandFallback:true} : {})},draft:{text:'',kind:'task',categoryId:null},categories:islandContent ? [] : [{id:'work',name:'工作台账'}, ...(savedViews ? require('./verify-saved-views.cjs').extraCategories : [])]},
-    workspace:{currentEntryId:islandContent ? null : quickFind ? 'find-active' : savedViews ? 'c2-single' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
+    workspace:{currentEntryId:dailyFlow || desktopEntry || islandContent ? null : quickFind ? 'find-active' : savedViews ? 'c2-single' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
     calendarPreferences:{opacity:1,embedded:false,topmost:false,showLunar:true,weekStart:'sunday'},reminders:{receipts:[]},focus:null};
   const oldFile = path.join(dataDir,'edgenote-v2.json');
   fs.writeFileSync(oldFile,JSON.stringify(seed));
@@ -469,6 +481,17 @@ async function verify() {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+restartPort,
     },'http://127.0.0.1:'+restartPort);
   };
+  if (dailyFlow) {
+    report.scope = realCaptureInput ? 'windows-real-capture-input' :
+      dailyCapture ? 'windows-daily-capture' : dailyCalendar ? 'windows-daily-calendar' : 'windows-daily-workbench';
+    await invoke(main, 'open_workbench', { section: dailyCapture ? 'settings' : 'all' });
+    const bench = await getPage('workbench');
+    const verifyDaily = dailyCapture ? require('./verify-daily-capture.cjs') :
+      dailyCalendar ? require('./verify-daily-calendar.cjs') : require('./verify-daily-today.cjs');
+    await verifyDaily({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, restart,
+      run, dataDir, getPid: () => child.pid, day, exe: tested, report, sleep, realCaptureInput });
+    return;
+  }
   if (quickFind) {
     report.scope = 'windows-quick-find';
     await require('./verify-v4-quick-find.cjs')({ main, invoke, state, change, wait, shot, pass, probe,
@@ -547,12 +570,16 @@ async function verify() {
     });
     return;
   }
-  if (fontSize || surfaceMaterial || islandAppearance || islandContent || islandFloat || islandTiming || libraryHistory) {
+  if (desktopEntry || fontSize || surfaceMaterial || islandAppearance || islandContent || islandFloat || islandTiming || libraryHistory) {
     assert.equal((await state()).version,3);
     assert.equal(digest(path.join(dataDir,'edgenote-v2.json')),original);
     assert(windowFor('悬笺 EdgeNote'));
     await invoke(main,'open_workbench',{section:'settings'});
     const bench=await getPage('workbench');
+    if (desktopEntry) {
+      await require('./verify-desktop-entry.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report, sleep });
+      return;
+    }
     if (fontSize || surfaceMaterial) {
       const verifyAppearance = fontSize ? require('./verify-v3-font-size.cjs') : require('./verify-v3-surface-material.cjs');
       await verifyAppearance({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report, day });

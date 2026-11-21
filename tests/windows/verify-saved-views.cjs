@@ -64,6 +64,9 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   windowFor, getPage, restart, run, dataDir, day, getPid }) {
   const button = (scope, name) => scope.getByRole('button', { name, exact: true });
   const filterButton = () => bench.locator('.saved-view-filter-button');
+  const sidebar = () => bench.locator('.category-rail');
+  const railTab = name => button(sidebar(), name);
+  const categoryList = () => sidebar().locator('.category-options');
   const rail = () => bench.getByRole('region', { name: '常用视图', exact: true });
   const manager = () => bench.getByRole('dialog', { name: '全部视图', exact: true });
   const filter = () => bench.getByRole('dialog', { name: '筛选纸笺', exact: true });
@@ -79,14 +82,22 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     await filter().waitFor();
     return filter();
   };
+  const expectRailTab = async name => {
+    await wait(async () => await railTab(name).getAttribute('aria-pressed') === 'true', '侧栏已切到' + name);
+  };
+  const selectRailTab = async name => {
+    const tab = railTab(name);
+    if (await tab.getAttribute('aria-pressed') !== 'true') await tab.click();
+    await expectRailTab(name);
+  };
   const openManager = async () => {
-    const disclosure = rail().locator('.saved-views-disclosure');
-    if (await disclosure.getAttribute('aria-expanded') === 'false') await disclosure.click();
+    await selectRailTab('常用视图');
     await button(rail(), '全部视图').click();
     await manager().waitFor();
     return manager();
   };
   const openRailView = async name => {
+    await selectRailTab('常用视图');
     await button(rail(), name).click();
     await heading(name).waitFor();
   };
@@ -130,11 +141,13 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await apply(controls);
   await matchResults(['c2-repeat', 'c2-single']);
   assert.equal(await card('c2-repeat').getAttribute('data-occurrence'), day(-2));
+  await selectRailTab('分类');
   const saved = await nameView(await openFilters(), principal);
   assert.deepEqual(saved.filters, { keyword: '发布核对', categoryId: 'work', kind: 'task', tags: ['交付', '复核'],
     priority: 'urgent', status: 'open', deadline: 'next-seven' });
   assert.equal(saved.sortMode, 'date');
   await heading(principal).waitFor();
+  await expectRailTab('常用视图');
   await shot(bench, 'saved-views-03-selected-light');
   pass('组合条件保存为视图，生效日期内只显示一条最早匹配周期，精确标签、类型与归档隔离正确');
 
@@ -188,13 +201,16 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await createFromBoard(detached, 'c2-detached');
   await createFromBoard('归档前核对');
   await createFromBoard('最近收集');
+  await expectRailTab('常用视图');
+  await heading('最近收集').waitFor();
   assert.equal(await rail().locator('.saved-views-rail-choice').count(), 4);
-  await rail().locator('.saved-views-rail-more').waitFor();
-  const disclosure = rail().locator('.saved-views-disclosure');
-  await disclosure.click();
-  assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
-  assert.equal(await rail().locator('.saved-views-rail-choice:visible').count(), 0);
-  await disclosure.click();
+  await button(rail(), '全部视图').waitFor();
+  await selectRailTab('分类');
+  await rail().waitFor({ state: 'hidden' });
+  await categoryList().waitFor();
+  await heading('最近收集').waitFor();
+  await selectRailTab('常用视图');
+  await heading('最近收集').waitFor();
   await openManager();
   assert.equal(await manager().getByRole('button', { name: /^打开视图：/ }).count(), 5);
   await button(manager(), '重命名视图：' + detached).click();
@@ -206,9 +222,11 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await shot(bench, 'saved-views-04-manager-light');
   await button(manager(), '打开视图：' + renamed).click();
   await heading(renamed).waitFor();
-  pass('左侧最多显示四条，可折叠；全部视图支持打开、重命名和排序');
+  await expectRailTab('常用视图');
+  pass('侧栏独立切换分类和常用视图，查看入口时保留当前结果；全部视图支持打开、重命名和排序');
 
   const categoryAction = async (category, action) => {
+    await selectRailTab('分类');
     const trigger = button(bench, `分类操作：${category}`);
     const row = bench.locator('.category-order-row').filter({ has: trigger });
     await row.scrollIntoViewIfNeeded();
@@ -262,6 +280,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await wait(async () => (await getView(renamed)).sortMode === 'title', '释放锁后保存同一份条件');
   pass('真实写盘失败保留原视图和正在填写的条件，释放锁后直接重试成功');
 
+  await selectRailTab('分类');
   await button(bench, '全局快速定位').click();
   const find = await getPage('quick-find');
   const search = find.getByRole('combobox', { name: '搜索纸笺', exact: true });
@@ -274,7 +293,8 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   const finderOpen = () => Boolean(windowFor('悬笺 · 全局快速定位'));
   try {
     await wait(async () => !finderOpen() && await heading(principal).isVisible(), '定位浮窗关闭并打开对应视图', 5000);
-    pass('全局快速定位按视图名称命中，在当前资料库直接打开对应视图');
+    await expectRailTab('常用视图');
+    pass('全局快速定位按视图名称命中，在当前资料库直接打开对应视图并显示视图侧栏');
   } catch (error) {
     const [title, dialogs, issue] = await Promise.all([
       bench.locator('.workbench-heading h1').allTextContents(), bench.getByRole('alertdialog').getByRole('heading').allTextContents(),
@@ -293,7 +313,44 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   };
   await resize(700, 520);
   await change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite', uiFontScale: 120 } });
-  await wait(async () => await bench.locator('.workbench').getAttribute('data-theme') === 'graphite', '深色大字主题');
+  await wait(() => bench.evaluate(() => document.querySelector('.workbench')?.dataset.theme === 'graphite'
+    && document.documentElement.style.getPropertyValue('--ui-font-scale') === '1.2'), '石墨主题和 120% 字号');
+  const currentOrder = await visibleIds();
+  await selectRailTab('分类');
+  assert(await categoryList().locator('.category-order-row').count() >= 30, '窄窗验收至少包含 30 个可排序分类');
+  const categoryTab = railTab('分类');
+  const viewTab = railTab('常用视图');
+  const startTop = (await viewTab.boundingBox()).y;
+  const categoryScroll = await categoryList().evaluate(node => {
+    node.scrollTop = node.scrollHeight;
+    return node.scrollTop;
+  });
+  assert(categoryScroll > 100, '分类列表必须实际滚动到末尾');
+  const headerReachable = tab => tab.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth
+      && rect.top >= 0 && rect.bottom <= innerHeight
+      && node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  });
+  assert(await headerReachable(categoryTab), '滚到分类末尾后分类入口仍可见可点');
+  assert(await headerReachable(viewTab), '滚到分类末尾后无需向上滚动即可打开常用视图');
+  assert(Math.abs((await viewTab.boundingBox()).y - startTop) <= 1, '分类滚动不会移动常用视图入口');
+  assert(await headerReachable(button(sidebar(), '新建分类')), '窄窗滚动时仍可新建分类');
+  await shot(bench, 'saved-views-09-sidebar-narrow-categories-dark');
+  await viewTab.press('Enter');
+  await expectRailTab('常用视图');
+  await heading(principal).waitFor();
+  await matchResults(currentOrder);
+  assert.equal(await rail().locator('.saved-views-rail-choice:visible').count(), 4);
+  assert(await rail().evaluate(node => {
+    const viewport = node.parentElement.getBoundingClientRect();
+    return [...node.querySelectorAll('button')].every(button => {
+      const row = button.getBoundingClientRect();
+      return row.top >= viewport.top && row.bottom <= viewport.bottom + 1;
+    });
+  }), '四条视图和管理入口在窄窗首屏完整可见');
+  assert(await headerReachable(viewTab), '进入常用视图后两个入口仍可用');
+  assert(await headerReachable(categoryTab), '进入常用视图后仍可返回分类');
   await openFilters();
   assert(await filter().evaluate(node => {
     const rect = node.getBoundingClientRect();
@@ -309,7 +366,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await manager().waitFor({ state: 'hidden' });
   assert.equal(await rail().locator('.saved-views-rail-choice').count(), 4);
   await shot(bench, 'saved-views-09-sidebar-narrow-dark');
-  pass('暖白常规窗和石墨窄窗大字号完成实拍，左栏条数受限，筛选工具可在窗口内使用');
+  pass('700×520 石墨窄窗及 120% 字号下，滚到 30 多个分类末尾仍看得到两个入口；键盘切换不改当前结果，可访问四条视图和管理入口');
 
   const backupFile = path.join(run, '常用视图整库备份.json');
   const selectFile = async (control, title, filename, save = false) => {
@@ -330,8 +387,13 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   }
   await openDataSettings();
   await selectFile(button(bench, '导出完整备份'), '保存悬笺备份', backupFile, true);
-  await wait(() => fs.existsSync(backupFile), '已写出整库备份');
-  const backup = JSON.parse(fs.readFileSync(backupFile, 'utf8')).data;
+  const backup = await wait(() => {
+    try { return JSON.parse(fs.readFileSync(backupFile, 'utf8')).data; }
+    catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+      return false;
+    }
+  }, '已写出整库备份');
   const compareData = async data => {
     assert.deepEqual(data.savedViews, backup.savedViews);
     assert.deepEqual(data.completionRecords, backup.completionRecords);
@@ -360,11 +422,8 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings,
     paperPreset: 'warm', islandTheme: 'warm', uiFontScale: 100 } });
   await wait(async () => await bench.locator('.workbench').getAttribute('data-theme') === 'warm', '800×540 暖白主题');
-  const collapsed = rail().locator('.saved-views-disclosure');
-  assert.equal(await collapsed.getAttribute('aria-expanded'), 'false');
-  await collapsed.scrollIntoViewIfNeeded();
-  await shot(bench, 'saved-views-10-stitch-collapsed');
-  await collapsed.click();
+  await expectRailTab('分类');
+  await shot(bench, 'saved-views-10-stitch-categories');
   await openRailView(principal);
   await rail().locator('.saved-views-rail-more').scrollIntoViewIfNeeded();
   await shot(bench, 'saved-views-11-stitch-selected');

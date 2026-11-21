@@ -73,6 +73,8 @@ export const islandOpacityRange = { min: 80, max: 100, default: 100 } as const;
 export const floatingIslandSizeRange = { min: 48, max: 96, default: 56 } as const;
 export const floatingIslandStyles = [['paper', '纸签'], ['glow', '微光'], ['outline', '轮廓']] as const;
 export type FloatingIslandStyle = typeof floatingIslandStyles[number][0];
+export const floatingIslandShapes = [['circle', '圆球'], ['rounded', '圆角纸签'], ['capsule', '短胶囊']] as const;
+export type FloatingIslandShape = typeof floatingIslandShapes[number][0];
 export const floatingIslandDisplays = [['smart', '智能摘要'], ['title', '当前纸笺'], ['count', '待办数量']] as const;
 export type FloatingIslandDisplay = typeof floatingIslandDisplays[number][0];
 export const chineseFonts = [['notoSans', '思源黑体'], ['yahei', '微软雅黑'], ['notoSerif', '思源宋体']] as const;
@@ -114,6 +116,9 @@ export interface Settings {
   surfaceOpacities?: Partial<Record<AppearanceSurface, number>>;
   floatingIslandSize?: number;
   floatingIslandStyle?: FloatingIslandStyle;
+  floatingIslandShape?: FloatingIslandShape;
+  floatingIslandAutoShape?: boolean;
+  topIslandAutoHide?: boolean;
   floatingIslandDisplay?: FloatingIslandDisplay;
   chineseFont?: typeof chineseFonts[number][0];
   englishFont?: typeof englishFonts[number][0];
@@ -342,6 +347,8 @@ export function validateData(value: unknown): AppData {
     (data.settings.floatingIslandSize !== undefined && (!Number.isInteger(data.settings.floatingIslandSize) ||
       data.settings.floatingIslandSize < floatingIslandSizeRange.min || data.settings.floatingIslandSize > floatingIslandSizeRange.max)) ||
     (data.settings.floatingIslandStyle !== undefined && !floatingIslandStyles.some(([style]) => style === data.settings.floatingIslandStyle)) ||
+    (data.settings.floatingIslandShape !== undefined && !floatingIslandShapes.some(([shape]) => shape === data.settings.floatingIslandShape)) ||
+    [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide].some(value => value !== undefined && typeof value !== 'boolean') ||
     (data.settings.floatingIslandDisplay !== undefined && !floatingIslandDisplays.some(([display]) => display === data.settings.floatingIslandDisplay)) ||
     (data.settings.chineseFont !== undefined && !chineseFonts.some(([font]) => font === data.settings.chineseFont)) ||
     (data.settings.englishFont !== undefined && !englishFonts.some(([font]) => font === data.settings.englishFont)) ||
