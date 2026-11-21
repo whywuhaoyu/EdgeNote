@@ -5,7 +5,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 const principal = '未来七天交付';
 const detached = '客户资料检查';
-const renamed = '客户资料备查';
+const renamed = '客户资料备查与项目交付后续回访记录';
 const extraCategories = [{ id: 'c2-detached', name: '客户资料' },
   ...Array.from({ length: 33 }, (_, index) => ({ id: `c2-category-${index}`, name: `验收分类 ${index + 1}` }))];
 
@@ -69,6 +69,9 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   const categoryList = () => sidebar().locator('.category-options');
   const rail = () => bench.getByRole('region', { name: '常用视图', exact: true });
   const manager = () => bench.getByRole('dialog', { name: '全部视图', exact: true });
+  const managerTrigger = () => button(rail(), '全部视图');
+  const viewActions = name => button(manager(), `视图操作：${name}`);
+  const viewMenu = () => manager().getByRole('menu');
   const filter = () => bench.getByRole('dialog', { name: '筛选纸笺', exact: true });
   const heading = name => bench.getByRole('heading', { name, exact: true, level: 1 });
   const card = id => bench.locator(`article[data-entry-id="${id}"]`);
@@ -92,9 +95,13 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   };
   const openManager = async () => {
     await selectRailTab('常用视图');
-    await button(rail(), '全部视图').click();
+    await managerTrigger().click();
     await manager().waitFor();
     return manager();
+  };
+  const chooseViewAction = async (name, action) => {
+    await viewActions(name).click();
+    await viewMenu().getByRole('menuitem', { name: `${action}视图：${name}`, exact: true }).click();
   };
   const openRailView = async name => {
     await selectRailTab('常用视图');
@@ -113,6 +120,27 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     value.entryId === entryId && value.occurrenceDate === occurrenceDate);
   const visibleIds = () => bench.locator('article[data-entry-id]').evaluateAll(nodes => nodes.map(node => node.dataset.entryId));
   const matchResults = async ids => wait(async () => JSON.stringify(await visibleIds()) === JSON.stringify(ids), '列表显示 ' + ids.join(', '));
+  const expectFocused = control => wait(() => control.evaluate(node => node === document.activeElement), '焦点返回预期入口');
+  const resize = async (width, height) => {
+    const originalWindow = windowFor('悬笺 · 事务中心');
+    assert(originalWindow);
+    const dpiScale = originalWindow.dpi / 96;
+    probe('resize', originalWindow.hwnd, Math.round(width * dpiScale), Math.round(height * dpiScale));
+    await wait(() => bench.evaluate(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2,
+      [width, height]), `实际 ${width}×${height} 窗口`);
+  };
+  const checkRail = async count => {
+    assert.equal(await rail().locator('.saved-views-rail-choice:visible').count(), Math.min(count, 4));
+    assert.equal((await managerTrigger().innerText()).trim(), '全部视图', '管理入口不重复显示视图总数');
+    if (count) assert.equal(await sidebar().getByText(`${count} 个视图`, { exact: true }).count(), 1);
+    assert(await rail().evaluate(node => {
+      const viewport = node.parentElement.getBoundingClientRect();
+      return [...node.querySelectorAll('button')].every(button => {
+        const row = button.getBoundingClientRect();
+        return row.top >= viewport.top && row.bottom <= viewport.bottom + 1;
+      });
+    }), '视图行和管理入口在窄窗首屏完整可见');
+  };
 
   const initial = await state();
   assert.deepEqual(initial.data.savedViews, []);
@@ -124,6 +152,17 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await shot(bench, 'saved-views-01-empty');
   await bench.keyboard.press('Escape');
   await manager().waitFor({ state: 'hidden' });
+  const initialSize = await bench.evaluate(() => [innerWidth, innerHeight]);
+  await resize(700, 520);
+  await checkRail(0);
+  assert(await rail().locator('.saved-views-rail-empty small').evaluate(node => node.getClientRects().length === 1 &&
+    node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight) + 1), '短提示保持一行');
+  await bench.evaluate(() => new Promise(resolve => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
+  await shot(bench, 'saved-views-16-sidebar-narrow-empty');
+  await resize(...initialSize);
   pass('旧库默认空视图，原有完成状态保留，只记录功能启用后的真实完成日期');
 
   const controls = await openFilters();
@@ -149,6 +188,11 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await heading(principal).waitFor();
   await expectRailTab('常用视图');
   await shot(bench, 'saved-views-03-selected-light');
+  await resize(700, 520);
+  await checkRail(1);
+  assert.equal(await button(rail(), principal).getAttribute('aria-pressed'), 'true');
+  await shot(bench, 'saved-views-17-sidebar-narrow-single');
+  await resize(...initialSize);
   pass('组合条件保存为视图，生效日期内只显示一条最早匹配周期，精确标签、类型与归档隔离正确');
 
   const wrongTag = (await state()).data.items.find(item => item.id === 'c2-wrong-tag');
@@ -213,7 +257,22 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await heading('最近收集').waitFor();
   await openManager();
   assert.equal(await manager().getByRole('button', { name: /^打开视图：/ }).count(), 5);
-  await button(manager(), '重命名视图：' + detached).click();
+  assert.equal(await manager().getByText('侧栏显示', { exact: true }).count(), 1);
+  assert.equal(await manager().getByText('其他视图', { exact: true }).count(), 1);
+  await viewActions(detached).press('Enter');
+  await viewMenu().waitFor();
+  await shot(bench, 'saved-views-18-management-menu');
+  await bench.keyboard.press('Escape');
+  await viewMenu().waitFor({ state: 'hidden' });
+  await manager().waitFor();
+  await expectFocused(viewActions(detached));
+  const editConditions = button(manager(), `编辑筛选条件：${detached}`);
+  await editConditions.click();
+  await filter().waitFor();
+  await bench.keyboard.press('Escape');
+  await filter().waitFor({ state: 'hidden' });
+  await expectFocused(editConditions);
+  await chooseViewAction(detached, '重命名');
   await manager().getByRole('textbox', { name: '视图名称', exact: true }).fill(renamed);
   await button(manager(), '保存').click();
   await wait(() => getView(renamed), '保存重命名后视图');
@@ -221,6 +280,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await wait(async () => !await moveUp.isDisabled(), '重命名界面解锁排序');
   await moveUp.press('Enter');
   await wait(async () => (await state()).data.savedViews[3].name === '最近收集', '键盘激活上移第 5 项');
+  await expectFocused(moveUp);
   await shot(bench, 'saved-views-04-manager-light');
   await button(manager(), '打开视图：' + renamed).click();
   await heading(renamed).waitFor();
@@ -305,14 +365,6 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     throw Error(`${error.message}，事务中心=${title.join('、')}，弹窗=${dialogs.join('、')}，定位提示=${issue.join('、')}，浮窗还在=${finderOpen()}`, { cause: error });
   }
 
-  const resize = async (width, height) => {
-    const originalWindow = windowFor('悬笺 · 事务中心');
-    assert(originalWindow);
-    const dpiScale = originalWindow.dpi / 96;
-    probe('resize', originalWindow.hwnd, Math.round(width * dpiScale), Math.round(height * dpiScale));
-    await wait(() => bench.evaluate(([width, height]) => Math.abs(innerWidth - width) <= 2 && Math.abs(innerHeight - height) <= 2,
-      [width, height]), `实际 ${width}×${height} 窗口`);
-  };
   const checkBottomActions = async expectedCount => {
     const rows = await sidebar().locator('.rail-bottom .rail-action:visible').evaluateAll(nodes => nodes.map(node => {
       const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
@@ -362,14 +414,17 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await expectRailTab('常用视图');
   await heading(principal).waitFor();
   await matchResults(currentOrder);
-  assert.equal(await rail().locator('.saved-views-rail-choice:visible').count(), 4);
-  assert(await rail().evaluate(node => {
-    const viewport = node.parentElement.getBoundingClientRect();
-    return [...node.querySelectorAll('button')].every(button => {
-      const row = button.getBoundingClientRect();
-      return row.top >= viewport.top && row.bottom <= viewport.bottom + 1;
-    });
-  }), '四条视图和管理入口在窄窗首屏完整可见');
+  await checkRail(5);
+  const counts = await rail().locator('.saved-views-rail-choice small').evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().right));
+  assert.equal(counts.length, 4, '四条视图各有一列匹配数量');
+  assert(Math.max(...counts) - Math.min(...counts) <= 1, '长短标题的匹配数量右对齐');
+  assert(await button(rail(), renamed).evaluate(node => {
+    const label = [...node.children].find(child => child.textContent === node.getAttribute('aria-label'));
+    const count = node.querySelector('small');
+    return label && count && label.scrollWidth > label.clientWidth
+      && label.getBoundingClientRect().right <= count.getBoundingClientRect().left;
+  }), '窄窗长标题省略并给匹配数量留出独立空间');
   assert(await headerReachable(viewTab), '进入常用视图后两个入口仍可用');
   assert(await headerReachable(categoryTab), '进入常用视图后仍可返回分类');
   await openFilters();
@@ -386,12 +441,14 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await bench.keyboard.press('Escape');
   await manager().waitFor({ state: 'hidden' });
   assert.equal(await rail().locator('.saved-views-rail-choice').count(), 4);
+  await bench.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
   await shot(bench, 'saved-views-09-sidebar-narrow-dark');
   pass('700×520 石墨窄窗及 120% 字号下，滚到 30 多个分类末尾仍看得到两个入口；键盘切换不改当前结果，可访问四条视图和管理入口');
 
   const help = railTab('帮助与更新');
   const infoNames = ['版本更新记录', '使用说明'];
-  const expectFocused = control => wait(() => control.evaluate(node => node === document.activeElement), '焦点返回侧栏入口');
   const closeInfo = async (name, returnTo) => {
     const dialog = bench.getByRole('dialog', { name, exact: true });
     await dialog.waitFor();
@@ -458,7 +515,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await compareData((await state()).data);
   await button(bench, '返回事务中心').click();
   await openManager();
-  await button(manager(), '删除视图：归档前核对').click();
+  await chooseViewAction('归档前核对', '删除');
   await wait(async () => !await getView('归档前核对'), '删除视图');
   assert.equal((await state()).data.items.length, initial.data.items.length);
   await bench.keyboard.press('Escape');

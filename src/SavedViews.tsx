@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
 import PaperSelect from './PaperSelect';
 import { defaultSavedViewFilters, missingSavedViewCategory, type SavedView, type SavedViewFilters, type SavedViewSort } from './saved-views';
@@ -49,14 +49,17 @@ export function SavedViewsRail({ views, activeId, getCounts, onOpen, onManage }:
     {views.length ? <div className="saved-views-rail-rows">
       {views.slice(0, 4).map(view => <button type="button" key={view.id} className="saved-views-rail-choice"
         title={view.name} aria-label={view.name} aria-pressed={view.id === activeId} onClick={() => onOpen(view.id)}>
-        <Icon name="filter" size={16} />
-        <span>{view.name}</span>{counts && <small aria-hidden="true">{counts.get(view.id) ?? 0}</small>}
+        <span className="saved-views-rail-mark" aria-hidden="true" />
+        <span className="saved-views-rail-name">{view.name}</span>
+        {counts && <small className="saved-views-rail-count" aria-hidden="true">{counts.get(view.id) ?? 0}</small>}
       </button>)}
-    </div> : <p className="saved-views-rail-empty">暂无常用视图</p>}
+    </div> : <div className="saved-views-rail-empty">
+      <Icon name="bookmark" size={16} />
+      <p>暂无常用视图</p><small>筛选后可保存</small>
+    </div>}
     <div className="saved-views-rail-footer">
       <button type="button" className="saved-views-rail-more" aria-label="全部视图" aria-haspopup="dialog"
-        onClick={event => onManage(event.currentTarget)}><Icon name="settings" size={14} />
-        <span>全部视图{views.length > 0 && ` (${views.length})`}</span><Icon name="back" size={13} />
+        onClick={event => onManage(event.currentTarget)}><span>全部视图</span><Icon name="back" size={13} />
       </button>
     </div>
   </section>;
@@ -97,12 +100,11 @@ export function SavedViewConditions({ filters, sortMode, categories, dirty, onEd
   </div>;
 }
 
-function SavedViewsDialog({ trigger, title, icon, status, intro, className, locked, onClose, children, footer }: {
+function SavedViewsDialog({ trigger, title, icon, status, className, locked, onClose, children, footer }: {
   trigger: HTMLButtonElement;
   title: string;
   icon: 'filter' | 'bookmark';
   status?: string;
-  intro?: ReactNode;
   className?: string;
   locked: boolean;
   onClose: () => void;
@@ -136,7 +138,6 @@ function SavedViewsDialog({ trigger, title, icon, status, intro, className, lock
         <button type="button" className="icon-button" title="关闭" aria-label={`关闭${title}`} disabled={locked}
           data-dialog-initial-focus={icon === 'bookmark' || undefined}
           onClick={onClose}><Icon name="close" size={17} /></button></header>
-      {intro}
       <div className="saved-views-dialog-body">{children}</div>
       {footer && <footer>{footer}</footer>}
     </div>
@@ -294,8 +295,10 @@ export function SavedViewsManager({ trigger, views, activeId, categories, busy, 
   const [rename, setRename] = useState<{ id: string; value: string }>();
   const [renaming, setRenaming] = useState(false);
   const [renameFailed, setRenameFailed] = useState(false);
+  const [actions, setActions] = useState<{ id: string; trigger: HTMLButtonElement }>();
   const renameErrorId = useId();
   const renameInput = useRef<HTMLInputElement>(null);
+  const actionsMenu = useRef<HTMLDivElement>(null);
   const locked = busy || renaming;
   const renamingId = rename?.id;
   useEffect(() => { if (renamingId) { renameInput.current?.focus(); renameInput.current?.select(); } }, [renamingId]);
@@ -303,13 +306,48 @@ export function SavedViewsManager({ trigger, views, activeId, categories, busy, 
     setRename(undefined); setRenameFailed(false);
     requestAnimationFrame(() => document.getElementById(`${renameErrorId}-${id}`)?.focus());
   };
+  const actionView = views.find(view => view.id === actions?.id);
+  const closeActions = (restoreFocus = false) => {
+    setActions(undefined);
+    if (restoreFocus) actions?.trigger.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    const menu = actionsMenu.current, trigger = actions?.trigger;
+    if (!menu || !trigger) return;
+    menu.setAttribute('popover', 'manual');
+    menu.showPopover();
+    const place = () => {
+      const rect = trigger.getBoundingClientRect();
+      const area = trigger.closest('.saved-views-dialog-body')?.getBoundingClientRect();
+      if (!area || rect.bottom <= area.top || rect.top >= area.bottom) { setActions(undefined); return; }
+      const gap = 5;
+      menu.style.left = `${Math.max(gap, rect.right - menu.offsetWidth)}px`;
+      const below = rect.bottom + gap;
+      menu.style.top = `${below + menu.offsetHeight <= area.bottom ? below : Math.max(area.top, rect.top - gap - menu.offsetHeight)}px`;
+    };
+    const dismissOutside = (event: PointerEvent | FocusEvent) => {
+      const target = event.target as Node;
+      if (!trigger.contains(target) && !menu.contains(target)) setActions(undefined);
+    };
+    place();
+    menu.querySelector('button')?.focus({ preventScroll: true });
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    document.addEventListener('pointerdown', dismissOutside, true);
+    document.addEventListener('focusin', dismissOutside);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+      document.removeEventListener('pointerdown', dismissOutside, true);
+      document.removeEventListener('focusin', dismissOutside);
+    };
+  }, [actions]);
   return <SavedViewsDialog trigger={trigger} title="全部视图" icon="bookmark" className="saved-views-manager"
-    status={views.length ? `共 ${views.length} 个` : undefined} locked={locked} onClose={onClose}
-    intro={views.length > 0 && <p className="saved-views-manager-intro">前 4 个视图显示在侧栏，可用箭头调整顺序。</p>}
+    status={views.length ? `${views.length} 个视图` : undefined} locked={locked} onClose={onClose}
     footer={<>
-      <button type="button" className="plain-button saved-views-manager-create" disabled={locked}
+      <button type="button" className="primary-button saved-views-manager-create" disabled={locked}
         aria-haspopup="dialog" onClick={event => onCreate(event.currentTarget)}><Icon name="plus" size={16} />新建筛选视图</button>
-      <button type="button" className="primary-button" disabled={locked} onClick={onClose}>完成</button>
+      <button type="button" className="plain-button saved-views-manager-done" disabled={locked} onClick={onClose}>完成</button>
     </>}>
     {views.length ? <ul className="saved-view-management-list">
       {views.map((view, index) => {
@@ -318,9 +356,11 @@ export function SavedViewsManager({ trigger, views, activeId, categories, busy, 
         const isRenaming = rename?.id === view.id;
         const name = isRenaming ? rename.value.trim() : '';
         const validation = nameError(name, views, view.id);
-        return <li key={view.id} className="saved-view-management-row" data-active={view.id === activeId || undefined}
-          data-overflow={index >= 4 || undefined}>
-          <span className="saved-view-management-index" aria-hidden="true">{index + 1}</span>
+        return <Fragment key={view.id}>
+          {(index === 0 || index === 4) && <li key="section" role="presentation" className="saved-view-management-section">
+            <h3>{index === 0 ? '侧栏显示' : '其他视图'}</h3>
+          </li>}
+          <li key="view" className="saved-view-management-row" data-active={view.id === activeId || undefined}>
           {isRenaming ? <form className="saved-view-rename" onSubmit={event => {
             event.preventDefault();
             if (!name || validation || locked) return;
@@ -340,32 +380,60 @@ export function SavedViewsManager({ trigger, views, activeId, categories, busy, 
             {validation && <p id={renameErrorId} className="saved-view-warning">{validation}</p>}
             {renameFailed && <p className="saved-view-warning" role="alert">重命名失败，可以重试。</p>}
           </form> : <>
-            <div className="saved-view-management-name">
-              <div><strong title={view.name}>{view.name}</strong>{index < 4 && <span className="saved-view-rail-badge">侧栏显示</span>}</div>
+            <button type="button" className="saved-view-management-name" aria-label={`打开视图：${view.name}`}
+              disabled={locked} onClick={() => { onOpen(view.id); onClose(); }}>
+              <strong title={view.name}>{view.name}</strong>
               <small title={summary}>{summary}</small>
-            </div>
+            </button>
             <div className="saved-view-management-actions">
-              <button type="button" className="plain-button" aria-label={`打开视图：${view.name}`} disabled={locked}
-                onClick={() => { onOpen(view.id); onClose(); }}>打开</button>
-              <button type="button" className="plain-button" aria-label={`编辑筛选条件：${view.name}`}
-                aria-haspopup="dialog" disabled={locked} onClick={event => onEdit(view, event.currentTarget)}>编辑</button>
-              <button type="button" className="icon-button" title="重命名" aria-label={`重命名视图：${view.name}`} disabled={locked}
-                id={`${renameErrorId}-${view.id}`}
-                onClick={() => { setRename({ id: view.id, value: view.name }); setRenameFailed(false); }}><Icon name="pencil" size={16} /></button>
-              {([-1, 1] as const).map(offset => {
+              <button type="button" className="saved-view-link" aria-label={`编辑筛选条件：${view.name}`}
+                aria-haspopup="dialog" disabled={locked} onClick={event => onEdit(view, event.currentTarget)}>编辑条件</button>
+              <div className="saved-view-move-actions" role="group" aria-label={`调整顺序：${view.name}`}>
+                {([-1, 1] as const).map(offset => {
                 const target = views[index + offset];
                 const direction = offset < 0 ? '上移' : '下移';
                 return <button type="button" key={offset} className="icon-button" data-move={offset < 0 ? 'up' : 'down'}
                   title={direction} aria-label={`${direction}视图：${view.name}`} aria-disabled={!target || locked || undefined}
-                  onClick={() => { if (target && !locked) void onMove(view.id, target.id, offset > 0); }}><Icon name="arrow" size={16} /></button>;
-              })}
-              <button type="button" className="icon-button saved-view-delete" title="删除视图" aria-label={`删除视图：${view.name}`} disabled={locked}
-                onClick={() => { void onDelete(view); }}><Icon name="trash" size={16} /></button>
+                  onClick={event => {
+                    if (!target || locked) return;
+                    const button = event.currentTarget, wasFocused = button === document.activeElement;
+                    void onMove(view.id, target.id, offset > 0).then(moved => {
+                      if (moved && wasFocused) requestAnimationFrame(() => {
+                        if (document.activeElement === document.body && button.isConnected) button.focus({ preventScroll: true });
+                      });
+                    });
+                  }}><Icon name="arrow" size={14} /></button>;
+                })}
+              </div>
+              <button type="button" className="icon-button" title="视图操作" aria-label={`视图操作：${view.name}`}
+                id={`${renameErrorId}-${view.id}`} aria-haspopup="menu" aria-expanded={actions?.id === view.id} disabled={locked}
+                onClick={event => { if (actions?.id === view.id) closeActions(true); else setActions({ id: view.id, trigger: event.currentTarget }); }}
+                onKeyDown={event => {
+                  if (event.key === 'ArrowDown') { event.preventDefault(); setActions({ id: view.id, trigger: event.currentTarget }); }
+                  if (event.key === 'Escape' && actions?.id === view.id) { event.preventDefault(); event.stopPropagation(); closeActions(true); }
+                }}>···</button>
             </div>
           </>}
-        </li>;
+          </li>
+        </Fragment>;
       })}
     </ul> : <div className="saved-views-manager-empty"><Icon name="bookmark" size={24} />
       <h3>还没有常用视图</h3><p>在列表中筛选纸笺，再选「保存为视图」。</p></div>}
+    {actions && actionView && <div ref={actionsMenu} className="saved-view-action-menu" role="menu" aria-label="视图操作"
+      onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeActions(true); }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const items = event.currentTarget.querySelectorAll('button');
+          (document.activeElement === items[0] ? items[1] : items[0])?.focus();
+        }
+      }}>
+      <button type="button" role="menuitem" aria-label={`重命名视图：${actionView.name}`} onClick={() => {
+        closeActions(true); setRename({ id: actionView.id, value: actionView.name }); setRenameFailed(false);
+      }}><Icon name="pencil" size={15} />重命名</button>
+      <button type="button" role="menuitem" className="saved-view-delete" aria-label={`删除视图：${actionView.name}`} onClick={() => {
+        closeActions(true); void onDelete(actionView);
+      }}><Icon name="trash" size={15} />删除视图</button>
+    </div>}
   </SavedViewsDialog>;
 }
