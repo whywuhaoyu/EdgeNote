@@ -2,6 +2,7 @@ use super::{
     next_revision, pause_snapshot, read_file, write_recovery, Repository, Snapshot, State,
 };
 use crate::auxiliary;
+use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -320,6 +321,7 @@ impl Repository {
             .as_ref()
             .map_or(0, |current| current.generation);
         next.generation = next_revision(current_generation.max(next.generation))?;
+        next.data.start_completion_tracking(Local::now().date_naive());
         if was_running {
             next.revision = next_revision(next.revision)?;
         }

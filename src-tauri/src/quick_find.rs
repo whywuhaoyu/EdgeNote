@@ -77,11 +77,25 @@ pub enum Target {
         #[serde(default)]
         include_archived: bool,
     },
+    SavedView {
+        id: String,
+        generation: u64,
+    },
 }
 
 fn workbench_request(runtime: &Runtime, target: Target) -> Result<WorkbenchRequest, String> {
     ensure_not_restoring(runtime)?;
     let (section, reveal) = match target {
+        Target::SavedView { id, generation } => {
+            let snapshot = runtime.store.load_snapshot()?;
+            if snapshot.generation != generation {
+                return Err("资料库已切换，请重新搜索。".into());
+            }
+            if !snapshot.data.saved_views.iter().any(|view| view.fields.id == id) {
+                return Err("这个常用视图已删除，请重新搜索。".into());
+            }
+            return Ok(WorkbenchRequest::quick_find_saved_view(id, generation));
+        }
         Target::Section { section } => (
             match section {
                 QuickFindSection::Today => WorkbenchSection::Today,

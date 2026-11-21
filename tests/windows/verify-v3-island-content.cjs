@@ -383,15 +383,17 @@ module.exports = async function verifyIslandContent({
   const boardUndo = boardEntry.getByRole('button',{name:'撤销此项完成：确认今日交付',exact:true});
   await boardUndo.waitFor();
   assert.equal(await boardEntry.locator('.entry-completed-status').innerText(),'已完成');
-  await bench.locator('summary[aria-label="筛选纸笺"]').click();
-  await bench.getByRole('navigation',{name:'纸笺状态',exact:true}).getByRole('button',{name:'已完成',exact:true}).click();
+  await bench.getByRole('button',{name:'筛选纸笺',exact:true}).click();
+  const doneFilters = bench.getByRole('dialog',{name:'筛选纸笺',exact:true});
+  await doneFilters.getByText('已完成',{exact:true}).click();
+  await doneFilters.getByRole('button',{name:'应用筛选',exact:true}).click();
   await boardUndo.waitFor();
-  await countIn('项目跟进',1);
+  await bench.locator('.workbench-heading').getByText('共 1 项',{exact:true}).waitFor();
   await shot(bench,'island-content-16-board-completed');
   await boardUndo.click();
-  await countIn('项目跟进',0);
   await boardEntry.waitFor({state:'hidden'});
-  pass('工作台同一事项可勾选完成，在已完成筛选中可见并撤销，分类计数同步更新');
+  await bench.locator('.workbench-heading').getByText('共 0 项',{exact:true}).waitFor();
+  pass('工作台同一事项可勾选完成，在已完成筛选中可见并撤销，筛选结果计数同步更新');
 
   await collapse();
   await selectAppearance();

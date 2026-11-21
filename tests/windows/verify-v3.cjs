@@ -19,6 +19,7 @@ const libraryHistory = process.argv.includes('--library-history');
 const workbenchEdit = process.argv.includes('--workbench-edit');
 const templates = process.argv.includes('--templates');
 const quickFind = process.argv.includes('--quick-find');
+const savedViews = process.argv.includes('--saved-views');
 const canvasCalendar = process.argv.includes('--canvas-calendar');
 const rules = process.argv.includes('--rules');
 const visual = process.argv.includes('--visual');
@@ -26,7 +27,7 @@ const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
-if ((islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if ((islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('事务岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.resolve(__dirname, '../../dist-native', releaseFolder, 'EdgeNote.exe'));
 const port = 19000 + process.pid % 10000;
@@ -62,7 +63,7 @@ async function shot(page, name) {
   const view = new URL(page.url()).searchParams.get('view');
   const title = {workbench:'悬笺 · 事务中心',calendar:'悬笺 · 月历',note:'悬笺 · 正文编辑',reminders:'悬笺 · 提醒','quick-find':'悬笺 · 全局快速定位'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
-  if (fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || libraryHistory || workbenchEdit || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
+  if (fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || libraryHistory || workbenchEdit || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
     const expectedHeight = {
       '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':320, '06-capture-schedule':320,
@@ -84,7 +85,7 @@ async function shot(page, name) {
     }, name + ' 独立便签 HWND 与 WebView 尺寸同步');
   }
   if (!quickFind) await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations:'disabled' });
-  if (visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
+  if (visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || caretMotion || libraryHistory || workbenchEdit || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
   if (native) {
     const nativePath = path.join(run,name+'-hwnd.png');
     const capture = () => {
@@ -189,7 +190,7 @@ async function shot(page, name) {
       }
     }
   }
-  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(quickFind ? {windowFile:name+'-hwnd.png'} : visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || libraryHistory || workbenchEdit || canvasCalendar ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
+  report.captures.push({name, native, ...(islandStyle ? {islandStyle} : {}), ...(pageStyle ? {pageStyle} : {}), ...(quickFind ? {windowFile:name+'-hwnd.png'} : visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || savedViews || libraryHistory || workbenchEdit || canvasCalendar ? { windowFile:name+'-hwnd.png', clientFile:name+'.png' } : {}), ...(view ? {} : {material:await page.getByTestId('app').getAttribute('data-material'),reason:await page.getByTestId('app').getAttribute('data-material-reason')})});
 }
 function seed() {
   fs.mkdirSync(dataDir);
@@ -202,6 +203,8 @@ function seed() {
     item('agenda-four','寄出样品','task',rule(0,'15:00'))];
   if (quickFind) {
     items.splice(0, items.length, ...require('./verify-v4-quick-find.cjs').fixtures(item, 1000));
+  } else if (savedViews) {
+    items.splice(0, items.length, ...require('./verify-saved-views.cjs').fixtures(item, rule, day));
   } else if (islandContent) {
     items.length = 0;
   } else if (islandAppearance) {
@@ -211,8 +214,8 @@ function seed() {
     for(let i=0;i<897;i++) items.push(item('backlog-'+i,'待排期 '+i,'task'));
   }
   const seed = {version:2,generation:1,revision:1,data:{version:1,items,
-    settings:{dock:'top',monitor:null,hideFullscreen:true,...(islandAppearance ? {paperPreset:'rice',reducedMotion:true,solidIslandFallback:true} : quickFind ? {paperPreset:'rice',islandTheme:'rice'} : islandContent || quickCapture ? {solidIslandFallback:true} : {})},draft:{text:'',kind:'task',categoryId:null},categories:islandContent ? [] : [{id:'work',name:'工作台账'}]},
-    workspace:{currentEntryId:islandContent ? null : quickFind ? 'find-active' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
+    settings:{dock:'top',monitor:null,hideFullscreen:true,...(islandAppearance ? {paperPreset:'rice',reducedMotion:true,solidIslandFallback:true} : quickFind ? {paperPreset:'rice',islandTheme:'rice'} : savedViews ? {paperPreset:'warm',islandTheme:'warm'} : islandContent || quickCapture ? {solidIslandFallback:true} : {})},draft:{text:'',kind:'task',categoryId:null},categories:islandContent ? [] : [{id:'work',name:'工作台账'}, ...(savedViews ? require('./verify-saved-views.cjs').extraCategories : [])]},
+    workspace:{currentEntryId:islandContent ? null : quickFind ? 'find-active' : savedViews ? 'c2-single' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
     calendarPreferences:{opacity:1,embedded:false,topmost:false,showLunar:true,weekStart:'sunday'},reminders:{receipts:[]},focus:null};
   const oldFile = path.join(dataDir,'edgenote-v2.json');
   fs.writeFileSync(oldFile,JSON.stringify(seed));
@@ -464,6 +467,14 @@ async function verify() {
     report.scope = 'windows-quick-find';
     await require('./verify-v4-quick-find.cjs')({ main, invoke, state, change, wait, shot, pass, probe,
       windowFor, getPage, report, run, dataDir, getPid: () => child.pid });
+    return;
+  }
+  if (savedViews) {
+    report.scope = 'windows-saved-views';
+    await invoke(main, 'open_workbench', { section: 'all' });
+    const bench = await getPage('workbench');
+    await require('./verify-saved-views.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe,
+      windowFor, getPage, restart, run, dataDir, day, getPid: () => child.pid });
     return;
   }
   if (templates) {

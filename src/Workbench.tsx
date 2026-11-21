@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as api from './api';
@@ -12,6 +12,9 @@ import WorkbenchInfo from './WorkbenchInfo';
 import TemplateLibrary, { newTemplateEdit, type TemplateEdit } from './TemplateLibrary';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
+import { defaultSavedViewFilters, missingSavedViewCategory, savedViewRows,
+  type SavedView, type SavedViewFilters, type SavedViewSort } from './saved-views';
+import { SavedViewConditions, SavedViewFilterButton, SavedViewFilterDialog, SavedViewsManager, SavedViewsRail } from './SavedViews';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { useEntryEditOwners } from './entry-edit-ownership';
@@ -29,7 +32,7 @@ import { FormattedTextarea, StyledText } from './TextFormatting';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
 import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandOpacityRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
-import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, WorkbenchRequest } from './types';
+import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './schedule-editor.css';
 
@@ -78,6 +81,8 @@ function EntryReferences({ references, entryId, dragging, choosing, onChoose, on
 const dockLabels: Record<Dock, string> = { top: '顶部中央', left: '屏幕左侧', right: '屏幕右侧', float: '桌面悬浮球' };
 const islandSpeedLabels: Record<IslandSpeed, string> = { fast: '快', standard: '标准', slow: '慢' };
 type WorkbenchFilter = 'all' | 'today' | 'agenda' | 'overdue' | 'done' | 'archive' | 'trash';
+type ViewCriteria = Pick<SavedView, 'filters' | 'sortMode'>;
+type ViewScope = { generation: number; id?: string; edits?: ViewCriteria };
 const settingsSections = [
   ['dock', '停靠', 'pin'],
   ['appearance', '外观', 'layers'],
@@ -150,6 +155,11 @@ export default function Workbench() {
     initialSection === 'today' ? 'today' : 'all');
   const [sort, setSort] = useState<'date' | 'new' | 'title'>('date');
   const [search, setSearch] = useState('');
+  const [viewScope, setViewScope] = useState<ViewScope>();
+  const [viewFilters, setViewFilters] = useState<{ trigger: HTMLButtonElement; generation: number; view?: SavedView; fromManager?: boolean }>();
+  const [viewManager, setViewManager] = useState<{ trigger: HTMLButtonElement; generation: number }>();
+  const [viewSaving, setViewSaving] = useState(false);
+  const viewWrite = useRef(false);
   const [located, setLocated] = useState<{ id: string; generation: number }>();
   const [quickFindShortcut, setQuickFindShortcut] = useState<boolean>();
   const entryList = useRef<HTMLElement>(null);
@@ -203,6 +213,19 @@ export default function Workbench() {
   const items = snapshot?.data.items ?? [];
   const defaultCategories = snapshot?.data.defaultCategories;
   const categories = snapshot?.data.categories ?? [];
+  const savedViews = snapshot?.data.savedViews ?? [];
+  const currentScope = viewScope?.generation === snapshot?.generation ? viewScope : undefined;
+  const activeView = savedViews.find(value => value.id === currentScope?.id);
+  const criteria = currentScope?.edits ?? activeView;
+  const filtersMissingCategory = criteria && missingSavedViewCategory(criteria.filters, categories);
+  const countSavedViews = useCallback(() => new Map(savedViews.slice(0, 4).map(saved => [
+    saved.id, savedViewRows(items, categories, saved.filters, saved.sortMode, today, localTime).length,
+  ])), [savedViews, items, categories, today, localTime]);
+  useEffect(() => {
+    setViewScope(current => current?.generation === snapshot?.generation ? current : undefined);
+    setViewFilters(undefined);
+    setViewManager(undefined);
+  }, [snapshot?.generation]);
   useLayoutEffect(() => {
     categoryList.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
   }, [group, filter, view, categories.length]);
@@ -397,10 +420,55 @@ export default function Workbench() {
   };
 
   const openListScope = (nextFilter: WorkbenchFilter, categoryId?: string | null) => {
+    setViewScope(undefined);
     setGroup(categoryId || 'all');
     setSearch('');
     setFilter(nextFilter);
     setView('list');
+  };
+
+  const openSavedView = (id: string, generation: number) => {
+    if (snapshotRef.current?.generation !== generation ||
+      !snapshotRef.current.data.savedViews.some(value => value.id === id)) return false;
+    openListScope('all');
+    setViewScope({ id, generation });
+    entryList.current?.scrollTo({ top: 0 });
+    return true;
+  };
+
+  const applyViewCriteria = (filters: SavedViewFilters, sortMode: SavedViewSort) => {
+    const generation = snapshotRef.current?.generation;
+    if (generation === undefined) return;
+    const id = viewFilters?.fromManager ? viewFilters.view?.id : currentScope?.id;
+    const saved = savedViews.find(value => value.id === id);
+    const unchanged = saved && saved.sortMode === sortMode && JSON.stringify(saved.filters) === JSON.stringify(filters);
+    openListScope('all');
+    setViewScope({ generation, id: saved?.id, edits: unchanged ? undefined : { filters, sortMode } });
+    if (viewFilters?.fromManager) setViewManager(undefined);
+    entryList.current?.scrollTo({ top: 0 });
+  };
+
+  const writeView = async (operation: V2Operation, generation: number): Promise<boolean> => {
+    if (viewWrite.current) return false;
+    viewWrite.current = true;
+    setViewSaving(true);
+    try {
+      const result = await dispatch(operation, generation);
+      return !result.saveError;
+    } catch { return false; }
+    finally {
+      viewWrite.current = false;
+      setViewSaving(false);
+    }
+  };
+
+  const moveView = async (id: string, targetId: string, after: boolean) => {
+    if (!snapshot || !viewManager) return false;
+    const expectedIds = savedViews.map(value => value.id);
+    if (id === targetId || !expectedIds.includes(id) || !expectedIds.includes(targetId)) return false;
+    const ids = expectedIds.filter(value => value !== id);
+    ids.splice(ids.indexOf(targetId) + Number(after), 0, id);
+    return writeView({ type: 'reorderViews', ids, expectedIds }, viewManager.generation);
   };
 
   const openCalendarView = () => {
@@ -411,13 +479,19 @@ export default function Workbench() {
 
   const showRequest = (request: WorkbenchRequest | null) => {
     if (!request) { void resumeEditorClaim(false); return; }
-    if (request.fromQuickFind || request.reveal) {
+    if (request.fromQuickFind || request.reveal || request.savedView) {
       const active = draftRef.current;
       if (document.querySelector('dialog[open]') || busy || editorSavePending || composing.current ||
         openingEditor.current || attachmentPickerOpen.current || calendarEditorVisible || (active && draftIsDirty(active)) ||
         (view === 'settings' && islandSettingsSection === 'templates' && templateEdit)) {
         showAlert({ title: '请先处理当前窗口', message: '请保存或取消当前编辑，或关闭正在操作的弹窗，再使用全局快速定位。',
           tone: 'warning', action: '继续处理' });
+        return;
+      }
+      if (request.savedView) {
+        if (!openSavedView(request.savedView.id, request.savedView.generation)) {
+          showAlert({ title: '无法打开常用视图', message: '视图已删除或资料库已切换，请重新搜索。', tone: 'warning', action: '知道了' });
+        }
         return;
       }
       const reveal = request.reveal;
@@ -842,8 +916,38 @@ export default function Workbench() {
     return [...previous, ...current];
   }, [items, today]);
   const isToday = filter === 'today';
+  const listCriteria: ViewCriteria = {
+    filters: {
+      ...defaultSavedViewFilters,
+      keyword: search,
+      categoryId: group === 'all' ? null : group,
+      status: filter === 'done' ? 'completed' : isToday || filter === 'overdue' ? 'open' : 'all',
+      kind: isToday || filter === 'overdue' ? 'task' : 'all',
+      deadline: isToday ? 'today' : filter === 'overdue' ? 'overdue' : 'all',
+    },
+    sortMode: sort,
+  };
+  const openViewFilters = (trigger: HTMLButtonElement, saved?: SavedView, fromManager = false) => {
+    if (snapshot) setViewFilters({ trigger, generation: snapshot.generation, view: fromManager ? saved : activeView, fromManager });
+  };
+  const changeViewCriteria = (next: ViewCriteria) => {
+    if (!currentScope) return;
+    const same = activeView && activeView.sortMode === next.sortMode &&
+      JSON.stringify(activeView.filters) === JSON.stringify(next.filters);
+    setViewScope({ ...currentScope, edits: same ? undefined : next });
+  };
+  const changeSearch = (keyword: string) => {
+    if (criteria) changeViewCriteria({ filters: { ...criteria.filters, keyword }, sortMode: criteria.sortMode });
+    else setSearch(keyword);
+  };
+  const changeSort = (sortMode: SavedViewSort) => {
+    if (criteria) changeViewCriteria({ filters: criteria.filters, sortMode });
+    else setSort(sortMode);
+  };
   const countByScope = isToday || filter === 'done' || filter === 'overdue';
   const { visible, scopedTotal, scopedCategoryCounts } = useMemo(() => {
+    if (criteria) return { visible: savedViewRows(items, categories, criteria.filters, criteria.sortMode, today, localTime),
+      scopedTotal: 0, scopedCategoryCounts: new Map<string, number>() };
     const query = search.trim().toLocaleLowerCase('zh-CN');
     const matchesGroup = (item: Entry) => filter === 'archive' || (group === 'uncategorized' ? !item.categoryId : group === 'all' || group === item.categoryId);
     const filtered = items.filter(item => {
@@ -886,7 +990,11 @@ export default function Workbench() {
           || b.item.updatedAt.localeCompare(a.item.updatedAt);
       });
     return { visible, scopedTotal: scopedRows.length, scopedCategoryCounts };
-  }, [items, agenda, group, filter, search, sort, today, localTime, countByScope]);
+  }, [items, agenda, group, filter, search, sort, today, localTime, countByScope, criteria, categories]);
+
+  const availableViewTags = useMemo(() => viewFilters
+    ? [...new Set(items.flatMap(item => item.trashed || item.archived ? [] : item.tags ?? []))]
+    : [], [items, viewFilters]);
 
   const { activeCount, archiveCount, trashCount, uncategorizedCount, categoryCounts } = useMemo(() => {
     const categoryCounts = new Map<string, number>();
@@ -910,8 +1018,8 @@ export default function Workbench() {
     const time = (record: typeof row) => (record.occurrence?.date ?? '') + (record.occurrence?.time || '23:59');
     return time(row) < time(best) ? row : best;
   }, undefined);
-  const baseList = urgent ? [urgent, ...visible.filter(record => record !== urgent)] : visible;
-  const completedRows = filter === 'all' && view === 'list' ? baseList.filter(({ item, occurrence }) => occurrence?.done ?? item.done) : [];
+  const baseList = urgent && !criteria ? [urgent, ...visible.filter(record => record !== urgent)] : visible;
+  const completedRows = !criteria && filter === 'all' && view === 'list' ? baseList.filter(({ item, occurrence }) => occurrence?.done ?? item.done) : [];
   const completedSet = new Set(completedRows);
   const list = completedRows.length ? [...baseList.filter(record => !completedSet.has(record)), ...completedRows] : baseList;
   const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories]);
@@ -927,11 +1035,13 @@ export default function Workbench() {
     if (draftCategories.has(id)) return '请先移动或清除该分类的草稿。';
   };
   const categoryTitle = selectedCategory?.name ?? (group === 'uncategorized' ? '未分类' : '全部纸笺');
-  const selectedTitle = filter === 'agenda' ? '今日与逾期' : filter === 'today' ? '今日事务' : filter === 'trash' ? '废纸篓' : filter === 'archive' ? '归档' : categoryTitle;
+  const selectedTitle = activeView?.name ?? (criteria ? '筛选结果' : filter === 'agenda' ? '今日与逾期' : filter === 'today' ? '今日事务' : filter === 'trash' ? '废纸篓' : filter === 'archive' ? '归档' : categoryTitle);
   const statusScope = filter === 'done' ? '已完成' : filter === 'overdue' ? '逾期' : null;
   const hasSearch = Boolean(search.trim());
   const emptyList: { icon: Parameters<typeof OutlineIcon>[0]['name']; title: string; hint: string } =
-    hasSearch ? { icon: 'search', title: '没有匹配的纸笺', hint: '试试更短的关键词，或清除搜索查看当前范围。' }
+    filtersMissingCategory ? { icon: 'folder', title: '分类已删除', hint: '编辑筛选条件，重新选择这个视图使用的分类。' }
+    : criteria ? { icon: 'filter', title: '没有符合条件的纸笺', hint: '可以调整筛选条件，或等新的纸笺符合条件后再查看。' }
+    : hasSearch ? { icon: 'search', title: '没有匹配的纸笺', hint: '试试更短的关键词，或清除搜索查看当前范围。' }
     : isToday ? { icon: 'calendar', title: group === 'all' ? '今天没有待办' : '这个分类今天没有待办', hint: '安排在今天且尚未完成的待办会显示在这里。' }
     : filter === 'agenda' ? { icon: 'clock', title: '没有今日或逾期纸笺', hint: '今天到期和尚未完成的逾期待办会显示在这里。' }
     : filter === 'done' ? { icon: 'check', title: '当前范围没有已完成纸笺', hint: '勾选待办后，已完成的纸笺会显示在这里。' }
@@ -1128,9 +1238,9 @@ export default function Workbench() {
       <div className="workbench-drag" data-tauri-drag-region />
       <label className="workbench-search"><Icon name="search" size={16} /><input type="search"
         aria-label={calendarOpen ? '搜索日历纸笺' : '搜索纸笺和标签'} placeholder={calendarOpen ? '搜索日历纸笺…' : '搜索纸笺、待办或标签…'}
-        ref={searchRef} value={calendarOpen ? calendarQuery : search} onChange={event => {
+        ref={searchRef} value={calendarOpen ? calendarQuery : criteria?.filters.keyword ?? search} onChange={event => {
           if (calendarOpen) setCalendarQuery(event.target.value);
-          else { setSearch(event.target.value); if (settingsOpen) setView('list'); }
+          else { changeSearch(event.target.value); if (settingsOpen) setView('list'); }
         }} /></label>
       {api.isDesktop && <button type="button" className="icon-button workbench-quick-find" aria-label="全局快速定位"
         title="全局快速定位（Ctrl+Alt+F）" aria-keyshortcuts="Control+Alt+F"
@@ -1165,19 +1275,24 @@ export default function Workbench() {
           {storageRecoveryActions}
         </> : undefined,
       }} />}
-      {!settingsOpen && !calendarOpen && <aside className="category-rail" aria-label="分类">
+      {!settingsOpen && !calendarOpen && <aside className="category-rail" aria-label="分类与视图">
         <div className="category-caption">
           <h2>纸笺分类</h2>
           <small className="category-overview">{categories.length} 个分类</small>
         </div>
-        <div className="category-options" ref={categoryList} role="group" aria-label="分类列表">
+        <div className="category-options" ref={categoryList}>
+          <div role="group" aria-label="分类列表">
           {[{ id: 'all', name: '全部纸笺' }, ...categories, ...(uncategorizedCount ? [{ id: 'uncategorized', name: '未分类' }] : [])].map((category, index) => {
             const total = countByScope ? scopedTotal : activeCount;
             const counts = countByScope ? scopedCategoryCounts : categoryCounts;
             const count = category.id === 'all' ? total : counts.get(category.id) ?? 0;
             const choice = <button key={category.id} className="category-choice" title={category.name} aria-label={category.name}
-              aria-describedby={`category-count-${index}`} aria-pressed={category.id === group && filter !== 'trash' && filter !== 'agenda' && filter !== 'archive'}
-              onClick={() => { setGroup(category.id); if (filter === 'trash' || filter === 'agenda' || filter === 'archive') setFilter('all'); }}>
+              aria-describedby={`category-count-${index}`} aria-pressed={!criteria && category.id === group && filter !== 'trash' && filter !== 'agenda' && filter !== 'archive'}
+              onClick={() => {
+                if (criteria) { openListScope('all', category.id); return; }
+                setGroup(category.id);
+                if (filter === 'trash' || filter === 'agenda' || filter === 'archive') setFilter('all');
+              }}>
               <OutlineIcon name={category.id === 'all' ? 'board' : categoryIcons.get(category.id) ?? 'folder'} size={17} />
               <span className="category-label">{category.name}</span>
               <span className="category-count" id={`category-count-${index}`}>{count}<span className="sr-only">{isToday ? ' 项今日待办' : statusScope ? ` 项${statusScope}纸笺` : ' 条纸笺'}</span></span>
@@ -1192,6 +1307,11 @@ export default function Workbench() {
                 onRename={trigger => openCategoryDialog(trigger, category)} onDelete={() => { void deleteCategory(category); }} />
             </div>;
           })}
+          </div>
+          {snapshot && <SavedViewsRail key={snapshot.generation} views={savedViews} activeId={activeView?.id}
+            getCounts={countSavedViews}
+            onOpen={id => { openSavedView(id, snapshot.generation); }}
+            onManage={trigger => setViewManager({ trigger, generation: snapshot.generation })} />}
         </div>
         <div className="category-rail-actions">
           <button type="button" className="category-create" aria-label="新建分类" aria-haspopup="dialog" disabled={!snapshot || busy}
@@ -1209,7 +1329,9 @@ export default function Workbench() {
               updateSettings({ islandTheme: next, ...(next === 'warm' || next === 'rice' ? { paperPreset: next } : {}) });
             }}>{islandThemeIds.map(theme => <option key={theme} value={theme}>{islandThemes[theme].label}</option>)}</select>
           </label>
-          <button className="rail-action" aria-label="归档" aria-describedby="category-archive-count" aria-pressed={filter === 'archive'} onClick={() => { setView('list'); setGroup('all'); setFilter(filter === 'archive' ? 'all' : 'archive'); }}>
+          <button className="rail-action" aria-label="归档" aria-describedby="category-archive-count" aria-pressed={filter === 'archive'} onClick={() => {
+            setViewScope(undefined); setView('list'); setGroup('all'); setFilter(filter === 'archive' ? 'all' : 'archive');
+          }}>
             <Icon name="archive" size={17} /><span>归档</span><small id="category-archive-count">{archiveCount}<span className="sr-only"> 条纸笺</span></small></button>
           <button className="rail-action" type="button" aria-label="设置"
             onClick={() => setView('settings')}><Icon name="settings" size={16} /><span>设置</span></button>
@@ -1378,30 +1500,27 @@ export default function Workbench() {
         <div className="workbench-heading">
           <div className="workbench-heading-title"><h1 title={selectedTitle}>{selectedTitle}</h1>
             {statusScope && <span className="workbench-scope-label">{statusScope}</span>}
-            <small>共 {visible.length}{isToday ? ' 项待办' : ' 项'}{filter === 'all' && completedRows.length > 0 && ` · ${visible.length - completedRows.length} 项未完成`}{!isToday && !statusScope && overdueCount > 0 && <button type="button" className="workbench-overdue-count" aria-label="筛选逾期纸笺" onClick={() => { setFilter('overdue'); setView('list'); }}> · {overdueCount} 项逾期</button>}</small>
+            <small>共 {visible.length}{isToday ? ' 项待办' : ' 项'}{filter === 'all' && completedRows.length > 0 && ` · ${visible.length - completedRows.length} 项未完成`}{!criteria && !isToday && !statusScope && overdueCount > 0 && <button type="button" className="workbench-overdue-count" aria-label="筛选逾期纸笺" onClick={() => { setFilter('overdue'); setView('list'); }}> · {overdueCount} 项逾期</button>}</small>
           </div>
           {isToday ? <div className="workbench-view-tools workbench-today-sort">
             <Icon name="clock" size={15} />
             <PaperSelect aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}>
               <option value="date">按时间排序</option><option value="new">按更新</option><option value="title">按标题</option>
             </PaperSelect>
+            <SavedViewFilterButton active={false} onClick={openViewFilters} />
           </div> : <div className="workbench-view-tools">
-            {filter === 'all' && <div className="workbench-view-switch" role="group" aria-label="显示方式">
+            {filter === 'all' && !criteria && <div className="workbench-view-switch" role="group" aria-label="显示方式">
               <button className="plain-button" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" size={15} />列表</button>
               <button className="plain-button" aria-pressed={view === 'canvas'} onClick={() => setView('canvas')}><Icon name="board" size={15} />画布</button>
             </div>}
-            {view === 'list' && <PaperSelect aria-label="排序" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="date">截止时间</option><option value="new">按更新</option><option value="title">按标题</option></PaperSelect>}
-            {view === 'list' && filter !== 'trash' && filter !== 'archive' &&
-            <details className="workbench-filter-menu" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
-              onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
-              <summary aria-label="筛选纸笺" title="筛选纸笺"><Icon name="filter" size={15} /></summary>
-              <div className="workbench-filters">
-                <nav aria-label="纸笺状态">{([['all', '全部'], ['today', '今天'], ['overdue', '逾期'], ['done', '已完成']] as const).map(([value, label]) =>
-                  <button className="plain-button" key={value} onClick={event => { if (value === 'today') openListScope('today'); else setFilter(value); const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }} aria-pressed={filter === value}>{label}</button>)}</nav>
-              </div>
-            </details>}
+            {view === 'list' && <PaperSelect aria-label="排序" value={criteria?.sortMode ?? sort}
+              onChange={event => changeSort(event.target.value as SavedViewSort)}><option value="date">截止时间</option><option value="new">按更新</option><option value="title">按标题</option></PaperSelect>}
+            {view === 'list' && filter !== 'trash' && filter !== 'archive' && filter !== 'agenda' &&
+              <SavedViewFilterButton active={Boolean(criteria) || filter === 'done' || filter === 'overdue'} onClick={openViewFilters} />}
           </div>}
         </div>
+        {criteria && <SavedViewConditions filters={criteria.filters} sortMode={criteria.sortMode} categories={categories}
+          dirty={Boolean(activeView && currentScope?.edits)} onEdit={openViewFilters} onClear={() => openListScope('all')} />}
         {view === 'canvas' ? <Canvas generation={snapshot.generation} items={items} visible={visible.map(record => record.item)} workspace={snapshot.workspace}
           snapGrid={settings?.snapGrid ?? true} onSnapGrid={snapGrid => updateSettings({ snapGrid })}
           checklistLocked={checklistLocked}
@@ -1415,7 +1534,8 @@ export default function Workbench() {
           <section ref={entryList} className="entry-list" aria-label="纸笺列表" data-empty={!visible.length || undefined}>
             {!visible.length && <EmptyState className={isToday ? 'workbench-today-empty' : undefined}
               icon={<OutlineIcon name={emptyList.icon} size={24} />} title={emptyList.title} hint={emptyList.hint}>
-              {hasSearch ? <button type="button" className="plain-button" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>清除搜索</button>
+              {criteria ? <button type="button" className="plain-button" onClick={event => openViewFilters(event.currentTarget)}>编辑筛选条件</button>
+                : hasSearch ? <button type="button" className="plain-button" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>清除搜索</button>
                 : isToday ? <button type="button" className="plain-button" onClick={() => openListScope('all')}><Icon name="board" size={14} />查看纸笺看板</button>
                 : filter === 'all' && group !== 'uncategorized' &&
                   <button type="button" className="primary-button" onClick={createEntry}><Icon name="plus" size={14} />新建纸笺</button>}
@@ -1452,7 +1572,7 @@ export default function Workbench() {
                   下次 {nextOccurrence.date}{nextOccurrence.time ? ` ${nextOccurrence.time}` : ' 全天'}
                 </time>}
                 {category && <span className="entry-category" title={category}>{category}</span>}
-                {item.tags?.map(tag => <button className="entry-tag" key={tag} onClick={() => setSearch('#' + tag)}>#{tag}</button>)}
+                {item.tags?.map(tag => <button className="entry-tag" key={tag} onClick={() => changeSearch('#' + tag)}>#{tag}</button>)}
                 {priority !== 'normal' && <span className="entry-priority" data-priority={priority}>{priorityLabels[priority]}</span>}
                 {filter === 'today' && occurrence && occurrence.originalDate !== occurrence.date && <small className="entry-kind">原 {occurrence.originalDate}</small>}
               </div>;
@@ -1673,6 +1793,41 @@ export default function Workbench() {
     {info && <WorkbenchInfo page={info.page} trigger={info.trigger} onClose={() => setInfo(undefined)} />}
     {categoryForm && <CategoryDialog key={categoryForm.id} category={categoryForm} categories={categories} defaults={defaultCategories}
       nameLimit={categoryNameLimit} onClose={() => setCategoryForm(null)} onSave={saveCategory} />}
+    {viewManager && snapshot?.generation === viewManager.generation && <SavedViewsManager
+      trigger={viewManager.trigger} views={savedViews} categories={categories} activeId={activeView?.id} busy={viewSaving}
+      onOpen={id => { openSavedView(id, viewManager.generation); }}
+      onRename={(saved, name) => writeView({
+        type: 'saveView', view: { id: saved.id, name, filters: saved.filters, sortMode: saved.sortMode }, expectedRevision: saved.revision,
+      }, viewManager.generation)}
+      onMove={moveView}
+      onDelete={async saved => {
+        const deleted = await writeView({ type: 'deleteView', id: saved.id, expectedRevision: saved.revision }, viewManager.generation);
+        if (deleted && activeView?.id === saved.id) openListScope('all');
+        return deleted;
+      }}
+      onCreate={trigger => openViewFilters(trigger, undefined, true)}
+      onEdit={(saved, trigger) => openViewFilters(trigger, saved, true)} onClose={() => setViewManager(undefined)} />}
+    {viewFilters && snapshot?.generation === viewFilters.generation && <SavedViewFilterDialog
+      trigger={viewFilters.trigger} categories={categories} tags={availableViewTags} views={savedViews} busy={viewSaving}
+      filters={(viewFilters.fromManager ? viewFilters.view : criteria ?? listCriteria)?.filters ?? defaultSavedViewFilters}
+      sortMode={(viewFilters.fromManager ? viewFilters.view : criteria ?? listCriteria)?.sortMode ?? 'date'}
+      activeView={viewFilters.view}
+      onApply={applyViewCriteria}
+      onSave={async (name, filters, sortMode, saved) => {
+        const id = saved?.id ?? crypto.randomUUID();
+        const written = await writeView({
+          type: 'saveView', view: { id, name, filters, sortMode }, expectedRevision: saved?.revision ?? null,
+        }, viewFilters.generation);
+        if (!written) return false;
+        if (snapshotRef.current?.generation === viewFilters.generation) {
+          openListScope('all');
+          setViewScope({ id, generation: viewFilters.generation });
+          entryList.current?.scrollTo({ top: 0 });
+        }
+        if (viewFilters.fromManager) setViewManager(undefined);
+        return true;
+      }}
+      onClose={() => setViewFilters(undefined)} />}
     {history && snapshot?.generation === history.generation && <EntryHistory entry={history.entry} generation={history.generation}
       onClose={() => setHistory(undefined)} onRestore={async revision => {
         const result = await dispatch({ type: 'restoreEntryHistory', id: history.entry.id, revision,

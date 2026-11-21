@@ -30,6 +30,7 @@ pub struct WorkbenchRequest {
     section: Option<WorkbenchSection>,
     category_id: Option<String>,
     reveal: Option<RevealRequest>,
+    saved_view: Option<SavedViewRequest>,
     from_quick_find: bool,
 }
 
@@ -41,11 +42,26 @@ pub struct RevealRequest {
     pub include_archived: bool,
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedViewRequest {
+    pub id: String,
+    pub generation: u64,
+}
+
 impl WorkbenchRequest {
     pub fn quick_find(section: WorkbenchSection, reveal: Option<RevealRequest>) -> Self {
         Self {
             section: Some(section),
             reveal,
+            from_quick_find: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn quick_find_saved_view(id: String, generation: u64) -> Self {
+        Self {
+            saved_view: Some(SavedViewRequest { id, generation }),
             from_quick_find: true,
             ..Self::default()
         }
@@ -110,7 +126,9 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
         windowing::set_visible(&window, true)?;
     }
     windowing::activate_window(&window)?;
-    if request.entry_id.is_some() || request.date.is_some() || request.section.is_some() || request.category_id.is_some() {
+    if request.entry_id.is_some() || request.date.is_some() || request.section.is_some()
+        || request.category_id.is_some() || request.saved_view.is_some()
+    {
         *runtime
             .workbench_request
             .lock()

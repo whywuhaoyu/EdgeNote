@@ -43,7 +43,22 @@ export default function QuickFind() {
   const matches = useMemo(() => searching && searchIndex ? searchQuickFind(searchIndex, query, includeArchived) : [],
     [searching, searchIndex, query, includeArchived]);
   const generation = snapshot?.generation;
-  const choices = searching ? (generation === undefined ? [] : matches.map(match => ({
+  const viewQuery = query.trim().normalize('NFKC').toLocaleLowerCase('zh-CN');
+  const matchedViews = opened && viewQuery && !viewQuery.startsWith('#')
+    ? (snapshot?.data.savedViews ?? []).filter(view => view.name.normalize('NFKC').toLocaleLowerCase('zh-CN').includes(viewQuery))
+      .sort((a, b) => Number(b.name.normalize('NFKC').toLocaleLowerCase('zh-CN') === viewQuery)
+        - Number(a.name.normalize('NFKC').toLocaleLowerCase('zh-CN') === viewQuery))
+    : [];
+  const viewChoices = generation === undefined ? [] : matchedViews.slice(0, 8).map(view => ({
+    key: `view-${generation}-${view.id}`,
+    title: view.name,
+    icon: 'filter' as const,
+    category: '常用视图',
+    archived: false,
+    snippet: '',
+    target: { kind: 'savedView', id: view.id, generation } satisfies QuickFindTarget,
+  }));
+  const choices = searching ? (generation === undefined ? [] : [...viewChoices, ...matches.slice(0, 40 - viewChoices.length).map(match => ({
     key: `entry-${generation}-${match.id}`,
     title: match.title,
     icon: match.kind === 'task' ? 'check' as const : 'note' as const,
@@ -51,7 +66,7 @@ export default function QuickFind() {
     archived: match.archived,
     snippet: match.snippet,
     target: { kind: 'entry', id: match.id, generation, includeArchived } satisfies QuickFindTarget,
-  }))) : destinations.map(({ section, title, icon }) => ({
+  }))]) : destinations.map(({ section, title, icon }) => ({
     key: section, title, icon, category: '', archived: false, snippet: '',
     target: { kind: 'section', section } satisfies QuickFindTarget,
   }));
@@ -151,8 +166,9 @@ export default function QuickFind() {
   const theme = settings?.islandTheme ?? settings?.paperPreset ?? 'warm';
   const palette = settings?.islandPalette?.[theme];
   const error = issue || storeError;
-  const noResults = searching && !matches.length;
-  const resultSummary = matches.length >= 40 ? '显示前 40 项' : matches.length ? `命中 ${matches.length} 项`
+  const noResults = searching && !choices.length;
+  const resultSummary = choices.length >= 40 || matchedViews.length > viewChoices.length
+    ? `显示前 ${choices.length} 项` : choices.length ? `命中 ${choices.length} 项`
     : snapshot ? '未命中结果' : '';
 
   return <main className="quick-find" data-testid="quick-find" data-tone={islandThemeTone(theme, palette)}
@@ -166,7 +182,7 @@ export default function QuickFind() {
     <div className="quick-find-controls">
       <input ref={input} type="text" className="quick-find-search" role="combobox" value={query} aria-label="搜索纸笺" autoComplete="off"
         aria-controls={resultListId} aria-expanded="true" aria-autocomplete="list" aria-activedescendant={activeOptionId}
-        placeholder="输入关键词快速定位…" spellCheck={false} onChange={event => changeQuery(event.target.value)}
+        placeholder="搜索纸笺或常用视图…" spellCheck={false} onChange={event => changeQuery(event.target.value)}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
       <label className="quick-find-archive" onClick={event => {
         if (!event.detail) return;
@@ -196,7 +212,7 @@ export default function QuickFind() {
       </div>
       {noResults && <div className="quick-find-empty" role="status">
         {!snapshot ? <p>{storeError ? '暂时无法读取资料库。' : '正在读取资料库…'}</p> : <>
-          <p>没有找到相关纸笺</p>
+          <p>没有找到相关纸笺或视图</p>
           <small>{includeArchived ? '试试换一个关键词。' : '换一个关键词，或勾选含归档。'}</small>
         </>}
       </div>}

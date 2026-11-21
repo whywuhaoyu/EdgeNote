@@ -1,4 +1,5 @@
 import { validTextStyles, type TextStyleSpan } from './text-styles';
+import type { SavedView } from './saved-views';
 export type { TextColor, TextStyleSpan } from './text-styles';
 
 export type EntryKind = 'task' | 'note';
@@ -150,6 +151,9 @@ export interface AppData {
   version: number;
   items: Entry[];
   templates: EntryTemplate[];
+  savedViews: SavedView[];
+  completionTrackingStartedOn?: string;
+  completionRecords: { entryId: string; occurrenceDate: string | null; completedOn: string }[];
   categories: Category[];
   defaultCategories?: DefaultCategories;
   settings: Settings;
@@ -200,6 +204,7 @@ export interface EntryHistoryRecord {
   checklist: ChecklistItem[];
 }
 export type QuickFindTarget = { kind: 'entry'; id: string; generation: number; includeArchived: boolean }
+  | { kind: 'savedView'; id: string; generation: number }
   | { kind: 'section'; section: 'today' | 'all' | 'calendar' };
 export interface WorkbenchRequest {
   section?: 'today' | 'all' | 'tasks' | 'notes' | 'archive' | 'settings' | 'calendar' | null;
@@ -209,6 +214,7 @@ export interface WorkbenchRequest {
   categoryId?: string | null;
   fromQuickFind?: boolean;
   reveal?: { id: string; generation: number; includeArchived: boolean } | null;
+  savedView?: { id: string; generation: number } | null;
 }
 
 export type V2Operation =
@@ -224,6 +230,9 @@ export type V2Operation =
   | { type: 'saveTemplate'; template: Omit<EntryTemplate, 'revision'>; expectedRevision: number | null }
   | { type: 'deleteTemplate'; id: string; expectedRevision: number }
   | { type: 'setTemplateFavorite'; id: string; favorite: boolean; expectedRevision: number }
+  | { type: 'saveView'; view: Omit<SavedView, 'revision'>; expectedRevision: number | null }
+  | { type: 'deleteView'; id: string; expectedRevision: number }
+  | { type: 'reorderViews'; ids: string[]; expectedIds: string[] }
   | { type: 'saveCategory'; id: string; name: string }
   | { type: 'deleteCategory'; id: string }
   | { type: 'moveCategory'; id: string; targetId: string; after: boolean }
@@ -255,6 +264,8 @@ export function emptyData(): AppData {
     version: 1,
     items: [],
     templates: [],
+    savedViews: [],
+    completionRecords: [],
     categories: [],
     settings: { dock: 'top', monitor: null, hideFullscreen: true, islandTheme: 'warm', islandCompactContent: 'detail', islandContent: 'auto',
       islandWidth: islandWidthRange.default, islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default,
@@ -300,6 +311,8 @@ export function validateData(value: unknown): AppData {
   if (data && Array.isArray(data.items) && data.draft) {
     data.categories ??= [];
     data.templates ??= [];
+    data.savedViews ??= [];
+    data.completionRecords ??= [];
     data.items = data.items.map(item => ({ ...item, categoryId: item.categoryId ?? null, completedDates: item.completedDates ?? [] }));
     data.draft.categoryId ??= null;
   }

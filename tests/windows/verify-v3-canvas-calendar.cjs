@@ -83,6 +83,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await editDialog.getByRole('button', { name: '关闭编辑', exact: true }).click();
   await editDialog.waitFor({ state: 'hidden' });
   assert.equal(await selectedDay.getAttribute('aria-label'), selectedDate);
+  await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
   await bench.locator('.rail-bottom').getByRole('button', { name: '归档', exact: true }).click();
   await inlineCalendar.waitFor({ state: 'hidden' });
   await invoke(main, 'open_workbench', { section: 'calendar' });
@@ -191,18 +192,25 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.equal(await layoutSwitch.count(), 0);
   assert.equal(await bench.getByRole('heading', { name: '归档', exact: true }).count(), 1);
   await shot(bench, 'workbench-layout-archive');
-  const categoryRail = bench.getByRole('complementary', { name: '分类', exact: true });
+  const categoryRail = bench.getByRole('complementary', { name: '分类与视图', exact: true });
   await categoryRail.getByRole('button', { name: /^废纸篓/ }).click();
   assert.equal(await layoutSwitch.count(), 0);
   await categoryRail.getByRole('button', { name: '今日与逾期', exact: true }).click();
   assert.equal(await layoutSwitch.count(), 0);
   const board = bench.getByRole('button', { name: '纸笺看板', exact: true });
   await board.click();
-  for (const scope of ['已完成', '逾期']) {
+  for (const { label, condition, choose } of [
+    { label: '已完成', condition: '已完成', choose: dialog => dialog.getByText('已完成', { exact: true }).click() },
+    { label: '逾期', condition: '截止 · 逾期', choose: dialog => dialog.getByRole('combobox', { name: '截止范围', exact: true }).selectOption('overdue') },
+  ]) {
+    await board.click();
     await bench.getByLabel('筛选纸笺', { exact: true }).click();
-    await bench.getByRole('navigation', { name: '纸笺状态', exact: true }).getByRole('button', { name: scope, exact: true }).click();
+    const filters = bench.getByRole('dialog', { name: '筛选纸笺', exact: true });
+    await choose(filters);
+    await filters.getByRole('button', { name: '应用筛选', exact: true }).click();
+    await bench.locator('.saved-view-conditions').getByText(condition, { exact: true }).waitFor();
     assert.equal(await layoutSwitch.count(), 0);
-    assert.equal(await bench.locator('.workbench-scope-label').textContent(), scope);
+    assert.match(await bench.locator('.workbench-heading').innerText(), /筛选结果/, label);
   }
   pass('归档、废纸篓、今日与逾期及状态筛选不显示会跳出原范围的画布入口');
 

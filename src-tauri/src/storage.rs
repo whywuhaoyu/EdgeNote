@@ -22,6 +22,7 @@ const DEFAULT_NOTE_CATEGORY_ID: &str = "default-note";
 const DEFAULT_TASK_CATEGORY_ID: &str = "default-task";
 const TEMPLATE_NAME_LIMIT: usize = 32;
 const TEMPLATE_TEXT_LIMIT: usize = 10_000;
+const SAVED_VIEW_NAME_LIMIT: usize = 32;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -548,6 +549,43 @@ pub struct EntryTemplate {
     pub revision: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedViewFilters {
+    pub keyword: String,
+    pub category_id: Option<String>,
+    pub kind: String,
+    pub tags: Vec<String>,
+    pub priority: String,
+    pub status: String,
+    pub deadline: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedViewFields {
+    pub id: String,
+    pub name: String,
+    pub filters: SavedViewFilters,
+    pub sort_mode: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedView {
+    #[serde(flatten)]
+    pub fields: SavedViewFields,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionRecord {
+    pub entry_id: String,
+    // 改期前的期次日期用于识别重复纸笺。当前单次纸笺用 null。
+    pub occurrence_date: Option<String>,
+    pub completed_on: String,
+}
+
 fn default_templates() -> Vec<EntryTemplate> {
     [
         ("meeting-minutes", "会议纪要", "会议纪要\n讨论事项：\n决定：\n跟进人："),
@@ -581,6 +619,12 @@ pub struct AppData {
     // 仅缺字段的旧库补入默认模板，显式空数组表示用户已删除全部模板。
     #[serde(default = "default_templates")]
     pub templates: Vec<EntryTemplate>,
+    #[serde(default)]
+    pub saved_views: Vec<SavedView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_tracking_started_on: Option<String>,
+    #[serde(default)]
+    pub completion_records: Vec<CompletionRecord>,
     pub settings: Settings,
     pub draft: Draft,
     #[serde(default)]
@@ -597,6 +641,9 @@ impl Default for AppData {
             version: 1,
             items: Vec::new(),
             templates: default_templates(),
+            saved_views: Vec::new(),
+            completion_tracking_started_on: None,
+            completion_records: Vec::new(),
             categories: Vec::new(),
             default_categories: None,
             drafts: BTreeMap::new(),
@@ -659,6 +706,11 @@ impl Default for AppData {
 }
 
 impl AppData {
+    pub(crate) fn start_completion_tracking(&mut self, date: chrono::NaiveDate) {
+        self.completion_tracking_started_on
+            .get_or_insert_with(|| date.format("%Y-%m-%d").to_string());
+    }
+
     pub(crate) fn ensure_default_categories(&mut self) {
         if self.default_categories.is_some() {
             return;
@@ -801,6 +853,38 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if !valid_category(&data.settings.island_category_id) {
         return Err("事务岛所选的分类不存在。".into());
     }
+    let mut view_ids = HashSet::new();
+    let mut view_names = HashSet::new();
+    for view in &data.saved_views {
+        let fields = &view.fields;
+        let name = fields.name.trim();
+        let filters = &fields.filters;
+        if fields.id.trim().is_empty() || !view_ids.insert(fields.id.as_str()) || view.revision == 0 {
+            return Err("常用视图标识或版本无效。".into());
+        }
+        if name.is_empty() || name.chars().count() > SAVED_VIEW_NAME_LIMIT {
+            return Err(format!("请输入 1 至 {SAVED_VIEW_NAME_LIMIT} 字的视图名称。"));
+        }
+        if !view_names.insert(name.to_lowercase()) {
+            return Err("已有同名视图。".into());
+        }
+        // 视图保留被删除的分类 ID，避免旧条件意外扩大到全库。
+        if filters.category_id.as_ref().is_some_and(|id| id.trim().is_empty())
+            || filters.tags.iter().any(|tag| tag.trim().is_empty())
+            || !matches!(filters.kind.as_str(), "all" | "note" | "task")
+            || !matches!(filters.priority.as_str(), "all" | "normal" | "important" | "urgent")
+            || !matches!(filters.status.as_str(), "all" | "open" | "completed")
+            || !matches!(filters.deadline.as_str(), "all" | "today" | "next-seven" | "overdue")
+            || !matches!(fields.sort_mode.as_str(), "date" | "new" | "title")
+        {
+            return Err("常用视图的筛选条件或排序方式无效。".into());
+        }
+    }
+    if let Some(started_on) = &data.completion_tracking_started_on {
+        parse_date(started_on)?;
+    } else if !data.completion_records.is_empty() {
+        return Err("缺少完成日期记录的起始日。".into());
+    }
     let mut template_ids = HashSet::new();
     for template in &data.templates {
         let fields = &template.fields;
@@ -881,6 +965,18 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
             || chrono::DateTime::parse_from_rfc3339(&item.updated_at).is_err()
         {
             return Err("纸笺类型、内容或时间字段不完整。".into());
+        }
+    }
+    let mut completions = HashSet::new();
+    for record in &data.completion_records {
+        parse_date(&record.completed_on)?;
+        if let Some(date) = &record.occurrence_date {
+            parse_date(date)?;
+        }
+        if !ids.contains(record.entry_id.as_str())
+            || !completions.insert((record.entry_id.as_str(), record.occurrence_date.as_deref()))
+        {
+            return Err("完成日期记录引用无效或重复。".into());
         }
     }
     for draft in std::iter::once(&data.draft).chain(data.drafts.values()) {

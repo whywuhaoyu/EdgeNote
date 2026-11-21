@@ -4,8 +4,9 @@ use crate::{
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
         create_unique, parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
-        CaptureReference, ChecklistItem, Draft, EntryTemplate, IslandContent, Item, OccurrenceOverride,
-        PriorityLevel, Schedule, SchedulePeriod, Settings, TemplateFields, TextStyleSpan, FLOATING_ISLAND_SIZE_RANGE,
+        CaptureReference, ChecklistItem, CompletionRecord, Draft, EntryTemplate, IslandContent, Item,
+        OccurrenceOverride, PriorityLevel, SavedView, SavedViewFields, Schedule, SchedulePeriod,
+        Settings, TemplateFields, TextStyleSpan, FLOATING_ISLAND_SIZE_RANGE,
     },
 };
 use chrono::{DateTime, Local};
@@ -386,6 +387,18 @@ pub enum Operation {
         favorite: bool,
         expected_revision: u64,
     },
+    SaveView {
+        view: SavedViewFields,
+        expected_revision: Option<u64>,
+    },
+    DeleteView {
+        id: String,
+        expected_revision: u64,
+    },
+    ReorderViews {
+        ids: Vec<String>,
+        expected_ids: Vec<String>,
+    },
     SaveCategory {
         id: String,
         name: String,
@@ -509,6 +522,7 @@ impl Repository {
                 pause_snapshot(&mut snapshot);
                 snapshot.saved_revision = snapshot.revision;
                 snapshot.save_error = None;
+                snapshot.data.start_completion_tracking(Local::now().date_naive());
                 if format.needs_migration() || was_running {
                     if was_running {
                         snapshot.revision = next_revision(snapshot.revision)?;
@@ -624,6 +638,9 @@ impl Repository {
         }
         let mut next = current.clone();
         let retry = matches!(operation, Operation::RetrySave);
+        let save_view_atomically = matches!(operation,
+            Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
+        );
         let now = Local::now();
         let result = change(&mut next, operation, now).and_then(|changed| {
             if changed {
@@ -637,6 +654,13 @@ impl Repository {
         };
         if changed {
             next.revision = next_revision(next.revision)?;
+            Self::persist(state.library.active_directory(&self.directory), &mut next);
+            if save_view_atomically {
+                if let Some(error) = &next.save_error {
+                    // 保留原顺序和版本号，让同一个视图编辑草稿可以直接重试。
+                    return Ok(rejected(current, error));
+                }
+            }
             let running = next
                 .focus
                 .as_ref()
@@ -653,7 +677,6 @@ impl Repository {
                 state.focus_checkpoint =
                     next.focus.as_ref().map_or(0, |focus| focus.elapsed_seconds);
             }
-            Self::persist(state.library.active_directory(&self.directory), &mut next);
             state.current = Some(next.clone());
         } else if retry {
             Self::persist(state.library.active_directory(&self.directory), &mut next);
@@ -842,6 +865,7 @@ impl Repository {
         restored.saved_revision = restored.revision;
         restored.save_error = None;
         restored.lunar_imported = true;
+        restored.data.start_completion_tracking(Local::now().date_naive());
         pause_snapshot(&mut restored);
         auxiliary::write(&file, &restored)?;
         state.current = Some(restored.clone());
@@ -1121,6 +1145,11 @@ fn template_index(templates: &[EntryTemplate], id: &str, expected_revision: u64)
         .ok_or_else(|| "模板已变更或被删除，请刷新后再操作。".into())
 }
 
+fn saved_view_index(views: &[SavedView], id: &str, expected_revision: u64) -> Result<usize, String> {
+    views.iter().position(|view| view.fields.id == id && view.revision == expected_revision)
+        .ok_or_else(|| "视图已变更或被删除，请刷新后再操作。".into())
+}
+
 fn change(
     snapshot: &mut Snapshot,
     operation: Operation,
@@ -1212,7 +1241,13 @@ fn change(
                         &now,
                         HistoryKind::Edited,
                     );
-                    change_schedule(item, schedule, effective_from.as_deref(), now.date_naive())?;
+                    change_schedule(
+                        item,
+                        &mut snapshot.data.completion_records,
+                        schedule,
+                        effective_from.as_deref(),
+                        now.date_naive(),
+                    )?;
                     if let Some(tags) = tags {
                         item.tags = tags;
                     }
@@ -1274,7 +1309,7 @@ fn change(
             }
         }
         Operation::SetDone { id, date, done } => {
-            return set_done(item_mut(snapshot, &id)?, date.as_deref(), done, &now);
+            return set_done(&mut snapshot.data, &id, date.as_deref(), done, &now);
         }
         Operation::SetArchived { id, archived } => {
             let item = item_mut(snapshot, &id)?;
@@ -1425,6 +1460,61 @@ fn change(
             }
             template.revision = next_revision(snapshot.revision.max(template.revision))?;
             template.fields.favorite = favorite;
+        }
+        Operation::SaveView { mut view, expected_revision } => {
+            view.name = view.name.trim().to_owned();
+            view.filters.keyword = view.filters.keyword.trim().to_owned();
+            let mut tags = HashSet::new();
+            view.filters.tags.retain_mut(|tag| {
+                *tag = tag.trim().to_owned();
+                !tag.is_empty() && tags.insert(tag.to_lowercase())
+            });
+            let views = &mut snapshot.data.saved_views;
+            let index = expected_revision
+                .map(|revision| saved_view_index(views, &view.id, revision))
+                .transpose()?;
+            if view.filters.category_id.as_ref().is_some_and(|id| {
+                id != "uncategorized"
+                    && !index.is_some_and(|index| views[index].fields.filters.category_id.as_ref() == Some(id))
+                    && !snapshot.data.categories.iter().any(|category| &category.id == id)
+            }) {
+                return Err("视图分类已不存在，请重新选择。".into());
+            }
+            if let Some(index) = index {
+                let saved = &mut views[index];
+                if saved.fields == view {
+                    return Ok(false);
+                }
+                saved.revision = next_revision(snapshot.revision.max(saved.revision))?;
+                saved.fields = view;
+            } else {
+                if views.iter().any(|saved| saved.fields.id == view.id) {
+                    return Err("视图已存在，请刷新后再操作。".into());
+                }
+                views.push(SavedView { fields: view, revision: next_revision(snapshot.revision)? });
+            }
+        }
+        Operation::DeleteView { id, expected_revision } => {
+            let views = &mut snapshot.data.saved_views;
+            let index = saved_view_index(views, &id, expected_revision)?;
+            views.remove(index);
+        }
+        Operation::ReorderViews { ids, expected_ids } => {
+            let views = &mut snapshot.data.saved_views;
+            if !views.iter().map(|view| &view.fields.id).eq(expected_ids.iter()) {
+                return Err("常用视图顺序已变化，请重新调整。".into());
+            }
+            if ids == expected_ids {
+                return Ok(false);
+            }
+            let positions: BTreeMap<_, _> = ids.iter().enumerate().map(|(index, id)| (id, index)).collect();
+            if positions.len() != views.len()
+                || ids.len() != views.len()
+                || views.iter().any(|view| !positions.contains_key(&view.fields.id))
+            {
+                return Err("常用视图顺序不完整，请重新调整。".into());
+            }
+            views.sort_by_key(|view| positions[&view.fields.id]);
         }
         Operation::SaveCategory { id, name } => {
             let name = name.trim().to_owned();
@@ -1657,7 +1747,7 @@ fn change(
                     }
                     return Err("这次提醒已发生变化，请刷新后重试。".into());
                 }
-                return set_done(item_mut(snapshot, &item_id)?, Some(&date), true, &now);
+                return set_done(&mut snapshot.data, &item_id, Some(&date), true, &now);
             }
             if receipt.status == "pending"
                 && !snapshot
@@ -1691,73 +1781,68 @@ fn touch(item: &mut Item, now: &DateTime<Local>) -> Result<(), String> {
 }
 
 fn set_done(
-    item: &mut Item,
+    data: &mut AppData,
+    id: &str,
     date: Option<&str>,
     done: bool,
     now: &DateTime<Local>,
 ) -> Result<bool, String> {
+    let item = data.items.iter_mut().find(|item| item.id == id)
+        .ok_or("这张纸笺已不存在。")?;
     if item.archived || item.trashed {
         return Err("只能完成未归档且未删除的纸笺。".into());
     }
-    let changed = match date {
-        Some(date) => {
-            let parsed = parse_date(date)?;
-            if rule_for_date(item, parsed).is_none() && !item.overrides.contains_key(date) {
-                return Err("本期纸笺已不存在。".into());
-            }
-            if item
-                .overrides
-                .get(date)
-                .is_some_and(|exception| exception.skipped)
-            {
-                return Err("本期纸笺已跳过。".into());
-            }
-            if item
-                .schedule
-                .as_ref()
-                .is_some_and(|schedule| schedule.repeat == "none" && schedule.date == date)
-            {
-                let changed = item.done != done;
-                item.done = done;
-                changed
-            } else {
-                let contains = item
-                    .completed_dates
-                    .iter()
-                    .any(|completed| completed == date);
-                if done && !contains {
-                    item.completed_dates.push(date.into());
-                    item.completed_dates.sort_unstable();
-                } else if !done && contains {
-                    item.completed_dates.retain(|completed| completed != date);
-                }
-                contains != done
-            }
-        }
-        None => {
-            if item
-                .schedule
-                .as_ref()
-                .is_some_and(|schedule| schedule.repeat != "none")
-            {
-                return Err("请先选择要修改的期次。".into());
-            }
-            if let Some(date) = item.schedule.as_ref().map(|schedule| schedule.date.clone()) {
-                return set_done(item, Some(&date), done, now);
-            }
-            let changed = item.done != done;
-            item.done = done;
-            changed
-        }
-    };
-    if changed {
-        touch(item, now)?;
+    let current = item.schedule.as_ref();
+    if date.is_none() && current.is_some_and(|schedule| schedule.repeat != "none") {
+        return Err("请先选择要修改的期次。".into());
     }
-    Ok(changed)
+    let date = date.or_else(|| current.map(|schedule| schedule.date.as_str()));
+    let mut occurrence_date = None;
+    if let Some(date) = date {
+        let parsed = parse_date(date)?;
+        if rule_for_date(item, parsed).is_none() && !item.overrides.contains_key(date) {
+            return Err("本期纸笺已不存在。".into());
+        }
+        if item.overrides.get(date).is_some_and(|exception| exception.skipped) {
+            return Err("本期纸笺已跳过。".into());
+        }
+        if !current.is_some_and(|schedule| schedule.repeat == "none" && schedule.date == date) {
+            occurrence_date = Some(date.to_owned());
+        }
+    }
+    if let Some(date) = &occurrence_date {
+        if item.completed_dates.contains(date) == done {
+            return Ok(false);
+        }
+        if done {
+            item.completed_dates.push(date.clone());
+            item.completed_dates.sort_unstable();
+        } else {
+            item.completed_dates.retain(|completed| completed != date);
+        }
+    } else {
+        if item.done == done {
+            return Ok(false);
+        }
+        item.done = done;
+    }
+    touch(item, now)?;
+    data.completion_records.retain(|record| record.entry_id != id || record.occurrence_date != occurrence_date);
+    if done {
+        let date = now.date_naive();
+        data.start_completion_tracking(date);
+        data.completion_records.push(CompletionRecord {
+            entry_id: id.into(),
+            occurrence_date,
+            completed_on: date.format("%Y-%m-%d").to_string(),
+        });
+    }
+    Ok(true)
 }
 
 fn change_schedule(
     item: &mut Item,
+    completion_records: &mut Vec<CompletionRecord>,
     schedule: Option<Schedule>,
     effective_from: Option<&str>,
     today: chrono::NaiveDate,
@@ -1769,6 +1854,7 @@ fn change_schedule(
     let next = schedule.as_ref();
     let old_repeats = old.is_some_and(|rule| rule.repeat != "none");
     let new_repeats = next.is_some_and(|rule| rule.repeat != "none");
+    let mut retained_single_date = None;
     let only_remind_changed = match (old, next) {
         (Some(old), Some(next)) => {
             old.date == next.date
@@ -1810,8 +1896,11 @@ fn change_schedule(
                     from: from.format("%Y-%m-%d").to_string(),
                     until: boundary.clone(),
                 });
-                if !old_repeats && item.done && !item.completed_dates.contains(&old.date) {
-                    item.completed_dates.push(old.date.clone());
+                if !old_repeats && item.done {
+                    retained_single_date = Some(old.date.as_str());
+                    if !item.completed_dates.contains(&old.date) {
+                        item.completed_dates.push(old.date.clone());
+                    }
                 }
             }
         }
@@ -1820,16 +1909,43 @@ fn change_schedule(
         item.series_from = None;
     }
     if new_repeats {
+        if !old_repeats && item.done {
+            // 保持与完成状态一致。纳入历史排期时，将单次记录转到原期次。
+            if let Some(date) = retained_single_date {
+                move_completion_record(completion_records, &item.id, None, Some(date));
+            } else {
+                completion_records.retain(|record| record.entry_id != item.id || record.occurrence_date.is_some());
+            }
+        }
         item.done = false;
     } else if old_repeats {
         item.done = next.is_some_and(|rule| item.completed_dates.contains(&rule.date));
         // 恢复单次后按其 done 字段处理，不让旧周期日期永久压住撤销操作。
         if let Some(rule) = next {
+            if item.done {
+                move_completion_record(completion_records, &item.id, Some(&rule.date), None);
+            }
             item.completed_dates.retain(|date| date != &rule.date);
         }
     }
     item.schedule = schedule;
     Ok(())
+}
+
+fn move_completion_record(
+    records: &mut Vec<CompletionRecord>,
+    entry_id: &str,
+    from: Option<&str>,
+    to: Option<&str>,
+) {
+    if let Some(index) = records.iter().position(|record| {
+        record.entry_id == entry_id && record.occurrence_date.as_deref() == from
+    }) {
+        let mut record = records.remove(index);
+        records.retain(|record| record.entry_id != entry_id || record.occurrence_date.as_deref() != to);
+        record.occurrence_date = to.map(str::to_owned);
+        records.push(record);
+    }
 }
 
 fn change_focus(
@@ -1922,6 +2038,219 @@ mod tests {
             checklist: None,
             references: None,
         }
+    }
+
+    fn saved_view_operation(id: &str, name: &str, category: Option<&str>, revision: Option<u64>) -> Operation {
+        serde_json::from_value(serde_json::json!({
+            "type": "saveView", "expectedRevision": revision,
+            "view": { "id": id, "name": name, "sortMode": "new", "filters": {
+                "keyword": " 校对 ", "categoryId": category, "kind": "task", "priority": "important",
+                "tags": ["工作", " Review ", "review"], "status": "open", "deadline": "next-seven"
+            } }
+        })).unwrap()
+    }
+
+    fn c2_test_directory(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!("{name}-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()))
+    }
+
+    #[test]
+    fn saved_views_follow_identity_and_survive_library_switch_and_restore() {
+        let directory = c2_test_directory("saved-views");
+        let store = Repository::new(directory.clone());
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        assert!(apply(Operation::SaveCategory { id: "work".into(), name: "工作".into() }).applied);
+        let first = apply(saved_view_operation("a", "  交付 Review  ", Some("work"), None));
+        assert!(first.applied && first.error.is_none());
+        let first = &first.snapshot.data.saved_views[0];
+        assert_eq!(first.fields.name, "交付 Review");
+        assert_eq!(first.fields.filters.keyword, "校对");
+        assert_eq!(first.fields.filters.tags, ["工作", "Review"]);
+        let duplicate = apply(saved_view_operation("b", "交付 review", None, None));
+        assert_eq!(duplicate.error.as_deref(), Some("已有同名视图。"));
+        assert!(apply(saved_view_operation("b", "紧急未完成", None, None)).applied);
+        assert!(apply(Operation::SaveCategory { id: "work".into(), name: "项目".into() }).applied);
+        assert!(apply(Operation::DeleteCategory { id: "work".into() }).applied);
+        assert!(!apply(saved_view_operation("c", "新视图", Some("work"), None)).applied);
+        let renamed = apply(saved_view_operation("a", "交付一览", Some("work"), Some(first.revision)));
+        assert!(renamed.applied);
+        assert_eq!(renamed.snapshot.data.saved_views[0].fields.filters.category_id.as_deref(), Some("work"));
+        assert!(!apply(Operation::DeleteView { id: "a".into(), expected_revision: first.revision }).applied);
+
+        let order = |a: &str, b: &str| vec![a.to_owned(), b.to_owned()];
+        assert!(!apply(Operation::ReorderViews { ids: order("a", "a"), expected_ids: order("a", "b") }).applied);
+        let reordered = apply(Operation::ReorderViews { ids: order("b", "a"), expected_ids: order("a", "b") });
+        assert!(reordered.applied && reordered.error.is_none());
+        assert!(!apply(Operation::ReorderViews { ids: order("a", "b"), expected_ids: order("a", "b") }).applied);
+        let expected = reordered.snapshot.data.saved_views;
+        let backup = directory.join("views-backup.json");
+        store.export_snapshot(&backup, false).unwrap();
+        drop(store);
+
+        let store = Repository::new(directory.clone());
+        assert_eq!(store.load_snapshot().unwrap().data.saved_views, expected);
+        let other = Repository::new(c2_test_directory("saved-views-other"));
+        assert!(other.load_snapshot().unwrap().data.saved_views.is_empty());
+        let other_file = other.file();
+        drop(other);
+        let preview = store.preview_library(&other_file).unwrap();
+        assert!(store.switch_library(preview.token).unwrap().data.saved_views.is_empty());
+        let rollback = store.preview_library_rollback().unwrap();
+        let switched_back = store.switch_library(rollback.token).unwrap();
+        assert_eq!(switched_back.data.saved_views, expected);
+        let deleted = store.apply(switched_back.generation, Operation::DeleteView {
+            id: expected[0].fields.id.clone(),
+            expected_revision: expected[0].revision,
+        }).unwrap();
+        assert!(deleted.applied && deleted.error.is_none());
+        assert_eq!(deleted.snapshot.data.saved_views.len(), 1);
+        let preview = store.preview_backup(&backup).unwrap();
+        let restored = store.restore_backup(&backup, preview.generation, preview.revision).unwrap();
+        assert_eq!(restored.data.saved_views, expected);
+    }
+
+    #[test]
+    fn saved_view_writes_keep_original_state_and_revisions_on_disk_failure() {
+        let directory = c2_test_directory("saved-views-write-failure");
+        let store = Repository::new(directory);
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        assert!(apply(saved_view_operation("a", "交付", None, None)).applied);
+        let before = apply(saved_view_operation("b", "紧急", None, None)).snapshot;
+        let revision = before.data.saved_views[0].revision;
+        let edit = || saved_view_operation("a", "未来交付", None, Some(revision));
+        let delete = || Operation::DeleteView { id: "a".into(), expected_revision: revision };
+        let reorder = || Operation::ReorderViews { ids: vec!["b".into(), "a".into()], expected_ids: vec!["a".into(), "b".into()] };
+
+        let original = fs::read(store.file()).unwrap();
+        let bak = store.file().with_extension("json.bak");
+        fs::rename(&bak, bak.with_extension("held")).unwrap();
+        fs::create_dir(&bak).unwrap();
+        for operation in [saved_view_operation("c", "工作", None, None), edit(), delete(), reorder()] {
+            let rejected = apply(operation);
+            assert!(!rejected.applied && rejected.error.is_some());
+            assert_eq!(rejected.snapshot.revision, before.revision);
+            assert_eq!(rejected.snapshot.data.saved_views, before.data.saved_views);
+        }
+        assert_eq!(fs::read(store.file()).unwrap(), original);
+        assert_eq!(store.load_snapshot().unwrap().data.saved_views, before.data.saved_views);
+        fs::rename(&bak, bak.with_extension("blocker")).unwrap();
+        assert!(apply(reorder()).applied);
+        assert!(apply(edit()).applied);
+    }
+
+    #[test]
+    fn completion_dates_start_per_library_without_inventing_old_history() {
+        let directory = c2_test_directory("completion-date-migration");
+        fs::create_dir_all(&directory).unwrap();
+        let now = Local::now();
+        let mut old = from_legacy(AppData::default(), CalendarPreferences::default(), ReminderLedger::default()).unwrap();
+        change(&mut old, create_entry("old", "原来已经勾过", None), now).unwrap();
+        old.data.items[0].done = true;
+        let mut payload = serde_json::to_value(old).unwrap();
+        let fields = payload["data"].as_object_mut().unwrap();
+        for field in ["savedViews", "completionTrackingStartedOn", "completionRecords"] {
+            fields.remove(field);
+        }
+        let store = Repository::new(directory);
+        fs::write(store.file(), serde_json::to_vec(&payload).unwrap()).unwrap();
+        let first = store.load_snapshot().unwrap();
+        assert!(first.data.items[0].done);
+        assert!(first.data.saved_views.is_empty());
+        assert!(first.data.completion_records.is_empty());
+        let started = first.data.completion_tracking_started_on.unwrap();
+        assert!(decode(&fs::read(store.file()).unwrap(), false).unwrap().0.data.completion_tracking_started_on.is_none());
+        let today = Local::now().date_naive();
+        assert!((now.date_naive()..=today).contains(&parse_date(&started).unwrap()));
+
+        let toggle = |done| Operation::SetDone { id: "old".into(), date: None, done };
+        assert!(store.apply(first.generation, toggle(true)).unwrap().snapshot.data.completion_records.is_empty());
+        assert!(store.apply(first.generation, toggle(false)).unwrap().snapshot.data.completion_records.is_empty());
+        let completed = store.apply(first.generation, toggle(true)).unwrap().snapshot;
+        assert!(completed.data.items[0].done);
+        assert_eq!(completed.data.completion_records[0].occurrence_date, None);
+        let stored = decode(&fs::read(store.file()).unwrap(), false).unwrap().0;
+        assert_eq!(stored.data.completion_tracking_started_on.as_deref(), Some(started.as_str()));
+        assert_eq!(stored.data.completion_records, completed.data.completion_records);
+        let backup = store.file().with_file_name("recorded-backup.json");
+        store.export_snapshot(&backup, false).unwrap();
+        assert!(store.apply(first.generation, toggle(false)).unwrap().snapshot.data.completion_records.is_empty());
+        let preview = store.preview_backup(&backup).unwrap();
+        let restored = store.restore_backup(&backup, preview.generation, preview.revision).unwrap();
+        assert_eq!(restored.data.completion_tracking_started_on.as_deref(), Some(started.as_str()));
+        assert_eq!(restored.data.completion_records, completed.data.completion_records);
+        assert!(restored.data.items[0].done);
+    }
+
+    #[test]
+    fn completion_dates_use_actual_local_day_for_moved_reminders_and_recompletion() {
+        use chrono::Duration;
+        let now = Local::now();
+        let completed = now - Duration::days(1);
+        let original = (now.date_naive() - Duration::days(8)).to_string();
+        let moved_to = (completed.date_naive() - Duration::days(2)).to_string();
+        let mut snapshot = from_legacy(AppData::default(), CalendarPreferences::default(), ReminderLedger::default()).unwrap();
+        let mut create = create_entry("repeat", "重复周报", None);
+        if let Operation::SaveEntry { kind, schedule, .. } = &mut create {
+            *kind = "task".into();
+            *schedule = Some(Schedule {
+                date: original.clone(), time: Some("00:00".into()), repeat: "weekly".into(),
+                remind: true, interval: 1, weekdays: vec![], shift_holidays: false,
+            });
+        }
+        assert!(change(&mut snapshot, create, completed).unwrap());
+        assert!(change(&mut snapshot, Operation::SetOccurrence {
+            id: "repeat".into(), date: original.clone(), expected_occurrence_revision: None,
+            override_value: Some(OccurrenceOverride {
+                date: moved_to, time: Some("00:00".into()), skipped: false, original_remind: None,
+            }),
+        }, completed).unwrap());
+        snapshot.reminders.tick(&snapshot.data, completed);
+        let key = snapshot.reminders.due(&snapshot.data).into_iter()
+            .find(|reminder| reminder.occurrence_date == original).unwrap().key;
+        let remind = || Operation::ReminderAction { key: key.clone(), action: "complete".into(), minutes: None };
+        assert!(change(&mut snapshot, remind(), completed).unwrap());
+        assert!(!change(&mut snapshot, remind(), now).unwrap());
+        assert_eq!(snapshot.data.items[0].completed_dates, [original.clone()]);
+        assert_eq!(snapshot.data.completion_records, [CompletionRecord {
+            entry_id: "repeat".into(), occurrence_date: Some(original.clone()),
+            completed_on: completed.date_naive().to_string(),
+        }]);
+        let toggle = |done| Operation::SetDone { id: "repeat".into(), date: Some(original.clone()), done };
+        assert!(change(&mut snapshot, toggle(false), now).unwrap());
+        assert!(snapshot.data.completion_records.is_empty());
+        assert!(change(&mut snapshot, toggle(true), now).unwrap());
+        assert_eq!(snapshot.data.completion_records[0].completed_on, now.date_naive().to_string());
+        assert_eq!(snapshot.data.completion_records[0].occurrence_date.as_deref(), Some(original.as_str()));
+    }
+
+    #[test]
+    fn completion_state_and_date_retry_in_the_same_snapshot() {
+        let store = Repository::new(c2_test_directory("completion-date-write-failure"));
+        let generation = store.load_snapshot().unwrap().generation;
+        assert!(store.apply(generation, create_entry("task", "原子保存", None)).unwrap().applied);
+        let bak = store.file().with_extension("json.bak");
+        fs::rename(&bak, bak.with_extension("held")).unwrap();
+        fs::create_dir(&bak).unwrap();
+
+        let result = store.apply(generation, Operation::SetDone { id: "task".into(), date: None, done: true }).unwrap();
+        assert!(result.applied && result.error.is_some());
+        assert!(result.snapshot.data.items[0].done);
+        assert_eq!(result.snapshot.data.completion_records.len(), 1);
+        let persisted = || decode(&fs::read(store.file()).unwrap(), false).unwrap().0;
+        let before = persisted();
+        assert!(!before.data.items[0].done);
+        assert!(before.data.completion_records.is_empty());
+        fs::rename(&bak, bak.with_extension("blocker")).unwrap();
+
+        let retried = store.apply(generation, Operation::RetrySave).unwrap();
+        assert!(retried.applied && retried.error.is_none());
+        let after = persisted();
+        assert!(after.data.items[0].done);
+        assert_eq!(after.data.completion_records, result.snapshot.data.completion_records);
     }
 
     #[test]
@@ -2613,7 +2942,7 @@ mod tests {
             weekdays: vec![],
             shift_holidays: false,
         };
-        change_schedule(&mut item, Some(next), Some("2026-11-17"), day).unwrap();
+        change_schedule(&mut item, &mut Vec::new(), Some(next), Some("2026-11-17"), day).unwrap();
         assert_eq!(
             rule_for_date(&item, parse_date("2026-11-16").unwrap())
                 .unwrap()
@@ -2730,6 +3059,7 @@ mod tests {
         );
         change_schedule(
             &mut data.items[0],
+            &mut data.completion_records,
             Some(disabled.clone()),
             Some("2026-11-20"),
             today,
@@ -2752,6 +3082,7 @@ mod tests {
 
         change_schedule(
             &mut data.items[0],
+            &mut data.completion_records,
             Some(enabled.clone()),
             Some("2026-11-20"),
             starts,
@@ -2764,6 +3095,7 @@ mod tests {
         same_day.snooze_until = Some(at(starts, 6).timestamp());
         change_schedule(
             &mut data.items[0],
+            &mut data.completion_records,
             Some(disabled),
             Some("2026-11-20"),
             starts,
@@ -2773,6 +3105,7 @@ mod tests {
         assert_eq!(ledger.receipts.last().unwrap().status, "cancelled");
         change_schedule(
             &mut data.items[0],
+            &mut data.completion_records,
             Some(enabled),
             Some("2026-11-20"),
             starts,
