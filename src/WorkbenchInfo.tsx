@@ -62,6 +62,7 @@ export default function WorkbenchInfo({ page, trigger, onClose }: {
           <div><dt>快速记录</dt><dd>在快捷面板点「＋」，或按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>N</kbd>。</dd></div>
           <div><dt>全局快速定位</dt><dd>按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> 搜索纸笺或视图，回车在事务中心打开。也可从托盘打开。</dd></div>
           <div><dt>常用视图</dt><dd>在列表上方点「筛选」，选好条件后保存为视图。展开左侧「常用视图」可以切换或管理。</dd></div>
+          <div><dt>周回顾</dt><dd>在「今日事务」打开周回顾，切换本周或上周，点击条目可定位原纸笺。</dd></div>
           <div><dt>纸笺模板</dt><dd>在「设置 → 纸笺模板」管理常用模板，再从快记、新建纸笺或月历插入。</dd></div>
           <div><dt>正文预览</dt><dd>把鼠标移到快捷面板的纸笺标题上，或点击预览按钮。</dd></div>
           <div><dt>编辑正文</dt><dd>在事务中心点「编辑正文」，或选中纸笺后按 <kbd>F4</kbd>。</dd></div>

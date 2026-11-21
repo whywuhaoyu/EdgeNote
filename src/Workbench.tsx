@@ -9,6 +9,8 @@ import { resolveCategoryIcons } from './category-icons';
 import CategoryDialog from './CategoryDialog';
 import EmptyState from './EmptyState';
 import WorkbenchInfo from './WorkbenchInfo';
+import WeeklyReview from './WeeklyReview';
+import type { WeeklyReviewPeriod } from './weekly-review';
 import TemplateLibrary, { newTemplateEdit, type TemplateEdit } from './TemplateLibrary';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
@@ -146,11 +148,14 @@ export default function Workbench() {
   const initialRequest = api.isDesktop ? null : new URLSearchParams(location.search);
   const initialSection = initialRequest?.get('section');
   const [group, setGroup] = useState(() => initialRequest?.get('categoryId') || 'all');
-  const [view, setView] = useState<'list' | 'canvas' | 'settings' | 'calendar'>(() =>
+  const [view, setView] = useState<'list' | 'canvas' | 'settings' | 'calendar' | 'review'>(() =>
     initialSection === 'settings' || initialSection === 'calendar' ? initialSection : 'list');
   const [calendarMounted, setCalendarMounted] = useState(initialSection === 'calendar');
   const [calendarQuery, setCalendarQuery] = useState('');
   const [calendarEditorVisible, setCalendarEditorVisible] = useState(false);
+  const [reviewEditorVisible, setReviewEditorVisible] = useState(false);
+  const [reviewPeriod, setReviewPeriod] = useState<WeeklyReviewPeriod>('this');
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
   const [filter, setFilter] = useState<WorkbenchFilter>(() =>
     initialSection === 'today' ? 'today' : 'all');
   const [sort, setSort] = useState<'date' | 'new' | 'title'>('date');
@@ -225,6 +230,8 @@ export default function Workbench() {
     setViewScope(current => current?.generation === snapshot?.generation ? current : undefined);
     setViewFilters(undefined);
     setViewManager(undefined);
+    setReviewPeriod('this');
+    setReviewEditorVisible(false);
   }, [snapshot?.generation]);
   useLayoutEffect(() => {
     categoryList.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
@@ -340,7 +347,7 @@ export default function Workbench() {
   };
 
   const openEditor = async (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null;
-    categoryId?: string | null; adjustOccurrence?: boolean; fromCalendar?: boolean } = {}) => {
+    categoryId?: string | null; adjustOccurrence?: boolean; fromCalendar?: boolean; initialText?: string } = {}) => {
     if (busy || composing.current || openingEditor.current) return;
     if (editorSavePending) { setNotice('请先重试保存当前纸笺。'); return; }
     const originalDate = options.occurrenceDate ?? (item ? displayOccurrence(item, today)?.originalDate : null) ?? null;
@@ -353,6 +360,10 @@ export default function Workbench() {
         tone: 'warning', action: '继续编辑', onDismiss: () => {
           if (draftRef.current !== previous) return;
           if (options.fromCalendar) setCalendarEditorVisible(true);
+          else if (view === 'review') {
+            setReviewEditorVisible(true);
+            requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }));
+          }
           else textarea.current?.focus({ preventScroll: true });
         } });
       return;
@@ -377,6 +388,7 @@ export default function Workbench() {
       } finally { openingEditor.current = false; }
     }
     if (options.fromCalendar) setCalendarEditorVisible(true);
+    if (view === 'review') setReviewEditorVisible(true);
     if (sameView) {
       requestAnimationFrame(() => textarea.current?.focus());
       return;
@@ -389,8 +401,8 @@ export default function Workbench() {
     const previousFocus = document.activeElement;
     if (previous && (previous !== draftBaseline.current || snapshotRef.current?.data.drafts?.[draftId])) stage(null);
     draftBaseline.current = next;
-    draftRef.current = next;
-    setDraft(next);
+    if (!item && options.initialText) fillDraft({ ...next, text: options.initialText });
+    else { draftRef.current = next; setDraft(next); }
     setNotice('');
     requestAnimationFrame(() => {
       if (document.activeElement === previousFocus || document.activeElement === document.body) textarea.current?.focus();
@@ -425,6 +437,33 @@ export default function Workbench() {
     setSearch('');
     setFilter(nextFilter);
     setView('list');
+  };
+
+  const revealEntry = (id: string, generation: number, includeArchived: boolean) => {
+    const current = snapshotRef.current;
+    if (current?.generation !== generation) return false;
+    const item = current.data.items.find(value => value.id === id);
+    if (!item || item.trashed || (item.archived && !includeArchived)) return false;
+    openListScope(item.archived ? 'archive' : 'all');
+    setLocated({ id, generation });
+    return true;
+  };
+
+  const closeWeeklyReview = () => {
+    setView('list');
+    requestAnimationFrame(() => reviewTrigger.current?.focus({ preventScroll: true }));
+  };
+
+  const openWeeklyReview = () => {
+    // 日期控件的无效文本只留在编辑控件中，离开前让用户处理。
+    const invalidDate = editorForm.current?.querySelector<HTMLInputElement>('.schedule-field input[aria-invalid="true"]');
+    if (invalidDate) {
+      invalidDate.focus();
+      invalidDate.reportValidity();
+      return;
+    }
+    setReviewEditorVisible(false);
+    setView('review');
   };
 
   const openSavedView = (id: string, generation: number) => {
@@ -501,13 +540,9 @@ export default function Workbench() {
           showAlert({ title: '资料库已切换', message: '请重新搜索当前资料库。', tone: 'warning' });
           return;
         }
-        const item = data.data.items.find(value => value.id === reveal.id);
-        if (!item || item.trashed || (item.archived && !reveal.includeArchived)) {
+        if (!revealEntry(reveal.id, reveal.generation, reveal.includeArchived)) {
           showAlert({ title: '这条纸笺已变化', message: '请重新搜索，或勾选「含归档」后再试。', tone: 'warning' });
-          return;
         }
-        openListScope(item.archived ? 'archive' : 'all');
-        setLocated({ id: item.id, generation: reveal.generation });
         return;
       }
     }
@@ -1064,7 +1099,8 @@ export default function Workbench() {
   const originalSchedule = editing && draft?.occurrenceDate ? scheduleForOccurrence(editing, draft.occurrenceDate) : null;
   const canEditOccurrence = canAdjustOccurrence(editing, draft?.occurrenceDate ?? null);
   const showOccurrenceEditor = Boolean(draft?.occurrenceEdit && canEditOccurrence);
-  const editorVisible = view !== 'settings' && (view !== 'calendar' || calendarEditorVisible);
+  const editorVisible = view !== 'settings' && (view !== 'calendar' || calendarEditorVisible) &&
+    (view !== 'review' || reviewEditorVisible);
   const editorModal = !editorVisible ? null : showOccurrenceEditor ? 'rule' : draft && !draft.editingId ? 'create' :
     draft && view === 'calendar' ? 'calendar-edit' : null;
   const now = new Date();
@@ -1192,6 +1228,7 @@ export default function Workbench() {
   const modalRule = scope === 'occurrence' ? originalSchedule || draft?.schedule : draft?.schedule;
   const settingsOpen = view === 'settings';
   const calendarOpen = view === 'calendar';
+  const reviewOpen = view === 'review';
   const workbenchTheme = settings?.islandTheme ?? 'warm';
   const workbenchPalette = settings?.islandPalette?.[workbenchTheme];
   const workbenchTone = islandThemeTone(workbenchTheme, workbenchPalette);
@@ -1217,6 +1254,11 @@ export default function Workbench() {
     data-surface-translucent={workbenchOpacity < 100 || undefined} style={{ '--material-alpha': `${workbenchOpacity}%` } as CSSProperties}
     onKeyDown={event => {
       if (event.key === 'Escape' && categoryDrag.active) { event.preventDefault(); categoryDrag.end(); return; }
+      if (reviewOpen && !editorModal && event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        closeWeeklyReview();
+        return;
+      }
       if (!editorModal && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         if (!calendarOpen) setView('list');
@@ -1231,7 +1273,7 @@ export default function Workbench() {
           </span>}
       </div>
       <nav className="workbench-tabs" aria-label="事务中心导航">
-        <button aria-pressed={view === 'list' && isToday} onClick={() => openListScope('today')}>今日事务</button>
+        <button aria-pressed={reviewOpen || (view === 'list' && isToday)} onClick={() => openListScope('today')}>今日事务</button>
         <button aria-pressed={(view === 'list' || view === 'canvas') && !isToday && !['archive', 'trash'].includes(filter)} onClick={() => openListScope('all')}>纸笺看板</button>
         <button aria-pressed={calendarOpen} onClick={openCalendarView}><Icon name="calendar" />月历</button>
       </nav>
@@ -1240,7 +1282,7 @@ export default function Workbench() {
         aria-label={calendarOpen ? '搜索日历纸笺' : '搜索纸笺和标签'} placeholder={calendarOpen ? '搜索日历纸笺…' : '搜索纸笺、待办或标签…'}
         ref={searchRef} value={calendarOpen ? calendarQuery : criteria?.filters.keyword ?? search} onChange={event => {
           if (calendarOpen) setCalendarQuery(event.target.value);
-          else { changeSearch(event.target.value); if (settingsOpen) setView('list'); }
+          else { changeSearch(event.target.value); if (settingsOpen || reviewOpen) setView('list'); }
         }} /></label>
       {api.isDesktop && <button type="button" className="icon-button workbench-quick-find" aria-label="全局快速定位"
         title="全局快速定位（Ctrl+Alt+F）" aria-keyshortcuts="Control+Alt+F"
@@ -1275,7 +1317,7 @@ export default function Workbench() {
           {storageRecoveryActions}
         </> : undefined,
       }} />}
-      {!settingsOpen && !calendarOpen && <aside className="category-rail" aria-label="分类与视图">
+      {!settingsOpen && !calendarOpen && !reviewOpen && <aside className="category-rail" aria-label="分类与视图">
         <div className="category-caption">
           <h2>纸笺分类</h2>
           <small className="category-overview">{categories.length} 个分类</small>
@@ -1496,7 +1538,14 @@ export default function Workbench() {
           </div>
         </LibrarySettings>}
         </div>
-      </div></section> : snapshot && <section className="workbench-main" aria-label={selectedTitle}>
+      </div></section> : reviewOpen && snapshot ? <WeeklyReview key={snapshot.generation}
+        data={snapshot.data} clock={clock} period={reviewPeriod} onPeriodChange={setReviewPeriod}
+        onBack={closeWeeklyReview} onLocate={id => {
+          if (!revealEntry(id, snapshot.generation, true)) {
+            showAlert({ title: '无法定位纸笺', message: '纸笺已移除或资料库已切换，请查看当前周回顾。', tone: 'warning' });
+          }
+        }} onWrite={text => { void openEditor(undefined, { initialText: text }); }} />
+      : snapshot && <section className="workbench-main" aria-label={selectedTitle}>
         <div className="workbench-heading">
           <div className="workbench-heading-title"><h1 title={selectedTitle}>{selectedTitle}</h1>
             {statusScope && <span className="workbench-scope-label">{statusScope}</span>}
@@ -1508,6 +1557,10 @@ export default function Workbench() {
               <option value="date">按时间排序</option><option value="new">按更新</option><option value="title">按标题</option>
             </PaperSelect>
             <SavedViewFilterButton active={false} onClick={openViewFilters} />
+            <button type="button" ref={reviewTrigger} className="plain-button weekly-review-entry"
+              onClick={openWeeklyReview}>
+              <Icon name="calendar" size={15} />周回顾
+            </button>
           </div> : <div className="workbench-view-tools">
             {filter === 'all' && !criteria && <div className="workbench-view-switch" role="group" aria-label="显示方式">
               <button className="plain-button" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" size={15} />列表</button>
