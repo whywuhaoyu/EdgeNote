@@ -37,6 +37,7 @@ import { captureReferenceLabels } from './capture-references';
 import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandOpacityRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
 import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
+import './workbench-rail.css';
 import './schedule-editor.css';
 
 import AdvancedSchedule, { ScheduleSwitch } from './AdvancedSchedule';
@@ -212,13 +213,6 @@ export default function Workbench() {
   const [focusMinutes, setFocusMinutes] = useState('25');
   const [categoryForm, setCategoryForm] = useState<{ id: string; name: string; trigger: HTMLButtonElement } | null>(null);
   const [info, setInfo] = useState<{ page: 'changes' | 'guide'; trigger: HTMLButtonElement }>();
-  const [railHelpOpen, setRailHelpOpen] = useState(false);
-  const railHelpTrigger = useRef<HTMLButtonElement>(null);
-  const openRailInfo = (page: 'changes' | 'guide', trigger: HTMLButtonElement) => {
-    const help = railHelpTrigger.current;
-    setInfo({ page, trigger: railHelpOpen && help?.getClientRects().length ? help : trigger });
-    setRailHelpOpen(false);
-  };
   const [choosingAttachment, setChoosingAttachment] = useState(false);
   const attachmentPickerOpen = useRef(false);
   const [categoryOrderSaving, setCategoryOrderSaving] = useState(false);
@@ -233,7 +227,7 @@ export default function Workbench() {
   const [autostart, setAutostart] = useState<api.AutostartStatus>();
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
-  const [islandSettingsSection, setIslandSettingsSection] = useState<typeof settingsSections[number][0]>('dock');
+  const [islandSettingsSection, setIslandSettingsSection] = useState<typeof settingsSections[number][0]>('general');
   const [templateEdit, setTemplateEdit] = useState<TemplateEdit>();
   useEffect(() => { setTemplateEdit(undefined); }, [snapshot?.generation]);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -1125,7 +1119,7 @@ export default function Workbench() {
     if (generation === undefined || busy || composing.current) return;
     const archived = items.some(item => item.categoryId === category.id && item.archived);
     if (!await confirm({ title: `删除分类「${category.name}」`,
-      message: archived ? '归档纸笺仍可在归档索引中查看。日后移出归档时会放入默认分类。' : '分类将从纸笺中心和快捷面板移除。',
+      message: archived ? '归档纸笺仍可在归档索引中查看。日后移出归档时会放入默认分类。' : '分类将从纸笺中心和纸笺面板移除。',
       action: '删除分类' })) return;
     try {
       const flushed = await flush();
@@ -1676,44 +1670,33 @@ export default function Workbench() {
             <Icon name="clock" size={17} /><span className="category-label">今日与逾期</span><span className="category-count">{agenda.length}</span></button>
           <button className="category-choice trash-choice" aria-pressed={filter === 'trash'} onClick={() => openListScope('trash')}>
             <Icon name="trash" size={17} /><span className="category-label">废纸篓</span><span className="category-count">{trashCount}</span></button>
+          <button className="category-choice" aria-label="归档" aria-describedby="category-archive-count" aria-pressed={filter === 'archive'}
+            onClick={() => openListScope(filter === 'archive' ? 'all' : 'archive')}>
+            <Icon name="archive" size={17} /><span className="category-label">归档</span>
+            <span className="category-count" id="category-archive-count">{archiveCount}<span className="sr-only"> 条纸笺</span></span>
+          </button>
         </div>
         <div className="rail-bottom">
-          <label className="rail-action rail-theme-select" title={`纸墨预设 · ${islandThemes[workbenchTheme].label}`}>
-            <i className="rail-theme-swatch" aria-hidden="true" /><span>纸墨</span><small>{islandThemes[workbenchTheme].label}</small><i className="paper-select-indicator" aria-hidden="true" />
-            <select aria-label="纸墨预设" value={workbenchTheme} onChange={event => {
-              const next = event.currentTarget.value as IslandTheme;
-              updateSettings({ islandTheme: next, ...(next === 'warm' || next === 'rice' ? { paperPreset: next } : {}) });
-            }}>{islandThemeIds.map(theme => <option key={theme} value={theme}>{islandThemes[theme].label}</option>)}</select>
-          </label>
           <div className="rail-primary-actions">
-            <button className="rail-action" aria-label="归档" aria-describedby="category-archive-count" aria-pressed={filter === 'archive'}
-              onClick={() => openListScope(filter === 'archive' ? 'all' : 'archive')}>
-              <Icon name="archive" size={16} /><span>归档</span><small id="category-archive-count">{archiveCount}<span className="sr-only"> 条纸笺</span></small></button>
+            <label className="rail-action rail-theme-select" title={`纸墨预设 · ${islandThemes[workbenchTheme].label}`}>
+              <OutlineIcon name="layers" size={16} /><span>主题</span><small>{islandThemes[workbenchTheme].label}</small>
+              <select aria-label="纸墨预设" value={workbenchTheme} onChange={event => {
+                const next = event.currentTarget.value as IslandTheme;
+                updateSettings({ islandTheme: next, ...(next === 'warm' || next === 'rice' ? { paperPreset: next } : {}) });
+              }}>{islandThemeIds.map(theme => <option key={theme} value={theme}>{islandThemes[theme].label}</option>)}</select>
+            </label>
             <button className="rail-action" type="button" aria-label="设置"
               onClick={() => navigatePage('settings')}><Icon name="settings" size={16} /><span>设置</span></button>
           </div>
-          <div className="rail-info-actions" onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRailHelpOpen(false);
-          }} onKeyDown={event => {
-            if (event.key !== 'Escape' || !railHelpOpen) return;
-            event.preventDefault();
-            event.stopPropagation();
-            setRailHelpOpen(false);
-            railHelpTrigger.current?.focus();
-          }}>
-            <button ref={railHelpTrigger} className="rail-action rail-help-toggle" type="button"
-              aria-expanded={railHelpOpen} aria-controls="workbench-rail-info" onClick={() => setRailHelpOpen(open => !open)}>
-              <Icon name="info" size={16} /><span>帮助与更新</span><i className="paper-select-indicator" aria-hidden="true" />
+          <div className="rail-info-links">
+            <button className="rail-action" type="button" aria-haspopup="dialog" aria-label="版本更新记录"
+              onClick={event => setInfo({ page: 'changes', trigger: event.currentTarget })}>
+              <OutlineIcon name="clock" size={16} /><span>版本记录</span>
             </button>
-            <div className="rail-info-links" id="workbench-rail-info" data-expanded={railHelpOpen || undefined}>
-              <button className="rail-action" type="button" aria-haspopup="dialog"
-                onClick={event => openRailInfo('changes', event.currentTarget)}>
-                <OutlineIcon name="clock" size={16} /><span>版本更新记录</span>
-              </button>
-              <button className="rail-action" type="button" aria-haspopup="dialog" onClick={event => openRailInfo('guide', event.currentTarget)}>
-                <OutlineIcon name="book" size={16} /><span>使用说明</span>
-              </button>
-            </div>
+            <button className="rail-action" type="button" aria-haspopup="dialog"
+              onClick={event => setInfo({ page: 'guide', trigger: event.currentTarget })}>
+              <OutlineIcon name="book" size={16} /><span>使用说明</span>
+            </button>
           </div>
         </div>
       </aside>}
@@ -1769,7 +1752,7 @@ export default function Workbench() {
         <div id="island-settings-content" role="tabpanel" aria-labelledby={`island-tab-${islandSettingsSection}`}>
          {islandSettingsSection === 'general' && snapshot && <section className="settings-section settings-general-page" aria-label="通用设置">
            <section className="island-appearance-options settings-category-names" aria-labelledby="settings-category-heading">
-             <h2 id="settings-category-heading">分类</h2>
+             <h2 id="settings-category-heading">纸笺与画布</h2>
              <div className="island-category-limit-setting">
                <span><label htmlFor="category-name-limit">分类名称字数上限</label>
                  <small id="category-name-limit-tip">{categoryNameLengthRange.min}–{categoryNameLengthRange.max} 字，应用于所有入口的新建和重命名</small>
@@ -1791,6 +1774,19 @@ export default function Workbench() {
                    onClick={() => stepCategoryNameLimit(1)}><Icon name="plus" size={14} /></button>
                </div>
              </div>
+             <label className="settings-row settings-general-row">
+               <span>画布网格吸附<small>拖动看板上的纸笺时对齐网格</small></span>
+               <input type="checkbox" role="switch" aria-label="画布网格吸附"
+                 checked={settings?.snapGrid ?? true} onChange={event => updateSettings({ snapGrid: event.target.checked })} />
+             </label>
+           </section>
+           <section className="island-appearance-options" aria-labelledby="settings-interaction-heading">
+             <h2 id="settings-interaction-heading">显示与操作</h2>
+             <label className="settings-row settings-general-row">
+               <span>减少动效<small>关闭纸笺岛展开和悬浮球变形动画</small></span>
+               <input type="checkbox" role="switch" aria-label="减少动效"
+                 checked={settings?.reducedMotion ?? false} onChange={event => updateSettings({ reducedMotion: event.target.checked })} />
+             </label>
            </section>
          </section>}
         {islandSettingsSection === 'appearance' && snapshot &&
@@ -1822,8 +1818,8 @@ export default function Workbench() {
           </fieldset>
           <fieldset className="settings-expand-trigger">
             <legend>展开方式</legend>
-            {floatingDock ? <p className="settings-floating-island-hint">单击悬浮球打开面板，滚动鼠标滚轮调整大小。</p> : <div className="settings-trigger-options">
-              {([['hover', '悬停展开', '鼠标移入时打开快捷面板'], ['click', '仅点击展开', '单击时打开快捷面板']] as const).map(([value, label, hint]) => <label key={value}>
+            {floatingDock ? <p className="settings-floating-island-hint">单击悬浮球打开纸笺面板，滚动鼠标滚轮调整大小。</p> : <div className="settings-trigger-options">
+              {([['hover', '悬停展开', '鼠标移入时打开纸笺面板'], ['click', '仅点击展开', '单击时打开纸笺面板']] as const).map(([value, label, hint]) => <label key={value}>
                 <input type="radio" className="sr-only" name="island-expand-trigger" value={value} checked={islandExpandTrigger === value}
                   aria-label={label} aria-describedby={`trigger-hint-${value}`}
                   onChange={() => updateSettings({ islandExpandTrigger: value })} />
@@ -1842,13 +1838,12 @@ export default function Workbench() {
                 </PaperSelect>
               </label>)}
             </div>
-            <p className="settings-quick-guide">在快捷面板点「＋」快记。按 <kbd>Ctrl+Alt+N</kbd> 或从托盘选「快速记录」，可直接打开快记。</p>
+            <p className="settings-quick-guide">在纸笺面板点「＋」快记。按 <kbd>Ctrl+Alt+N</kbd> 或从托盘选「快速记录」，可直接打开快记。</p>
           </fieldset>
           <div className="settings-dock-details">
             <MonitorPicker available={monitors ?? undefined} preferredId={settings?.monitor ?? ''} disabled={!settings}
               onChange={monitor => updateSettings({ monitor: monitor || null })} />
             <label className="settings-row"><span>全屏时避让</span><input type="checkbox" role="switch" aria-label="全屏时避让" checked={settings?.hideFullscreen ?? true} onChange={event => updateSettings({ hideFullscreen: event.target.checked })} /></label>
-            <label className="settings-row"><span>减少动效</span><input type="checkbox" role="switch" aria-label="减少动效" checked={settings?.reducedMotion ?? false} onChange={event => updateSettings({ reducedMotion: event.target.checked })} /></label>
           </div>
         </section>}
         {islandSettingsSection === 'runtime' && <section className="settings-section settings-runtime-page" aria-label="运行设置">
@@ -2034,7 +2029,10 @@ export default function Workbench() {
                       aria-label={`查看正文：${title}`} title="查看正文" onClick={event => setReaderTarget({
                         id: item.id, originalDate: occurrence?.originalDate, generation: snapshot.generation, trigger: event.currentTarget,
                       })}><OutlineIcon name="book" size={15} /><span>查看正文</span></button>}
-                    {item.trashed ? <button className="plain-button" aria-label={`还原：${title}`} onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: false }, snapshot.generation); }}>还原</button> :
+                    {item.trashed ? <button type="button" className="plain-button entry-restore" aria-label={`还原：${title}`}
+                      onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: false }, snapshot.generation); }}>
+                      <OutlineIcon name="restore" size={16} />还原
+                    </button> :
                       <details className="entry-more" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
                         onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
                         <summary className="icon-button small" aria-label={`更多：${title}`} title="更多">···</summary>

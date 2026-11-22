@@ -251,6 +251,28 @@ fn floating_location(bounds: RECT, saved: Option<FloatingIslandPosition>) -> POI
     })
 }
 
+fn relative_position(point: POINT, bounds: RECT) -> FloatingIslandPosition {
+    let relative = |value: i32, start: i32, end: i32| {
+        if start == end { return FloatingIslandPosition::SCALE; }
+        (f64::from(value - start) / f64::from(end - start)
+            * f64::from(FloatingIslandPosition::SCALE)).round() as u16
+    };
+    FloatingIslandPosition {
+        x: relative(point.x, bounds.left, bounds.right),
+        y: relative(point.y, bounds.top, bounds.bottom),
+    }
+}
+
+fn shift_window_origin(origin: POINT, bounds: RECT, scale: f64, dx: f64, dy: f64) -> POINT {
+    let shift = |from: i32, delta: f64, start: i32, end: i32| {
+        from.saturating_add((delta * scale).round() as i32).clamp(start, end)
+    };
+    POINT {
+        x: shift(origin.x, dx, bounds.left, bounds.right),
+        y: shift(origin.y, dy, bounds.top, bounds.bottom),
+    }
+}
+
 struct FloatingFrame {
     width: i32,
     height: i32,
@@ -288,24 +310,12 @@ impl FloatingFrame {
     fn drag(&self, saved: Option<FloatingIslandPosition>, scale: f64, dx: f64, dy: f64) -> (POINT, FloatingIslandPosition) {
         let origin = self.origin(saved);
         let square = floating_location(self.square_bounds, saved);
-        let shift = |from: i32, delta: f64, start: i32, end: i32| {
-            from.saturating_add((delta * scale).round() as i32).clamp(start, end)
-        };
-        let x = shift(origin.x, dx, self.bounds.left, self.bounds.right);
-        let y = shift(origin.y, dy, self.bounds.top, self.bounds.bottom);
-        let base_x = if x == origin.x { square.x }
-            else if x == self.bounds.left { self.square_bounds.left }
-            else if x == self.bounds.right { self.square_bounds.right }
-            else { (x + self.expansion()).clamp(self.square_bounds.left, self.square_bounds.right) };
-        let relative = |value: i32, start: i32, end: i32| {
-            if start == end { return FloatingIslandPosition::SCALE; }
-            (f64::from(value - start) / f64::from(end - start)
-                * f64::from(FloatingIslandPosition::SCALE)).round() as u16
-        };
-        (POINT { x, y }, FloatingIslandPosition {
-            x: relative(base_x, self.square_bounds.left, self.square_bounds.right),
-            y: relative(y, self.square_bounds.top, self.square_bounds.bottom),
-        })
+        let next = shift_window_origin(origin, self.bounds, scale, dx, dy);
+        let base_x = if next.x == origin.x { square.x }
+            else if next.x == self.bounds.left { self.square_bounds.left }
+            else if next.x == self.bounds.right { self.square_bounds.right }
+            else { (next.x + self.expansion()).clamp(self.square_bounds.left, self.square_bounds.right) };
+        (next, relative_position(POINT { x: base_x, y: next.y }, self.square_bounds))
     }
 }
 
@@ -323,6 +333,29 @@ fn floating_panel_origin(area: RECT, origin: POINT, frame: &FloatingFrame, width
         inside(area.top, area.bottom, origin.y, frame.height, height))
 }
 
+fn docked_origin(area: RECT, width: i32, height: i32, dock: &str) -> (i32, i32) {
+    let x = match dock {
+        "left" => area.left,
+        "right" => area.right - width,
+        _ => area.left + (area.right - area.left - width) / 2,
+    };
+    let y = if dock == "top" { area.top } else { area.top + (area.bottom - area.top - height) / 2 };
+    (x, y)
+}
+
+fn panel_bounds(area: RECT, width: i32, height: i32) -> RECT {
+    RECT { left: area.left, top: area.top, right: (area.right - width).max(area.left),
+        bottom: (area.bottom - height).max(area.top) }
+}
+
+fn move_island_window(window: &WebviewWindow, next: POINT, error: &str) -> Result<(), String> {
+    let hwnd = window.hwnd().map_err(|reason| reason.to_string())?.0;
+    if unsafe { SetWindowPos(hwnd, null_mut(), next.x, next.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) } == 0 {
+        return Err(error.into());
+    }
+    Ok(())
+}
+
 pub fn drag_floating_island(
     window: &WebviewWindow,
     selected: Option<&str>,
@@ -336,11 +369,41 @@ pub fn drag_floating_island(
     let scale = monitor.scale_factor();
     let area = monitor_work_area(&monitor);
     let (next, position) = FloatingFrame::new(area, scale, floating_size, shape).drag(saved, scale, dx, dy);
-    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
-    if unsafe { SetWindowPos(hwnd, null_mut(), next.x, next.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) } == 0 {
-        return Err("暂时无法移动悬浮球。".into());
-    }
+    move_island_window(window, next, "暂时无法移动悬浮球。")?;
     Ok(position)
+}
+
+pub fn drag_paper_panel(
+    window: &WebviewWindow,
+    selected: Option<&str>,
+    dock: &str,
+    panel_position: Option<FloatingIslandPosition>,
+    floating_position: Option<FloatingIslandPosition>,
+    floating_size: u16,
+    floating_shape: FloatingIslandShape,
+    dx: f64,
+    dy: f64,
+) -> Result<FloatingIslandPosition, String> {
+    let monitor = selected_monitor(window, selected)?;
+    let scale = monitor.scale_factor();
+    let area = monitor_work_area(&monitor);
+    let rect = window_rect(window)?;
+    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+    let bounds = panel_bounds(area, width, height);
+    let origin = if panel_position.is_some() {
+        floating_location(bounds, panel_position)
+    } else {
+        let (x, y) = if dock == "float" {
+            let frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
+            floating_panel_origin(area, frame.origin(floating_position), &frame, width, height)
+        } else {
+            docked_origin(area, width, height, dock)
+        };
+        POINT { x, y }
+    };
+    let next = shift_window_origin(origin, bounds, scale, dx, dy);
+    move_island_window(window, next, "暂时无法移动纸笺面板。")?;
+    Ok(relative_position(next, bounds))
 }
 
 pub fn arrange(
@@ -352,6 +415,7 @@ pub fn arrange(
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
+    paper_panel_position: Option<FloatingIslandPosition>,
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
     floating_shape: FloatingIslandShape,
@@ -364,7 +428,7 @@ pub fn arrange(
     window.run_on_main_thread(move || {
         let _ = send.send(arrange_island_on_ui(
             &target, mode, activate, &dock, &monitor, island_width, island_side_length,
-            island_panel_height, floating_position, floating_size, floating_shape,
+            island_panel_height, paper_panel_position, floating_position, floating_size, floating_shape,
         ));
     }).map_err(|error| error.to_string())?;
     receive.recv().map_err(|_| "纸笺岛窗口已关闭。".to_string())?
@@ -379,6 +443,7 @@ fn arrange_island_on_ui(
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
+    paper_panel_position: Option<FloatingIslandPosition>,
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
     floating_shape: FloatingIslandShape,
@@ -402,17 +467,14 @@ fn arrange_island_on_ui(
         (((width * scale).round() as i32).min(area.right - area.left).max(1),
          ((height * scale).round() as i32).min(area.bottom - area.top).max(1))
     };
-    let (x, y) = if dock == "float" {
+    let (x, y) = if mode == IslandMode::Peek && paper_panel_position.is_some() {
+        let origin = floating_location(panel_bounds(area, w, h), paper_panel_position);
+        (origin.x, origin.y)
+    } else if dock == "float" {
         let origin = floating_frame.origin(floating_position);
         if float_compact { (origin.x, origin.y) } else { floating_panel_origin(area, origin, &floating_frame, w, h) }
     } else {
-        let x = match dock {
-            "left" => area.left,
-            "right" => area.right - w,
-            _ => area.left + (area.right - area.left - w) / 2,
-        };
-        let y = if dock == "top" { area.top } else { area.top + (area.bottom - area.top - h) / 2 };
-        (x, y)
+        docked_origin(area, w, h, dock)
     };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
     // DWM 的矩形背景不会遵循 GDI 圆角，窗口透明度只由 WebView 纸面绘制。

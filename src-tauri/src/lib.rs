@@ -1,4 +1,5 @@
 mod aux_windows;
+mod ai_palette;
 mod auxiliary;
 mod calendar_window;
 mod edit_claims;
@@ -31,11 +32,14 @@ use windowing::IslandMode;
 #[derive(Clone)]
 struct WindowState {
     mode: IslandMode,
+    generation: Option<u64>,
     dock: String,
     monitor: Option<String>,
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
+    paper_panel_position: Option<FloatingIslandPosition>,
+    paper_panel_detached: bool,
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
     floating_shape: FloatingIslandShape,
@@ -97,6 +101,7 @@ impl WindowState {
             self.island_width,
             self.island_side_length,
             self.island_panel_height,
+            self.paper_panel_position.filter(|_| self.paper_panel_detached),
             self.floating_position,
             self.floating_size,
             self.active_floating_shape(),
@@ -263,6 +268,12 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
         || (settings.dock == "float" && (window.floating_position != snapshot.workspace.floating_island_position
             || window.floating_size != settings.floating_island_size || shape_changed))
         || size_changed;
+    if window.dock != settings.dock || window.generation != Some(snapshot.generation) {
+        window.paper_panel_detached = false;
+    }
+    if window.generation != Some(snapshot.generation) {
+        window.paper_panel_position = snapshot.workspace.paper_panel_position;
+    }
     if edge_changed {
         window.reset_top_edge();
     }
@@ -274,6 +285,7 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     window.island_width = settings.island_width;
     window.island_side_length = settings.island_side_length;
     window.island_panel_height = settings.island_panel_height;
+    window.generation = Some(snapshot.generation);
     window.floating_position = snapshot.workspace.floating_island_position;
     window.floating_size = settings.floating_island_size;
     window.floating_shape = settings.floating_island_shape;
@@ -631,6 +643,10 @@ fn set_island_mode(
         if moved || state.top_edge_revealed {
             state.reset_top_edge();
         }
+        if moved {
+            // 悬停展开时仍从停靠处出现，点击展开才恢复拖动后的落点。
+            state.paper_panel_detached = mode == IslandMode::Peek && (activate || dock == "float");
+        }
         state.floating_shape_override = override_shape;
         state.mode = mode;
         state.dock = dock;
@@ -738,6 +754,48 @@ async fn drag_floating_island(
         let result = runtime.store.apply(generation, Operation::SetFloatingIslandPosition { position })?;
         refresh_window_settings(&app, &result.snapshot, true);
         if result.applied { notify_changes(&app); }
+        if let Some(error) = result.error { return Err(error); }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn drag_paper_panel(
+    dx: f64,
+    dy: f64,
+    commit: bool,
+    dock: String,
+    generation: u64,
+    source: tauri::WebviewWindow,
+    runtime: State<'_, Runtime>,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    if source.label() != "main" || !dx.is_finite() || !dy.is_finite() {
+        return Err("无法从此窗口移动纸笺面板。".into());
+    }
+    ensure_not_restoring(&runtime)?;
+    let current = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?.clone();
+    if current.generation != Some(generation) || current.dock != dock
+        || current.mode != IslandMode::Peek || current.suppressed
+    {
+        return Err("纸笺面板状态已变化，请重新展开后再移动。".into());
+    }
+    let position = windowing::drag_paper_panel(
+        &source, current.monitor.as_deref(), &current.dock,
+        current.paper_panel_position.filter(|_| current.paper_panel_detached), current.floating_position,
+        current.floating_size, current.active_floating_shape(), dx, dy,
+    )?;
+    if commit && (dx != 0.0 || dy != 0.0) {
+        let result = runtime.store.apply(generation, Operation::SetPaperPanelPosition { position, dock: dock.clone() })?;
+        if result.applied {
+            if let Ok(mut state) = runtime.window.lock() {
+                if state.generation == Some(generation) && state.dock == dock {
+                    state.paper_panel_position = result.snapshot.workspace.paper_panel_position;
+                    state.paper_panel_detached = state.mode == IslandMode::Peek;
+                }
+            }
+            notify_changes(&app);
+        }
         if let Some(error) = result.error { return Err(error); }
     }
     Ok(())
@@ -1512,11 +1570,14 @@ pub fn run() {
             window_changed: Condvar::new(),
             window: Mutex::new(WindowState {
                 mode: IslandMode::Compact,
+                generation: None,
                 dock: "top".into(),
                 monitor: None,
                 island_width: DEFAULT_ISLAND_WIDTH,
                 island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
+                paper_panel_position: None,
+                paper_panel_detached: false,
                 floating_position: None,
                 floating_size: DEFAULT_FLOATING_ISLAND_SIZE,
                 floating_shape: FloatingIslandShape::Circle,
@@ -1535,6 +1596,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load_state,
+            ai_palette::generate_theme_palette,
             load_snapshot,
             apply_operation,
             edit_claims::claim_entry_edit,
@@ -1547,6 +1609,7 @@ pub fn run() {
             ack_top_island_pointer,
             is_top_peek_pointer_outside,
             drag_floating_island,
+            drag_paper_panel,
             get_monitors,
             choose_capture_file,
             open_entry_reference,
@@ -1607,6 +1670,8 @@ pub fn run() {
                     window.island_width = settings.island_width;
                     window.island_side_length = settings.island_side_length;
                     window.island_panel_height = settings.island_panel_height;
+                    window.generation = Some(snapshot.generation);
+                    window.paper_panel_position = snapshot.workspace.paper_panel_position;
                     window.floating_position = snapshot.workspace.floating_island_position;
                     window.floating_size = settings.floating_island_size;
                     window.floating_shape = settings.floating_island_shape;

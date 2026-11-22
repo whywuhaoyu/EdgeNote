@@ -133,6 +133,8 @@ pub struct Workspace {
     pub island_order: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floating_island_position: Option<FloatingIslandPosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_panel_position: Option<FloatingIslandPosition>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +428,10 @@ pub enum Operation {
     },
     SetFloatingIslandPosition {
         position: FloatingIslandPosition,
+    },
+    SetPaperPanelPosition {
+        position: FloatingIslandPosition,
+        dock: String,
     },
     ResizeFloatingIsland {
         steps: i16,
@@ -1037,6 +1043,11 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
     }) {
         return Err("悬浮球位置不在显示器工作区内。".into());
     }
+    if workspace.paper_panel_position.is_some_and(|position| {
+        position.x > FloatingIslandPosition::SCALE || position.y > FloatingIslandPosition::SCALE
+    }) {
+        return Err("纸笺面板位置不在显示器工作区内。".into());
+    }
     if !(0.25..=3.0).contains(&workspace.viewport.zoom)
         || !valid_coord(workspace.viewport.x)
         || !valid_coord(workspace.viewport.y)
@@ -1619,6 +1630,15 @@ fn change(
                 return Ok(false);
             }
             snapshot.workspace.floating_island_position = Some(position);
+        }
+        Operation::SetPaperPanelPosition { position, dock } => {
+            if snapshot.data.settings.dock != dock {
+                return Err("当前已切换为其他停靠方式。".into());
+            }
+            if snapshot.workspace.paper_panel_position == Some(position) {
+                return Ok(false);
+            }
+            snapshot.workspace.paper_panel_position = Some(position);
         }
         Operation::SetSettings { settings } => snapshot.data.settings = settings,
         Operation::ResizeFloatingIsland { steps } => {

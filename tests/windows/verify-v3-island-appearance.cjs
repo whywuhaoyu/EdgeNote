@@ -206,10 +206,10 @@ module.exports = async function verifyIslandAppearance({
   const aside = await bench.locator('.island-appearance-aside').evaluate(node => {
     const preview = node.querySelector('.island-preview-settings').getBoundingClientRect();
     const dimensions = node.querySelector('[aria-labelledby=island-dimension-title]').getBoundingClientRect();
-    return { sameColumn: preview.left === dimensions.left, belowPreview: dimensions.top >= preview.bottom };
+    return { beside: dimensions.left >= preview.right, below: dimensions.top >= preview.bottom };
   });
-  assert(aside.sameColumn && aside.belowPreview);
-  pass('通用分类字数控件支持两位数并遵守边界，纸笺岛尺寸位于预览下方');
+  assert(aside.beside || aside.below);
+  pass('通用分类字数控件支持两位数并遵守边界，尺寸调节与预览不重叠');
 
   for (const theme of ['rice','mist','warm']) {
     await select(palette[theme].label,'islandTheme',theme);
@@ -410,7 +410,7 @@ module.exports = async function verifyIslandAppearance({
   assert.equal(await radio('暖白').count(),0);
   await openAppearancePage('主题');
   assert.equal(await radio('暖白').isChecked(),true);
-  await openAppearancePage('快捷面板');
+  await openAppearancePage('纸笺面板');
   assert.equal(await preview.getAttribute('data-preview-object'),'quickPanel');
   assert.equal(await preview.getAttribute('data-state'),'peek');
   assert.equal(await radio('暖白').count(),0,'快捷面板页沿用全局主题');

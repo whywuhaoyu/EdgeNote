@@ -58,7 +58,10 @@ export interface Entry {
   previousSchedules?: SeriesSchedule[];
 }
 
-export const islandThemeIds = ['warm', 'rice', 'mist', 'graphite', 'aurora', 'ice', 'amber', 'berry', 'blueprint', 'custom'] as const;
+export const islandThemeIds = [
+  'warm', 'rice', 'mist', 'ice', 'sandstone', 'rosePaper',
+  'graphite', 'aurora', 'amber', 'berry', 'blueprint', 'pineNight', 'slateNight', 'custom',
+] as const;
 export type IslandTheme = typeof islandThemeIds[number];
 export const islandCategoryPlacements = ['left', 'top', 'right'] as const;
 export type IslandCategoryPlacement = typeof islandCategoryPlacements[number];
@@ -180,6 +183,7 @@ export interface Workspace {
   windows: Record<string, NoteLayout>;
   islandOrder?: string[];
   floatingIslandPosition?: { x: number; y: number };
+  paperPanelPosition?: { x: number; y: number };
 }
 export interface Focus { entryId: string; minutes: number; elapsedSeconds: number; status: 'running' | 'paused' | 'finished' }
 export interface Snapshot {

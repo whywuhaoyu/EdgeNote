@@ -10,6 +10,7 @@
 | lunar-javascript | 1.7.8 | https://github.com/6tail/lunar-javascript | MIT |
 | Chrono | 0.4.45 | https://github.com/chronotope/chrono | MIT / Apache-2.0 |
 | zip | 2.4.2 | https://github.com/zip-rs/zip2 | [MIT](zip-LICENSE.txt) |
+| reqwest | 0.13.5 | https://github.com/seanmonstar/reqwest | [MIT](reqwest-LICENSE-MIT.txt) |
 | Work Sans | Google Fonts v24，Latin 可变子集 | [Google Fonts](https://fonts.google.com/specimen/Work+Sans) | [SIL OFL 1.1](work-sans-OFL.txt) |
 | Inter | 4.1，常规和斜体可变 WOFF2 | [Inter 官方发行](https://rsms.me/inter/) | [SIL OFL 1.1](inter-OFL.txt) |
 | JetBrains Mono | Google Fonts v24，Latin 可变子集 | [Google Fonts](https://fonts.google.com/specimen/JetBrains+Mono) | [SIL OFL 1.1](jetbrains-mono-OFL.txt) |

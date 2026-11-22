@@ -272,6 +272,10 @@ pub enum IslandTheme {
     Amber,
     Berry,
     Blueprint,
+    Sandstone,
+    RosePaper,
+    PineNight,
+    SlateNight,
     Custom,
 }
 
@@ -815,7 +819,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         return Err("侧边收起条长度应为 88 至 360 像素。".into());
     }
     if !ISLAND_PANEL_HEIGHT_RANGE.contains(&data.settings.island_panel_height) {
-        return Err("快捷面板高度应为 320 至 900 像素。".into());
+        return Err("纸笺面板高度应为 320 至 900 像素。".into());
     }
     if !FLOATING_ISLAND_SIZE_RANGE.contains(&data.settings.floating_island_size) {
         return Err("悬浮球大小应为 48 至 96 像素。".into());

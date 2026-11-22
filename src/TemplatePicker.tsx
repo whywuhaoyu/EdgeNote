@@ -99,17 +99,18 @@ export default function TemplatePicker({ templates, disabled, textOnly, label = 
           {!shown.length && <p className="template-empty">{query ? '没有匹配的模板。' : '还没有模板，可在设置的「纸笺模板」中创建。'}</p>}
         </div>
         {(error || textOnly) && <p className="template-picker-hint" role={error ? 'alert' : undefined}>
-          {error || '有现有内容时，仅在光标处插入正文。'}
+          {error || '有内容时仅插入正文。光标在标题时，正文追加到文末。'}
         </p>}
       </div>
     </dialog>}
   </>;
 }
 
-export function TemplateRows({ templates, selectedId, disabled, onSelect }: {
+export function TemplateRows({ templates, selectedId, disabled, categoryNames, onSelect }: {
   templates: readonly EntryTemplate[];
   selectedId?: string;
   disabled?: boolean;
+  categoryNames?: ReadonlyMap<string, string>;
   onSelect: (template: EntryTemplate) => void;
 }) {
   const favorite = templates.filter(item => item.favorite);
@@ -117,8 +118,14 @@ export function TemplateRows({ templates, selectedId, disabled, onSelect }: {
   const rows = (items: EntryTemplate[]) => items.map(item =>
     <button type="button" className="template-option" key={item.id} disabled={disabled}
       aria-pressed={selectedId === undefined ? undefined : selectedId === item.id} onClick={() => onSelect(item)}>
-      <Icon name={item.favorite ? 'bookmark' : 'note'} size={15} />
-      <span>{item.name}</span><small>{item.kind === 'task' ? '待办' : '纸笺'}</small>
+      {categoryNames ? <>
+        <span className="template-option-description"><span title={item.name}>{item.name}</span>
+          <small>{categoryNames.get(item.categoryId ?? '') || '默认分类'} · {item.kind === 'task' ? '待办' : '普通纸笺'}</small></span>
+        {item.favorite && <Icon name="bookmark" size={15} />}
+      </> : <>
+        <Icon name={item.favorite ? 'bookmark' : 'note'} size={15} />
+        <span>{item.name}</span><small>{item.kind === 'task' ? '待办' : '纸笺'}</small>
+      </>}
     </button>);
   return <>
     {favorite.length > 0 && <div className="template-option-group"><p>常用模板</p>{rows(favorite)}</div>}

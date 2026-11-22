@@ -6,6 +6,7 @@ import type { AppearanceSurface, Category, DefaultCategories, Dock, IslandPalett
 import { FloatingBallFace } from './FloatingIslandButton';
 import { floatingCapsuleDuration } from './floating-entry-motion';
 import PaperSelect from './PaperSelect';
+import PaletteGenerator from './PaletteGenerator';
 import TypographySettings from './TypographySettings';
 import './island-settings.css';
 
@@ -17,7 +18,7 @@ const previewModes = { compact: '收起', peek: '展开', capture: '快记' } as
 const ballPreviewStates = [['normal', '日常'], ['focus', '专注'], ['deadline', '临近截止']] as const;
 type BallPreviewState = typeof ballPreviewStates[number][0];
 const appearanceNames = {
-  theme: '主题', island: '纸笺岛', ball: '悬浮球', quickPanel: '快捷面板', workbench: '纸笺中心', calendar: '月历', typography: '字体',
+  theme: '主题', island: '纸笺岛', ball: '悬浮球', quickPanel: '纸笺面板', workbench: '纸笺中心', calendar: '月历', typography: '字体',
 } satisfies Record<AppearancePage, string>;
 const appearancePages = Object.keys(appearanceNames) as AppearancePage[];
 const exampleTitle = '周五技术方案评审';
@@ -350,7 +351,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {!summary && !categoryIsNotes && <b>完成</b>}
       </>}
     </div> : <div className="island-preview-expanded" data-island-motion-surface>
-      <header data-island-motion-part><i /><span>{mode === 'capture' ? '快记' : '快捷面板'}</span><Icon name="pin" size={12} /><Icon name="down" size={12} /></header>
+      <header data-island-motion-part><OutlineIcon name="drag" size={13} /><span>{mode === 'capture' ? '快记' : '纸笺面板'}</span><Icon name="pin" size={12} /><Icon name="down" size={12} /></header>
       <div className="island-preview-workspace">
         {mode === 'peek' && <div className="island-preview-tabs" data-island-motion-part>
           <div className="island-preview-tab-list" tabIndex={-1}>
@@ -381,21 +382,24 @@ export default function IslandAppearanceSettings({ settings, categories, default
     <section className="island-appearance-options" aria-label="全局主题">
       <fieldset className="island-appearance-row">
         <legend>主题配色</legend>
-        <p className="island-setting-hint">同步应用于纸笺中心、快捷面板、纸笺岛、悬浮球和月历。</p>
+        <p className="island-setting-hint">同步应用于纸笺中心、纸笺面板、纸笺岛、悬浮球和月历。</p>
         <div className="island-theme-swatches">
           {islandThemeIds.map(id => {
             const sample = islandThemes[id];
             return <label key={id} style={islandThemeStyle(id, settings.islandPalette?.[id])}>
               <input className="sr-only" type="radio" name="全局主题" value={id} checked={id === theme}
                 onClick={id === theme ? () => changeTheme(id) : undefined} onChange={() => changeTheme(id)} />
-              <i className="island-swatch-preview" aria-hidden="true"><i /><i /></i>
+              <i className="island-swatch-preview" aria-hidden="true"><i /><i /><i /></i>
               <span>{sample.label}{id === theme && <Icon name="check" size={14} />}</span>
             </label>;
           })}
         </div>
       </fieldset>
     </section>
-      <section className="island-appearance-options island-theme-color-settings" aria-labelledby="island-color-heading">
+    <PaletteGenerator onApply={palette => update(current => ({
+      islandTheme: 'custom', islandPalette: { ...current.islandPalette, custom: palette },
+    }))} />
+    <section className="island-appearance-options island-theme-color-settings" aria-labelledby="island-color-heading">
         <div className="island-motion-heading">
           <h2 id="island-color-heading">{base.label}配色</h2>
           <button className="text-button" type="button" disabled={!themeColors} onClick={restoreThemeColors}>恢复当前主题</button>
@@ -408,14 +412,21 @@ export default function IslandAppearanceSettings({ settings, categories, default
           })}
         </div>
         <p className="island-setting-hint">字色对比不足时自动调整。</p>
-      </section>
+    </section>
   </div>;
 
-  const islandSettings = <div className="island-appearance-pane">
-    <div className="island-appearance-form">
+  const islandSettings = <div className="island-appearance-pane island-settings-layout">
+    <div className="island-appearance-form island-display-options">
       {materialControl('island')}
+      <section className="island-appearance-options" aria-label="收起内容设置">
+        <AppearanceOptions legend="收起内容" options={[[ 'detail', '纸笺与提醒' ], [ 'summary', '仅显示概况' ]]}
+          value={summary ? 'summary' : 'detail'} onChange={islandCompactContent => {
+            setIslandMode('compact');
+            update({ islandCompactContent });
+          }} />
+      </section>
       <section className="island-appearance-options island-content-options" aria-label="显示内容">
-        <AppearanceOptions legend="显示内容" hint="用于纸笺岛与快捷面板" options={contentOptions} value={content}
+        <AppearanceOptions legend="显示内容" hint="用于纸笺岛与纸笺面板" options={contentOptions} value={content}
           onChange={islandContent => update(islandContent === 'category'
             ? { islandContent, islandCategoryId: selectedCategory?.id ?? explicitCategory?.id ?? null }
             : { islandContent })} />
@@ -431,15 +442,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <AppearanceOptions inline legend="分类栏位置" options={[[ 'left', '左侧' ], [ 'top', '顶部' ], [ 'right', '右侧' ]]}
           value={placement} onChange={islandCategoryPlacement => update({ islandCategoryPlacement })} />
       </section>
-      <section className="island-appearance-options" aria-label="收起内容设置">
-        <AppearanceOptions legend="收起内容" options={[[ 'detail', '纸笺与提醒' ], [ 'summary', '仅显示概况' ]]}
-          value={summary ? 'summary' : 'detail'} onChange={islandCompactContent => {
-            setIslandMode('compact');
-            update({ islandCompactContent });
-          }} />
-      </section>
     </div>
-    <div className="island-appearance-aside">
+    <div className="island-appearance-aside island-appearance-preview-row">
       <section className="island-preview-settings" aria-label="纸笺岛预览">
         <div className="island-preview-header">
           <strong>纸笺岛预览</strong>
@@ -454,7 +458,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {visualPreview}
         <div className="island-preview-footer">{previewBackdrop}<small>位置与状态仅供预览</small></div>
       </section>
-      <section className="island-appearance-options island-motion-settings" aria-labelledby="island-motion-heading">
+      <div className="island-appearance-form island-adjustments"><section className="island-appearance-options island-motion-settings" aria-labelledby="island-motion-heading">
           <div className="island-motion-heading">
             <h2 id="island-motion-heading">展开动效</h2>
             <button type="button" className="plain-button island-preview-replay" disabled={effectiveMotion === 'off'}
@@ -470,21 +474,21 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <IslandSizeSetting id="island-width" label="顶部胶囊宽度" resetLabel="恢复默认宽度" range={islandWidthRange} value={width}
           onPreview={value => { setWidth(value); setChosenPreview('top'); setMode('compact'); }}
           onSave={islandWidth => update({ islandWidth })} />
-        <IslandSizeSetting id="island-panel-height" label="快捷面板高度" resetLabel="恢复快捷面板默认高度" range={islandPanelHeightRange} value={panelHeight}
+        <IslandSizeSetting id="island-panel-height" label="纸笺面板高度" resetLabel="恢复纸笺面板默认高度" range={islandPanelHeightRange} value={panelHeight}
           onPreview={value => { setPanelHeight(value); setMode('peek'); }}
           onSave={islandPanelHeight => update({ islandPanelHeight })} />
         <IslandSizeSetting id="island-side-length" label="侧边收起条长度" resetLabel="恢复默认侧边长度" range={islandSideLengthRange} value={sideLength}
           onPreview={value => { setSideLength(value); setChosenPreview(sidePreviewDock); setMode('compact'); }}
           onSave={islandSideLength => update({ islandSideLength })} />
-      </section>
+      </section></div>
     </div>
   </div>;
 
   const quickPanelSettings = <div className="island-appearance-pane quick-panel-appearance">
     {materialControl('quickPanel')}
-    <section className="island-preview-settings" aria-label="快捷面板预览">
+    <section className="island-preview-settings" aria-label="纸笺面板预览">
       <div className="island-preview-header">
-        <strong>快捷面板预览</strong>
+        <strong>纸笺面板预览</strong>
         <div className="island-preview-controls">{previewStates}</div>
       </div>
       {visualPreview}
@@ -531,7 +535,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
       </button>)}
     </div>
     {isBall ? <div className="island-appearance-pane island-ball-appearance">
-      <div className="island-appearance-form">
       <section className="island-appearance-options island-ball-controls" aria-labelledby="island-ball-title">
         <h2 id="island-ball-title">桌面悬浮球</h2>
         <fieldset className="island-appearance-row">
@@ -577,11 +580,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <div className="island-ball-size-range" aria-hidden="true">
           <span>{floatingIslandSizeRange.min}</span><span>{floatingIslandSizeRange.default} 默认</span><span>{floatingIslandSizeRange.max}</span>
         </div>
-        <p className="island-setting-hint">单击打开快捷面板，滚轮调整大小，右键打开快捷菜单。</p>
+        <p className="island-setting-hint">单击打开纸笺面板，滚轮调整大小，右键打开快捷菜单。</p>
       </section>
-      {materialControl('ball')}
-      </div>
-      <section className="island-appearance-options island-preview-settings island-ball-preview-settings" aria-label="悬浮球预览">
+      <div className="island-appearance-aside"><section className="island-appearance-options island-preview-settings island-ball-preview-settings" aria-label="悬浮球预览">
         <div className="island-preview-header">
           <strong>悬浮球预览</strong>
           <div className="island-preview-controls">
@@ -601,6 +602,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </div>
         <div className="island-preview-footer">{previewBackdrop}<small>桌面背景示意</small></div>
       </section>
+      {materialControl('ball')}</div>
     </div> : surface === 'theme' ? themeSettings
       : surface === 'calendar' ? <CalendarOpacitySettings key={generation} value={calendarOpacity} onSave={onSaveCalendarOpacity} />
       : surface === 'typography' ? <TypographySettings settings={settings} update={update} />

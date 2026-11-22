@@ -425,7 +425,7 @@ module.exports = async function verifyIslandContent({
     }, '胶囊宽度保存 ' + width);
     await compactWidth(width);
   }
-  for (const [label, key, value] of [['侧边收起条长度数值','islandSideLength',164], ['快捷面板高度数值','islandPanelHeight',620]]) {
+  for (const [label, key, value] of [['侧边收起条长度数值','islandSideLength',164], ['纸笺面板高度数值','islandPanelHeight',620]]) {
     const input = bench.getByRole('spinbutton',{name:label,exact:true});
     await input.fill(String(value));
     await input.press('Enter');
@@ -735,7 +735,7 @@ module.exports = async function verifyIslandContent({
   report.islandOrderAfterRestart = { categoryIds:savedCategoryOrder, itemTitles:expectedPending,
     countdownBeforeRestart, countdownAfterRestart, separateReminder:reminderTitle };
   await shot(main,'island-content-28-event-order-restarted');
-  await boardButton('快捷面板工具',main).click();
+  await boardButton('纸笺面板工具',main).click();
   await boardButton('恢复默认排序',main).click();
   await wait(async () => (await pendingTitles())[0] === '新建的远期部署', '恢复后远期事项重新按截止倒序');
   await wait(async () => !(await state()).workspace.islandOrder?.length, '恢复默认持久化');

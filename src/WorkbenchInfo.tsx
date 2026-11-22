@@ -20,10 +20,10 @@ function ChangesList({ items }: { items: string[] }) {
 
 const guideTopics = [
   { name: '快速记录', icon: 'pencil', title: '先把这件事记下来', steps: [
-    <><strong>打开快记</strong>在快捷面板点「＋」，或按 <kbd>Ctrl+Alt+N</kbd>。也可右击 Windows 托盘中的悬笺图标，选「快速记录」。</>,
+    <><strong>打开快记</strong>在纸笺面板点「＋」，或按 <kbd>Ctrl+Alt+N</kbd>。也可右击 Windows 托盘中的悬笺图标，选「快速记录」。</>,
     <><strong>写下标题和正文</strong>第一行写标题，用 <kbd>Shift+Enter</kbd> 换行补充正文。输入完后点「存入纸笺」。</>,
     <><strong>安排后续跟进</strong>需要跟进时选为待办。加上日期后，可在「今日纸笺」或对应的月历日期里查看。</>,
-  ] },
+  ], hint: '拖动纸笺面板左上角的握柄，可把它移到顺手的位置。' },
   { name: '查找与阅读', icon: 'search', title: '找回一张纸笺', steps: [
     <><strong>在当前页面搜</strong>先打开所在分类或月历，再按 <kbd>Ctrl+F</kbd> 搜索当前范围。</>,
     <><strong>忘了位置就全局找</strong>按 <kbd>Ctrl+Alt+F</kbd>，或从托盘打开「全局快速定位」。搜标题、正文或视图名，用 <kbd>↑</kbd> <kbd>↓</kbd> 选结果，按 <kbd>Enter</kbd> 跳转。</>,
@@ -34,12 +34,12 @@ const guideTopics = [
     <><strong>用分类分开存放</strong>在纸笺看板左栏选「分类」，点「新建分类」。拖动分类右侧的拖柄可调整顺序。</>,
     <><strong>筛出想看的清单</strong>点「筛选」。例如选「待办」「未完成」和「未来七天（含今天）」，点「应用筛选」看结果。</>,
     <><strong>保存这组条件</strong>点「保存为视图」并命名。左栏切到「常用视图」即可回到这份清单，结果会随纸笺变化。</>,
-    <><strong>调整已有视图</strong>在「全部视图」改名、排序或删除。要改条件时打开视图，再从「筛选」选择「更新视图」。</>,
+    <><strong>调整已有视图</strong>点侧栏的「管理视图」，可以编辑条件、改名、排序或删除。排在前四位的视图会显示在侧栏。</>,
   ] },
   { name: '纸笺模板', icon: 'copy', title: '为重复写作准备一份模板', steps: [
-    <><strong>准备模板</strong>打开「设置 → 纸笺模板」新建模板。写好正文，可预设类型、分类、标签、清单和优先级。</>,
+    <><strong>准备模板</strong>打开「设置 → 纸笺模板」新建模板。模板名称用于查找，纸笺标题和多行正文可以分开填写。</>,
     <><strong>固定常用模板</strong>勾选「设为常用」，选择器会把它放在前面。已有纸笺可从卡片的更多菜单「另存为模板」。</>,
-    <><strong>套用到草稿</strong>在快记、月历或新建纸笺时选择模板。空白草稿带入模板设置，已有内容时只在光标处插入正文。</>,
+    <><strong>套用到草稿</strong>在快记、月历或新建纸笺时选择模板。空白草稿套用标题、正文和预设项目，已有内容时只在正文光标处插入模板正文。</>,
     <><strong>确认后再保存</strong>套用后可以继续编辑草稿。以后修改或删除模板，已创建的纸笺仍会保留原样。</>,
   ] },
   { name: '月历与提醒', icon: 'calendar', title: '把纸笺排到具体的一天', steps: [
@@ -60,14 +60,15 @@ const guideTopics = [
   ], hint: '如果磁盘写入异常，可在这里用「导出救援文件」保存当前内容。' },
 ] as const;
 
-function WorkbenchGuide({ onOpenDataSettings }: { onOpenDataSettings?: () => void }) {
+function WorkbenchGuide({ onClose, onOpenDataSettings }: { onClose: () => void; onOpenDataSettings?: () => void }) {
   const id = useId();
   const [active, setActive] = useState(0);
 
   return <div className="workbench-info-guide">
-    <div role="tablist" aria-label="说明主题" className="workbench-guide-nav" onKeyDown={event => {
+    <div role="tablist" aria-label="说明主题" aria-orientation="vertical" className="workbench-guide-nav" onKeyDown={event => {
       const count = guideTopics.length;
-      const next = event.key === 'ArrowRight' ? (active + 1) % count : event.key === 'ArrowLeft' ? (active - 1 + count) % count
+      const next = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? (active + 1) % count
+        : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? (active - 1 + count) % count
         : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : -1;
       if (next < 0) return;
       event.preventDefault();
@@ -85,12 +86,13 @@ function WorkbenchGuide({ onOpenDataSettings }: { onOpenDataSettings?: () => voi
         <ol>{topic.steps.map((step, stepIndex) => <li key={stepIndex}>{step}</li>)}</ol>
         {'hint' in topic && <p className="workbench-guide-hint"><Icon name="book" size={15} />{topic.hint}</p>}
       </div>
-      {topic.icon === 'drive' && onOpenDataSettings && <footer className="workbench-guide-footer">
-        <button type="button" className="plain-button workbench-guide-settings" onClick={onOpenDataSettings}>
-          前往数据与备份<Icon name="arrow" size={15} />
-        </button>
-      </footer>}
     </div>)}
+    <footer className="workbench-guide-footer">
+      {guideTopics[active]?.icon === 'drive' && onOpenDataSettings && <button type="button" className="plain-button workbench-guide-settings" onClick={onOpenDataSettings}>
+        前往数据与备份<Icon name="arrow" size={15} />
+      </button>}
+      <button type="button" className="primary-button" onClick={onClose}>我知道了</button>
+    </footer>
   </div>;
 }
 
@@ -119,7 +121,7 @@ export default function WorkbenchInfo({ page, trigger, onClose, onOpenDataSettin
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <div className="workbench-info-sheet">
       <header>
-        <span aria-hidden="true"><Icon name={changes ? 'clock' : 'book'} size={20} /></span>
+        {changes && <span aria-hidden="true"><Icon name="clock" size={20} /></span>}
         <div><h2 id={heading}>{changes ? '版本更新记录' : '使用说明'}</h2>
           {changes && <p>应用版本 {version}</p>}
         </div>
@@ -136,7 +138,7 @@ export default function WorkbenchInfo({ page, trigger, onClose, onOpenDataSettin
             </details>)}
           </details>)}
         </div>
-      </div> : <WorkbenchGuide onOpenDataSettings={onOpenDataSettings} />}
+      </div> : <WorkbenchGuide onClose={onClose} onOpenDataSettings={onOpenDataSettings} />}
     </div>
   </dialog>;
 }

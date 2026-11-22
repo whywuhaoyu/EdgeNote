@@ -1,6 +1,36 @@
 import { entryPriority } from './types';
 import type { AppData, Draft, Entry, EntryTemplate, TemplateContent } from './types';
-import { textareaDocument } from './text-styles';
+import { islandTextTitle } from './island-text';
+import { textareaDocument, type TextStyleSpan } from './text-styles';
+
+function sliceStyles(styles: TextStyleSpan[], start: number, end: number) {
+  if (start >= end) return [];
+  return styles.filter(span => span.end > start && span.start < end)
+    .map(span => ({ ...span, start: Math.max(span.start, start) - start, end: Math.min(span.end, end) - start }));
+}
+
+export function templateDocument(content: Pick<TemplateContent, 'text' | 'textStyles'>) {
+  const { text, styles } = textareaDocument(content.text, content.textStyles ?? [], 0);
+  const title = islandTextTitle(text);
+  return {
+    title: text.slice(title.start, title.end), titleStyles: sliceStyles(styles, title.start, title.end),
+    body: text.slice(title.bodyStart), bodyStyles: sliceStyles(styles, title.bodyStart, text.length),
+  };
+}
+
+export function writeTemplateDocument(document: ReturnType<typeof templateDocument>, fallbackTitle: string) {
+  const enteredTitle = document.title.trim();
+  const title = enteredTitle || fallbackTitle;
+  const bodyStart = title.length + 1;
+  const titleStart = document.title.indexOf(enteredTitle);
+  const titleStyles = sliceStyles(document.titleStyles, titleStart, titleStart + enteredTitle.length);
+  return {
+    text: document.body ? `${title}\n${document.body}` : title,
+    textStyles: [...titleStyles, ...document.bodyStyles.map(span => ({
+      ...span, start: span.start + bodyStart, end: span.end + bodyStart,
+    }))],
+  };
+}
 
 export function templateContent(entry?: Entry): TemplateContent {
   return {
@@ -22,30 +52,40 @@ export function searchTemplates(templates: readonly EntryTemplate[], query: stri
 }
 
 export function templateInsertsText(draft: Draft) {
-  return Boolean(draft.text || draft.tags?.length || draft.checklist?.length || draft.references?.length || entryPriority(draft) !== 'normal');
+  return Boolean(draft.text.trim() || draft.tags?.length || draft.checklist?.length || draft.references?.length || entryPriority(draft) !== 'normal');
 }
 
 export function applyTemplate(template: EntryTemplate, draft: Draft, data: AppData, limit: number, cursor?: number, category?: string) {
-  const section = textareaDocument(template.text, template.textStyles ?? [], 0);
-  if (section.text.length > limit) throw new Error(`当前入口最多允许 ${limit} 个字符。`);
-  if (!templateInsertsText(draft)) {
+  if (!draft.text.trim()) {
+    const section = textareaDocument(template.text, template.textStyles ?? [], 0);
+    if (section.text.length > limit) throw new Error(`当前入口最多允许 ${limit} 个字符。`);
+    const filled = { ...draft, text: section.text, textStyles: section.styles };
+    if (templateInsertsText(draft)) return { draft: filled, cursor: section.text.length };
     const categoryId = category ?? data.categories.find(value => value.id === template.categoryId)?.id
       ?? data.defaultCategories?.[template.kind] ?? null;
     return {
-      draft: { ...draft, text: section.text, textStyles: section.styles, kind: template.kind, categoryId,
+      draft: { ...filled, kind: template.kind, categoryId,
         priority: undefined, priorityLevel: template.priorityLevel, tags: [...template.tags],
         checklist: template.checklist.map(row => ({ ...row, id: crypto.randomUUID(), done: false })) },
       cursor: section.text.length,
     };
   }
+  const { body, bodyStyles } = templateDocument(template);
+  if (!body.trim()) throw new Error('这个模板只有标题，可在空白纸笺中套用。');
   const { text, styles } = textareaDocument(draft.text, draft.textStyles ?? [], 0);
   const offset = Math.max(0, Math.min(text.length, cursor ?? text.length));
-  const position = offset > 0 && /[\uDC00-\uDFFF]/.test(text.charAt(offset)) ? offset + 1 : offset;
-  const next = text.slice(0, position) + section.text + text.slice(position);
+  const selected = offset > 0 && /[\uDC00-\uDFFF]/.test(text.charAt(offset)) ? offset + 1 : offset;
+  const title = islandTextTitle(text);
+  const endsWithNewline = text.endsWith('\n');
+  const inTitle = selected < title.bodyStart || (title.bodyStart === text.length && !endsWithNewline);
+  const position = inTitle ? text.length : selected;
+  const gap = inTitle && !endsWithNewline ? '\n' : '';
+  const insertedLength = gap.length + body.length;
+  const next = text.slice(0, position) + gap + body + text.slice(position);
   if (next.length > limit) throw new Error(`插入后正文最多可保留 ${limit} 个字符。`);
   const before = styles.filter(span => span.start < position).map(span => ({ ...span, end: Math.min(span.end, position) }));
-  const inside = section.styles.map(span => ({ ...span, start: span.start + position, end: span.end + position }));
+  const inside = bodyStyles.map(span => ({ ...span, start: span.start + position + gap.length, end: span.end + position + gap.length }));
   const after = styles.filter(span => span.end > position)
-    .map(span => ({ ...span, start: Math.max(span.start, position) + section.text.length, end: span.end + section.text.length }));
-  return { draft: { ...draft, text: next, textStyles: [...before, ...inside, ...after] }, cursor: position + section.text.length };
+    .map(span => ({ ...span, start: Math.max(span.start, position) + insertedLength, end: span.end + insertedLength }));
+  return { draft: { ...draft, text: next, textStyles: [...before, ...inside, ...after] }, cursor: position + insertedLength };
 }

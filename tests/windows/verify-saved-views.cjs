@@ -69,7 +69,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   const categoryList = () => sidebar().locator('.category-options');
   const rail = () => bench.getByRole('region', { name: '常用视图', exact: true });
   const manager = () => bench.getByRole('dialog', { name: '全部视图', exact: true });
-  const managerTrigger = () => button(rail(), '全部视图');
+  const managerTrigger = () => button(rail(), '管理视图');
   const viewActions = name => button(manager(), `视图操作：${name}`);
   const viewMenu = () => manager().getByRole('menu');
   const filter = () => bench.getByRole('dialog', { name: '筛选纸笺', exact: true });
@@ -131,7 +131,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   };
   const checkRail = async count => {
     assert.equal(await rail().locator('.saved-views-rail-choice:visible').count(), Math.min(count, 4));
-    assert.equal((await managerTrigger().innerText()).trim(), '全部视图', '管理入口不重复显示视图总数');
+    assert.equal((await managerTrigger().innerText()).trim(), '管理视图', '管理入口不重复显示视图总数');
     if (count) assert.equal(await sidebar().getByText(`${count} 个视图`, { exact: true }).count(), 1);
     assert(await rail().evaluate(node => {
       const viewport = node.parentElement.getBoundingClientRect();
@@ -248,7 +248,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await expectRailTab('常用视图');
   await heading('最近收集').waitFor();
   assert.equal(await rail().locator('.saved-views-rail-choice').count(), 4);
-  await button(rail(), '全部视图').waitFor();
+  await managerTrigger().waitFor();
   await selectRailTab('分类');
   await rail().waitFor({ state: 'hidden' });
   await categoryList().waitFor();
@@ -257,7 +257,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await heading('最近收集').waitFor();
   await openManager();
   assert.equal(await manager().getByRole('button', { name: /^打开视图：/ }).count(), 5);
-  assert.equal(await manager().getByText('侧栏显示', { exact: true }).count(), 1);
+  assert.equal(await manager().getByText('在侧栏显示', { exact: true }).count(), 1);
   assert.equal(await manager().getByText('其他视图', { exact: true }).count(), 1);
   await viewActions(detached).press('Enter');
   await viewMenu().waitFor();
@@ -365,22 +365,25 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     throw Error(`${error.message}，纸笺中心=${title.join('、')}，弹窗=${dialogs.join('、')}，定位提示=${issue.join('、')}，浮窗还在=${finderOpen()}`, { cause: error });
   }
 
-  const checkBottomActions = async expectedCount => {
+  const checkBottomActions = async () => {
     const rows = await sidebar().locator('.rail-bottom .rail-action:visible').evaluateAll(nodes => nodes.map(node => {
       const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
-      const glyph = node.querySelector(':scope > :is(.glyph, .rail-theme-swatch)')?.getBoundingClientRect();
+      const glyph = node.querySelector(':scope > .glyph')?.getBoundingClientRect();
       const labels = [...node.querySelectorAll(':scope > span:not(.glyph), :scope > small')];
       return { left, right, top, bottom, width, height, iconVisible: Boolean(glyph?.width && glyph?.height),
         fits: node.scrollWidth <= node.clientWidth + 1 && labels.every(label => label.scrollWidth <= label.clientWidth + 1),
         reachable: node.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
     }));
-    assert.equal(rows.length, expectedCount, '底栏应显示当前窗口高度的入口行数');
+    assert.equal(rows.length, 4, '主题、设置、版本记录和使用说明均可直接访问');
+    for (const [left, right] of [rows.slice(0, 2), rows.slice(2, 4)]) {
+      assert(Math.abs(left.top - right.top) <= 1 && Math.abs(left.bottom - right.bottom) <= 1 && right.left >= left.right + 1,
+        '同一行的两个入口能够并排显示，且互不遮挡');
+    }
+    assert(rows[2].top >= rows[0].bottom + 1 && Math.abs(rows[2].left - rows[0].left) <= 1
+      && Math.abs(rows[3].right - rows[1].right) <= 1, '底栏两组入口有行间空隙且两侧对齐');
     for (const [index, row] of rows.entries()) {
-      assert(row.height >= 27 && row.width >= 130 && row.fits && row.reachable && row.iconVisible,
-        `底栏第 ${index + 1} 行应整行可点且图标和文字不裁切，实测 ${JSON.stringify(row)}`);
-      assert(Math.abs(row.left - rows[0].left) <= 1 && Math.abs(row.right - rows[0].right) <= 1,
-        `底栏第 ${index + 1} 行应和主题行对齐`);
-      if (index > 0) assert(row.top >= rows[index - 1].bottom + 1, `底栏第 ${index + 1} 行应与上一行留有间距`);
+      assert(row.height >= 27 && row.width >= 64 && row.fits && row.reachable && row.iconVisible,
+        `底栏第 ${index + 1} 个入口应完整可点且图标和文字不裁切，实测 ${JSON.stringify(row)}`);
     }
   };
   await resize(700, 520);
@@ -408,7 +411,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   assert(await headerReachable(viewTab), '滚到分类末尾后无需向上滚动即可打开常用视图');
   assert(Math.abs((await viewTab.boundingBox()).y - startTop) <= 1, '分类滚动不会移动常用视图入口');
   assert(await headerReachable(button(sidebar(), '新建分类')), '窄窗滚动时仍可新建分类');
-  await checkBottomActions(4);
+  await checkBottomActions();
   await shot(bench, 'saved-views-09-sidebar-narrow-categories-dark');
   await viewTab.press('Enter');
   await expectRailTab('常用视图');
@@ -447,7 +450,6 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await shot(bench, 'saved-views-09-sidebar-narrow-dark');
   pass('700×520 石墨窄窗及 120% 字号下，滚到 30 多个分类末尾仍看得到两个入口；键盘切换不改当前结果，可访问四条视图和管理入口');
 
-  const help = railTab('帮助与更新');
   const infoNames = ['版本更新记录', '使用说明'];
   const closeInfo = async (name, returnTo) => {
     const dialog = bench.getByRole('dialog', { name, exact: true });
@@ -459,9 +461,12 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
       const guide = title => dialog.getByRole('tabpanel', { name: title, exact: true });
       const topic = title => tabs.getByRole('tab', { name: title, exact: true });
       assert.equal(await tabs.getByRole('tab').count(), 7);
+      assert.equal(await tabs.getAttribute('aria-orientation'), 'vertical');
       await guide('快速记录').getByText('Ctrl+Alt+N', { exact: true }).waitFor();
       await shot(bench, `guide-01-capture-${presentation}`);
-      await topic('快速记录').press('End');
+      await topic('快速记录').press('ArrowDown');
+      await expectFocused(topic('查找与阅读'));
+      await topic('查找与阅读').press('End');
       assert.equal(await topic('数据与备份').getAttribute('aria-selected'), 'true');
       await expectFocused(topic('数据与备份'));
       await guide('数据与备份').getByText('当前资料会先保存为恢复前备份。', { exact: false }).waitFor();
@@ -469,13 +474,13 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
         const bounds = node.getBoundingClientRect();
         const content = node.querySelector('[role="tabpanel"]:not([hidden])');
         const steps = content.querySelector('.workbench-guide-steps');
-        const action = content.querySelector('.workbench-guide-settings').getBoundingClientRect();
+        const action = node.querySelector('.workbench-guide-settings').getBoundingClientRect();
         return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight
           && steps.scrollWidth <= steps.clientWidth + 1 && action.top >= steps.getBoundingClientRect().bottom
           && action.bottom <= bounds.bottom;
       }), '窄窗和大字体下指南无横溢，备份入口始终在视窗内');
       await shot(bench, `guide-02-backup-${presentation}`);
-      await topic('数据与备份').press('ArrowRight');
+      await topic('数据与备份').press('ArrowDown');
       assert.equal(await topic('快速记录').getAttribute('aria-selected'), 'true');
       await topic('分类与视图').click();
       await guide('分类与视图').getByText('未来七天（含今天）', { exact: false }).waitFor();
@@ -485,36 +490,24 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     await dialog.waitFor({ state: 'hidden' });
     await expectFocused(returnTo);
   };
-  await help.press('Enter');
-  await wait(async () => await help.getAttribute('aria-expanded') === 'true', '帮助与更新已展开');
-  const helpBounds = await help.boundingBox();
-  for (const name of infoNames) {
-    const entry = button(bench, name);
-    const bounds = await entry.boundingBox();
-    assert(bounds && bounds.y + bounds.height <= helpBounds.y + 1 && await headerReachable(entry), `${name}浮层入口在帮助按钮上方且可点击`);
-  }
   await shot(bench, 'saved-views-14-sidebar-help-narrow-dark');
-  await bench.keyboard.press('Escape');
-  await wait(async () => await help.getAttribute('aria-expanded') === 'false', 'Esc 收起帮助浮层');
-  await expectFocused(help);
   for (const name of infoNames) {
-    await help.click();
-    await button(bench, name).click();
-    assert.equal(await help.getAttribute('aria-expanded'), 'false', '打开信息弹窗后帮助浮层已收起');
-    await closeInfo(name, help);
+    const trigger = railTab(name);
+    assert(await headerReachable(trigger), `${name}能从底栏直接打开`);
+    await trigger.click();
+    await closeInfo(name, trigger);
   }
   await railTab('归档').click();
   await heading('归档').waitFor();
   await matchResults(['c2-archived']);
-  await help.click();
-  await button(bench, '使用说明').click();
+  await railTab('使用说明').click();
   const guideDialog = bench.getByRole('dialog', { name: '使用说明', exact: true });
   await guideDialog.getByRole('tab', { name: '数据与备份', exact: true }).click();
   await button(guideDialog, '前往数据与备份').click();
   await guideDialog.waitFor({ state: 'hidden' });
   await heading('全局设置').waitFor();
   assert.equal(await bench.getByRole('tab', { name: '数据与备份', exact: true }).getAttribute('aria-selected'), 'true');
-  pass('窄窗底栏四行整行可点，帮助浮层向上展开，归档、设置、版本更新记录和使用说明均打开正确内容');
+  pass('窄窗底栏两行完整可点，主题、设置、使用说明和版本记录均可直达，归档保留独立入口');
 
   const backupFile = path.join(run, '常用视图整库备份.json');
   const selectFile = async (control, title, filename, save = false) => {
@@ -573,14 +566,14 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await expectRailTab('分类');
   await shot(bench, 'saved-views-10-stitch-categories');
   await resize(800, 640);
-  await checkBottomActions(5);
+  await checkBottomActions();
   await shot(bench, 'saved-views-15-sidebar-full-light');
   for (const name of infoNames) {
     const trigger = railTab(name);
     await trigger.click();
     await closeInfo(name, trigger);
   }
-  pass('800×640 暖白模式的底栏五行对齐，版本更新记录和使用说明可直接打开');
+  pass('800×640 暖白模式下底栏两行对齐，版本更新记录和使用说明可直接打开');
   await resize(800, 540);
   await openRailView(principal);
   await rail().locator('.saved-views-rail-more').scrollIntoViewIfNeeded();
@@ -622,6 +615,27 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await wait(() => getView(principal), '切回第一个隔离库');
   await compareData((await state()).data);
   pass('切换另一旧资料库时无原库视图和完成记录，回退后原库数据完整可用');
+
+  await button(bench, '返回纸笺中心').click();
+  const original = (await state()).data.items.find(value => value.id === 'c2-no-date');
+  await change(bench, { type: 'setTrashed', id: original.id, trashed: true });
+  await sidebar().locator('.trash-choice').click();
+  await heading('废纸篓').waitFor();
+  const restoreEntry = button(card(original.id), `还原：${original.text}`);
+  assert(await restoreEntry.evaluate(node => node.getAttribute('type') === 'button'
+    && Boolean(node.querySelector('.glyph')) && parseFloat(getComputedStyle(node).borderTopWidth) >= 1));
+  await shot(bench, 'saved-views-19-trash-restore');
+  await restoreEntry.press('Enter');
+  await card(original.id).waitFor({ state: 'hidden' });
+  const items = (await state()).data.items;
+  const restored = items.find(value => value.id === original.id);
+  assert(!restored.trashed && items.find(value => value.id === 'c2-trashed').trashed);
+  assert.deepEqual([restored.text, restored.tags, restored.categoryId, restored.checklist],
+    [original.text, original.tags, original.categoryId, original.checklist]);
+  await selectRailTab('分类');
+  await railTab('全部纸笺').click();
+  await card(original.id).waitFor();
+  pass('带边框和图标的还原按钮支持键盘操作，仅还原对应纸笺并保留原文、分类、标签及清单');
 };
 
 module.exports.extraCategories = extraCategories;

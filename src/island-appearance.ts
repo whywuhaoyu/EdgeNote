@@ -11,6 +11,10 @@ export const islandThemes = {
   amber: { label: '琥珀夜', paper: '#2C211A', ink: '#FCF0E3', accent: '#E0A96D', muted: '#D6BCA6', onAccent: '#302018', solid: true },
   berry: { label: '莓紫', paper: '#2C1B29', ink: '#FFF0F8', accent: '#E59CBD', muted: '#DEC0D1', onAccent: '#321C2C', solid: true },
   blueprint: { label: '蓝图', paper: '#162B47', ink: '#F0F5FF', accent: '#83BBFF', muted: '#BDCCE3', onAccent: '#16263C', solid: true },
+  sandstone: { label: '砂岩', paper: '#F3EBE0', ink: '#342923', accent: '#85523C', muted: '#6B584D', onAccent: '#FFFFFF', solid: true },
+  rosePaper: { label: '浅绯', paper: '#FAEEF0', ink: '#392630', accent: '#864465', muted: '#6B5160', onAccent: '#FFFFFF', solid: true },
+  pineNight: { label: '松烟', paper: '#202D2A', ink: '#E8F2EC', accent: '#9BC8AC', muted: '#BACFC5', onAccent: '#1F3429', solid: true },
+  slateNight: { label: '暮灰', paper: '#292C34', ink: '#F3F0ED', accent: '#D9AD97', muted: '#CCC2C2', onAccent: '#32241F', solid: true },
   custom: { label: '自定义', paper: '#F8F5EB', ink: '#252A25', accent: '#765424', muted: '#666458', onAccent: '#FFFFFF', solid: true },
 } satisfies Record<IslandTheme, { label: string; paper: string; ink: string; accent: string; muted: string; onAccent: string; solid: boolean }>;
 
@@ -69,6 +73,11 @@ function readable(color: string, background: string, fallback: string, opacity =
 export function islandThemeTone(theme: IslandTheme, palette?: IslandPalette): 'light' | 'dark' {
   const paper = palette?.paper ?? islandThemes[theme].paper;
   return luminance(paper) < .179 ? 'dark' : 'light';
+}
+
+export function readablePalette(palette: Required<IslandPalette>): Required<IslandPalette> {
+  return { ...palette, ink: readable(palette.ink, palette.paper, palette.ink),
+    buttonText: readable(palette.buttonText, palette.button, palette.buttonText) };
 }
 
 export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette, paperOpacity = 100): CSSProperties {

@@ -638,7 +638,7 @@ module.exports = async function verifyQuickCapture({
       assert.equal(onDisk().data.drafts['island-capture'].text,title);
       assert.equal(await field.inputValue(),title);
       assert.equal(await field.getAttribute('readonly'),'');
-      assert.equal(await button(surface === 'inline' ? '收起快捷面板' : '收起快记').isDisabled(),true);
+      assert.equal(await button(surface === 'inline' ? '收起纸笺面板' : '收起快记').isDisabled(),true);
       await field.press('Control+a');
       await field.press('Control+b');
       await sleep(350);

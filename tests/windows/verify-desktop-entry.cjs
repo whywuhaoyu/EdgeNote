@@ -97,7 +97,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   for (let index = 0; index < 8; index += 1) {
     await change(main, { type: 'saveCategory', id: 'desktop-preview-category-' + index, name: `验收分类${index + 1}` });
   }
-  await bench.getByRole('button', { name: '快捷面板', exact: true }).click();
+  await bench.getByRole('button', { name: '纸笺面板', exact: true }).click();
   const previewTabs = bench.locator('.island-preview-tab-list');
   const measureTabs = tabs => {
     const rows = [...tabs.children];

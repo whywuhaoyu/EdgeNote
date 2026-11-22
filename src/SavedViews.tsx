@@ -49,7 +49,7 @@ export function SavedViewsRail({ views, activeId, getCounts, onOpen, onManage }:
     {views.length ? <div className="saved-views-rail-rows">
       {views.slice(0, 4).map(view => <button type="button" key={view.id} className="saved-views-rail-choice"
         title={view.name} aria-label={view.name} aria-pressed={view.id === activeId} onClick={() => onOpen(view.id)}>
-        <span className="saved-views-rail-mark" aria-hidden="true" />
+        <Icon name="bookmark" size={16} />
         <span className="saved-views-rail-name">{view.name}</span>
         {counts && <small className="saved-views-rail-count" aria-hidden="true">{counts.get(view.id) ?? 0}</small>}
       </button>)}
@@ -58,8 +58,8 @@ export function SavedViewsRail({ views, activeId, getCounts, onOpen, onManage }:
       <p>暂无常用视图</p><small>筛选后可保存</small>
     </div>}
     <div className="saved-views-rail-footer">
-      <button type="button" className="saved-views-rail-more" aria-label="全部视图" aria-haspopup="dialog"
-        onClick={event => onManage(event.currentTarget)}><Icon name="list" size={15} /><span>全部视图</span>
+      <button type="button" className="saved-views-rail-more" aria-haspopup="dialog"
+        onClick={event => onManage(event.currentTarget)}><Icon name="settings" size={15} /><span>管理视图</span>
       </button>
     </div>
   </section>;
@@ -358,7 +358,7 @@ export function SavedViewsManager({ trigger, views, activeId, categories, busy, 
         const validation = nameError(name, views, view.id);
         return <Fragment key={view.id}>
           {(index === 0 || index === 4) && <li key="section" role="presentation" className="saved-view-management-section">
-            <h3>{index === 0 ? '侧栏显示' : '其他视图'}</h3>
+            <h3>{index === 0 ? '在侧栏显示' : '其他视图'}</h3>
           </li>}
           <li key="view" className="saved-view-management-row" data-active={view.id === activeId || undefined}>
           {isRenaming ? <form className="saved-view-rename" onSubmit={event => {
@@ -381,7 +381,8 @@ export function SavedViewsManager({ trigger, views, activeId, categories, busy, 
             {renameFailed && <p className="saved-view-warning" role="alert">重命名失败，可以重试。</p>}
           </form> : <>
             <button type="button" className="saved-view-management-name" aria-label={`打开视图：${view.name}`}
-              disabled={locked} onClick={() => { onOpen(view.id); onClose(); }}>
+              aria-current={view.id === activeId || undefined} disabled={locked} onClick={() => { onOpen(view.id); onClose(); }}>
+              <Icon name="bookmark" size={16} />
               <strong title={view.name}>{view.name}</strong>
               <small title={summary}>{summary}</small>
             </button>

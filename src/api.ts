@@ -5,6 +5,15 @@ import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, Lib
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 const DEMO_KEY = 'edgenote-browser-preview-v1';
 
+export type PaletteProvider = 'deepseek' | 'glm';
+export interface GeneratedPalette { paper: string; ink: string; button: string; buttonText: string }
+
+export function generateThemePalette(request: {
+  provider: PaletteProvider; model: string; apiKey: string; description: string;
+}): Promise<GeneratedPalette> {
+  return invoke<GeneratedPalette>('generate_theme_palette', { request });
+}
+
 function loadPreviewData(): AppData {
   const text = localStorage.getItem(DEMO_KEY);
   return text ? validateData(JSON.parse(text)) : emptyData();
@@ -79,6 +88,10 @@ export async function isTopPeekPointerOutside(): Promise<boolean> {
 
 export async function dragFloatingIsland(dx: number, dy: number, commit: boolean, generation?: number): Promise<void> {
   if (isDesktop && generation !== undefined) await invoke('drag_floating_island', { dx, dy, commit, generation });
+}
+
+export async function dragPaperPanel(dx: number, dy: number, commit: boolean, dock: Dock, generation?: number): Promise<void> {
+  if (isDesktop && generation !== undefined) await invoke('drag_paper_panel', { dx, dy, commit, dock, generation });
 }
 
 export async function openWorkbench(entryId?: string, date?: string, occurrenceDate?: string, entryHandoff?: WorkbenchEntryHandoff): Promise<void> {

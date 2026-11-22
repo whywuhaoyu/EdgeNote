@@ -28,6 +28,7 @@ import { DateField, TimeField } from './ScheduleFields';
 import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
 import { useFloatingEntryMotion } from './floating-entry-motion';
+import { useIslandWindowDrag } from './island-window-drag';
 import PaperSelect from './PaperSelect';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
 import './island.css';
@@ -171,6 +172,7 @@ export default function Island() {
   const leave = useRef<ReturnType<typeof setTimeout>>();
   const topEdge = useRef<{ epoch: number; waitingForMotion: boolean; pointerAck: 'idle' | 'pending' | 'ready' }>();
   const checkTopPeekPointer = useRef(false);
+  const waitingForPanelPointer = useRef(false);
   const cancelLeave = () => {
     clearTimeout(leave.current);
     leave.current = undefined;
@@ -315,7 +317,9 @@ export default function Island() {
         if (failure) throw new Error(failure);
       }
       const nativeMode = next === 'capture' ? captureLayoutRef.current : next;
-      const enteredFromTopEdge = next === 'peek' && (!activate || pointerClick) &&
+      const restoresPanelPosition = next === 'peek' && activate && Boolean(currentState.current?.workspace.paperPanelPosition);
+      if (next !== modeRef.current) waitingForPanelPointer.current = restoresPanelPosition;
+      const enteredFromTopEdge = next === 'peek' && (!activate || (pointerClick && !restoresPanelPosition)) &&
         modeRef.current === 'compact' && Boolean(topEdge.current);
       await api.setIslandMode(nativeMode, dock, activate);
       checkTopPeekPointer.current = enteredFromTopEdge;
@@ -337,7 +341,11 @@ export default function Island() {
       modeRef.current = next;
       setMode(next);
       if (next === 'capture' && activate) requestAnimationFrame(() => editor.current?.focus());
-    }).catch(reason => { if (requestedMode.current === next) requestedMode.current = modeRef.current; report(reason); });
+    }).catch(reason => {
+      if (requestedMode.current === next) requestedMode.current = modeRef.current;
+      waitingForPanelPointer.current = false;
+      report(reason);
+    });
   };
   const switchRef = useRef(switchMode);
   switchRef.current = switchMode;
@@ -540,10 +548,10 @@ export default function Island() {
   };
   const clearReview = () => { setReview(null); setCandidate(null); setReviewEditing(false); };
   const selectFeed = (id: string | null) => {
-    if (captureInPanel && captureLocked) return;
+    if (captureInPanel && (captureLocked || savingCategory || composing.current)) return;
     closeBodyPreview();
     setFeedCategory(id);
-    if (captureInPanel && id && !saving && !composing.current && !hasCaptureContent(draftRef.current)) {
+    if (captureInPanel && id && draftRef.current.categoryId !== id) {
       changeDraft({ ...draftRef.current, categoryId: id });
     }
   };
@@ -552,7 +560,9 @@ export default function Island() {
     closeBodyPreview();
     cancelLeave();
     setStatus('');
-    if (activeCategory && activeCategory !== draftRef.current.categoryId && !hasCaptureContent(draftRef.current)) {
+    if (hasCaptureContent(draftRef.current)) {
+      if (activeCategory && activeCategory !== draftCategory) setFeedCategory(draftCategory);
+    } else if (activeCategory !== draftRef.current.categoryId) {
       changeDraft({ ...draftRef.current, categoryId: activeCategory });
     }
     setCaptureInPanel(true);
@@ -833,9 +843,19 @@ export default function Island() {
     const allPending = fillOrderSlots([...new Set(pending.map(row => row.item.id))], ordered);
     return saveIslandOrder(fillOrderSlots(savedOrder, allPending));
   };
+  const movePanel = (x: number, y: number, commit: boolean) => api.dragPaperPanel(x, y, commit, dock, snapshot?.generation);
+  const panelDraggable = api.isDesktop && snapshot?.generation !== undefined && !captureLocked && !categoryForm;
+  const panelDrag = useIslandWindowDrag(mode === 'peek' && panelDraggable, movePanel, report, active => {
+    if (active) {
+      closeBodyPreview();
+      cancelLeave();
+    } else if (islandSurface.current && !islandSurface.current.matches(':hover')) {
+      schedulePeekCollapse();
+    }
+  });
   const canCollapsePeek = useRef<() => boolean>(() => false);
-  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !captureInPanel && !captureLocked &&
-    !categoryForm && !openingWindow.current && !previewTrigger;
+  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !captureInPanel && !captureLocked && !panelDrag.isActive() &&
+    !waitingForPanelPointer.current && !categoryForm && !openingWindow.current && !previewTrigger;
   const schedulePeekCollapse = (checkPointer = false) => {
     if (!canCollapsePeek.current()) return;
     cancelLeave();
@@ -1035,9 +1055,9 @@ export default function Island() {
   };
 
   const focusTools = <div className="island-tools" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setToolsOpen(false); }}>
-    <button type="button" className="island-focus-status" aria-label="快捷面板工具" aria-expanded={toolsOpen} title="快捷面板工具" disabled={captureLocked} onClick={() => setToolsOpen(!toolsOpen)}>
+    <button type="button" className="island-focus-status" aria-label="纸笺面板工具" aria-expanded={toolsOpen} title="纸笺面板工具" disabled={captureLocked} onClick={() => setToolsOpen(!toolsOpen)}>
       <i className="island-status-dot" aria-hidden="true" />
-      快捷面板 <small>{feedCount} 项</small></button>
+      纸笺面板 <small>{feedCount} 项</small></button>
     {toolsOpen && <div className="island-tool-menu">{focusActive ? <>
       <button type="button" onClick={() => { focusAction(focus?.status === 'running' ? 'pause' : 'resume'); setToolsOpen(false); }}><Icon name={focus?.status === 'running' ? 'pause' : 'play'} size={15} />{focus?.status === 'running' ? '暂停专注' : '继续专注'}</button>
       <button type="button" onClick={() => { focusAction('finish'); setToolsOpen(false); }}><Icon name="stop" size={15} />结束专注</button>
@@ -1055,7 +1075,7 @@ export default function Island() {
   const pinAction = <button type="button" className="icon-button small island-pin" aria-pressed={pinned} title={pinned ? '恢复自动收起' : '固定展开'} aria-label={pinned ? '恢复自动收起' : '固定展开'} onClick={() => { cancelLeave(); setPinned(!pinned); }}>
     <Icon name="pin" size={16} />
   </button>;
-  const foldAction = <button className="icon-button island-fold" type="button" aria-label="收起快捷面板" title="收起快捷面板" data-direction={sidePeek ? dock : undefined} disabled={captureLocked} onClick={() => switchMode('compact')}>
+  const foldAction = <button className="icon-button island-fold" type="button" aria-label="收起纸笺面板" title="收起纸笺面板" data-direction={sidePeek ? dock : undefined} disabled={captureLocked} onClick={() => switchMode('compact')}>
     {sidePeek ? <StitchIcon name="down" size={16} /> : <Icon name="down" size={16} />}
   </button>;
   const showBodyPreview = (anchor: HTMLButtonElement, item: Entry, occurrence: Occurrence | null, explicit = false) => {
@@ -1205,12 +1225,16 @@ export default function Island() {
       '--island-ball-size': `${settings?.floatingIslandSize ?? floatingIslandSizeRange.default}px` } as CSSProperties}
     data-surface-translucent={paintOpacity < 100 || undefined}
     data-theme={islandTheme} data-tone={islandThemeTone(islandTheme, islandPalette)} data-compact-content={compactContent} data-motion={islandMotion} data-expand-trigger={expandTrigger}
-    aria-label={mode === 'peek' ? '悬笺快捷面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺悬浮球' : '悬笺纸笺岛'}
+    aria-label={mode === 'peek' ? '悬笺纸笺面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺悬浮球' : '悬笺纸笺岛'}
     data-testid="app" data-expanded={mode === 'peek' || mode === 'capture'} data-mode={mode}
     data-surface-target={mode === 'floatMenu' ? undefined : surface}
     data-surface={paintMaterial} data-material={paintMaterial} data-material-reason="native-backdrop-disabled"
-    onMouseEnter={cancelLeave}
+    onMouseEnter={() => {
+      if (mode === 'peek') waitingForPanelPointer.current = false;
+      cancelLeave();
+    }}
     onMouseMove={() => {
+      if (mode === 'peek') waitingForPanelPointer.current = false;
       const edge = topEdge.current;
       if (!edge || requestedMode.current !== 'compact') return;
       cancelLeave();
@@ -1233,6 +1257,7 @@ export default function Island() {
     onKeyDown={event => {
       if (event.key === 'Escape' && !event.nativeEvent.isComposing && !categoryForm) {
         event.preventDefault();
+        if (panelDrag.cancel()) return;
         if (captureSavePending) { report(pendingCaptureMessage); return; }
         if (eventDrag.active) { eventDrag.end(); return; }
         if (toolsOpen) { setToolsOpen(false); return; }
@@ -1258,7 +1283,7 @@ export default function Island() {
         if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWindow.current) switchMode('peek', true);
       }} /> : <div className="island-compact-surface">
       <button className="island-capsule" type="button" data-testid="capsule" aria-expanded={false}
-        aria-label={`${capsuleLabel}，展开快捷面板`}
+        aria-label={`${capsuleLabel}，展开纸笺面板`}
         onMouseEnter={() => { if (!topEdge.current?.waitingForMotion) armCompactHover(); }}
         onMouseMove={event => {
           if (!topEdge.current?.waitingForMotion || event.clientY < 6) return;
@@ -1319,7 +1344,26 @@ export default function Island() {
       {showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
     </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}>
       {mode === 'peek' &&
-        <header className="island-feed-head" data-island-motion-part>
+        <header className="island-feed-head" data-island-motion-part data-draggable={panelDraggable || undefined}
+          {...panelDrag.handle} onPointerDown={event => {
+            const target = event.target;
+            if (!(target instanceof Element) || target.closest('button:not(.island-panel-grip)')) return;
+            panelDrag.handle.onPointerDown(event);
+          }}>
+          {api.isDesktop && <button className="island-panel-grip" type="button"
+            title="拖动纸笺面板，或用方向键移动" aria-label="移动纸笺面板"
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" disabled={!panelDraggable}
+            onKeyDown={event => {
+              const offsets = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] } as const;
+              const offset = offsets[event.key as keyof typeof offsets];
+              if (!offset) return;
+              event.preventDefault();
+              if (!panelDrag.isActive() && !event.repeat) {
+                closeBodyPreview();
+                cancelLeave();
+                void movePanel(offset[0], offset[1], true).catch(report);
+              }
+            }}><Icon name="drag" size={15} /></button>}
           {focusTools}
           <button className={captureInPanel ? 'island-capture-back' : 'icon-button small'} type="button"
             aria-label={captureInPanel ? '返回纸笺' : '快记'} title={captureInPanel ? undefined : '快记'}
@@ -1337,7 +1381,7 @@ export default function Island() {
           {foldAction}
         </header>}
       <div className={mode === 'peek' ? 'island-feed-layout' : 'island-capture-layout'} data-category-placement={mode === 'peek' ? categoryPlacement : undefined}>
-      {mode === 'peek' && <div className="island-feed-nav" data-island-motion-part><span className="island-feed-nav-title">分类</span><div className="island-feed-tabs" ref={feedTablist} role="tablist" aria-orientation={categoryPlacement === 'top' ? 'horizontal' : 'vertical'} aria-label="快捷面板分类"
+      {mode === 'peek' && <div className="island-feed-nav" data-island-motion-part><span className="island-feed-nav-title">分类</span><div className="island-feed-tabs" ref={feedTablist} role="tablist" aria-orientation={categoryPlacement === 'top' ? 'horizontal' : 'vertical'} aria-label="纸笺面板分类"
           onKeyDown={event => {
             const [previous, next] = categoryPlacement === 'top' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
             if (![previous, next, 'Home', 'End'].includes(event.key)) return;
@@ -1506,7 +1550,7 @@ export default function Island() {
             <Icon name="clock" size={14} /><span>{scheduleCaption || '截止/重复'}</span>{repeats && <small>重复</small>}
           </button>}
           <button type="button" className="plain-button island-category" aria-label="快记分类" aria-expanded={Boolean(categoryPanel)}
-            aria-controls={categoryPanel ? 'capture-category' : undefined} data-selected={Boolean(selectedCategory)} disabled={!snapshot || captureLocked}
+            aria-controls={categoryPanel ? 'capture-category' : undefined} disabled={!snapshot || captureLocked}
             title={selectedCategory?.name} onClick={event => openCategory(event.currentTarget)}><Icon name={selectedCategoryIcon} size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
           <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，')} aria-label="设置快记标签" disabled={captureLocked}
             onClick={openTags}><Icon name="tag" size={14} /><span>标签</span>{draftTags.length > 0 && <small>{draftTags.length}</small>}</button>

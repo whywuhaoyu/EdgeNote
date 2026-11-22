@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 
 module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report }) => {
-  const labels = { island:'纸笺岛', ball:'悬浮球', quickPanel:'快捷面板', workbench:'纸笺中心' };
+  const labels = { island:'纸笺岛', ball:'悬浮球', quickPanel:'纸笺面板', workbench:'纸笺中心' };
   const modes = ['paper', 'frosted', 'clear', 'acrylic', 'gradient'];
   const materialLabels = ['实底纸面', '磨砂玻璃', '清透玻璃', '亚克力', '渐变玻璃'];
   const settings = async () => (await state()).data.settings;
@@ -39,7 +39,7 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
       (percent === undefined || await style(app(), '--material-alpha') === percent + '%'),
     labels[target] + '实际窗口应用材质与不透明度');
   const mode = target => wait(async () => (await app().getAttribute('data-mode')) === target, '岛切换到 ' + target);
-  const fold = async () => { await button('收起快捷面板',main).click(); await mode('compact'); };
+  const fold = async () => { await button('收起纸笺面板',main).click(); await mode('compact'); };
   const changeDock = async dock => {
     const current = await settings();
     await change(main, { type:'setSettings', settings:{ ...current, dock, islandExpandTrigger:'click' } });
@@ -185,7 +185,7 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   await expectIsland('ball','clear',76);
   assert.equal((await settings()).floatingIslandSurface,undefined);
   await go('quickPanel');
-  await button('恢复快捷面板材质默认不透明度').click();
+  await button('恢复纸笺面板材质默认不透明度').click();
   await wait(async () => (await settings()).surfaceOpacities.quickPanel === 86,'恢复快捷面板材质默认不透明度');
   pass('重启后材质和四处绝对不透明度保留，跟随纸笺岛和恢复材质默认值可用');
   report.surfaceChecks = { islandPaints, region, backdrop, wide, widePreview };

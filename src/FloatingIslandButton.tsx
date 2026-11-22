@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
-import type { PointerEvent } from 'react';
 import { dragFloatingIsland, isDesktop } from './api';
 import { Icon } from './icons';
+import { useIslandWindowDrag } from './island-window-drag';
 import type { FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle, SurfaceMaterial } from './types';
 
 export function FloatingBallFace({ value, count, kind, progress = 0, subject, label, display = 'smart',
@@ -70,16 +70,6 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
   </>;
 }
 
-type Offset = { x: number; y: number; commit: boolean };
-type Gesture = {
-  pointer: number;
-  screenX: number;
-  screenY: number;
-  moved: boolean;
-  ended: boolean;
-  sending: boolean;
-  pending?: Offset;
-};
 type Interaction = { hovering: boolean; interacting: boolean };
 
 export default function FloatingIslandButton({ count, activity, subject, material, skin, display, generation,
@@ -100,9 +90,7 @@ export default function FloatingIslandButton({ count, activity, subject, materia
   onResize: (steps: number) => void;
   onError: (reason: unknown) => void;
 }) {
-  const gesture = useRef<Gesture>();
   const button = useRef<HTMLButtonElement>(null);
-  const suppressClick = useRef(false);
   const interaction = useRef<Interaction>({ hovering: false, interacting: false });
   const interactionCallback = useRef(onInteractionChange);
   interactionCallback.current = onInteractionChange;
@@ -112,8 +100,9 @@ export default function FloatingIslandButton({ count, activity, subject, materia
     interaction.current = { ...previous, [field]: value };
     interactionCallback.current?.(interaction.current);
   };
+  const drag = useIslandWindowDrag(isDesktop && generation !== undefined,
+    (x, y, commit) => dragFloatingIsland(x, y, commit, generation), onError, active => setInteraction('interacting', active));
   useEffect(() => () => {
-    gesture.current = undefined;
     if (interaction.current.hovering || interaction.current.interacting) {
       interaction.current = { hovering: false, interacting: false };
       interactionCallback.current?.(interaction.current);
@@ -128,7 +117,7 @@ export default function FloatingIslandButton({ count, activity, subject, materia
     let steps = 0;
     let adjustment: ReturnType<typeof setTimeout> | undefined;
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || !event.deltaY || gesture.current) return;
+      if (event.ctrlKey || !event.deltaY || drag.isActive()) return;
       event.preventDefault();
       steps = Math.max(-12, Math.min(12, steps - Math.sign(event.deltaY)));
       if (adjustment !== undefined) return;
@@ -146,53 +135,16 @@ export default function FloatingIslandButton({ count, activity, subject, materia
     };
   }, []);
 
-  const sendOffset = async (active: Gesture, offset: Offset) => {
-    active.pending = offset;
-    if (active.sending) return;
-    active.sending = true;
-    try {
-      while (gesture.current === active && active.pending) {
-        const next = active.pending;
-        active.pending = undefined;
-        await dragFloatingIsland(next.x, next.y, next.commit, generation);
-      }
-    } catch (reason) {
-      onError(reason);
-    } finally {
-      active.sending = false;
-      if (gesture.current === active && active.ended) {
-        gesture.current = undefined;
-        setInteraction('interacting', false);
-      }
-    }
-  };
-
-  const end = (event: PointerEvent, cancelled = false) => {
-    const active = gesture.current;
-    if (!active || active.pointer !== event.pointerId || active.ended) return;
-    active.ended = true;
-    if (active.moved) {
-      void sendOffset(active, {
-        x: cancelled ? 0 : event.screenX - active.screenX,
-        y: cancelled ? 0 : event.screenY - active.screenY,
-        commit: true,
-      });
-    } else {
-      gesture.current = undefined;
-      setInteraction('interacting', false);
-    }
-  };
-
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     data-shape={shape} data-motion-enabled={motionEnabled || undefined}
     aria-label={['悬浮球', display === 'count' ? undefined : subject, shownActivity?.title,
-      !shownActivity || (shape === 'capsule' && subject) ? `未完成 ${count} 项` : undefined, '展开快捷面板'].filter(Boolean).join('，')}
+      !shownActivity || (shape === 'capsule' && subject) ? `未完成 ${count} 项` : undefined, '展开纸笺面板'].filter(Boolean).join('，')}
     title={shape === 'capsule' && display !== 'count' ? subject : undefined}
     aria-haspopup="menu"
     aria-keyshortcuts="Shift+F10 ContextMenu"
     onPointerEnter={event => { if (event.pointerType !== 'touch') setInteraction('hovering', true); }}
     onPointerLeave={() => setInteraction('hovering', false)}
-    onContextMenu={event => { event.preventDefault(); if (!gesture.current?.moved) onQuickActions(); }}
+    onContextMenu={event => { event.preventDefault(); if (!drag.moved()) onQuickActions(); }}
     onKeyDown={event => {
       if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
         event.preventDefault();
@@ -202,25 +154,10 @@ export default function FloatingIslandButton({ count, activity, subject, materia
         onResize(event.key === '+' ? 1 : -1);
       }
     }}
-    onPointerDown={event => {
-      if (event.button !== 0 || !event.isPrimary || gesture.current || !isDesktop || generation === undefined) return;
-      suppressClick.current = false;
-      gesture.current = { pointer: event.pointerId, screenX: event.screenX, screenY: event.screenY, moved: false, ended: false, sending: false };
-      setInteraction('interacting', true);
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }} onPointerMove={event => {
-      const active = gesture.current;
-      if (!active || active.pointer !== event.pointerId || active.ended) return;
-      const x = event.screenX - active.screenX;
-      const y = event.screenY - active.screenY;
-      if (!active.moved && Math.hypot(x, y) < 5) return;
-      active.moved = true;
-      suppressClick.current = true;
-      void sendOffset(active, { x, y, commit: false });
-    }} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)} onLostPointerCapture={event => end(event, true)}
+    {...drag.handle}
     onClick={event => {
-      if (suppressClick.current && event.detail > 0) return;
-      if (!gesture.current?.moved) onExpand();
+      if (drag.suppressesClick() && event.detail > 0) return;
+      if (!drag.moved()) onExpand();
     }}>
     <span className="island-ball-surface" data-shape={shape} data-surface={material} data-ball-style={skin} data-display={display} data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
       <FloatingBallFace kind={shownActivity?.kind} count={count} value={shownActivity ? shownActivity.compactValue : count > 99 ? '99+' : count}
