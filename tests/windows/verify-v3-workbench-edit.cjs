@@ -139,7 +139,7 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
 
   const itemTitle = '工作台附件验收事项';
   const priorityField = editor.locator('.editor-priority-field select');
-  await button('新建纸笺').click();
+  await bench.locator('.workbench-create').click();
   await editorText.fill(itemTitle);
   const fieldColor = () => priorityField.evaluate(node => getComputedStyle(node).color);
   const normalColor = await fieldColor();
@@ -173,6 +173,12 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
     await expandAttachments();
   };
   await openItem();
+  const editDialog = bench.getByRole('dialog', { name: '编辑纸笺', exact: true });
+  await editDialog.waitFor();
+  assert(await editDialog.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return node.matches(':modal') && Math.abs(bounds.left + bounds.width / 2 - innerWidth / 2) <= 1;
+  }), '编辑纸笺使用居中的独立弹窗');
   assert(await editor.locator('.entry-editor-sections').evaluate(node => {
     const cards = [...node.querySelectorAll(':scope > details')];
     return cards.length === 3 && cards.every((card, index) => {
@@ -188,11 +194,16 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   assert.equal(await attachments.locator('.editor-references-row').count(), 1, '再次选择同一文件不重复添加');
   await selectFile(secondFile);
   await attachments.getByText(secondName, { exact: false }).waitFor();
-  await createCategory.click();
-  await categoryDialog.getByRole('button', { name: '取消', exact: true }).click();
-  assert(await focused(createCategory), '从已有事项编辑打开分类后，取消能返回分类入口');
+  const templateTrigger = button('插入模板', editDialog);
+  await templateTrigger.click();
+  const templatePicker = bench.getByRole('dialog', { name: '插入模板', exact: true });
+  await templatePicker.waitFor();
+  await templatePicker.getByRole('searchbox').press('Escape');
+  await templatePicker.waitFor({ state: 'hidden' });
+  assert(await editDialog.isVisible(), '关闭模板选择器后仍留在编辑纸笺弹窗');
+  assert(await focused(templateTrigger), '关闭模板选择器后恢复编辑工具栏焦点');
   assert.equal(await editorText.inputValue(), itemTitle);
-  assert.equal(await attachments.locator('.editor-references-row').count(), 2, '开关分类弹窗保留事项草稿中的附件');
+  assert.equal(await attachments.locator('.editor-references-row').count(), 2, '开关模板选择器保留事项草稿中的附件');
   await attachments.getByRole('button', { name: /移除引用：附件选择验收一/ }).click();
   await button('保存', editor).click();
   await editor.waitFor({ state: 'hidden' });
@@ -203,7 +214,24 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   assert.deepEqual(storedFileNames(disk.data.items.find(entry => entry.id === item.id)), [secondName]);
   assert(fs.existsSync(firstFile), '移除引用保留原文件');
   await shot(bench, 'edit-entry-attachment-reopened');
-  await button('关闭编辑', editor).click();
+  const beforeTemplate = (await state()).data;
+  const savedEntry = beforeTemplate.items.find(entry => entry.id === item.id);
+  const template = beforeTemplate.templates.find(value => value.name === '会议纪要');
+  const templateCategory = beforeTemplate.categories.find(category => category.id ===
+    (template.categoryId ?? beforeTemplate.defaultCategories[template.kind]));
+  await templateTrigger.click();
+  const templateRow = templatePicker.locator('.template-option').filter({ hasText: template.name });
+  await templateRow.getByText(templateCategory.name, { exact: true }).waitFor();
+  await shot(bench, 'edit-entry-template-categories');
+  await templateRow.click();
+  await templatePicker.waitFor({ state: 'hidden' });
+  assert.equal(await editorText.inputValue(), itemTitle + '\n' + template.text.split('\n').slice(1).join('\n'));
+  await button('保存', editor).click();
   await editor.waitFor({ state: 'hidden' });
+  const withTemplate = await wait(async () => (await state()).data.items.find(entry => entry.id === item.id &&
+    entry.text.startsWith(itemTitle + '\n')), '编辑纸笺插入模板内容已写入');
+  assert.deepEqual([withTemplate.kind, withTemplate.categoryId, withTemplate.priorityLevel, withTemplate.references, withTemplate.schedule],
+    [savedEntry.kind, savedEntry.categoryId, savedEntry.priorityLevel, savedEntry.references, savedEntry.schedule]);
   pass('工作台原生文件选择支持取消、新建和编辑附加、同文件去重、保存重开、移除引用，保留原文件');
+  pass('已有纸笺在居中弹窗编辑，模板显示分类，插入正文保留标题、分类、优先级、排期与附件');
 };

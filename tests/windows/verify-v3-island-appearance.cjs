@@ -93,7 +93,8 @@ module.exports = async function verifyIslandAppearance({
   const getSettings = async () => (await state()).data.settings;
   const select = async (label, key, value) => {
     if (key === 'islandTheme') await openAppearancePage('主题');
-    if (['islandMotion','islandCompactContent','islandCategoryPlacement'].includes(key)) await openAppearancePage('纸笺岛');
+    if (['islandMotion','islandCompactContent'].includes(key)) await openAppearancePage('纸笺岛');
+    if (key === 'islandCategoryPlacement') await openAppearancePage('纸笺面板');
     const option = radio(label);
     await option.evaluate(node => node.click());
     await wait(async () => await option.isChecked(), label + ' 选中');
@@ -248,42 +249,36 @@ module.exports = async function verifyIslandAppearance({
   pass('预览位置和收起展开可分别切换，不改变真实停靠');
 
   const ball = bench.locator('.island-preview-ball');
-  const ballSize = bench.getByRole('slider', { name:'悬浮球大小', exact:true });
+  const ballSize = bench.getByRole('slider', { name:'悬笺球大小', exact:true });
   const ballStyle = label => bench.getByRole('radio', { name:label, exact:true });
   const firstBallSettings = await getSettings();
-  const sphereMode = surfaceButton('悬浮球');
+  const sphereMode = surfaceButton('悬笺球');
   await sphereMode.click();
   assert.equal(await sphereMode.getAttribute('aria-pressed'),'true');
   await ball.waitFor();
   assert.equal(await ballSize.isVisible(),true,'悬浮球预览旁能直接调尺寸');
   assert.equal(await radio('暖白').isVisible(),false,'悬浮球与长事务岛表单分开显示');
   assert.deepEqual(await getSettings(),firstBallSettings,'仅进入悬浮球外观不更改设置');
-  const styleSamples = await bench.locator('.island-ball-style-sample').evaluateAll(samples => samples.map(sample => {
-    const { backgroundColor,borderTopStyle,borderTopWidth } = getComputedStyle(sample);
-    const ring = sample.querySelector('.island-ball-progress');
-    return { style:sample.dataset.ballStyle, backgroundColor,borderTopStyle,borderTopWidth,
-      ring:ring ? getComputedStyle(ring).stroke : 'none' };
-  }));
-  assert.deepEqual(styleSamples.map(sample => sample.style),['paper','glow','outline']);
-  for (const sample of styleSamples) {
-    assert.ok(sample.backgroundColor !== 'rgba(0, 0, 0, 0)' && sample.borderTopStyle === 'solid' &&
-      parseFloat(sample.borderTopWidth) > 0 && sample.ring !== 'none',sample.style + ' 有实际球面、描边和进度环');
-  }
-  assert.notEqual(styleSamples[0].backgroundColor,styleSamples[1].backgroundColor,'纸签和微光样品可区分');
+  const styleChoices = await bench.getByRole('group', { name:'球面样式', exact:true })
+    .getByRole('radio').evaluateAll(radios => radios.map(radio => radio.value));
+  assert.deepEqual(styleChoices,['paper','glow','outline']);
   const measureBallLayout = () => ball.evaluate(node => {
     const preview = node.closest('.island-preview');
     const scroller = preview.closest('.workbench-settings');
     const range = scroller.querySelector('input[type=range][id=floating-island-size]');
     const stage = preview.getBoundingClientRect();
     const slider = range.getBoundingClientRect();
-    const surface = node.getBoundingClientRect();
+    const frame = node.closest('.island-preview-ball-frame').getBoundingClientRect();
     return { x:stage.x, y:stage.y, width:stage.width, height:stage.height, viewportHeight:innerHeight,
       scroll:scroller.scrollTop, scrollHeight:scroller.scrollHeight, visibleHeight:scroller.clientHeight,
       scrollbarWidth:scroller.offsetWidth-scroller.clientWidth,
-      sliderY:slider.y, sliderBottom:slider.bottom, sphereWidth:surface.width };
+      sliderY:slider.y, sliderBottom:slider.bottom, sphereWidth:frame.width };
   });
   await shot(bench,'03-floating-ball-default-dark');
-  await wait(async () => (await measureBallLayout()).scrollbarWidth === 0, '进入悬浮球页后旧滚动条收回');
+  await wait(async () => {
+    const { scroll, scrollHeight, visibleHeight } = await measureBallLayout();
+    return scroll === 0 && scrollHeight <= visibleHeight + 1;
+  }, '默认窗口完整显示悬笺球设置，无需滚动');
   const layoutBefore = await measureBallLayout();
   const ballControls = await bench.locator('.island-ball-controls').boundingBox();
   assert.ok(ballControls && ballControls.x + ballControls.width <= layoutBefore.x, '球面样式放在预览左侧');
@@ -297,14 +292,21 @@ module.exports = async function verifyIslandAppearance({
         `调整悬浮球时 ${key} 不应移动：${layoutBefore[key]} → ${layout[key]}`);
     }
   };
+  const styleFills = [];
   for (const [label,style] of [['微光','glow'],['轮廓','outline'],['纸签','paper']]) {
     const option = ballStyle(label);
     await bench.locator('label').filter({ has:option }).click();
     await wait(async () => await ball.getAttribute('data-ball-style') === style &&
       (await getSettings()).floatingIslandStyle === style, label + ' 即时预览并保存');
     assert.equal(await option.isChecked(),true);
+    styleFills.push(await ball.evaluate(node => {
+      const css = getComputedStyle(node);
+      const ring = node.querySelector('.island-ball-progress');
+      return [css.background, css.border, css.boxShadow, ring ? getComputedStyle(ring).stroke : ''];
+    }));
     assertBallLayout(await measureBallLayout());
   }
+  assert.equal(new Set(styleFills.map(value => JSON.stringify(value))).size, 3, '同一个预览实际绘制三种球面');
   const slider = await ballSize.boundingBox();
   assert(slider && slider.width > 80);
   const sliderCenter = slider.y + slider.height / 2;
@@ -371,14 +373,19 @@ module.exports = async function verifyIslandAppearance({
     await wait(() => bench.evaluate(() => innerWidth === 700), '检查最小工作台宽度');
     assert.ok(await bench.locator('.island-appearance-pane').evaluate(pane => pane.scrollWidth <= pane.clientWidth + 1),
       '最小窗口宽度下设置不产生横向溢出');
+    await ballSize.evaluate(input => {
+      const section = input.closest('.workbench-settings');
+      section.scrollTop += Math.max(0, input.getBoundingClientRect().bottom - section.getBoundingClientRect().bottom + 12);
+    });
     await shot(bench,'03-floating-ball-narrow');
     narrowBall = await measureBallLayout();
     assert.ok(narrowBall.y >= 0 && narrowBall.y + narrowBall.height <= narrowBall.viewportHeight &&
       narrowBall.sliderY >= 0 && narrowBall.sliderBottom <= narrowBall.viewportHeight,
-    '最小事务中心下球面预览和大小滑杆完整可见');
-    const opacity = bench.getByRole('slider', { name:'悬浮球不透明度', exact:true });
-    await opacity.scrollIntoViewIfNeeded();
-    assert.ok(await opacity.evaluate(input => {
+    '最小窗口可滚动到同时完整显示球面预览和大小滑杆');
+    assert.equal(await bench.getByRole('slider', { name:'悬笺球不透明度', exact:true }).count(), 0);
+    const material = bench.getByRole('combobox', { name:'悬笺球材质', exact:true });
+    await material.scrollIntoViewIfNeeded();
+    assert.ok(await material.evaluate(input => {
       const { top, bottom, left, right } = input.getBoundingClientRect();
       return top >= 0 && bottom <= innerHeight && left >= 0 && right <= innerWidth;
     }), '新增的悬浮球材质卡在窄窗口也可以滚动到达');
@@ -408,9 +415,11 @@ module.exports = async function verifyIslandAppearance({
   assert.equal(await preview.getAttribute('data-dock'),'right');
   assert.equal(await preview.getAttribute('data-state'),'compact');
   assert.equal(await radio('暖白').count(),0);
+  assert.equal(await bench.getByRole('group',{name:'分类栏位置',exact:true}).count(),0);
   await openAppearancePage('主题');
   assert.equal(await radio('暖白').isChecked(),true);
   await openAppearancePage('纸笺面板');
+  assert.equal(await bench.getByRole('group',{name:'分类栏位置',exact:true}).count(),1);
   assert.equal(await preview.getAttribute('data-preview-object'),'quickPanel');
   assert.equal(await preview.getAttribute('data-state'),'peek');
   assert.equal(await radio('暖白').count(),0,'快捷面板页沿用全局主题');
@@ -697,7 +706,7 @@ module.exports = async function verifyIslandAppearance({
   const field = main.getByLabel('快记内容',{exact:true});
   await changeDock('top','顶部中央');
   await select('关闭','islandMotion','off');
-  await change(main,{type:'setPriority',id:'agenda-four',priority:true});
+  await change(main,{type:'setPriority',id:'paper-b',priority:true});
   await change(main,{type:'setFocus',action:'start',entryId:'pending',minutes:25});
   assert.equal((await state()).focus.entryId,'pending','实拍使用真实专注状态');
   await wait(async () => await compactClock.isVisible(), '首项仍显示自己的截止倒计时');

@@ -79,7 +79,7 @@
   --green: #9cddc3;
   --workbench-on-green: #183027;
 }
-.workbench[data-theme] :is(.workbench-search input, .workbench-editor, .conflict-preview p) { color: inherit; }
+.workbench[data-theme] :is(.workbench-search input, .workbench-editor) { color: inherit; }
 .workbench[data-theme] .workbench-tabs button:hover { color: var(--island-ink); }
 .workbench[data-theme] :is(.workbench-pin, .workbench-window-controls button:not(.workbench-close-button), .category-choice, .rail-action):hover:not([aria-pressed=true]) {
   background: var(--soft); color: var(--island-ink);
@@ -303,12 +303,6 @@
   max-width: var(--workbench-content-width); margin-inline: 0;
 }
 .workbench-overdue-count { color: var(--error); padding: 0 2px; }
-.workbench-body:has(> .workbench-editor) { --workbench-margin: 18px; }
-.workbench-body:has(> .workbench-editor) .workbench-heading { flex-wrap: wrap; }
-.workbench-body:has(> .workbench-editor) .workbench-heading-title { flex-basis: 100%; }
-@media (max-width: 900px) {
-  .workbench-body > .workbench-editor .entry-schedule-fields { grid-template-columns: minmax(0, 1fr); }
-}
 .workbench-view-tools { display: flex; flex: none; align-items: center; gap: 12px; }
 .workbench-view-tools select { min-height: 25px; border: 0; padding-block: 2px; padding-inline-start: 7px; color: var(--muted); font-size: 1.2rem; }
 .workbench-today-sort { gap: 2px; color: var(--muted); }
@@ -658,11 +652,10 @@
 .settings-row > .settings-rescue:hover { border-color: #7a261a; color: #7a261a; }
 .settings-row > button .glyph { color: var(--settings-primary); }
 .settings-section > .feedback { margin: 4px 0 0; }
-.workbench-editor { background: var(--paper); border-left: 1px solid var(--line); flex: none; width: clamp(260px, 33vw, 350px); min-height: 0; display: flex; flex-direction: column; padding: 14px; }
+.workbench-editor { display: flex; flex-direction: column; min-height: 0; }
 .workbench-editor > header, .editor-buttons { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .workbench-editor > header { flex: none; }
 .workbench-editor h2 { margin: 0; font-size: 1.7rem; }
-.workbench-body > .workbench-editor h2 { font: 600 1.8rem/2.7rem var(--stitch-sans); }
 .editor-scope { display: flex; gap: 4px; margin: 6px 0; }
 .editor-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 12px 4px; }
 .editor-scroll > * { flex: none; }
@@ -718,46 +711,43 @@
   color: var(--error); background: color-mix(in srgb, var(--error) 8%, var(--paper)); font-size: 1.2rem;
 }
 .editor-storage-feedback > span { margin-inline-end: auto; }
-.workbench-body > .workbench-editor .editor-buttons > button { min-height: 28px; border-radius: 4px; font: 500 1.2rem/1.8rem var(--stitch-sans); }
-.workbench-body > .workbench-editor .editor-buttons > .plain-button { border: 1px solid var(--workbench-rule); }
 .editor-subject { overflow-wrap: anywhere; }
 .editor-buttons { justify-content: flex-end; flex-wrap: wrap; margin-top: 8px; }
 .editor-focus { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .editor-focus input { max-width: 55px !important; }
-.editor-scroll .feedback { margin: 0; }
-.create-entry-dialog {
+.entry-editor-dialog {
   width: min(600px, calc(100% - 28px)); max-height: calc(100% - 24px); padding: 0; overflow: hidden;
   border: 1px solid var(--workbench-rule); border-radius: 10px; background: var(--paper); color: var(--ink);
   box-shadow: 0 22px 58px #1518133b, 0 5px 14px #15181326;
 }
-.create-entry-dialog::backdrop { background: #24262062; backdrop-filter: blur(2.5px); }
-.create-entry-dialog .workbench-editor {
+.entry-editor-dialog::backdrop { background: #24262062; backdrop-filter: blur(2.5px); }
+.entry-editor-dialog .workbench-editor {
   width: 100%; max-height: calc(100dvh - 26px); padding: 0; border: 0; background: transparent;
 }
-.create-entry-dialog .workbench-editor > header {
+.entry-editor-dialog .workbench-editor > header {
   min-height: 48px; padding: 8px 20px; background: var(--surface); border-bottom: 1px solid var(--workbench-rule);
 }
-.create-entry-dialog .workbench-editor h2 { display: flex; align-items: center; gap: 9px; font: var(--workbench-window-font); }
-.create-entry-dialog .schedule-bookmark { border-radius: 3px; }
-.create-entry-dialog .editor-scroll { padding: 18px 20px; }
-.create-entry-dialog .entry-editor-disclosure > summary { padding-inline: 14px; }
-.create-entry-dialog .entry-editor-disclosure-body { padding-inline: 14px; }
-.create-entry-dialog .entry-editor-actions {
+.entry-editor-dialog .workbench-editor h2 { display: flex; align-items: center; gap: 9px; font: var(--workbench-window-font); }
+.entry-editor-dialog .schedule-bookmark { border-radius: 3px; }
+.entry-editor-dialog .editor-scroll { padding: 18px 20px; }
+.entry-editor-dialog .entry-editor-disclosure > summary { padding-inline: 14px; }
+.entry-editor-dialog .entry-editor-disclosure-body { padding-inline: 14px; }
+.entry-editor-dialog .entry-editor-actions {
   flex: none; min-height: 48px; margin: 0; padding: 8px 20px;
   border-top: 1px solid var(--workbench-rule); background: var(--surface);
 }
-.create-entry-dialog .entry-editor-actions > button { min-height: 32px; border-radius: 5px; }
-.create-entry-dialog .entry-editor-actions > .primary-button:disabled {
+.entry-editor-dialog .entry-editor-actions > button { min-height: 32px; border-radius: 5px; }
+.entry-editor-dialog .entry-editor-actions > .primary-button:disabled {
   opacity: 1; color: var(--muted); background: var(--soft); box-shadow: inset 0 0 0 1px var(--workbench-rule);
 }
 .editor-key-hint { margin-inline-end: auto; color: var(--muted); font: var(--workbench-hint-font); }
 .editor-key-hint > kbd {
   border: 1px solid var(--workbench-rule); border-radius: 4px; padding: 1px 4px; color: var(--ink); background: var(--soft); font: inherit;
 }
-.workbench:not(.motion-reduced) .create-entry-dialog[open] { animation: editor-dialog-enter 170ms cubic-bezier(.2,.75,.3,1) both; }
+.workbench:not(.motion-reduced) .entry-editor-dialog[open] { animation: editor-dialog-enter 170ms cubic-bezier(.2,.75,.3,1) both; }
 @keyframes editor-dialog-enter { from { opacity: 0; translate: 0 6px; scale: .985; } to { opacity: 1; translate: 0; scale: 1; } }
-@media (prefers-reduced-motion: reduce) { .workbench:not(.motion-reduced) .create-entry-dialog[open] { animation: none; } }
-@media (forced-colors: active) { .create-entry-dialog { border-color: CanvasText; } }
+@media (prefers-reduced-motion: reduce) { .workbench:not(.motion-reduced) .entry-editor-dialog[open] { animation: none; } }
+@media (forced-colors: active) { .entry-editor-dialog { border-color: CanvasText; } }
 .editor-references {
   min-width: 0; margin: 12px 0; padding: 10px;
   border: 1px solid #e5dfd0; border-radius: 4px; background: #f5f0e4;
@@ -795,7 +785,6 @@
 .editor-reference-remove:hover { color: var(--error); }
 .restore-dialog::backdrop { background: #292e2b44; }
 .restore-dialog { width: min(90vw, 430px); background: var(--paper); padding: 20px; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 45px #292e2b27; }
-.conflict-preview p { max-height: 110px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; margin: 5px 0; color: #292e2b; }
 .restore-dialog h2 { margin: 0 0 14px; font-size: 2rem; }
 .restore-dialog p { margin: 10px 0; font-size: 1.4rem; }
 .canvas, .canvas-stage { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
@@ -973,10 +962,8 @@
     align-self: flex-start; margin-inline-start: var(--workbench-margin);
   }
   .workbench[data-maximized][data-view=list] :is(.workbench-entry, .entry-completed-divider) { margin-inline-start: 0; }
-  .workbench[data-maximized] .workbench-body > .workbench-editor { width: clamp(340px, 24vw, 440px); }
 }
 @media (max-width: 860px) {
-  .workbench-body > .workbench-editor { position: absolute; gap: 0; z-index: 5; right: 0; top: 0; bottom: 0; box-shadow: -8px 0 18px #41392e14; }
   .workbench { --workbench-margin: 18px; }
   .workbench-heading { flex-wrap: wrap; }
   .workbench-heading-title { flex-basis: 100%; }

@@ -77,6 +77,8 @@
 .settings-category-names .island-category-limit-setting { flex-wrap: wrap; min-height: 44px; }
 .settings-general-page .settings-general-row { gap: 12px; }
 .settings-category-names > .settings-general-row { border-block-start: 1px solid var(--settings-line); }
+.settings-window-opacity .island-width-setting { grid-template-columns: 5em minmax(0, 1fr) auto; }
+.settings-window-opacity .island-width-setting + .island-width-setting { border-block-start: 1px solid var(--settings-line); padding-block-start: 8px; }
 .workbench[data-settings-section] .settings-section.settings-runtime-page h2 { padding-bottom: 0; }
 .settings-runtime-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
 .workbench[data-settings-section=runtime] .settings-row.settings-runtime-option {
@@ -278,8 +280,11 @@
 .settings-panel:has(.island-appearance-page[data-surface=typography]) .island-appearance-reset { display: none; }
 .island-appearance-pane { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .island-appearance-pane.island-settings-layout { grid-template-columns: minmax(0, 1fr); }
-.island-appearance-pane.quick-panel-appearance { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.island-appearance-pane.quick-panel-appearance {
+  grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 1060px; margin-inline: auto;
+}
 .island-appearance-form, .island-appearance-aside { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.quick-panel-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .island-display-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr)); }
 .island-display-options > section { align-content: start; }
 .island-appearance-preview-row { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); align-items: start; }
@@ -303,9 +308,6 @@
 }
 .island-appearance-row legend small { float: right; color: var(--settings-muted); font: var(--workbench-hint-font); }
 .island-appearance-row .island-settings-segments { display: flex; background: var(--settings-table); }
-.island-appearance-inline { display: flow-root; }
-.island-appearance-inline legend { float: left; width: auto; margin: 0; padding-block: 6px; font: var(--workbench-label-font); }
-.island-appearance-inline .island-settings-segments { width: max-content; max-width: 70%; margin-left: auto; }
 .island-category-limit-setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .island-category-limit-setting > span { color: var(--settings-ink); font: var(--workbench-label-font); }
 .island-category-limit-setting small { display: block; color: var(--settings-muted); font: var(--workbench-hint-font); }
@@ -465,12 +467,6 @@
   height: clamp(154px, 23vw, 276px); aspect-ratio: auto;
   display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; border-radius: 5px;
 }
-.island-ball-preview-settings .island-preview[data-backdrop=light] {
-  background: repeating-linear-gradient(135deg, #a6b1c01f 0 1px, transparent 1px 12px), #e7edf3;
-}
-.island-ball-preview-settings .island-preview[data-backdrop=dark] {
-  background: repeating-linear-gradient(135deg, #a4afc51f 0 1px, transparent 1px 12px), #232a39;
-}
 .island-preview .island-preview-ball-frame { width: var(--island-ball-width); height: var(--island-ball-size); }
 .island-ball-preview-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 .island-ball-play {
@@ -577,7 +573,9 @@
   border-bottom: 1px solid var(--island-line); background: var(--island-tint); color: var(--island-brass);
 }
 .island-preview-expanded header > span:not(.glyph) { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.island-preview-expanded header > .glyph:first-child { flex: none; color: var(--island-muted); }
+.island-preview-status-dot {
+  flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--island-green);
+}
 .island-preview[data-dock=left] .island-preview-expanded header { flex-direction: row-reverse; }
 .island-preview[data-dock=left] .island-preview-expanded header > span:not(.glyph) { margin-right: 0; margin-left: auto; }
 .island-preview[data-dock=left] .island-preview-expanded header .glyph:last-child { transform: rotate(90deg); }

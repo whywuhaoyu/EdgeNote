@@ -52,7 +52,7 @@ export function searchTemplates(templates: readonly EntryTemplate[], query: stri
 }
 
 export function templateInsertsText(draft: Draft) {
-  return Boolean(draft.text.trim() || draft.tags?.length || draft.checklist?.length || draft.references?.length || entryPriority(draft) !== 'normal');
+  return Boolean(draft.editingId || draft.text.trim() || draft.tags?.length || draft.checklist?.length || draft.references?.length || entryPriority(draft) !== 'normal');
 }
 
 export function applyTemplate(template: EntryTemplate, draft: Draft, data: AppData, limit: number, cursor?: number, category?: string) {

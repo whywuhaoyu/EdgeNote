@@ -30,10 +30,23 @@
 .island-ball-frame:hover > .island-ball-surface[data-surface] {
   --material-paper: color-mix(in srgb, var(--ball-accent) 9%, var(--ball-paper));
 }
-/* 窗口底色只铺一次。标题、分类和页脚保留轻微层次，事项卡继续使用实底。 */
-:is(.island.peek, .island-preview[data-state=peek]):is([data-surface-translucent], [data-surface]:not([data-surface=paper]))
+/* 面板纸色只由窗口底层一次铺设，行与工具区用低浓度墨色区分层次。 */
+:is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent] {
+  --island-panel-card: transparent;
+  --island-panel-chip: transparent;
+  --island-panel-highlight: color-mix(in srgb, var(--island-ink) 4%, transparent);
+  --island-panel-hover: color-mix(in srgb, var(--island-ink) 7%, transparent);
+}
+:is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent]
   :is(.island-feed-head, .island-feed-footer, .island-feed-nav, .island-preview-expanded header, .island-preview-tabs, .island-preview-actions) {
-  background: color-mix(in srgb, var(--island-tint) 26%, transparent);
+  background: var(--island-panel-highlight);
+}
+:is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent]
+  :is(.island-feed-head .island-focus-status small, .island-feed-link, .island-feed-add-category, .island-event input:not(:checked)) {
+  background: transparent;
+}
+.island.peek[data-surface-translucent] :is(.island-feed-tabs > button[aria-selected=true], .island-feed-link:hover, .island-feed-add-category:hover) {
+  background: var(--island-panel-hover);
 }
 .workbench:is([data-surface-translucent], [data-surface]:not([data-surface=paper])):not([data-view=settings]) {
   --material-paper: var(--surface);
@@ -60,6 +73,12 @@
   :is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface] {
     --material-fill: var(--material-paper);
     --material-preview-filter: none;
+  }
+  :is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent] {
+    --island-panel-card: var(--island-field-paper);
+    --island-panel-chip: var(--island-tint);
+    --island-panel-highlight: var(--island-tint);
+    --island-panel-hover: var(--island-hover, var(--island-tint));
   }
 }
 

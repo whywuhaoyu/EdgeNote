@@ -97,7 +97,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
   const search = bench.getByRole('searchbox', { name: '搜索纸笺和标签' });
   const entry = async id => (await state()).data.items.find(item => item.id === id);
   const title = '评审纪要', other = '书单', checkText = '整理本次结论';
-  const card = name => bench.locator('.workbench-entry').filter({ has: bench.getByRole('button', { name, exact: true }) });
+  const card = name => bench.locator('.workbench-entry').filter({ has: bench.locator('.entry-open').filter({ hasText: name }) });
   const restored = name => bench.getByRole('button', { name: '还原：' + name });
   const openMore = async name => card(name).locator('summary.entry-menu-trigger, .entry-more summary').click();
   const list = () => bench.getByRole('button', { name: '列表', exact: true }).click();
@@ -144,8 +144,10 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.equal(await firstPeriod.getAttribute('data-editing'), 'true');
     assert.equal(await firstPeriod.locator('.entry-open').getAttribute('aria-current'), 'true');
     assert.equal(await secondPeriod.getAttribute('data-editing'), null, '同一事项的另一期不应被误标');
+    await occurrenceEditor.getByRole('button', { name: '关闭编辑', exact: true }).click();
+    await occurrenceEditor.waitFor({ state: 'hidden' });
     await secondPeriod.locator('.entry-open').press('Enter');
-    assert.equal(await secondPeriod.getAttribute('data-editing'), 'true', '未改动时可切到另一期对应的行');
+    await wait(async () => await secondPeriod.getAttribute('data-editing') === 'true', '关闭弹窗后可编辑另一期对应的行');
     await occurrenceEditor.getByRole('button', { name: '关闭编辑', exact: true }).click();
     await occurrenceEditor.waitFor({ state: 'hidden' });
     await firstPeriod.locator('.entry-more > summary').click();
@@ -184,11 +186,13 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     const addTag = extras.getByRole('button', { name: '确认添加标签' });
     const checkInput = extras.getByRole('textbox', { name: '新清单项' });
     const addCheck = extras.getByRole('button', { name: '添加清单项', exact: true });
+    const summary = extras.locator('summary');
+    const disclosureGlyph = () => summary.evaluate(node => getComputedStyle(node, '::after').maskImage);
+    let closedGlyph;
     try {
       assert.equal(await extras.getAttribute('open'), null, '标签与清单默认收起');
-      const summary = extras.locator('summary');
-      assert.equal(await summary.evaluate(node => getComputedStyle(node, '::after').transform), 'matrix(0, -1, 1, 0, 0, 0)');
-      assert.equal(await summary.evaluate(node => getComputedStyle(node, '::after').width), '18px');
+      closedGlyph = await disclosureGlyph();
+      assert.notEqual(closedGlyph, 'none', '收起状态显示展开图标');
       await summary.press('Enter');
       assert.notEqual(await extras.getAttribute('open'), null, '键盘可展开标签与清单');
       await tags.focus();
@@ -196,14 +200,13 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       await bench.evaluate(() => window.releaseEditorFrames());
     }
     assert.ok(await tags.evaluate(node => node === document.activeElement),'编辑器的延迟聚焦不应抢走已聚焦的标签框');
-    const summary = extras.locator('summary');
-    const disclosureArrow = () => summary.evaluate(node => getComputedStyle(node, '::after').transform);
-    await wait(async () => await disclosureArrow() === 'matrix(1, 0, 0, 1, 0, 0)', '展开时箭头朝下');
+    const openedGlyph = await disclosureGlyph();
+    assert.notEqual(openedGlyph, closedGlyph, '展开后显示收起图标');
     await summary.click();
-    await wait(async () => await disclosureArrow() === 'matrix(0, -1, 1, 0, 0, 0)', '点击收起后箭头恢复朝右');
+    await wait(async () => await disclosureGlyph() === closedGlyph, '点击收起后恢复展开图标');
     assert.equal(await extras.getAttribute('open'), null);
     await summary.press('Enter');
-    await wait(async () => await disclosureArrow() === 'matrix(1, 0, 0, 1, 0, 0)', '再次展开时箭头朝下');
+    await wait(async () => await disclosureGlyph() === openedGlyph, '再次展开时恢复收起图标');
     await tags.focus();
     assert.deepEqual(await tags.evaluate(node => ({
       border: getComputedStyle(node).borderTopWidth, inputOutline: getComputedStyle(node).outlineStyle,
@@ -221,11 +224,8 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await wait(() => card(title).evaluate((node, previous) => getComputedStyle(node).borderTopColor !== previous, cardBorder),
       '编辑框聚焦时来源卡片仍有强调色边框');
     if (visual) {
-      await search.clear();
       await card(title).scrollIntoViewIfNeeded();
-      assert.equal(await card(other).getAttribute('data-editing'), null);
       await shot(bench, '08-workbench-editing-state');
-      await search.fill(title);
     }
     await tags.fill('讨论，样式审查，讨论');
     await addTag.click();
@@ -310,22 +310,30 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     const showItem = name => card(name).locator('.entry-open').click();
     await showItem(title);
     await wait(async () => await card(title).getAttribute('data-editing') === 'true', '首条事项取得工作台编辑权');
+    await closeEditor.click();
+    await editor.waitFor({ state: 'hidden' });
     await showItem(other);
-    await wait(async () => await card(other).getAttribute('data-editing') === 'true', '未改动时另一事项取得工作台编辑权');
+    await wait(async () => await card(other).getAttribute('data-editing') === 'true', '关闭后另一事项取得工作台编辑权');
     const otherText = (await entry('paper-b')).text;
     const temporary = otherText + '\n切换保护验证';
     await richDraft.fill(temporary);
     await wait(async () => (await state()).data.drafts?.main?.text === temporary, '正在编辑的草稿落盘');
-    await showItem(title);
-    await bench.getByRole('alertdialog', { name: '请先处理当前编辑' }).getByRole('button', { name: '继续编辑' }).click();
+    await invoke(bench, 'open_workbench', { entryId: 'paper-a',
+      entryHandoff: { generation: (await state()).generation, intent: 'edit' } });
+    await editor.getByText('打开纸笺的请求已保留。处理完当前编辑后可以继续。', { exact: true }).waitFor();
     assert.equal(await richDraft.inputValue(), temporary);
     await richDraft.fill(otherText);
-    await showItem(title);
-    await wait(async () => await card(title).getAttribute('data-editing') === 'true', '改回原内容后可以切换事项');
+    await closeEditor.click();
+    await editor.waitFor({ state: 'hidden' });
+    await bench.getByRole('button', { name: '继续打开', exact: true }).click();
+    await editor.waitFor();
+    assert.equal(await richDraft.inputValue(), originalText);
+    assert.equal((await invoke(bench, 'get_entry_edit_owners')).owners['paper-a'], 'workbench',
+      '改回原内容并关闭后可以继续打开指定事项');
     await editor.getByRole('button', { name: '关闭编辑', exact: true }).click();
     await editor.waitFor({ state: 'hidden' });
-    await wait(async () => !(await state()).data.drafts?.main, '改回原内容后可切换且清理旧草稿');
-    pass('编辑未改可直接切换，真实改动会保护草稿，改回原内容后可继续切换');
+    await wait(async () => !(await state()).data.drafts?.main, '改回原内容并关闭后清理旧草稿');
+    pass('编辑弹窗关闭后可切换，真实改动会保护草稿，先处理当前草稿再继续打开另一事项');
 
     const preset = bench.getByRole('combobox', { name: '纸墨预设', exact: true });
     const archive = bench.getByRole('button', { name: '归档', exact: true });
@@ -432,8 +440,8 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await canvas.getByRole('button', { name: `编辑：${title}`, exact: true }).press('Enter');
     const editedNote = canvas.locator('.canvas-note[data-editing=true]');
     const canvasEditor = editor.getByRole('button', { name: '关闭编辑', exact: true });
-    await editedNote.getByRole('button', { name: `正在编辑：${title}`, exact: true }).waitFor();
-    assert.equal(await editedNote.getByRole('button', { name: `正在编辑：${title}`, exact: true }).getAttribute('aria-current'), 'true');
+    await editedNote.locator('button[aria-current=true]').waitFor();
+    assert.equal(await editedNote.locator('button[aria-current=true]').getAttribute('aria-label'), `正在编辑：${title}`);
     assert.equal(await editedNote.evaluate(node => node.classList.contains('selected')), false, '编辑高亮不会改变画布拖选');
     if (visual) await shot(bench, '07-canvas-editing-state');
     await canvasEditor.click();
@@ -469,24 +477,19 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     const benchEditText = originalText + '\n工作台已补充验收记录';
     await richDraft.fill(benchEditText);
     await wait(async () => (await state()).data.drafts?.main?.text === benchEditText, '纸笺中心未保存内容已留在草稿中');
-    const bodyBlocked = bench.getByRole('alertdialog', { name: '暂时无法编辑正文', exact: true });
-    for (const [index, open] of [() => desktopAction.click(), () => card(title).press('F4')].entries()) {
-      await open();
-      await bodyBlocked.waitFor();
-      assert.match(await bodyBlocked.innerText(), /请先保存或取消/);
-      assert.equal(geometry(), undefined, '同一事项已有编辑权时，不显示正文窗口');
-      assert.equal(bench.context().pages().some(page => new URL(page.url()).searchParams.get('view') === 'note'), false,
-        '被拦截时也不创建隐藏的正文 WebView');
-      if (index === 0) await shot(bench, '08-body-open-blocked');
-      await bodyBlocked.getByRole('button', { name: '知道了', exact: true }).click();
-    }
+    assert.equal(await desktopAction.count(), 0, '完整编辑弹窗打开时，背景中的正文入口不参与键盘和点击交互');
+    await richDraft.press('F4');
     const { generation: blockGeneration } = await state();
     await assert.rejects(() => invoke(bench, 'open_note_window', { id: 'paper-a', generation: blockGeneration }), /正在纸笺中心编辑/);
+    assert.equal(geometry(), undefined, '同一事项已有编辑权时，不显示正文窗口');
+    assert.equal(bench.context().pages().some(page => new URL(page.url()).searchParams.get('view') === 'note'), false,
+      '被拦截时也不创建隐藏的正文 WebView');
+    await shot(bench, '08-body-open-blocked');
     assert.equal((await entry('paper-a')).text, originalText);
     assert.equal(await richDraft.inputValue(), benchEditText);
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await editor.waitFor({ state: 'hidden' });
-    pass('纸笺中心编辑同一事项时，正文按钮、F4 和原生命令均拦截打开，草稿不受影响');
+    pass('纸笺中心编辑同一事项时，背景入口和 F4 不再打开正文，原生命令仍拒绝并行编辑且保留草稿');
 
     await card(title).press('F4');
     note = await noteFor('paper-a');
@@ -622,10 +625,9 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     assert.equal(await body.inputValue(), '关闭窗口前保留的桌面草稿');
     await cancelEdit.click();
     await noteConfirmation.getByRole('button', { name: '放弃草稿', exact: true }).click();
-    await wait(async () => !(await state()).data.drafts?.['note-paper-a'] && await body.count() === 0,
-      '确认放弃后只清除便签草稿并恢复阅读');
+    await wait(async () => !(await state()).data.drafts?.['note-paper-a'] && !geometry(),
+      '确认放弃后只清除便签草稿并关闭正文窗口');
     assert.match((await entry('paper-a')).text, /并补充最终结论/);
-    await note.getByRole('button', { name: '关闭窗口' }).click();
     note = undefined;
     pass('独立便签可贴边收起，展开仍保留编辑，保存后工作台读取新正文和原日期');
     pass('关闭独立便签保留草稿并释放同事项编辑权，重开直接继续编辑，确认放弃才删除草稿');

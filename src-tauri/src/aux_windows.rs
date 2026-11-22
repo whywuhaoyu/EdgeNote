@@ -126,7 +126,7 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
                 WebviewUrl::App("index.html?view=workbench".into()),
             )
             .title("悬笺 · 纸笺中心")
-            .inner_size(1060.0, 720.0)
+            .inner_size(1060.0, 760.0)
             .min_inner_size(700.0, 520.0)
             .decorations(false)
             .resizable(true)

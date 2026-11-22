@@ -1,11 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { searchTemplates } from './templates';
-import type { EntryTemplate } from './types';
+import type { Category, DefaultCategories, EntryTemplate } from './types';
 import './templates.css';
 
-export default function TemplatePicker({ templates, disabled, textOnly, label = '插入模板', shortLabel, onApply }: {
+export default function TemplatePicker({ templates, categories, defaultCategories, disabled, textOnly, label = '插入模板', shortLabel, onApply }: {
   templates: readonly EntryTemplate[];
+  categories: readonly Category[];
+  defaultCategories?: DefaultCategories;
   disabled?: boolean;
   textOnly?: boolean;
   label?: string;
@@ -68,8 +70,8 @@ export default function TemplatePicker({ templates, disabled, textOnly, label = 
     </button>
     {open && <dialog ref={dialog} className="template-picker" aria-labelledby={id}
       onClick={event => { if (event.target === event.currentTarget) toggle(false); }}
-      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
-      onCancel={event => { event.preventDefault(); toggle(false); }}>
+      onKeyDown={event => { event.stopPropagation(); }}
+      onCancel={event => { event.preventDefault(); event.stopPropagation(); toggle(false); }}>
       <div className="template-picker-sheet">
         <header><h2 id={id}>插入模板</h2>
           <button type="button" className="icon-button small" aria-label="关闭模板选择" onClick={() => toggle(false)}><Icon name="close" size={15} /></button>
@@ -95,7 +97,7 @@ export default function TemplatePicker({ templates, disabled, textOnly, label = 
           if (next < 0) search.current?.focus();
           else buttons[next]?.focus();
         }}>
-          <TemplateRows templates={shown} onSelect={choose} />
+          <TemplateRows templates={shown} categories={categories} defaultCategories={defaultCategories} onSelect={choose} />
           {!shown.length && <p className="template-empty">{query ? '没有匹配的模板。' : '还没有模板，可在设置的「纸笺模板」中创建。'}</p>}
         </div>
         {(error || textOnly) && <p className="template-picker-hint" role={error ? 'alert' : undefined}>
@@ -106,27 +108,31 @@ export default function TemplatePicker({ templates, disabled, textOnly, label = 
   </>;
 }
 
-export function TemplateRows({ templates, selectedId, disabled, categoryNames, onSelect }: {
+export function TemplateRows({ templates, categories, defaultCategories, selectedId, disabled, onSelect }: {
   templates: readonly EntryTemplate[];
+  categories: readonly Category[];
+  defaultCategories?: DefaultCategories;
   selectedId?: string;
   disabled?: boolean;
-  categoryNames?: ReadonlyMap<string, string>;
   onSelect: (template: EntryTemplate) => void;
 }) {
+  const categoryNames = new Map(categories.map(category => [category.id, category.name]));
   const favorite = templates.filter(item => item.favorite);
   const others = templates.filter(item => !item.favorite);
-  const rows = (items: EntryTemplate[]) => items.map(item =>
-    <button type="button" className="template-option" key={item.id} disabled={disabled}
+  const rows = (items: EntryTemplate[]) => items.map(item => {
+    const categoryName = categoryNames.get(item.categoryId ?? '') ??
+      categoryNames.get(defaultCategories?.[item.kind] ?? '') ?? '未分类';
+    return <button type="button" className="template-option" key={item.id} disabled={disabled}
       aria-pressed={selectedId === undefined ? undefined : selectedId === item.id} onClick={() => onSelect(item)}>
-      {categoryNames ? <>
-        <span className="template-option-description"><span title={item.name}>{item.name}</span>
-          <small>{categoryNames.get(item.categoryId ?? '') || '默认分类'} · {item.kind === 'task' ? '待办' : '普通纸笺'}</small></span>
+      {selectedId !== undefined ? <>
+        <span className="template-option-description"><span title={item.name}>{item.name}</span><small>{categoryName}</small></span>
         {item.favorite && <Icon name="bookmark" size={15} />}
       </> : <>
         <Icon name={item.favorite ? 'bookmark' : 'note'} size={15} />
-        <span>{item.name}</span><small>{item.kind === 'task' ? '待办' : '纸笺'}</small>
+        <span title={item.name}>{item.name}</span><small title={categoryName}>{categoryName}</small>
       </>}
-    </button>);
+    </button>;
+  });
   return <>
     {favorite.length > 0 && <div className="template-option-group"><p>常用模板</p>{rows(favorite)}</div>}
     {others.length > 0 && <div className="template-option-group">{favorite.length > 0 && <p>其他模板</p>}{rows(others)}</div>}

@@ -1041,7 +1041,7 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
     if workspace.floating_island_position.is_some_and(|position| {
         position.x > FloatingIslandPosition::SCALE || position.y > FloatingIslandPosition::SCALE
     }) {
-        return Err("悬浮球位置不在显示器工作区内。".into());
+        return Err("悬笺球位置不在显示器工作区内。".into());
     }
     if workspace.paper_panel_position.is_some_and(|position| {
         position.x > FloatingIslandPosition::SCALE || position.y > FloatingIslandPosition::SCALE
@@ -1632,8 +1632,8 @@ fn change(
             snapshot.workspace.floating_island_position = Some(position);
         }
         Operation::SetPaperPanelPosition { position, dock } => {
-            if snapshot.data.settings.dock != dock {
-                return Err("当前已切换为其他停靠方式。".into());
+            if dock != "float" || snapshot.data.settings.dock != "float" {
+                return Err("只有从悬笺球打开的纸笺面板可以移动。".into());
             }
             if snapshot.workspace.paper_panel_position == Some(position) {
                 return Ok(false);

@@ -56,6 +56,12 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
     isActive: () => Boolean(gesture.current),
     suppressesClick: () => suppressClick.current,
     moved: () => Boolean(gesture.current?.moved),
+    release: () => {
+      const active = gesture.current;
+      if (!active) return;
+      clear();
+      if (active.target.hasPointerCapture(active.pointer)) active.target.releasePointerCapture(active.pointer);
+    },
     cancel: () => {
       const active = gesture.current;
       if (!active) return false;

@@ -34,6 +34,14 @@
 .category-rail .category-rail-switch > button[aria-pressed=true]:focus-visible { outline-color: var(--accent); }
 .category-rail .category-caption { min-height: 34px; }
 .category-rail :is(.category-options, .category-view-options) { padding: 2px 5px 8px 9px; }
+.category-rail .category-view-options:not([hidden]) {
+  display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto;
+}
+.category-rail .saved-views-rail { display: flex; flex-direction: column; min-height: 0; }
+.category-rail .saved-views-rail-rows {
+  min-height: 0; align-content: start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.category-rail .saved-views-rail-footer { flex: none; }
 
 .category-rail .category-rail-actions {
   display: grid;
@@ -43,14 +51,24 @@
 .category-rail .category-rail-actions > .category-choice { min-height: 30px; margin: 0; padding-inline: 7px; }
 .category-rail-actions .category-count { text-align: end; }
 .category-rail .rail-bottom { gap: 3px; padding: 5px 9px 6px; background: var(--surface); }
-.category-rail :is(.rail-primary-actions, .rail-info-links) { display: grid; gap: 3px; }
-.category-rail .rail-primary-actions { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
-.category-rail .rail-info-links { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 3px; border-top: 1px solid var(--workbench-divider); }
-.category-rail .rail-action { gap: 4px; min-height: 30px; padding-inline: 5px; }
+.category-rail :is(.rail-primary-actions, .rail-info-links) { display: grid; gap: 6px; }
+.category-rail .rail-info-links { padding-top: 3px; border-top: 1px solid var(--workbench-divider); }
+.category-rail .rail-action {
+  gap: 6px; min-height: 30px; padding-inline: 8px; border: 1px solid var(--workbench-divider);
+}
 .category-rail .rail-theme-select > small { color: var(--ink); }
-.category-rail :is(.rail-primary-actions > button, .rail-info-links > button) > span:not(.glyph) { flex: initial; }
-.category-rail :is(.rail-primary-actions > button, .rail-info-links > button:last-child) { justify-content: end; }
 .category-rail .rail-action > span:not(.glyph) { overflow: hidden; text-overflow: ellipsis; }
+
+@media (min-height: 560px) {
+  .category-rail .rail-bottom { gap: 6px; padding-block: 8px; }
+  .workbench .category-rail .rail-action { min-height: 38px; }
+  .category-rail .rail-info-links { padding-top: 6px; }
+}
+
+@media (min-height: 600px) {
+  .category-rail .rail-bottom { gap: 8px; padding-block: 10px; }
+  .category-rail .rail-info-links { padding-top: 7px; }
+}
 
 .workbench .entry-tools > .entry-restore {
   min-height: 28px;

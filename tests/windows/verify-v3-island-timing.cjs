@@ -185,8 +185,10 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   assert.deepEqual(timing.manualExpand.durations, [165]);
   await autoCollapse();
   const reduceMotion = bench.getByRole('switch', { name: '减少动效', exact: true });
+  await tab('通用').click();
   await reduceMotion.evaluate(input => input.click());
   await wait(async () => await app().getAttribute('data-motion') === 'off', '开启减少动效');
+  await tab('停靠').click();
   assert.equal(await speed('展开速度').isDisabled(), true);
   assert.equal(await speed('收起速度').isEnabled(), true);
   await shot(bench, 'island-speed-settings-reduced');
@@ -194,8 +196,10 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   timing.reducedCollapse = await autoCollapse();
   assert.deepEqual(timing.reducedCollapse.durations, []);
   assert(timing.reducedCollapse.milliseconds >= 220, '减少动效继续保留自动收起等待');
+  await tab('通用').click();
   await reduceMotion.evaluate(input => input.click());
   await wait(async () => await app().getAttribute('data-motion') === 'system', '恢复动效');
+  await tab('停靠').click();
   pass('仅点击模式跳过悬停等待，减少动效关闭动画但继续尊重自动收起设置');
 
   await setTrigger('悬停展开', 'hover');
@@ -203,11 +207,11 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   const side = await hoverExpand();
   assert(side.milliseconds >= 350 && side.durations.includes(165));
   await autoCollapse();
-  await setDock('桌面悬浮球', 'float');
+  await setDock('桌面悬笺球', 'float');
   assert.equal(await app().getAttribute('data-expand-trigger'), 'click');
   timing.floatingExpand = await timed('[data-testid=floating-island-ball]', 'click', 'peek');
-  assert(side.milliseconds - timing.floatingExpand.milliseconds >= 150, '悬浮球单击展开跳过贴边悬停等待');
-  assert(timing.floatingExpand.durations.includes(165), '悬浮球继续使用选中的展开动效速度');
+  assert(side.milliseconds - timing.floatingExpand.milliseconds >= 150, '悬笺球单击展开跳过贴边悬停等待');
+  assert(timing.floatingExpand.durations.includes(165), '悬笺球继续使用选中的展开动效速度');
   await autoCollapse();
   main = await restart();
   await main.getByTestId('floating-island-ball').waitFor();
@@ -222,7 +226,7 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   await setDock('屏幕左侧', 'left');
   await hoverExpand();
   await autoCollapse();
-  pass('悬浮球单击打开并沿用动画速度，重启后保留速度，切回侧边时恢复原悬停偏好');
+  pass('悬笺球单击打开并沿用动画速度，重启后保留速度，切回侧边时恢复原悬停偏好');
 
   await invoke(main, 'open_workbench', { entryId: 'pending' });
   const editor = bench.locator('form.workbench-editor');
@@ -233,17 +237,19 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
     const layout = await section.evaluate(node => {
       const header = node.querySelector('summary');
       const card = node.querySelector('.workbench-entry-schedule');
-      const sidebar = node.closest('.workbench-editor');
+      const dialog = node.closest('.entry-editor-dialog');
       const cardBounds = card.getBoundingClientRect();
       const titleBounds = header.getBoundingClientRect();
-      const sidebarBounds = sidebar.getBoundingClientRect();
+      const dialogBounds = dialog.getBoundingClientRect();
       return {
-        titleBottom: titleBounds.bottom, cardTop: cardBounds.top, sidebarWidth: sidebarBounds.width,
-        sidebarFill: getComputedStyle(sidebar).backgroundColor,
-        titleWithinSidebar: titleBounds.left >= sidebarBounds.left && titleBounds.right <= sidebarBounds.right,
+        titleBottom: titleBounds.bottom, cardTop: cardBounds.top, dialogWidth: dialogBounds.width,
+        dialogFill: getComputedStyle(dialog).backgroundColor, modal: dialog.matches(':modal'),
+        dialogWithinViewport: dialogBounds.left >= 0 && dialogBounds.top >= 0 && dialogBounds.right <= innerWidth && dialogBounds.bottom <= innerHeight,
+        titleWithinDialog: titleBounds.left >= dialogBounds.left && titleBounds.right <= dialogBounds.right,
       };
     });
-    assert(layout.sidebarWidth <= 360 && layout.titleWithinSidebar, '在真实宽度的侧栏内显示标题');
+    assert(layout.modal && layout.dialogWidth <= 600 && layout.dialogWithinViewport && layout.titleWithinDialog,
+      '排期标题留在完整的居中编辑弹窗内');
     assert(layout.cardTop - layout.titleBottom >= 2, '标题和排期控件之间必须留空');
     await shot(bench, captureName);
     return layout;
@@ -256,6 +262,6 @@ module.exports = async function verifyIslandTiming({ main, bench, invoke, state,
   await change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'graphite' } });
   await wait(async () => await bench.locator('.workbench').getAttribute('data-tone') === 'dark', '工作台石墨主题');
   timing.scheduleLayoutDark = await checkScheduleLayout('workbench-deadline-heading-dark');
-  assert.notEqual(timing.scheduleLayoutDark.sidebarFill, timing.scheduleLayout.sidebarFill);
+  assert.notEqual(timing.scheduleLayoutDark.dialogFill, timing.scheduleLayout.dialogFill);
   pass('浅色及石墨主题的排期折叠区标题和控件之间留有间距，原日期、时间和提醒状态保持');
 };

@@ -6,6 +6,7 @@ interface Confirmation {
   title: string;
   message: string;
   action: string;
+  appearance?: 'discard-draft';
 }
 
 interface Alert {
@@ -98,11 +99,14 @@ export function AppConfirmation({ children }: { children: ReactNode }) {
     {children}
     {options && <dialog ref={dialog} className="data-dialog confirmation-dialog" role={options.kind === 'alert' ? 'alertdialog' : undefined}
       data-alert-tone={options.kind === 'alert' ? options.tone ?? 'error' : undefined}
+      data-discard-draft={options.kind === 'confirmation' && options.appearance === 'discard-draft' ? true : undefined}
       aria-modal="true" aria-labelledby="app-confirmation-title" aria-describedby="app-confirmation-message"
       onCancel={event => { event.preventDefault(); settle(false); }}>
       <header>
         <h2 id="app-confirmation-title">
-          {options.kind === 'alert' && <span className="confirmation-alert-icon"><Icon name={options.tone === 'warning' ? 'info' : 'alert'} size={19} /></span>}
+          {(options.kind === 'alert' || options.appearance === 'discard-draft') && <span className="confirmation-alert-icon">
+            <Icon name={options.kind === 'confirmation' ? 'trash' : options.tone === 'warning' ? 'info' : 'alert'} size={19} />
+          </span>}
           {options.title}
         </h2>
         {options.kind === 'confirmation' && <button type="button" className="icon-button small" aria-label="关闭确认框" onClick={() => settle(false)}><Icon name="close" size={16} /></button>}

@@ -95,6 +95,15 @@
   line-height: 1.75;
 }
 .paper-reader-body p { margin: 0; }
+.paper-reader-body[data-field] {
+  min-height: min(64px, 17dvh);
+  margin: 14px var(--reader-gutter);
+  padding: 10px 12px;
+  border: 1px solid var(--reader-line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--reader-paper) 96%, var(--reader-ink));
+  cursor: text;
+}
 .paper-reader-empty { color: var(--reader-muted); }
 .paper-reader-actions, .paper-reader-feedback, .paper-reader-action-group {
   display: flex;
@@ -138,4 +147,5 @@
 .island-body-preview .paper-reader-kind { display: none; }
 .island-body-preview .paper-reader-meta { padding-bottom: 8px; }
 .island-body-preview .paper-reader-body { padding-block: 10px 13px; font-size: 1.3rem; }
+.island-body-preview .paper-reader-body[data-field] { margin-block: 9px; }
 .island-body-preview .paper-reader-action { padding-inline: 5px; }

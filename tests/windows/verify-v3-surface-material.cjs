@@ -1,13 +1,14 @@
 const assert = require('node:assert/strict');
 
 module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, getPage, report }) => {
-  const labels = { island:'纸笺岛', ball:'悬浮球', quickPanel:'纸笺面板', workbench:'纸笺中心' };
+  const labels = { island:'纸笺岛', ball:'悬笺球', quickPanel:'纸笺面板', workbench:'纸笺中心' };
   const modes = ['paper', 'frosted', 'clear', 'acrylic', 'gradient'];
   const materialLabels = ['实底纸面', '磨砂玻璃', '清透玻璃', '亚克力', '渐变玻璃'];
   const settings = async () => (await state()).data.settings;
   const app = () => main.getByTestId('app');
   const center = () => bench.locator('.workbench');
   const controls = () => bench.getByRole('group', { name:'外观对象', exact:true });
+  const tab = name => bench.getByRole('tab', { name, exact:true });
   const button = (name, page = bench) => page.getByRole('button', { name, exact:true });
   const preview = () => bench.locator('.appearance-desktop-preview');
   const option = target => bench.getByRole('combobox', { name:labels[target] + '材质', exact:true });
@@ -18,6 +19,7 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
     await button(labels[target], controls()).click();
     await option(target).waitFor();
     assert.equal(await preview().count(), 1);
+    assert.equal(await opacityInput(target).count(), 0, '外观只调整材质，透明度集中在通用');
   };
   const saveMaterial = async (target, material, expected = material) => {
     await option(target).selectOption(material);
@@ -25,14 +27,18 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
       labels[target] + '材质应用到预览');
   };
   const saveOpacity = async (target, value) => {
+    await tab('通用').click();
     const input = opacityInput(target);
     await input.fill(String(value));
     await input.press('Enter');
     await wait(async () => {
       const snapshot = await state();
-      return snapshot.savedRevision === snapshot.revision && snapshot.data.settings.surfaceOpacities?.[target] === value &&
-        await style(preview(), '--material-alpha') === value + '%';
-    }, labels[target] + '不透明度保存并应用到预览');
+      return snapshot.savedRevision === snapshot.revision && snapshot.data.settings.surfaceOpacities?.[target] === value;
+    }, labels[target] + '不透明度从通用设置保存');
+    await tab('外观').click();
+    await go(target);
+    if (target === 'island') await button('预览收起').click();
+    assert.equal(await style(preview(), '--material-alpha'), value + '%', labels[target] + '预览读取通用设置');
   };
   const expectIsland = (target, material, percent) => wait(async () =>
     (await app().getAttribute('data-surface-target')) === target && (await app().getAttribute('data-surface')) === material &&
@@ -63,6 +69,11 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   }
   assert.equal(new Set(islandPaints.map(value => JSON.stringify(value))).size, modes.length);
   await saveMaterial('island', 'clear');
+  await tab('通用').click();
+  const opacityGroup = bench.getByRole('region', { name:'窗口透明度', exact:true });
+  assert.deepEqual(await opacityGroup.getByRole('slider').evaluateAll(nodes => nodes.map(input => input.id)),
+    ['appearance-ball-opacity', 'appearance-island-opacity', 'appearance-quickPanel-opacity', 'appearance-workbench-opacity']);
+  await shot(bench,'surface-settings-general');
   await saveOpacity('island', 81);
   await expectIsland('island', 'clear', 81);
   const region = probe('region', windowFor('悬笺 EdgeNote').hwnd);
@@ -94,9 +105,21 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   await main.getByTestId('floating-island-ball').click();
   await expectIsland('quickPanel', 'gradient', 69);
   assert.match(await style(app(),'background-image'),/linear-gradient/);
+  const itemRows = main.locator('.island-event');
+  await itemRows.first().waitFor();
+  const itemAlphas = await itemRows.evaluateAll(rows => {
+    const pixel = document.createElement('canvas').getContext('2d');
+    return rows.map(row => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = getComputedStyle(row).backgroundColor;
+      pixel.fillRect(0, 0, 1, 1);
+      return pixel.getImageData(0, 0, 1, 1).data[3] / 255;
+    });
+  });
+  assert(itemAlphas.every(alpha => alpha <= .1), '透明面板事项行没有额外铺上实底');
   await shot(main,'surface-live-quick-panel');
   await fold();
-  pass('纸笺岛五种材质分别可见，悬浮球及快捷面板初始跟随纸笺岛，也可独立选择材质与不透明度');
+  pass('纸笺岛五种材质分别可见，悬笺球及纸笺面板初始跟随纸笺岛，通用设置集中调整四处不透明度');
 
   await go('workbench');
   await saveMaterial('workbench','frosted');
@@ -182,11 +205,13 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   await bench.getByRole('tab',{ name:'外观',exact:true }).click();
   await go('ball');
   await saveMaterial('ball','inherit','clear');
-  await expectIsland('ball','clear',76);
+  await expectIsland('ball','clear',73);
   assert.equal((await settings()).floatingIslandSurface,undefined);
-  await go('quickPanel');
+  await tab('通用').click();
+  await button('恢复悬笺球材质默认不透明度').click();
+  await expectIsland('ball','clear',76);
   await button('恢复纸笺面板材质默认不透明度').click();
-  await wait(async () => (await settings()).surfaceOpacities.quickPanel === 86,'恢复快捷面板材质默认不透明度');
+  await wait(async () => (await settings()).surfaceOpacities.quickPanel === 86,'恢复纸笺面板材质默认不透明度');
   pass('重启后材质和四处绝对不透明度保留，跟随纸笺岛和恢复材质默认值可用');
-  report.surfaceChecks = { islandPaints, region, backdrop, wide, widePreview };
+  report.surfaceChecks = { islandPaints, region, backdrop, wide, widePreview, itemAlphas };
 };

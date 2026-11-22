@@ -108,7 +108,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
         </div>
         <div className="template-options">
           <TemplateRows templates={shown} selectedId={current?.template.id ?? ''} disabled={locked}
-            categoryNames={new Map(categories.map(category => [category.id, category.name]))} onSelect={item => { void select(item); }} />
+            categories={categories} defaultCategories={snapshot.data.defaultCategories} onSelect={item => { void select(item); }} />
           {!shown.length && <p className="template-empty">{query ? '没有匹配的模板。' : '还没有模板。'}</p>}
         </div>
       </aside>

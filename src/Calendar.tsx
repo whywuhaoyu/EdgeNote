@@ -738,7 +738,8 @@ export function CalendarView({ model, inline }: {
         <footer className="agenda-footer">
           <form className="agenda-quick-entry" onSubmit={event => { void saveQuickEntry(event); }}>
             <div className="calendar-template-bar">
-              {viewActive && <TemplatePicker templates={data?.templates ?? []} disabled={quickLocked || !canQuickFill}
+              {viewActive && <TemplatePicker templates={data?.templates ?? []} categories={data?.categories ?? []}
+                defaultCategories={data?.defaultCategories} disabled={quickLocked || !canQuickFill}
                 textOnly={templateInsertsText(quickDraft)} label="插入模板纸笺" shortLabel={appliedTemplateName ?? '模板'} onApply={fillFromTemplate} />}
               <small>{multilineQuickDraft ? 'Ctrl+Enter 保存' : '回车添加'}</small>
             </div>

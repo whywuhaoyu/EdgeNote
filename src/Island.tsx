@@ -317,7 +317,7 @@ export default function Island() {
         if (failure) throw new Error(failure);
       }
       const nativeMode = next === 'capture' ? captureLayoutRef.current : next;
-      const restoresPanelPosition = next === 'peek' && activate && Boolean(currentState.current?.workspace.paperPanelPosition);
+      const restoresPanelPosition = dock === 'float' && next === 'peek' && Boolean(currentState.current?.workspace.paperPanelPosition);
       if (next !== modeRef.current) waitingForPanelPointer.current = restoresPanelPosition;
       const enteredFromTopEdge = next === 'peek' && (!activate || (pointerClick && !restoresPanelPosition)) &&
         modeRef.current === 'compact' && Boolean(topEdge.current);
@@ -795,10 +795,22 @@ export default function Island() {
     .map(row => ({ ...row, deadline: deadlineStatus(row.occurrence, today, now) }));
   const compactToday = visiblePending.filter(row => row.occurrence?.date === today);
   const compactPending = content === 'today' ? compactToday : visiblePending;
-  const compactRow = compactPending[0];
+  const todayHasPending = compactToday.length > 0;
+  const compactUpcoming = useMemo(() => {
+    if (dock === 'float' || content !== 'today' || todayHasPending) return null;
+    let closest: Occurrence | null = null;
+    for (const item of activeItems) {
+      if (activeCategory && item.categoryId !== activeCategory) continue;
+      const next = upcomingOccurrence(item, today, event => event.date > today);
+      if (next && (!closest || next.date < closest.date ||
+          (next.date === closest.date && (next.time ?? '') < (closest.time ?? '')))) closest = next;
+    }
+    return closest;
+  }, [dock, content, todayHasPending, activeItems, activeCategory, today]);
+  const compactRow = compactUpcoming ? { item: compactUpcoming.item, occurrence: compactUpcoming } : compactPending[0];
   const compactOccurrence = compactRow?.occurrence;
   const compactSubject = compactRow?.item;
-  const compactDueAt = !summaryCompact && compactOccurrence ? occurrenceTime(compactOccurrence) : null;
+  const compactDueAt = !summaryCompact && compactOccurrence && !compactUpcoming ? occurrenceTime(compactOccurrence) : null;
   const countdownAt = (mode === 'peek' ? peekReminder?.at : mode === 'compact' ? compactDueAt : null)?.getTime();
   useEffect(() => {
     if (countdownAt === undefined) return;
@@ -844,9 +856,11 @@ export default function Island() {
     return saveIslandOrder(fillOrderSlots(savedOrder, allPending));
   };
   const movePanel = (x: number, y: number, commit: boolean) => api.dragPaperPanel(x, y, commit, dock, snapshot?.generation);
-  const panelDraggable = api.isDesktop && snapshot?.generation !== undefined && !captureLocked && !categoryForm;
+  const floatingPanel = api.isDesktop && dock === 'float';
+  const panelDraggable = floatingPanel && snapshot?.generation !== undefined && !captureLocked && !categoryForm;
   const panelDrag = useIslandWindowDrag(mode === 'peek' && panelDraggable, movePanel, report, active => {
     if (active) {
+      setToolsOpen(false);
       closeBodyPreview();
       cancelLeave();
     } else if (islandSurface.current && !islandSurface.current.matches(':hover')) {
@@ -872,6 +886,11 @@ export default function Island() {
     leave.current = timer;
   };
   useEffect(() => {
+    if (floatingPanel && mode === 'peek') return;
+    waitingForPanelPointer.current = false;
+    panelDrag.release();
+  }, [floatingPanel, mode]);
+  useEffect(() => {
     if (mode !== 'peek' || !checkTopPeekPointer.current) return;
     checkTopPeekPointer.current = false;
     // 窗口变高到面板渲染完成之间，WebView 可能漏掉移出事件。
@@ -896,6 +915,8 @@ export default function Island() {
   const peekLayout = feedCount > 3 ? 'current' : peekSubject || feedCount ? 'list' : 'empty';
   const focusStatus = focus?.status === 'paused' ? '已暂停' : '专注中';
   const summary = summaryCompact && isFocused ? focusStatus : !snapshot ? error ? '读取失败' : '正在读取' :
+    compactUpcoming ? '下一项' :
+    content === 'today' && dock !== 'float' && !todayHasPending ? '今日暂无纸笺' :
     compactCategory ? `${compactCategory.name} · ${compactPending.length} 项` :
       compactToday.length || content === 'today' ? `今天 ${compactToday.length} 件` : `${compactPending.length} 项未完成`;
   const compactText = summaryCompact || !compactSubject ? summary : islandTextTitle(compactSubject.text).text;
@@ -905,7 +926,10 @@ export default function Island() {
     (compactDueAt ? compactDueAt.getTime() < timerNow : compactOccurrence.date < today);
   const compactCountdown = compactDueAt && !compactOverdue ? countdownLabel(compactDueAt, timerNow) : undefined;
   const peekCountdown = peekReminder ? countdownLabel(peekReminder.at, timerNow) : undefined;
-  const compactDateStatus = !summaryCompact && compactOccurrence && !compactCountdown
+  const upcomingDate = compactUpcoming && (!summaryCompact || !isFocused)
+    ? compactUpcoming.date.slice(compactUpcoming.date.slice(0, 4) === today.slice(0, 4) ? 5 : 0).replaceAll('-', '/') : undefined;
+  const compactDateStatus = upcomingDate ? `${upcomingDate} ${compactUpcoming?.time ?? '全天'}` :
+    !summaryCompact && compactOccurrence && !compactCountdown
     ? compactOverdue ? '已逾期' : `${compactOccurrence.date === today ? '今日' : compactOccurrence.date.slice(5).replace('-', '/')} 全天`
     : undefined;
   const focusRemaining = remaining >= 3600 ? hourMinuteLabel(Math.floor(remaining / 60)) : clockLabel(remaining);
@@ -915,7 +939,7 @@ export default function Island() {
   const deadlineGlance = compactCountdown ? { kind: 'deadline' as const, label: '距截止',
     title: `距截止还有 ${compactCountdown.value}`, ...compactCountdown }
     : compactDateStatus ? { kind: 'deadline' as const, label: '截止', title: compactDateStatus, value: compactDateStatus,
-      compactValue: compactOverdue ? '逾期' : '全天', urgent: Boolean(compactOverdue) } : undefined;
+      compactValue: upcomingDate ?? (compactOverdue ? '逾期' : '全天'), urgent: Boolean(compactOverdue) } : undefined;
   const glanceActivity: { kind: 'focus' | 'deadline'; label: string; title: string; value: string; compactValue: string; progress?: number; urgent?: boolean } | undefined = deadlineGlance ?? focusGlance;
   const glanceProgress = glanceActivity?.progress ?? 0;
   const capsuleLabel = [compactText, glanceActivity?.title].filter(Boolean).join('，');
@@ -1055,8 +1079,22 @@ export default function Island() {
   };
 
   const focusTools = <div className="island-tools" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setToolsOpen(false); }}>
+    {floatingPanel && <button type="button" className="island-status-handle" disabled={!panelDraggable}
+      title="拖动圆点移动纸笺面板，也可按方向键" aria-label="移动纸笺面板"
+      aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" {...panelDrag.handle}
+      onKeyDown={event => {
+        const offsets = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] } as const;
+        const offset = offsets[event.key as keyof typeof offsets];
+        if (!offset) return;
+        event.preventDefault();
+        if (!panelDrag.isActive() && !event.repeat) {
+          closeBodyPreview();
+          cancelLeave();
+          void movePanel(offset[0], offset[1], true).catch(report);
+        }
+      }}><i className="island-status-dot" aria-hidden="true" /></button>}
     <button type="button" className="island-focus-status" aria-label="纸笺面板工具" aria-expanded={toolsOpen} title="纸笺面板工具" disabled={captureLocked} onClick={() => setToolsOpen(!toolsOpen)}>
-      <i className="island-status-dot" aria-hidden="true" />
+      {!floatingPanel && <i className="island-status-dot" aria-hidden="true" />}
       纸笺面板 <small>{feedCount} 项</small></button>
     {toolsOpen && <div className="island-tool-menu">{focusActive ? <>
       <button type="button" onClick={() => { focusAction(focus?.status === 'running' ? 'pause' : 'resume'); setToolsOpen(false); }}><Icon name={focus?.status === 'running' ? 'pause' : 'play'} size={15} />{focus?.status === 'running' ? '暂停专注' : '继续专注'}</button>
@@ -1165,7 +1203,7 @@ export default function Island() {
     const original = occurrence?.originalDate;
     const heading = islandTextTitle(item.text);
     const title = heading.text;
-    const excerpt = islandTextExcerpt(item.text, heading.bodyStart);
+    const excerpt = islandTextExcerpt(item.text, heading.bodyStart)[0];
     const actual = occurrence ? effectiveReminderAt(item, occurrence, snapshot?.reminders.receipts ?? []) : null;
     const reminderDate = actual ? dateKey(actual) : null;
     const reminderTime = actual?.toTimeString().slice(0, 5);
@@ -1176,7 +1214,9 @@ export default function Island() {
     const done = occurrence?.done ?? item.done;
     const nextOccurrence = nextOccurrenceAfterCompletion(occurrence, today);
     const priority = entryPriority(item);
-    const label = done ? '已完成' : priority !== 'normal' ? priorityLabels[priority] : inFocus ? '进行中' : shifted ? `原 ${original?.slice(5).replace('-', '/')}` : null;
+    const alert = !done && (deadline === 'overdue' || deadline === 'soon') ? deadlineLabels[deadline] : null;
+    const priorityLabel = !done && priority !== 'normal' ? priorityLabels[priority] : null;
+    const label = alert ?? priorityLabel ?? (!done && inFocus ? '进行中' : null);
     const rowKey = `${item.id}:${original ?? ''}`;
     return <div className="island-event" key={rowKey} data-focus={inFocus || undefined}
       {...(sortable ? eventDrag.row(item.id, rowKey) : {})}
@@ -1189,30 +1229,31 @@ export default function Island() {
         onFocus={event => showBodyPreview(event.currentTarget, item, occurrence)} onBlur={hideBodyPreview}>
         {heading.end ? <StyledText text={item.text} textStyles={item.textStyles} start={heading.start} end={heading.end} /> : title}
       </button>
-      <div className="island-event-detail">
-        {excerpt.length > 0 && <div className="island-event-excerpt">{excerpt.map(({ start, end }) =>
-          <span key={start}><StyledText text={item.text} textStyles={item.textStyles} start={start} end={end} /></span>)}</div>}
-        <div className="island-event-meta">
-          <span className="island-event-time" data-other-day={Boolean(occurrence && occurrence.date !== today)}>
-            {occurrence ? <time dateTime={occurrence.time ? `${occurrence.date}T${occurrence.time}` : occurrence.date}>
-              {dateLabel(occurrence.date)} {occurrence.time ?? '全天'}截止
-            </time> : '无截止'}
+      <div className="island-event-labels">
+        {label && <small className={alert ? 'island-deadline-label' : priorityLabel ? 'island-priority' : 'island-event-active'}
+          title={alert && priorityLabel ? `${alert} · ${priorityLabel}` : undefined}>
+          {label}{alert && priorityLabel && <span className="sr-only">，{priorityLabel}</span>}
+        </small>}
+        <button type="button" className="island-event-preview" title="查看正文" aria-label={`查看正文：${title}`}
+          data-island-reader-target={rowKey} aria-haspopup="dialog"
+          onClick={event => showBodyPreview(event.currentTarget, item, occurrence, true)}>
+          <Icon name="note" size={15} />
+        </button>
+      </div>
+      {(occurrence || excerpt) && <div className="island-event-detail">
+        {occurrence && <span className="island-event-time">
+            <time dateTime={occurrence.time ? `${occurrence.date}T${occurrence.time}` : occurrence.date}>
+              <span>{dateLabel(occurrence.date)}</span> {occurrence.time ?? '全天'}
+            </time>
+            {shifted && <span className="island-event-original">原 {original?.slice(5).replace('-', '/')}</span>}
             {deferred && <span className="island-event-reminder-delay">{dateLabel(reminderDate)} {reminderTime} 提醒</span>}
             {nextOccurrence && <time className="island-event-next" dateTime={`${nextOccurrence.date}${nextOccurrence.time ? `T${nextOccurrence.time}` : ''}`}>
               下次 {nextOccurrence.date.slice(0, 4) === today.slice(0, 4) ? dateLabel(nextOccurrence.date) : nextOccurrence.date} {nextOccurrence.time ?? '全天'}
             </time>}
-          </span>
-          <button type="button" className="island-event-preview" title="查看正文" aria-label={`查看正文：${title}`}
-            data-island-reader-target={rowKey} aria-haspopup="dialog"
-            onClick={event => showBodyPreview(event.currentTarget, item, occurrence, true)}>
-            <Icon name="note" size={13} /><span>查看正文</span>
-          </button>
-        </div>
-      </div>
-      {(deadline || label) && <span className="island-event-labels">
-        {deadline && <small className="island-deadline-label">{deadlineLabels[deadline]}</small>}
-        {label && <small className={done ? 'island-completed-label' : priority !== 'normal' ? 'island-priority' : inFocus ? 'island-event-active' : undefined}>{label}</small>}
-      </span>}
+          </span>}
+        {excerpt && <span className="island-event-excerpt"><StyledText text={item.text}
+          textStyles={item.textStyles} start={excerpt.start} end={excerpt.end} /></span>}
+      </div>}
       {orderIndex !== undefined && <OrderGrip id={item.id} name={title} before={visiblePendingIds[orderIndex - 1]}
         after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
     </div>;
@@ -1225,7 +1266,7 @@ export default function Island() {
       '--island-ball-size': `${settings?.floatingIslandSize ?? floatingIslandSizeRange.default}px` } as CSSProperties}
     data-surface-translucent={paintOpacity < 100 || undefined}
     data-theme={islandTheme} data-tone={islandThemeTone(islandTheme, islandPalette)} data-compact-content={compactContent} data-motion={islandMotion} data-expand-trigger={expandTrigger}
-    aria-label={mode === 'peek' ? '悬笺纸笺面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺悬浮球' : '悬笺纸笺岛'}
+    aria-label={mode === 'peek' ? '悬笺纸笺面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺球' : '悬笺纸笺岛'}
     data-testid="app" data-expanded={mode === 'peek' || mode === 'capture'} data-mode={mode}
     data-surface-target={mode === 'floatMenu' ? undefined : surface}
     data-surface={paintMaterial} data-material={paintMaterial} data-material-reason="native-backdrop-disabled"
@@ -1320,7 +1361,7 @@ export default function Island() {
         onClick={() => { void toggleRowDone(compactSubject, compactOccurrence); }}>
         <Icon name="check" size={13} /><span>{compactDone ? '已完成' : '完成'}</span>
       </button>}
-    </div> : mode === 'floatMenu' ? <div className="island-float-menu" role="menu" aria-label="悬浮球快捷操作"
+    </div> : mode === 'floatMenu' ? <div className="island-float-menu" role="menu" aria-label="悬笺球快捷操作"
       onKeyDown={event => {
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
@@ -1344,26 +1385,7 @@ export default function Island() {
       {showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
     </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}>
       {mode === 'peek' &&
-        <header className="island-feed-head" data-island-motion-part data-draggable={panelDraggable || undefined}
-          {...panelDrag.handle} onPointerDown={event => {
-            const target = event.target;
-            if (!(target instanceof Element) || target.closest('button:not(.island-panel-grip)')) return;
-            panelDrag.handle.onPointerDown(event);
-          }}>
-          {api.isDesktop && <button className="island-panel-grip" type="button"
-            title="拖动纸笺面板，或用方向键移动" aria-label="移动纸笺面板"
-            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown" disabled={!panelDraggable}
-            onKeyDown={event => {
-              const offsets = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] } as const;
-              const offset = offsets[event.key as keyof typeof offsets];
-              if (!offset) return;
-              event.preventDefault();
-              if (!panelDrag.isActive() && !event.repeat) {
-                closeBodyPreview();
-                cancelLeave();
-                void movePanel(offset[0], offset[1], true).catch(report);
-              }
-            }}><Icon name="drag" size={15} /></button>}
+        <header className="island-feed-head" data-island-motion-part>
           {focusTools}
           <button className={captureInPanel ? 'island-capture-back' : 'icon-button small'} type="button"
             aria-label={captureInPanel ? '返回纸笺' : '快记'} title={captureInPanel ? undefined : '快记'}
@@ -1530,7 +1552,8 @@ export default function Island() {
         {captureInPanel && showFeedback && <p className="island-message" role={feedbackRole} title={snapshot?.saveError ?? undefined}>{showFeedback}</p>}
         <div className="island-actions" data-island-motion-part>
           <div className="island-tool-actions">
-          <TemplatePicker templates={snapshot?.data.templates ?? []} disabled={!snapshot || captureLocked || Boolean(review)}
+          <TemplatePicker templates={snapshot?.data.templates ?? []} categories={snapshot?.data.categories ?? []}
+            defaultCategories={snapshot?.data.defaultCategories} disabled={!snapshot || captureLocked || Boolean(review)}
             textOnly={templateInsertsText(draft)} shortLabel="模板" onApply={template => {
               if (!snapshot || captureLocked || composing.current) throw new Error('请先结束当前输入。');
               commitPendingTags();

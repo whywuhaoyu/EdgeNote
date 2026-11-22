@@ -133,13 +133,22 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     assert.equal(await rail().locator('.saved-views-rail-choice:visible').count(), Math.min(count, 4));
     assert.equal((await managerTrigger().innerText()).trim(), '管理视图', '管理入口不重复显示视图总数');
     if (count) assert.equal(await sidebar().getByText(`${count} 个视图`, { exact: true }).count(), 1);
-    assert(await rail().evaluate(node => {
-      const viewport = node.parentElement.getBoundingClientRect();
-      return [...node.querySelectorAll('button')].every(button => {
-        const row = button.getBoundingClientRect();
-        return row.top >= viewport.top && row.bottom <= viewport.bottom + 1;
-      });
-    }), '视图行和管理入口在窄窗首屏完整可见');
+    const reachable = control => control.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    });
+    const manager = managerTrigger();
+    const managerStart = await manager.boundingBox();
+    assert(managerStart && await reachable(manager), '管理视图按钮始终在首屏完整可点');
+    const choices = rail().locator('.saved-views-rail-choice');
+    for (const choice of await choices.all()) {
+      await choice.scrollIntoViewIfNeeded();
+      assert(await reachable(choice), '滚动后每条常用视图均能打开');
+    }
+    const managerEnd = await manager.boundingBox();
+    assert(managerEnd && Math.abs(managerStart.y - managerEnd.y) <= 1 && await reachable(manager),
+      '常用视图滚动时管理入口固定在原位');
+    if (count) await rail().locator('.saved-views-rail-rows').evaluate(node => { node.scrollTop = 0; });
   };
 
   const initial = await state();
@@ -153,6 +162,11 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await bench.keyboard.press('Escape');
   await manager().waitFor({ state: 'hidden' });
   const initialSize = await bench.evaluate(() => [innerWidth, innerHeight]);
+  if (await bench.evaluate(() => screen.availHeight >= 760)) {
+    assert(Math.abs(initialSize[1] - 760) <= 2, '纸笺看板默认窗口高为 760 像素');
+  }
+  await shot(bench, 'saved-views-sidebar-default-height');
+  pass('纸笺看板首次打开尺寸为 ' + initialSize.join('×'));
   await resize(700, 520);
   await checkRail(0);
   assert(await rail().locator('.saved-views-rail-empty small').evaluate(node => node.getClientRects().length === 1 &&
@@ -365,7 +379,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     throw Error(`${error.message}，纸笺中心=${title.join('、')}，弹窗=${dialogs.join('、')}，定位提示=${issue.join('、')}，浮窗还在=${finderOpen()}`, { cause: error });
   }
 
-  const checkBottomActions = async () => {
+  const checkBottomActions = async (buttonHeight = 30) => {
     const rows = await sidebar().locator('.rail-bottom .rail-action:visible').evaluateAll(nodes => nodes.map(node => {
       const { left, right, top, bottom, width, height } = node.getBoundingClientRect();
       const glyph = node.querySelector(':scope > .glyph')?.getBoundingClientRect();
@@ -375,14 +389,11 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
         reachable: node.contains(document.elementFromPoint(left + width / 2, top + height / 2)) };
     }));
     assert.equal(rows.length, 4, '主题、设置、版本记录和使用说明均可直接访问');
-    for (const [left, right] of [rows.slice(0, 2), rows.slice(2, 4)]) {
-      assert(Math.abs(left.top - right.top) <= 1 && Math.abs(left.bottom - right.bottom) <= 1 && right.left >= left.right + 1,
-        '同一行的两个入口能够并排显示，且互不遮挡');
-    }
-    assert(rows[2].top >= rows[0].bottom + 1 && Math.abs(rows[2].left - rows[0].left) <= 1
-      && Math.abs(rows[3].right - rows[1].right) <= 1, '底栏两组入口有行间空隙且两侧对齐');
     for (const [index, row] of rows.entries()) {
-      assert(row.height >= 27 && row.width >= 64 && row.fits && row.reachable && row.iconVisible,
+      assert(Math.abs(row.left - rows[0].left) <= 1 && Math.abs(row.right - rows[0].right) <= 1,
+        '四个入口都占满底栏宽度');
+      if (index) assert(row.top >= rows[index - 1].bottom + 5, '底栏各入口分别占一行，行间留空');
+      assert(row.height >= buttonHeight - 1 && row.width >= 64 && row.fits && row.reachable && row.iconVisible,
         `底栏第 ${index + 1} 个入口应完整可点且图标和文字不裁切，实测 ${JSON.stringify(row)}`);
     }
   };
@@ -418,6 +429,16 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await heading(principal).waitFor();
   await matchResults(currentOrder);
   await checkRail(5);
+  await resize(700, 560);
+  await checkBottomActions(38);
+  await checkRail(5);
+  await shot(bench, 'saved-views-sidebar-560-taller-actions');
+  await resize(700, 600);
+  await checkBottomActions(38);
+  await checkRail(5);
+  await shot(bench, 'saved-views-sidebar-600-separate-actions');
+  await resize(700, 520);
+  pass('700×560 和 700×600 均为四行底栏，按钮加高至 38 像素，常用视图可滚动且管理入口固定');
   const counts = await rail().locator('.saved-views-rail-choice small').evaluateAll(nodes =>
     nodes.map(node => node.getBoundingClientRect().right));
   assert.equal(counts.length, 4, '四条视图各有一列匹配数量');
@@ -448,7 +469,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   });
   await shot(bench, 'saved-views-09-sidebar-narrow-dark');
-  pass('700×520 石墨窄窗及 120% 字号下，滚到 30 多个分类末尾仍看得到两个入口；键盘切换不改当前结果，可访问四条视图和管理入口');
+  pass('700×520 石墨窄窗及 120% 字号下，滚到 30 多个分类末尾仍看得到两个入口；键盘切换不改当前结果，可滚动访问全部四条视图，管理入口固定');
 
   const infoNames = ['版本更新记录', '使用说明'];
   const closeInfo = async (name, returnTo) => {
@@ -507,7 +528,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await guideDialog.waitFor({ state: 'hidden' });
   await heading('全局设置').waitFor();
   assert.equal(await bench.getByRole('tab', { name: '数据与备份', exact: true }).getAttribute('aria-selected'), 'true');
-  pass('窄窗底栏两行完整可点，主题、设置、使用说明和版本记录均可直达，归档保留独立入口');
+  pass('窄窗底栏四项独立成行且均可直达，归档保留独立入口');
 
   const backupFile = path.join(run, '常用视图整库备份.json');
   const selectFile = async (control, title, filename, save = false) => {
@@ -566,14 +587,14 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
   await expectRailTab('分类');
   await shot(bench, 'saved-views-10-stitch-categories');
   await resize(800, 640);
-  await checkBottomActions();
+  await checkBottomActions(38);
   await shot(bench, 'saved-views-15-sidebar-full-light');
   for (const name of infoNames) {
     const trigger = railTab(name);
     await trigger.click();
     await closeInfo(name, trigger);
   }
-  pass('800×640 暖白模式下底栏两行对齐，版本更新记录和使用说明可直接打开');
+  pass('800×640 暖白模式下四个底栏入口分别占一行，版本记录和使用说明可分别打开');
   await resize(800, 540);
   await openRailView(principal);
   await rail().locator('.saved-views-rail-more').scrollIntoViewIfNeeded();

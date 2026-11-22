@@ -177,10 +177,12 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   assert.equal(written.checklist[0].done, false);
   assert.notEqual(written.checklist[0].id, custom.checklist[0].id);
   await wait(async () => await inlineInput.inputValue() === '', '内嵌模板保存后快填清空');
-  await inlineInput.fill('已有前半以及后半');
-  await inlineInput.evaluate(node => { node.focus(); node.setSelectionRange(4, 4); });
+  const prefix = '已有标题\n已有前半';
+  const suffix = '以及后半';
+  await inlineInput.fill(prefix + suffix);
+  await inlineInput.evaluate((node, offset) => { node.focus(); node.setSelectionRange(offset, offset); }, prefix.length);
   await insertTemplate(inline, /^月历模板核对/);
-  const insertedText = `已有前半${custom.text}以及后半`;
+  const insertedText = prefix + custom.text.split('\n').slice(1).join('\n') + suffix;
   assert.equal(await inlineInput.inputValue(), insertedText);
   await inlineInput.press('Control+Enter');
   const inserted = await wait(() => readSaved(insertedText), '内嵌月历非空草稿按插入点保存');
@@ -189,7 +191,7 @@ module.exports = async function verifyRules({ main, bench, invoke, state, wait, 
   assert.equal(inserted.schedule.date, tomorrow);
   assert.deepEqual(inserted.tags, []);
   assert.deepEqual(inserted.checklist, []);
-  assert.deepEqual(inserted.textStyles, [{ start: 4, end: 6, bold: true }]);
+  assert.equal((inserted.textStyles ?? []).length, 0, '模板标题及其格式不带入已有纸笺');
   await inline.getByTestId(`agenda-entry-${written.id}-${tomorrow}`).waitFor();
   await inline.getByTestId(`agenda-entry-${inserted.id}-${tomorrow}`).waitFor();
   await shot(bench, 'workbench-calendar-template-entries');

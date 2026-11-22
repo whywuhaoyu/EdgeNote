@@ -102,14 +102,11 @@
 .note-window .paper-check-row input:checked::after { border-color: var(--note-check-mark); }
 .note-content .paper-check-row input:checked + span { color: var(--muted); }
 
-.note-save-error, .note-conflict { color: var(--error); background: var(--surface); border-inline-start: 2px solid var(--error); border-radius: 0 4px 4px 0; font: 500 1.2rem/1.8rem var(--stitch-sans); }
+.note-save-error { color: var(--error); background: var(--surface); border-inline-start: 2px solid var(--error); border-radius: 0 4px 4px 0; font: 500 1.2rem/1.8rem var(--stitch-sans); }
 .note-save-error { display: flex; align-items: flex-start; flex: none; gap: 8px; max-height: 67px; overflow: auto; margin: 0 0 4px; padding: 8px 12px; }
 .note-save-error > .glyph { flex: none; }
 .note-save-error > span:not(.glyph) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .note-save-error > button { min-height: 18px; padding: 0; color: inherit; text-decoration: underline; font: 600 1.2rem/1.8rem var(--stitch-sans); }
-.note-conflict { margin: 0 20px 8px; max-height: 82px; overflow: auto; padding: 6px 8px; }
-.note-conflict div { display: flex; gap: 4px; }
-.note-conflict button { min-height: 23px; font-size: 1.2rem; }
 .note-status { color: var(--muted); margin: 12px 20px; overflow-wrap: anywhere; }
 .note-window .note-footer {
   min-height: 43px; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 5px 16px;

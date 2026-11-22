@@ -22,19 +22,20 @@ import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
 import { CalendarView, calendarCreateFormId } from './Calendar';
-import IslandAppearanceSettings from './IslandAppearanceSettings';
+import IslandAppearanceSettings, { WindowOpacitySettings } from './IslandAppearanceSettings';
 import MonitorPicker from './MonitorPicker';
 import PaperSelect from './PaperSelect';
 import { getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone } from './island-appearance';
 import LibrarySettings from './LibrarySettings';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
+import DraftConflict from './DraftConflict';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
 import { FormattedTextarea, StyledText } from './TextFormatting';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandOpacityRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
 import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './workbench-rail.css';
@@ -82,7 +83,7 @@ function EntryReferences({ references, entryId, dragging, choosing, onChoose, on
   </section>;
 }
 
-const dockLabels: Record<Dock, string> = { top: '顶部中央', left: '屏幕左侧', right: '屏幕右侧', float: '桌面悬浮球' };
+const dockLabels: Record<Dock, string> = { top: '顶部中央', left: '屏幕左侧', right: '屏幕右侧', float: '桌面悬笺球' };
 const islandSpeedLabels: Record<IslandSpeed, string> = { fast: '快', standard: '标准', slow: '慢' };
 type WorkbenchFilter = 'all' | 'today' | 'agenda' | 'overdue' | 'done' | 'archive' | 'trash';
 type WorkbenchPage = 'list' | 'canvas' | 'settings' | 'calendar' | 'review';
@@ -981,7 +982,8 @@ export default function Workbench() {
     if (!active || busy || composing.current || openingEditor.current || editorSavePending) return;
     const generation = snapshot?.generation;
     if (draftIsDirty(active) &&
-      !await confirm({ title: '放弃当前草稿', message: '放弃后，本次编辑的内容将丢失。', action: '放弃草稿' })) return;
+      !await confirm({ title: '放弃当前草稿', message: '本次修改会丢失，已保存的纸笺会保留。', action: '放弃草稿',
+        appearance: 'discard-draft' })) return;
     if (draftRef.current !== active || snapshotRef.current?.generation !== generation) return;
     setBusy(true);
     try {
@@ -1380,8 +1382,8 @@ export default function Workbench() {
     }
     setScheduleFocusTarget(undefined);
   }, [draft, scheduleFocusTarget, ownsDraft, editorVisible]);
-  const editorModal = !editorVisible ? null : showOccurrenceEditor ? 'rule' : draft && !draft.editingId ? 'create' :
-    draft && view === 'calendar' ? 'calendar-edit' : null;
+  const editorModal = !editorVisible || !draft ? null : showOccurrenceEditor ? 'rule' :
+    !draft.editingId ? 'create' : view === 'calendar' ? 'calendar-edit' : 'edit';
   const now = new Date();
   const exceptionPresets = showOccurrenceEditor ? [
     ['推迟 15 分钟', new Date(Date.now() + 15 * 60000)],
@@ -1438,9 +1440,10 @@ export default function Workbench() {
     ? `${draft.schedule.date} ${draft.schedule.time ?? '全天'}${draftRepeats ? ' · 重复' : ''}` : '未设置';
   const entryFields = draft && snapshot && <>
     <FormattedTextarea key={snapshot.generation + ':' + editorKey}
-      ref={showOccurrenceEditor ? undefined : textarea} value={draft.text} text={draft.text} textStyles={draft.textStyles}
+      ref={textarea} value={draft.text} text={draft.text} textStyles={draft.textStyles}
       aria-label="纸笺内容" placeholder="记下这一刻…" maxLength={20000} disabled={busy}
-      toolbarActions={!draft.editingId && <TemplatePicker templates={snapshot.data.templates} disabled={busy}
+      toolbarActions={<TemplatePicker templates={snapshot.data.templates} categories={categories}
+        defaultCategories={defaultCategories} disabled={busy}
         textOnly={templateInsertsText(draft)} onApply={template => {
           const active = draftRef.current;
           if (!active || busy || composing.current) throw new Error('请先结束当前输入。');
@@ -1734,9 +1737,8 @@ export default function Workbench() {
               onClick={() => updateSettings({ islandTheme: 'warm', islandPalette: {}, islandCategoryPlacement: 'left', solidIslandFallback: false,
                 islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
                 islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
-                islandCompactOpacity: islandOpacityRange.default, islandPanelOpacity: islandOpacityRange.default,
                 islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: undefined,
-                quickPanelSurface: undefined, surfaceOpacities: undefined,
+                quickPanelSurface: undefined,
                 floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper',
                 floatingIslandShape: 'circle', floatingIslandAutoShape: false,
                 floatingIslandDisplay: undefined })}>恢复默认</button>}
@@ -1783,11 +1785,12 @@ export default function Workbench() {
            <section className="island-appearance-options" aria-labelledby="settings-interaction-heading">
              <h2 id="settings-interaction-heading">显示与操作</h2>
              <label className="settings-row settings-general-row">
-               <span>减少动效<small>关闭纸笺岛展开和悬浮球变形动画</small></span>
+               <span>减少动效<small>关闭纸笺岛展开和悬笺球变形动画</small></span>
                <input type="checkbox" role="switch" aria-label="减少动效"
                  checked={settings?.reducedMotion ?? false} onChange={event => updateSettings({ reducedMotion: event.target.checked })} />
              </label>
            </section>
+           <WindowOpacitySettings settings={snapshot.data.settings} update={updateSettings} />
          </section>}
         {islandSettingsSection === 'appearance' && snapshot &&
           <IslandAppearanceSettings settings={snapshot.data.settings} categories={categories} defaultCategories={defaultCategories}
@@ -1804,7 +1807,7 @@ export default function Workbench() {
                 <span className="settings-dock-label">{dockLabels[value]}</span>
               </label>)}
             </div>
-            {floatingDock && <p className="settings-floating-island-hint">按住收起的悬浮球可在选定显示器上拖动，松开后记住位置。</p>}
+            {floatingDock && <p className="settings-floating-island-hint">按住悬笺球，或按住展开后面板标题旁的圆点，即可在选定显示器上拖动。</p>}
             {settings?.dock === 'top' && <label className="settings-row settings-top-auto-hide">
               <span className="settings-top-auto-hide-mark" aria-hidden="true"><Icon name="arrow" size={16} /></span>
               <span>收起时藏到顶边
@@ -1818,7 +1821,7 @@ export default function Workbench() {
           </fieldset>
           <fieldset className="settings-expand-trigger">
             <legend>展开方式</legend>
-            {floatingDock ? <p className="settings-floating-island-hint">单击悬浮球打开纸笺面板，滚动鼠标滚轮调整大小。</p> : <div className="settings-trigger-options">
+            {floatingDock ? <p className="settings-floating-island-hint">单击悬笺球打开纸笺面板，滚动鼠标滚轮调整大小。</p> : <div className="settings-trigger-options">
               {([['hover', '悬停展开', '鼠标移入时打开纸笺面板'], ['click', '仅点击展开', '单击时打开纸笺面板']] as const).map(([value, label, hint]) => <label key={value}>
                 <input type="radio" className="sr-only" name="island-expand-trigger" value={value} checked={islandExpandTrigger === value}
                   aria-label={label} aria-describedby={`trigger-hint-${value}`}
@@ -2078,7 +2081,7 @@ export default function Workbench() {
           </section>}
       </section>)}
 
-      {draft && snapshot && editorVisible && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
+      {draft && snapshot && editorModal && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
       {editorSavePending ? <section className="workbench-editor" aria-labelledby="workbench-editor-title">
         <header><h2 id="workbench-editor-title">{pendingOccurrenceFinish.current ? '排期待保存' : '纸笺待保存'}</h2></header>
         <div className="editor-scroll">
@@ -2088,7 +2091,7 @@ export default function Workbench() {
           <button type="button" className="primary-button" disabled={busy} onClick={() => { void retryEditorSave(); }}>重试保存</button>
         </div>
       </section> : ownsDraft ? (
-      <form ref={editorForm} className="workbench-editor" data-entry-editor={editorModal ?? 'edit'} aria-labelledby="workbench-editor-title"
+      <form ref={editorForm} className="workbench-editor" data-entry-editor={editorModal} aria-labelledby="workbench-editor-title"
         onInvalidCapture={event => {
           event.preventDefault();
           const field = event.target;
@@ -2106,9 +2109,10 @@ export default function Workbench() {
           if (exceptionDate) void saveOccurrence('update');
         } else void saveEditor(event);
       }}>
-        <header><h2 id="workbench-editor-title">{showOccurrenceEditor ? <><i className="schedule-bookmark" aria-hidden="true" />设置提醒与周期规则 <small className="editor-stamp">周期纸笺</small></> : draft.editingId ? '编辑纸笺' : <><i className="schedule-bookmark" aria-hidden="true" />新建纸笺</>}</h2>
+        <header><h2 id="workbench-editor-title"><i className="schedule-bookmark" aria-hidden="true" />
+          {showOccurrenceEditor ? <>设置提醒与周期规则 <small className="editor-stamp">周期纸笺</small></> : draft.editingId ? '编辑纸笺' : '新建纸笺'}</h2>
           <button className="icon-button" type="button" aria-label="关闭编辑" title="关闭编辑" onClick={() => { void discardDraft(); }}><Icon name="close" size={16} /></button></header>
-        {editorModal && pendingLocation?.generation === snapshot.generation && <p className="workbench-editor-location" role="status">
+        {pendingLocation?.generation === snapshot.generation && <p className="workbench-editor-location" role="status">
           {pendingLocation.request.entryHandoff ? '打开纸笺的请求已保留。处理完当前编辑后可以继续。' : '定位请求已保留。处理完当前编辑后可以继续。'}
         </p>}
         {showOccurrenceEditor ? <>
@@ -2152,8 +2156,7 @@ export default function Workbench() {
               <details className="rule-entry-fields"><summary className="paper-disclosure">编辑关联纸笺</summary>
                 <div className="entry-rule-fields">{entryFields}{entryExtras}{focusTools}</div>
               </details>
-              {conflict && <div role="alert" className="feedback">关联纸笺已更新，当前草稿已保留。
-                <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatestRevision(); }}>保留此稿</button></div>}
+              {conflict && editing && <DraftConflict saved={editing} disabled={busy} onKeep={() => { void useLatestRevision(); }} />}
             </>}
           </div>
           {editorStorageFeedback}
@@ -2170,9 +2173,7 @@ export default function Workbench() {
         </> : <>
           <div className="editor-scroll" key={editorKey}>
             {entryFields}
-            {conflict && <div role="alert" className="feedback">纸笺在另一窗口更新，当前草稿已保留。
-              <details className="conflict-preview"><summary className="paper-disclosure">查看已保存内容</summary><p>{editing?.text}</p></details>
-              <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatestRevision(); }}>保留此稿</button></div>}
+            {conflict && editing && <DraftConflict saved={editing} disabled={busy} onKeep={() => { void useLatestRevision(); }} />}
             <div className="entry-editor-sections">
               <EditorDisclosure key={'schedule-' + editorKey} icon="clock" title="截止与提醒" status={editorScheduleStatus} initiallyOpen={Boolean(editing?.schedule)}>
                 {canEditOccurrence ? <div className="workbench-entry-schedule entry-occurrence-link" aria-label="截止与提醒">
@@ -2198,7 +2199,8 @@ export default function Workbench() {
           </div>
           {editorStorageFeedback}
           <div className="editor-buttons entry-editor-actions">
-            {editorModal === 'create' && <small className="editor-key-hint">按 <kbd>Esc</kbd> 取消</small>}
+            {notice && !editorStorageFeedback ? <small className="editor-key-hint" role="status">{notice}</small>
+              : editorModal === 'create' && <small className="editor-key-hint">按 <kbd>Esc</kbd> 取消</small>}
             <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
             <button type="submit" className="primary-button" disabled={busy || !draft.text.trim() || Boolean(conflict)}>{editorModal === 'create' ? '创建纸笺' : '保存'}</button></div>
         </>}
@@ -2397,19 +2399,21 @@ function EditorDisclosure({ icon, title, status, initiallyOpen, children }: {
   </details>;
 }
 
-function EditorSurface({ children, modal, initialFocus, onClose }: { children: React.ReactNode; modal: 'create' | 'rule' | 'calendar-edit' | null;
+function EditorSurface({ children, modal, initialFocus, onClose }: { children: React.ReactNode; modal: 'create' | 'rule' | 'calendar-edit' | 'edit';
   initialFocus: React.RefObject<HTMLTextAreaElement>; onClose: () => Promise<void> }) {
   const { raiseConfirmation } = useAppConfirmation();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const node = dialog.current;
-    if (!modal || !node) return;
+    if (!node) return;
     if (!node.open) node.showModal();
     if (modal !== 'rule') initialFocus.current?.focus({ preventScroll: true });
     raiseConfirmation();
     return () => { if (node.open) node.close(); };
   }, [modal, initialFocus, raiseConfirmation]);
 
-  return modal ? <dialog className={modal === 'rule' ? 'schedule-editor-dialog' : 'create-entry-dialog'} ref={dialog} aria-labelledby="workbench-editor-title"
-    onCancel={event => { event.preventDefault(); void onClose(); }}>{children}</dialog> : children;
+  const className = modal === 'rule' ? 'schedule-editor-dialog' :
+    modal === 'create' ? 'entry-editor-dialog create-entry-dialog' : 'entry-editor-dialog';
+  return <dialog className={className} ref={dialog} aria-labelledby="workbench-editor-title"
+    onCancel={event => { event.preventDefault(); void onClose(); }}>{children}</dialog>;
 }

@@ -1,0 +1,34 @@
+.draft-conflict {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 27%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--paper) 94%, var(--accent));
+  color: var(--ink);
+  font: 400 1.2rem/1.65 var(--stitch-sans);
+}
+.draft-conflict-heading { display: flex; align-items: flex-start; gap: 8px; }
+.draft-conflict-heading p { margin: 0; color: var(--muted); }
+.draft-conflict-icon {
+  display: grid; flex: none; place-items: center; width: 26px; height: 26px;
+  border-radius: 6px; color: var(--accent); background: color-mix(in srgb, var(--paper) 84%, var(--accent));
+}
+.draft-conflict-preview {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+}
+.draft-conflict-preview summary { justify-content: space-between; padding: 4px 8px; color: var(--ink); }
+.draft-conflict-preview p {
+  max-height: 110px; margin: 0; padding: 6px 8px; border-top: 1px solid var(--line);
+  overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text;
+}
+.draft-conflict-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.draft-conflict-actions > button {
+  min-height: 28px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--paper); color: var(--ink); font-size: 1.15rem;
+}
+.draft-conflict-actions > button:last-child { color: var(--accent); border-color: var(--accent); }

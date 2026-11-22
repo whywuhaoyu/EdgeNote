@@ -620,12 +620,12 @@ fn set_island_mode(
         return Err("不支持的停靠位置".to_string());
     }
     if mode == IslandMode::FloatMenu && dock != "float" {
-        return Err("只有桌面悬浮球可以打开快捷菜单。".into());
+        return Err("只有悬笺球可以打开快捷菜单。".into());
     }
     if floating_shape_override.is_some_and(|shape| shape != FloatingIslandShape::Capsule
         || dock != "float" || mode != IslandMode::Compact)
     {
-        return Err("自动形态仅适用于收起的悬浮球。".into());
+        return Err("自动形态仅适用于收起的悬笺球。".into());
     }
     let (current, changed) = {
         let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
@@ -644,8 +644,7 @@ fn set_island_mode(
             state.reset_top_edge();
         }
         if moved {
-            // 悬停展开时仍从停靠处出现，点击展开才恢复拖动后的落点。
-            state.paper_panel_detached = mode == IslandMode::Peek && (activate || dock == "float");
+            state.paper_panel_detached = mode == IslandMode::Peek && dock == "float";
         }
         state.floating_shape_override = override_shape;
         state.mode = mode;
@@ -738,13 +737,13 @@ async fn drag_floating_island(
     app: tauri::AppHandle,
 ) -> Result<(), String> {
     if source.label() != "main" || !dx.is_finite() || !dy.is_finite() {
-        return Err("无法从此窗口移动悬浮球。".into());
+        return Err("无法从此窗口移动悬笺球。".into());
     }
     let runtime = app.state::<Runtime>();
     ensure_not_restoring(&runtime)?;
     let current = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?.clone();
     if current.dock != "float" || current.mode != IslandMode::Compact || current.suppressed {
-        return Err("只有收起的悬浮球可以移动。".into());
+        return Err("只有收起的悬笺球可以移动。".into());
     }
     let position = windowing::drag_floating_island(
         &source, current.monitor.as_deref(), current.floating_position, current.floating_size,
@@ -775,13 +774,16 @@ async fn drag_paper_panel(
     }
     ensure_not_restoring(&runtime)?;
     let current = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?.clone();
-    if current.generation != Some(generation) || current.dock != dock
+    if current.dock != "float" || dock != "float" {
+        return Err("只有从悬笺球打开的纸笺面板可以移动。".into());
+    }
+    if current.generation != Some(generation)
         || current.mode != IslandMode::Peek || current.suppressed
     {
         return Err("纸笺面板状态已变化，请重新展开后再移动。".into());
     }
     let position = windowing::drag_paper_panel(
-        &source, current.monitor.as_deref(), &current.dock,
+        &source, current.monitor.as_deref(),
         current.paper_panel_position.filter(|_| current.paper_panel_detached), current.floating_position,
         current.floating_size, current.active_floating_shape(), dx, dy,
     )?;

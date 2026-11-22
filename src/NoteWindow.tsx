@@ -4,9 +4,12 @@ import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { StitchIcon as Icon } from './icons';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
+import DraftConflict from './DraftConflict';
+import TemplatePicker from './TemplatePicker';
+import { applyTemplate } from './templates';
 import { FormattedTextarea, StyledText } from './TextFormatting';
 import { useEntryEditOwners } from './entry-edit-ownership';
-import { remapTextStyles, sameTextStyles } from './text-styles';
+import { remapTextStyles, sameTextStyles, textareaDocument } from './text-styles';
 import { useAppConfirmation } from './AppConfirmation';
 import { islandThemeStyle, islandThemeTone } from './island-appearance';
 import type { Draft } from './types';
@@ -196,10 +199,11 @@ export default function NoteWindow({ id }: { id: string }) {
     } catch (reason) { announce(reason); }
     finally { setBusy(false); }
   };
-  const useLatest = async () => {
+  const cancelEdit = async () => {
     const generation = snapshot?.generation;
     if (generation === undefined || !editing || busy || pendingCommit || composing.current) return;
-    if (currentDraft && !await confirm({ title: '放弃当前草稿', message: '放弃后将显示已保存的内容。', action: '放弃草稿' })) return;
+    if (currentDraft && !await confirm({ title: '放弃当前草稿', message: '本次正文修改会丢失，已保存的纸笺会保留。',
+      action: '放弃草稿', appearance: 'discard-draft' })) return;
     if (draftRef.current !== currentDraft || snapshotRef.current?.generation !== generation) return;
     setBusy(true);
     try {
@@ -216,7 +220,10 @@ export default function NoteWindow({ id }: { id: string }) {
         setDraft(null);
       }
       setNotice('');
-      await finishEditing(generation);
+      if (api.isDesktop) {
+        await api.closeAuxWindow(generation);
+        setEditorGeneration(null);
+      } else await finishEditing(generation);
     } catch (reason) { announce(reason); }
     finally { setBusy(false); }
   };
@@ -325,6 +332,19 @@ export default function NoteWindow({ id }: { id: string }) {
           {editing ? <FormattedTextarea key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" placeholder="写下正文…"
             value={body} text={text} textStyles={textStyles} start={title.length + 1}
             maxLength={Math.max(0, 19999 - title.length)} disabled={busy || pendingCommit} writeText={value => noteText(title, value)}
+            toolbarActions={snapshot && <TemplatePicker templates={snapshot.data.templates} categories={snapshot.data.categories}
+              defaultCategories={snapshot.data.defaultCategories} disabled={busy || pendingCommit} textOnly shortLabel="模板"
+              onApply={template => {
+                if (composing.current) throw new Error('请先结束当前输入。');
+                const active = draftRef.current ?? { text, textStyles, kind: entry.kind, categoryId: entry.categoryId, editingId: id };
+                const { start } = textareaDocument(active.text, active.textStyles ?? [], title.length + 1);
+                const applied = applyTemplate(template, active, snapshot.data, 20000, start + (bodyInput.current?.selectionEnd ?? body.length));
+                change(applied.draft.text, undefined, rows, applied.draft.textStyles);
+                requestAnimationFrame(() => {
+                  bodyInput.current?.focus();
+                  bodyInput.current?.setSelectionRange(applied.cursor - start, applied.cursor - start);
+                });
+              }} />}
             onEdit={(value, formatting) => change(value, undefined, rows, formatting)} />
             : body.trim() ? <div className="note-body-reader"><StyledText text={text} textStyles={textStyles} start={title.length + 1} /></div>
             : <button type="button" className="note-body-empty" disabled={busy || workbenchOwns}
@@ -335,11 +355,9 @@ export default function NoteWindow({ id }: { id: string }) {
           <PaperChecklist rows={rows} onChange={updateChecklist}
             disabled={busy || pendingCommit || workbenchOwns || conflict || (!editing && Boolean(currentDraft))} />
         </section>}
+        {editing && conflict && <DraftConflict saved={entry} disabled={busy}
+          onDiscard={() => { void cancelEdit(); }} onKeep={() => { void keepDraft(); }} />}
       </div>
-      {editing && conflict && <section className="note-conflict" aria-label="编辑冲突" role="alert">这张纸笺已有更新，当前草稿已保留。
-        <details className="conflict-preview"><summary className="paper-disclosure">查看已保存内容</summary><p><StyledText text={entry.text} textStyles={entry.textStyles} /></p></details>
-        <div><button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatest(); }}>放弃此稿</button>
-          <button type="button" className="plain-button" disabled={busy} onClick={() => { void keepDraft(); }}>保留此稿</button></div></section>}
       <footer className="note-footer">
         <div className="note-footer-status">
           <small className="note-count">{[...body].length} 字</small>
@@ -354,7 +372,7 @@ export default function NoteWindow({ id }: { id: string }) {
             onClick={() => { void startEditing(); }}>{editAction}</button>}
           {pendingCommit ? <button type="button" className="primary-button" disabled={busy}
             onClick={() => { void retrySave(); }}>重试保存</button> : editing && <>
-            <button type="button" className="plain-button" disabled={busy} onClick={() => { void useLatest(); }}>取消编辑</button>
+            <button type="button" className="plain-button" disabled={busy} onClick={() => { void cancelEdit(); }}>取消编辑</button>
             <button type="button" className="primary-button" disabled={!currentDraft || busy || conflict || !text.trim()}
               onClick={() => { void save(); }}>保存内容</button>
           </>}

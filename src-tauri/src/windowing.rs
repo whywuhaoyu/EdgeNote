@@ -369,14 +369,13 @@ pub fn drag_floating_island(
     let scale = monitor.scale_factor();
     let area = monitor_work_area(&monitor);
     let (next, position) = FloatingFrame::new(area, scale, floating_size, shape).drag(saved, scale, dx, dy);
-    move_island_window(window, next, "暂时无法移动悬浮球。")?;
+    move_island_window(window, next, "暂时无法移动悬笺球。")?;
     Ok(position)
 }
 
 pub fn drag_paper_panel(
     window: &WebviewWindow,
     selected: Option<&str>,
-    dock: &str,
     panel_position: Option<FloatingIslandPosition>,
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
@@ -393,12 +392,8 @@ pub fn drag_paper_panel(
     let origin = if panel_position.is_some() {
         floating_location(bounds, panel_position)
     } else {
-        let (x, y) = if dock == "float" {
-            let frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
-            floating_panel_origin(area, frame.origin(floating_position), &frame, width, height)
-        } else {
-            docked_origin(area, width, height, dock)
-        };
+        let frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
+        let (x, y) = floating_panel_origin(area, frame.origin(floating_position), &frame, width, height);
         POINT { x, y }
     };
     let next = shift_window_origin(origin, bounds, scale, dx, dy);
@@ -467,7 +462,7 @@ fn arrange_island_on_ui(
         (((width * scale).round() as i32).min(area.right - area.left).max(1),
          ((height * scale).round() as i32).min(area.bottom - area.top).max(1))
     };
-    let (x, y) = if mode == IslandMode::Peek && paper_panel_position.is_some() {
+    let (x, y) = if dock == "float" && mode == IslandMode::Peek && paper_panel_position.is_some() {
         let origin = floating_location(panel_bounds(area, w, h), paper_panel_position);
         (origin.x, origin.y)
     } else if dock == "float" {

@@ -137,7 +137,7 @@ export default function FloatingIslandButton({ count, activity, subject, materia
 
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     data-shape={shape} data-motion-enabled={motionEnabled || undefined}
-    aria-label={['悬浮球', display === 'count' ? undefined : subject, shownActivity?.title,
+    aria-label={['悬笺球', display === 'count' ? undefined : subject, shownActivity?.title,
       !shownActivity || (shape === 'capsule' && subject) ? `未完成 ${count} 项` : undefined, '展开纸笺面板'].filter(Boolean).join('，')}
     title={shape === 'capsule' && display !== 'count' ? subject : undefined}
     aria-haspopup="menu"

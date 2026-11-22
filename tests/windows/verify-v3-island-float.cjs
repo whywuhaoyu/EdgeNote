@@ -19,7 +19,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
       return box && surface && Math.abs(web.scale - scale) < .01 &&
         Math.abs(web.width * scale - frame.width) <= 2.01 && Math.abs(web.height * scale - frame.height) <= 2.01
         ? { box, surface, web } : null;
-    }, '悬浮球 WebView 已完成物理尺寸同步');
+    }, '悬笺球 WebView 已完成物理尺寸同步');
     const { box, surface, web } = rim;
     assert.ok(Math.abs(box.width - web.width) <= .02 && Math.abs(box.height - web.height) <= .02, '可点击区域占满原有圆形窗口');
     const [left, top] = [(surface.x - box.x) * web.scale, (surface.y - box.y) * web.scale];
@@ -34,11 +34,11 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     if (!frame || await app().getAttribute('data-mode') !== 'compact') return null;
     const side = Math.round(size * frame.dpi / 96);
     return frame.width === side && frame.height === side ? frame : null;
-  }, '悬浮球具有圆形原生窗口');
+  }, '悬笺球具有圆形原生窗口');
   const panel = () => wait(async () => {
     const frame = native();
     return frame && frame.width === Math.round(576 * frame.dpi / 96) && await app().getAttribute('data-mode') === 'peek' ? frame : null;
-  }, '悬浮球展开为事务面板');
+  }, '悬笺球展开为事务面板');
   const closePanel = async () => {
     await main.getByRole('button', { name: '收起纸笺面板', exact: true }).click();
     return compact();
@@ -53,10 +53,10 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await bench.getByRole('tab', { name: '停靠', exact: true }).click();
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings,
     islandExpandTrigger: 'hover', islandExpandSpeed: 'slow' } });
-  await select('桌面悬浮球');
+  await select('桌面悬笺球');
   await wait(async () => (await state()).data.settings.dock === 'float' && await ball().isVisible(), '设置浮球');
-  assert.equal((await state()).data.settings.islandExpandTrigger, 'hover', '切换到悬浮球时保留贴边悬停偏好');
-  await bench.getByText('单击悬浮球打开纸笺面板', { exact: false }).waitFor();
+  assert.equal((await state()).data.settings.islandExpandTrigger, 'hover', '切换到悬笺球时保留贴边悬停偏好');
+  await bench.getByText('单击悬笺球打开纸笺面板', { exact: false }).waitFor();
   assert.equal(await bench.getByRole('radio', { name: '悬停展开', exact: true }).count(), 0);
   const before = await compact();
   const work = probe('monitor-work', before.hwnd);
@@ -70,7 +70,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   report.floatingIsland = { before, work, region, rim: await verifyRim(before) };
   await shot(bench, 'floating-island-settings');
   await shot(main, 'floating-island-compact');
-  pass('悬浮球为真圆形原生窗口，圆外不拦截桌面，默认定位在工作区右下角');
+  pass('悬笺球为真圆形原生窗口，圆外不拦截桌面，默认定位在工作区右下角');
 
   const displays = await invoke(main, 'get_monitors');
   const choose = bench.getByRole('button', { name: '目标显示器', exact: true });
@@ -153,11 +153,11 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     await shot(main, 'top-island-secondary-dpi');
     await pickMonitor();
     const topPrimary = await aligned('primary', 42);
-    await select('桌面悬浮球');
+    await select('桌面悬笺球');
     await ball().waitFor();
     await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandExpandTrigger: 'hover' } });
     report.floatingIsland.displays = { ballOther, ballPrimary, panelOther, menuOther, topOther, topPrimary, otherRim, topOtherRegion };
-    pass('悬浮球、快捷菜单和顶部岛在两块显示器间往返，原生轮廓和 WebView 物理尺寸与目标 DPI 一致');
+    pass('悬笺球、快捷菜单和顶部岛在两块显示器间往返，原生轮廓和 WebView 物理尺寸与目标 DPI 一致');
   } else {
     report.floatingIsland.displays = { skipped: '当前只有一个显示器' };
     await select('顶部中央');
@@ -171,7 +171,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     if (topRegion.backdrop !== null) assert.equal(topRegion.backdrop, 1, '顶部胶囊没有系统矩形底材');
     report.floatingIsland.topFrame = { frame: topFrame, region: topRegion };
     await shot(main, 'top-island-without-system-backdrop');
-    await select('桌面悬浮球');
+    await select('桌面悬笺球');
     await compact();
   }
   const disconnected = 'edgenote-isolated-no-such-display';
@@ -185,9 +185,9 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   pass('显示器选择右对齐，悬停或键盘聚焦时才显示分辨率和缩放，断开时保留原选项并回到主屏');
 
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
-  const floatAppearance = bench.locator('.island-surface-picker').getByRole('button', { name: '悬浮球', exact: true });
+  const floatAppearance = bench.locator('.island-surface-picker').getByRole('button', { name: '悬笺球', exact: true });
   await floatAppearance.click();
-  assert.equal(await floatAppearance.getAttribute('aria-pressed'), 'true', '悬浮球外观页签被选中');
+  assert.equal(await floatAppearance.getAttribute('aria-pressed'), 'true', '悬笺球外观页签被选中');
   await bench.getByRole('button', { name: '预览收起', exact: true }).click();
   const preview = bench.locator('.island-preview[data-dock=float]');
   assert(await preview.locator('.island-preview-ball').isVisible());
@@ -213,9 +213,9 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await ball().hover();
   const hoverStarted = Date.now();
   await wait(async () => {
-    assert.equal(await app().getAttribute('data-mode'), 'compact', '悬浮球停留超过贴边悬停延时后仍收起');
+    assert.equal(await app().getAttribute('data-mode'), 'compact', '悬笺球停留超过贴边悬停延时后仍收起');
     return Date.now() - hoverStarted >= 650;
-  }, '鼠标静置在悬浮球上');
+  }, '鼠标静置在悬笺球上');
   assert.equal(await app().getAttribute('data-expand-trigger'), 'click');
   const resize = async (deltaY, next) => {
     const alreadyAtLimit = (await state()).data.settings.floatingIslandSize === next;
@@ -233,7 +233,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await resize(-120, 52);
   await resize(-120, 56);
   pass('贴边偏好为悬停展开时，鼠标仍可停在球面持续滚轮缩放，面板保持收起且大小即时保存');
-  const sizeInput = bench.getByRole('spinbutton', { name: '悬浮球大小数值' });
+  const sizeInput = bench.getByRole('spinbutton', { name: '悬笺球大小数值' });
   await sizeInput.fill('92');
   await sizeInput.press('Enter');
   await compact(92);
@@ -252,7 +252,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await bench.getByRole('tab', { name: '停靠', exact: true }).click();
   pass('现有外观可预览浮球，快记预览独立于事项清单');
 
-  const shortcuts = main.getByRole('menu', { name: '悬浮球快捷操作', exact: true });
+  const shortcuts = main.getByRole('menu', { name: '悬笺球快捷操作', exact: true });
   const command = name => shortcuts.getByRole('menuitem', { name, exact: true });
   const focused = locator => locator.evaluate(node => node === document.activeElement);
   const shortcutFrame = () => wait(async () => {
@@ -263,7 +263,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     return Math.abs(frame.width - Math.round(216 * scale)) <= 1 && Math.abs(frame.height - Math.round(120 * scale)) <= 1 &&
       Math.abs(web.width * scale - frame.width) <= 1 && Math.abs(web.height * scale - frame.height) <= 1 &&
       Math.abs(web.scale - scale) < .01 ? frame : null;
-  }, '悬浮球快捷菜单显示为独立小窗口');
+  }, '悬笺球快捷菜单显示为独立小窗口');
   const menuAnchor = await compact();
   await ball().click({ button: 'right' });
   const menuFrame = await shortcutFrame();
@@ -294,8 +294,8 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await wait(() => focused(command('快记')), '方向键向上切回首项');
   await main.keyboard.press('Escape');
   await compact();
-  await wait(() => focused(ball()), 'Esc 后焦点回到悬浮球');
-  pass('悬浮球右键只打开独立小菜单，快记可打开，方向键可切换，Esc 恢复悬浮球和焦点');
+  await wait(() => focused(ball()), 'Esc 后焦点回到悬笺球');
+  pass('悬笺球右键只打开独立小菜单，快记可打开，方向键可切换，Esc 恢复悬笺球和焦点');
 
   await ball().click({ button: 'right' });
   await shortcutFrame();
@@ -303,7 +303,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await main.evaluate(() => window.dispatchEvent(new FocusEvent('blur')));
   const afterBlur = await compact();
   assert.deepEqual([afterBlur.left, afterBlur.top], [menuAnchor.left, menuAnchor.top], '菜单失焦后返回原球位置');
-  pass('快捷菜单收到窗口失焦事件后收起，悬浮球位置不变');
+  pass('快捷菜单收到窗口失焦事件后收起，悬笺球位置不变');
 
   const firstId = 'floating-menu-first-check';
   const firstTitle = '快捷菜单完成首项验收';
@@ -318,7 +318,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert.ok((await state()).data.items.find(item => item.id === firstId)?.done, '完成首项写入选中的事项');
   await change(main, { type: 'setIslandOrder', ids: oldOrder, expectedIds: [firstId, ...oldOrder] });
   await change(main, { type: 'setTrashed', id: firstId, trashed: true });
-  pass('快捷菜单可以完成当前首项，保存后恢复悬浮球');
+  pass('快捷菜单可以完成当前首项，保存后恢复悬笺球');
 
   const settingsTabs = bench.getByRole('tablist', { name: '偏好设置分类', exact: true });
   await invoke(bench, 'open_workbench', { section: 'all' });
@@ -328,7 +328,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await command('偏好设置').click();
   await settingsTabs.waitFor();
   await compact();
-  pass('快捷菜单的偏好设置入口可用，打开设置后恢复悬浮球');
+  pass('快捷菜单的偏好设置入口可用，打开设置后恢复悬笺球');
 
   await ball().click();
   const clicked = await panel();
@@ -336,7 +336,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert.equal(await shortcuts.count(), 0, '左键面板不渲染右键快捷菜单');
   await shot(main, 'floating-island-expanded');
   await closePanel();
-  pass('单击悬浮球直接展开事务面板，展开布局覆盖原球位置');
+  pass('单击悬笺球直接展开事务面板，展开布局覆盖原球位置');
 
   const box = await ball().boundingBox();
   assert(box);
@@ -357,7 +357,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert(moved.left < before.left && moved.top < before.top);
   report.floatingIsland.moved = moved;
   report.floatingIsland.savedPosition = position;
-  pass('拖动收起的悬浮球时实时移动原生窗口，松手保存位置，不会误展开');
+  pass('拖动收起的悬笺球时实时移动原生窗口，松手保存位置，不会误展开');
 
   const { generation } = await state();
   await invoke(main, 'drag_floating_island', { dx: -99999, dy: -99999, commit: false, generation });
@@ -373,7 +373,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert.equal(reopened.left, moved.left);
   assert.equal(reopened.top, moved.top);
   await shot(main, 'floating-island-reopened');
-  pass('移动受选定显示器工作区约束，取消不改落点，重启保留悬浮球与位置');
+  pass('移动受选定显示器工作区约束，取消不改落点，重启保留悬笺球与位置');
 
   const deadline = new Date(Date.now() + 15 * 60_000);
   const date = [deadline.getFullYear(), deadline.getMonth() + 1, deadline.getDate()]
@@ -405,7 +405,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     assert.ok(elapsed >= 1 && elapsed <= 10, `${label} ${original} → ${next}`);
     return { before: original, after: next };
   };
-  report.floatingIsland.deadlineCountdown = await waitForTick('deadline', '悬浮球显示首项截止倒计时');
+  report.floatingIsland.deadlineCountdown = await waitForTick('deadline', '悬笺球显示首项截止倒计时');
   assert.match(await ball().getAttribute('aria-label'), /浮球首项截止验收，距截止还有/);
   assert.doesNotMatch(await ball().getAttribute('aria-label'), /专注中|准备周五需求评审/);
   await shot(main, 'floating-island-countdown');
@@ -414,10 +414,10 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     await wait(async () => await ballSurface().getAttribute('data-ball-style') === style, '倒计时球面 ' + style);
     await shot(main, 'floating-island-countdown-' + style);
   }
-  pass('悬浮球收起时按秒更新首项截止倒计时，另一事项专注不混入当前明细');
+  pass('悬笺球收起时按秒更新首项截止倒计时，另一事项专注不混入当前明细');
 
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandCompactContent: 'summary' } });
-  report.floatingIsland.focusCountdown = await waitForTick('focus', '悬浮球概况显示专注倒计时');
+  report.floatingIsland.focusCountdown = await waitForTick('focus', '悬笺球概况显示专注倒计时');
   assert.match(await ball().getAttribute('aria-label'), /专注中，剩余/);
   assert.doesNotMatch(await ball().getAttribute('aria-label'), /浮球首项截止验收|准备周五需求评审/);
   await shot(main, 'floating-island-focus-summary');
@@ -452,11 +452,11 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert.equal(await ballSurface().getAttribute('data-ball-style'), 'outline');
   report.floatingIsland.restoredSize = (await state()).data.settings.floatingIslandSize;
   assert.equal(report.floatingIsland.restoredSize, 72);
-  pass('重启后悬浮球大小与球面样式继续生效');
+  pass('重启后悬笺球大小与球面样式继续生效');
   await module.exports.verifyPaperPanel({ main, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report });
 };
 
-module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, state, change, wait, shot, pass, probe, windowFor, restart, report }) {
+module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report }) {
   const native = () => windowFor('悬笺 EdgeNote');
   const mode = wanted => wait(async () => await main.getByTestId('app').getAttribute('data-mode') === wanted && native(), wanted);
   const button = name => main.getByRole('button', { name, exact: true });
@@ -474,6 +474,8 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, state,
   const ball = await mode('compact');
   const start = await open();
   const grip = button('移动纸笺面板');
+  assert.equal(await grip.locator('.island-status-dot').count(), 1, '移动入口使用标题前的状态圆点');
+  assert.equal(await main.locator('.island-panel-grip').count(), 0, '标题栏不再额外显示拖柄');
   const handle = await grip.boundingBox();
   assert.ok(handle);
   const x = handle.x + handle.width / 2;
@@ -491,16 +493,22 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, state,
   assert.notDeepEqual(coords(moved), coords(start));
   const work = probe('monitor-work', moved.hwnd);
   assert.ok(moved.left >= work.left && moved.top >= work.top && moved.left + moved.width <= work.right && moved.top + moved.height <= work.bottom);
-  assert.deepEqual(coords(await fold()), coords(ball), '折叠后保留原悬浮球位置');
+  assert.deepEqual(coords(await fold()), coords(ball), '折叠后保留原悬笺球位置');
   const explicit = await open();
   assert.ok(Math.abs(explicit.left - moved.left) <= 1 && Math.abs(explicit.top - moved.top) <= 1, '再次打开保留移动后的位置');
   await shot(main, 'paper-panel-after-drag');
   await fold();
   main = await restart();
-  assert.deepEqual(coords(await mode('compact')), coords(ball), '重启后悬浮球位置和面板位置独立');
+  assert.deepEqual(coords(await mode('compact')), coords(ball), '重启后悬笺球位置和面板位置独立');
   assert.deepEqual((await state()).workspace.paperPanelPosition, saved);
   assert.deepEqual(coords(await open()), coords(explicit), '重启后展开恢复最后拖动位置');
-  pass('纸笺面板可用握柄移动，松手后保存落点，折叠和重启后悬浮球位置保持独立');
+  await button('移动纸笺面板').press('ArrowLeft');
+  const adjusted = await wait(() => native()?.left < explicit.left && native(), '浮动面板的圆点支持方向键移动');
+  const keyboardSaved = await wait(async () => {
+    const position = (await state()).workspace.paperPanelPosition;
+    return position?.x < saved.x ? position : null;
+  }, '方向键移动后写入新落点');
+  pass('悬笺球打开的面板可用圆点拖动或按方向键移动，折叠和重启后两种位置保持独立');
 
   const firstId = 'paper-panel-capture-a';
   const secondId = 'paper-panel-capture-b';
@@ -527,8 +535,39 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, state,
   const excerpt = main.locator('.island-event-excerpt').filter({ hasText: '正文摘要第一行' });
   await excerpt.waitFor();
   assert.equal(await excerpt.evaluate(node => getComputedStyle(node).borderInlineStartWidth), '0px');
+  assert.equal(await main.locator('.island-event-excerpt').filter({ hasText: '正文摘要第二行' }).count(), 0);
+  const reader = button('查看正文：验收新建纸笺');
+  assert.equal((await reader.textContent()).trim(), '', '查看正文保留可访问的图标入口');
   await shot(main, 'paper-panel-body-summary');
-  pass('分类下新建默认使用该分类，写入期间切换分类保留标题、正文和标签，正文摘要无竖线');
+  await reader.press('Enter');
+  const preview = main.locator('.island-body-preview[role=dialog]');
+  await preview.getByText('正文摘要第二行', { exact: false }).waitFor();
+  await main.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+  await wait(() => reader.evaluate(node => node === document.activeElement), '关闭阅读后焦点回到正文图标');
+  pass('分类与草稿联动，纸笺面板单行显示正文摘要，键盘可打开完整正文并返回图标');
+
+  await button('固定展开').click();
+  await main.mouse.move(-4, -4);
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings,
+    quickPanelSurface: 'paper', surfaceOpacities: { ...(await state()).data.settings.surfaceOpacities, quickPanel: 68 } } });
+  await wait(async () => await main.getByTestId('app').getAttribute('data-surface-translucent') !== null, '透明度应用到当前纸笺面板');
+  const material = await reader.locator('xpath=../..').evaluate(row => {
+    const canvas = new OffscreenCanvas(1, 1);
+    const ctx = canvas.getContext('2d');
+    const alpha = (element, property) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = getComputedStyle(element)[property];
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3];
+    };
+    return { pageAlpha: alpha(row.closest('main'), 'backgroundColor'), rowAlpha: alpha(row, 'backgroundColor'),
+      inkAlpha: alpha(row.querySelector(':scope > button'), 'color'), rowOpacity: getComputedStyle(row).opacity };
+  });
+  assert.ok(Math.abs(material.pageAlpha - 173) <= 2);
+  assert.deepEqual([material.rowAlpha, material.inkAlpha, material.rowOpacity], [0, 255, '1']);
+  await shot(main, 'paper-panel-translucent');
+  pass('面板透明度为 68% 时事项行透出底层，文字仍保持全不透明');
 
   await fold();
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, dock: 'top',
@@ -537,6 +576,10 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, state,
   await capsule.hover();
   const docked = await mode('peek');
   assert.equal(docked.top, probe('monitor-work', docked.hwnd).top, '悬停时面板从顶部胶囊所在边缘展开');
+  assert.equal(await button('移动纸笺面板').count(), 0);
+  const { generation } = await state();
+  await assert.rejects(() => invoke(main, 'drag_paper_panel', { dx: 100, dy: 100, commit: true,
+    dock: 'top', generation }), /只有从悬笺球打开/);
   await main.mouse.move(-4, -4);
   await mode('compact');
   pass('顶部悬停沿用贴边展开，鼠标移出后正常收起');
@@ -546,9 +589,9 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, state,
   const sideAnchor = await mode('compact');
   await capsule.click();
   const sidePanel = await mode('peek');
-  await button('移动纸笺面板').press('ArrowLeft');
-  const adjusted = await wait(() => native()?.left < sidePanel.left && native(), '右侧展开的纸笺面板支持键盘移动');
-  assert.ok(adjusted.width < moved.width);
+  assert.equal(await button('移动纸笺面板').count(), 0);
+  assert.equal(sidePanel.left + sidePanel.width, probe('monitor-work', sidePanel.hwnd).right, '点击展开的面板始终贴右边，不使用浮动面板的旧落点');
+  assert.deepEqual((await state()).workspace.paperPanelPosition, keyboardSaved);
   const within = await main.locator('.island-feed-head').evaluate(header => {
     const bounds = header.getBoundingClientRect();
     return [...header.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= bounds.right);
@@ -556,6 +599,42 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, state,
   assert.equal(within, true, '窄面板的标题与工具完整显示');
   await shot(main, 'paper-panel-narrow');
   assert.deepEqual(coords(await fold()), coords(sideAnchor));
-  report.paperPanel = { start, moved, saved, explicit, docked, sidePanel, adjusted };
-  pass('侧边展开后的窄面板工具完整可操作，方向键移动面板，收起后仍回到原侧边入口');
+  report.paperPanel = { start, moved, saved, explicit, docked, sidePanel, adjusted, material };
+  pass('纸笺岛的贴边面板不提供拖动圆点，原生命令拒绝移动，侧边展开不采用悬笺球的历史位置');
+
+  const futureCategory = 'paper-panel-upcoming';
+  const nextTitle = '纸笺岛的下一项';
+  const focusState = await state();
+  if (focusState.focus && focusState.focus.status !== 'finished') {
+    const result = await invoke(main, 'focus_control', { action: 'end', generation: focusState.generation });
+    assert.ok(result.applied && !result.error, '结束上一个悬笺球实测留下的专注');
+  }
+  const date = offset => {
+    const at = new Date();
+    at.setDate(at.getDate() + offset);
+    return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(value => String(value).padStart(2, '0')).join('-');
+  };
+  await change(main, { type: 'saveCategory', id: futureCategory, name: '后续验收' });
+  for (const [id, title, offset] of [['recent-upcoming', nextTitle, 1], ['later-upcoming', '更晚的纸笺', 3]]) {
+    await change(main, { type: 'saveEntry', id, expectedRevision: null, kind: 'task', text: title, categoryId: futureCategory,
+      schedule: { date: date(offset), time: '11:00', repeat: 'none', remind: false } });
+  }
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, dock: 'top', islandContent: 'today',
+    islandCompactContent: 'detail', islandExpandTrigger: 'click' } });
+  await wait(async () => (await main.getByTestId('app').getAttribute('class')).includes('dock-top') &&
+    await main.getByTestId('app').getAttribute('data-island-content') === 'today', '切回顶部今日范围');
+  await capsule.click();
+  await mode('peek');
+  await tab('后续验收').click();
+  await fold();
+  await wait(async () => await capsule.locator('.island-capsule-text').textContent() === nextTitle, '今天为空时显示最近一期');
+  const upcomingDateLabel = date(1).slice(date(1).slice(0, 4) === date(0).slice(0, 4) ? 5 : 0).replaceAll('-', '/');
+  assert.equal(await capsule.locator('.island-capsule-deadline').textContent(), upcomingDateLabel + ' 11:00');
+  await shot(main, 'paper-panel-upcoming-detail');
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandCompactContent: 'summary' } });
+  await wait(async () => await capsule.locator('.island-capsule-text').textContent() === '下一项', '概况只显示下一项日期');
+  assert.doesNotMatch(await capsule.getAttribute('aria-label'), /今天 0 件|纸笺岛的下一项/);
+  assert.match(await capsule.getAttribute('aria-label'), new RegExp(upcomingDateLabel + ' 11:00'));
+  await shot(main, 'paper-panel-upcoming-summary');
+  pass('今日范围没有纸笺时，顶部收起态优先展示最近未完成期次及实际日期，概况不显示标题');
 };

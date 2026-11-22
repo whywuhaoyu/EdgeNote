@@ -822,7 +822,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         return Err("纸笺面板高度应为 320 至 900 像素。".into());
     }
     if !FLOATING_ISLAND_SIZE_RANGE.contains(&data.settings.floating_island_size) {
-        return Err("悬浮球大小应为 48 至 96 像素。".into());
+        return Err("悬笺球大小应为 48 至 96 像素。".into());
     }
     if !ISLAND_OPACITY_RANGE.contains(&data.settings.island_compact_opacity)
         || !ISLAND_OPACITY_RANGE.contains(&data.settings.island_panel_opacity)

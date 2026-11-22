@@ -127,13 +127,13 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
   await button(bench, '纸笺看板').click();
   await bench.getByRole('heading', { name: '全部纸笺', level: 1, exact: true }).waitFor({ timeout: 5000 });
   await button(bench.locator('article[data-entry-id="c3-this-week"]'), '本周尚待处理纸笺').click();
-  const inlineEditor = bench.locator('[data-entry-editor=edit]');
-  await inlineEditor.waitFor();
-  await button(bench, '今日纸笺').click();
-  const scheduledDate = inlineEditor.getByRole('textbox', { name: '截止日期', exact: true });
+  const entryEditor = bench.getByRole('dialog', { name: '编辑纸笺', exact: true });
+  await entryEditor.waitFor();
+  const scheduledDate = entryEditor.getByRole('textbox', { name: '截止日期', exact: true });
+  const initialDate = await scheduledDate.inputValue();
   await scheduledDate.fill('2026-');
   assert.equal(await scheduledDate.getAttribute('aria-invalid'), 'true');
-  await button(bench, '周回顾').click();
+  await button(entryEditor, '保存').click();
   const validation = bench.getByRole('alertdialog', { name: '请检查截止日期', exact: true });
   await validation.waitFor({ timeout: 5000 });
   assert.match(await validation.innerText(), /YYYY-MM-DD/);
@@ -142,10 +142,10 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
   await validation.waitFor({ state: 'hidden' });
   assert.equal(await scheduledDate.inputValue(), '2026-');
   await wait(() => scheduledDate.evaluate(element => element === document.activeElement), '日期提示关闭后回到原字段', 5000);
-  await scheduledDate.fill(day(monday + 6));
+  await scheduledDate.fill(initialDate);
   assert.equal(await scheduledDate.getAttribute('aria-invalid'), null);
-  await button(inlineEditor, '取消').click();
-  await inlineEditor.waitFor({ state: 'hidden' });
+  await button(entryEditor, '取消').click();
+  await entryEditor.waitFor({ state: 'hidden' });
   pass('编辑框日期未填完整时保留输入并聚焦，处理后可进入周回顾');
 
   await openReview();

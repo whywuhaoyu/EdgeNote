@@ -10,7 +10,9 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   const capture = () => main.getByRole('textbox', { name: '快记内容', exact: true });
   const settingsTab = bench.getByRole('tab', { name: '纸笺模板', exact: true });
   const name = '发布前核对';
-  const body = '发布事项\n核对候选和备份';
+  const title = '发布事项';
+  const body = '核对候选和备份\n复核验收结果';
+  const fullText = title + '\n' + body;
   await change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings, islandTheme: 'rice', paperPreset: 'rice' } });
   await wait(async () => await bench.locator('.workbench').getAttribute('data-theme') === 'rice', '生宣主题');
   await settingsTab.click();
@@ -22,7 +24,7 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await library.getByRole('textbox', { name: '模板名称' }).fill(name);
   const typePicker = library.getByRole('group', { name: '默认类型' });
   assert.equal(await button(typePicker, '普通纸笺').getAttribute('aria-pressed'), 'true');
-  await library.getByText('空白草稿会带入模板类型。', { exact: false }).waitFor();
+  await library.getByText('普通纸笺用于记录', { exact: false }).waitFor();
   const taskType = button(typePicker, '待办');
   await taskType.click();
   const category = (await state()).data.categories.find(item => item.name === '工作台账');
@@ -37,8 +39,9 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   }), '键盘聚焦分类时仍显示可见的单线纸墨细边');
   await shot(bench, 'template-library-field-focus');
   await categoryPicker.selectOption(category.id);
-  await library.getByRole('textbox', { name: '模板正文' }).fill(body);
-  await library.getByRole('radio', { name: '紧急', exact: true }).check();
+  await library.getByRole('textbox', { name: '纸笺标题' }).fill(title);
+  await library.getByRole('textbox', { name: '纸笺正文' }).fill(body);
+  await library.getByRole('combobox', { name: '优先级' }).selectOption('urgent');
   await library.getByRole('checkbox', { name: '设为常用' }).check();
   const tag = library.getByRole('textbox', { name: '添加标签' });
   await tag.fill('发布'); await tag.press('Enter');
@@ -61,7 +64,7 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await step.fill('回读摘要'); await step.press('Enter');
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
   await settingsTab.click();
-  assert.equal(await library.getByRole('textbox', { name: '模板正文' }).inputValue(), body);
+  assert.equal(await library.getByRole('textbox', { name: '纸笺正文' }).inputValue(), body);
   assert(await library.getByRole('checkbox', { name: '设为常用' }).isChecked(), '切换设置页保留未保存字段');
   await button(library, '保存模板').click();
   const template = await wait(async () => (await state()).data.templates.find(item => item.name === name), '创建模板');
@@ -76,7 +79,9 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
     const picker = page.getByRole('dialog', { name: '插入模板', exact: true });
     const search = picker.getByRole('searchbox', { name: '搜索模板' });
     await search.fill(name);
-    await picker.getByRole('button', { name: new RegExp('^' + name) }).waitFor();
+    const option = picker.getByRole('button', { name: new RegExp('^' + name) });
+    await option.waitFor();
+    assert.equal(await option.locator('small').innerText(), category.name, '选择器显示所属分类');
     assert(await picker.evaluate(node => {
       const bounds = node.getBoundingClientRect();
       return bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
@@ -88,10 +93,10 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await invoke(main, 'plugin:event|emit', { event: 'request-open', payload: null });
   await capture().waitFor();
   await choose(main, true);
-  assert.equal(await capture().inputValue(), body);
+  assert.equal(await capture().inputValue(), fullText);
   await shot(main, 'template-standalone-applied');
   await button(main, '存入纸笺').click();
-  const standalone = await wait(async () => (await state()).data.items.find(item => item.text === body), '独立快记保存计划');
+  const standalone = await wait(async () => (await state()).data.items.find(item => item.text === fullText), '独立快记保存计划');
   assert.equal(standalone.categoryId, category.id);
   assert.deepEqual(standalone.tags, ['发布']);
   assert.equal(standalone.priorityLevel ?? (standalone.priority ? 'urgent' : 'normal'), 'urgent');
@@ -101,24 +106,24 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await wait(async () => await app.getAttribute('data-mode') === 'peek', '快记保存后返回快捷面板');
   const panel = main.getByTestId('island-feed');
   await button(panel, '快记').click();
-  await capture().fill('甲乙');
-  await capture().evaluate(node => node.setSelectionRange(1, 1));
+  await capture().fill('原快记\n甲乙');
+  await capture().evaluate(node => node.setSelectionRange(5, 5));
   await button(panel, '插入模板').click();
   const picker = main.getByRole('dialog', { name: '插入模板', exact: true });
   await picker.getByRole('searchbox', { name: '搜索模板' }).fill(name);
-  assert.match(await picker.innerText(), /仅在光标处插入正文/);
+  assert.match(await picker.innerText(), /仅插入正文/);
   await shot(main, 'template-inline-picker');
   await picker.getByRole('button', { name: new RegExp('^' + name) }).click();
-  assert.equal(await capture().inputValue(), '甲' + body + '乙');
+  assert.equal(await capture().inputValue(), '原快记\n甲' + body + '乙');
   await button(panel, '存入纸笺').click();
-  const inserted = await wait(async () => (await state()).data.items.find(item => item.text === '甲' + body + '乙'), '内联快记保存插入的正文');
+  const inserted = await wait(async () => (await state()).data.items.find(item => item.text === '原快记\n甲' + body + '乙'), '内联快记保存插入的正文');
   assert.equal(inserted.kind, 'note');
   assert.equal(inserted.tags?.length ?? 0, 0);
   assert.equal(inserted.checklist?.length ?? 0, 0);
   pass('独立快记套用并保存结构，面板内非空草稿只在光标插入正文');
 
   await invoke(main, 'open_workbench', { section: 'all' });
-  await button(bench, '新建纸笺').click();
+  await bench.locator('.workbench-create').click();
   const editor = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
   const noteCategory = (await state()).data.defaultCategories.note;
   const editorCategory = editor.getByRole('combobox', { name: '归属分类' });
@@ -130,13 +135,13 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await editorCategory.selectOption(noteCategory);
   await choose(editor);
   assert.equal(await editorCategory.inputValue(), noteCategory);
-  assert.equal(await editorText.inputValue(), body);
-  await editorText.fill('甲乙');
-  await editorText.evaluate(node => node.setSelectionRange(1, 1));
+  assert.equal(await editorText.inputValue(), fullText);
+  await editorText.fill('原纸笺\n甲乙');
+  await editorText.evaluate(node => node.setSelectionRange(5, 5));
   await choose(editor, true);
-  assert.equal(await editorText.inputValue(), `甲${body}乙`);
+  assert.equal(await editorText.inputValue(), '原纸笺\n甲' + body + '乙');
   await wait(async () => editorText.evaluate((node, offset) => document.activeElement === node
-    && node.selectionStart === offset && node.selectionEnd === offset, body.length + 1), '插入后恢复正文焦点与光标');
+    && node.selectionStart === offset && node.selectionEnd === offset, body.length + 5), '插入后恢复正文焦点与光标');
   await shot(bench, 'template-editor-toolbar');
   await editorText.fill('独立的纸笺副本');
   await button(editor, '创建纸笺').click();
@@ -207,7 +212,7 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await library.getByText('还没有模板。', { exact: true }).waitFor();
   await button(library, '新建模板').click();
   await library.getByRole('textbox', { name: '模板名称' }).fill('删空后新建');
-  await library.getByRole('textbox', { name: '模板正文' }).fill('新的纸笺');
+  await library.getByRole('textbox', { name: '纸笺正文' }).fill('新的纸笺');
   await button(library, '保存模板').click();
   await wait(async () => (await state()).data.templates.some(item => item.name === '删空后新建'), '从空模板库新建');
   pass('删除全部模板后可从空态重新创建，仍保留已经创建的事项');

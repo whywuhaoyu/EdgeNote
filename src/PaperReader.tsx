@@ -38,6 +38,7 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
   const overdue = occurrence && isOverdueCalendarTask({ ...occurrence, item: entry }, today, now.toTimeString().slice(0, 5));
   const status = entry.archived ? '已归档' : overdue ? '已逾期' : entry.kind === 'task' ? (done ? '已完成' : '待完成') : undefined;
   const hasBody = Boolean(entry.text.slice(title.bodyStart).trim());
+  const hasReadOnlyField = hasBody && !readOnlyPreview;
   const hasActions = !readOnlyPreview && (onEdit || onAdjustSchedule || onCompletion);
   const blocked = busy || Boolean(feedback?.onRetry);
   return <section className="paper-reader" data-preview={readOnlyPreview || undefined} data-overdue={overdue || undefined} data-done={done || undefined}>
@@ -60,8 +61,10 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
       {shifted && <span className="paper-reader-original">原期 {occurrence.originalDate}</span>}
       {status && <span className="paper-reader-state">{status}</span>}
     </div>
-    <div className="paper-reader-body" tabIndex={readOnlyPreview ? undefined : 0} role={readOnlyPreview ? undefined : 'region'}
-      aria-label={readOnlyPreview ? undefined : '纸笺正文'}>
+    <div className="paper-reader-body" data-field={hasReadOnlyField || undefined}
+      tabIndex={hasReadOnlyField ? 0 : undefined} role={hasReadOnlyField ? 'textbox' : undefined}
+      aria-label={hasReadOnlyField ? '纸笺正文' : undefined} aria-readonly={hasReadOnlyField || undefined}
+      aria-multiline={hasReadOnlyField || undefined}>
       {hasBody ? <p><StyledText text={entry.text} textStyles={entry.textStyles} start={title.bodyStart} /></p> :
         <p className="paper-reader-empty">这张纸笺只有标题。</p>}
     </div>

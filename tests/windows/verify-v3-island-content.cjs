@@ -490,7 +490,7 @@ module.exports = async function verifyIslandContent({
   assert.ok(ordered.indexOf('昨日截止的资料') < ordered.indexOf('发布回顾摘要'), '无截止排到最后');
   await shot(main,'island-content-19-deadlines');
   await deadlineRow('昨日截止的资料').getByRole('checkbox').click();
-  await deadlineRow('昨日截止的资料').getByText('已完成',{exact:true}).waitFor();
+  await deadlineRow('昨日截止的资料').getByRole('checkbox',{name:'撤销完成：昨日截止的资料',exact:true}).waitFor();
   assert.equal(await deadlineRow('昨日截止的资料').getAttribute('data-deadline'),null);
   assert.equal(await deadlineRow('昨日截止的资料').locator('.order-grip').count(),0,'已完成分组没有拖动手柄');
   pass('今日、临近到期与逾期分别展示，紧急等级可与期限标记并存，完成后不再标为逾期');
