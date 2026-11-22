@@ -501,6 +501,13 @@ async function verify() {
       windowFor, getPage, report, run, dataDir, getPid: () => child.pid });
     return;
   }
+  if (process.argv.includes('--ai-studio')) {
+    report.scope = 'windows-ai-studio';
+    await invoke(main, 'open_workbench', { section: 'settings' });
+    const bench = await getPage('workbench');
+    await require('./verify-ai-studio.cjs')({ main, bench, invoke, state, wait, shot, pass, restart, getPage });
+    return;
+  }
   if (paperReading) {
     report.scope = 'windows-paper-reading';
     await invoke(main, 'open_workbench', { section: 'all' });

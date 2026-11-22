@@ -301,6 +301,14 @@ pub struct IslandPalette {
     button_text: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NamedPalette {
+    id: String,
+    name: String,
+    colors: IslandPalette,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IslandCompactContent {
@@ -402,6 +410,8 @@ pub enum IslandSpeed {
 pub struct Settings {
     pub dock: String,
     pub monitor: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub floating_island_cross_monitor: bool,
     pub hide_fullscreen: bool,
     #[serde(default)]
     pub reduced_motion: bool,
@@ -415,6 +425,10 @@ pub struct Settings {
     pub island_theme: IslandTheme,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub island_palette: BTreeMap<IslandTheme, IslandPalette>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named_palettes: Vec<NamedPalette>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_named_palette: Option<String>,
     #[serde(default)]
     pub island_category_placement: IslandCategoryPlacement,
     #[serde(default)]
@@ -445,6 +459,10 @@ pub struct Settings {
     pub floating_island_size: u16,
     #[serde(default)]
     pub floating_island_style: FloatingIslandStyle,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floating_ball_appearance: Option<FloatingBallAppearance>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub floating_ball_presets: Vec<FloatingBallPreset>,
     #[serde(default, skip_serializing_if = "FloatingIslandShape::is_circle")]
     pub floating_island_shape: FloatingIslandShape,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -496,6 +514,42 @@ pub enum FloatingIslandStyle {
     Paper,
     Glow,
     Outline,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BallStandbyMotion { None, Breathe, Ripple, Orbit, Shimmer }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BallOrnament { Plain, DoubleRing, DottedRing, Halo }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FloatingBallAppearance {
+    pub motion: BallStandbyMotion,
+    pub ornament: BallOrnament,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    pub intensity: u8,
+}
+
+impl FloatingBallAppearance {
+    pub(crate) fn is_valid(&self) -> bool {
+        (20..=80).contains(&self.intensity) && self.accent.as_ref().is_none_or(|color| {
+            let bytes = color.as_bytes();
+            bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FloatingBallPreset {
+    pub id: String,
+    pub name: String,
+    pub style: FloatingIslandStyle,
+    pub appearance: FloatingBallAppearance,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -675,6 +729,7 @@ impl Default for AppData {
             settings: Settings {
                 dock: "top".into(),
                 monitor: None,
+                floating_island_cross_monitor: false,
                 hide_fullscreen: true,
                 reduced_motion: false,
                 solid_island_fallback: false,
@@ -682,6 +737,8 @@ impl Default for AppData {
                 snap_grid: false,
                 island_theme: IslandTheme::Warm,
                 island_palette: BTreeMap::new(),
+                named_palettes: Vec::new(),
+                active_named_palette: None,
                 island_category_placement: IslandCategoryPlacement::Left,
                 island_compact_content: IslandCompactContent::Detail,
                 island_content: IslandContent::Auto,
@@ -697,6 +754,8 @@ impl Default for AppData {
                 surface_opacities: SurfaceOpacities::default(),
                 floating_island_size: DEFAULT_FLOATING_ISLAND_SIZE,
                 floating_island_style: FloatingIslandStyle::default(),
+                floating_ball_appearance: None,
+                floating_ball_presets: Vec::new(),
                 floating_island_shape: FloatingIslandShape::Circle,
                 floating_island_auto_shape: false,
                 top_island_auto_hide: false,
@@ -824,6 +883,22 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if !FLOATING_ISLAND_SIZE_RANGE.contains(&data.settings.floating_island_size) {
         return Err("悬笺球大小应为 48 至 96 像素。".into());
     }
+    if data.settings.floating_ball_appearance.as_ref().is_some_and(|value| !value.is_valid()) {
+        return Err("悬笺球外观无效，请检查强调色及效果强度。".into());
+    }
+    let mut preset_ids = HashSet::new();
+    let mut preset_names = HashSet::new();
+    if data.settings.floating_ball_presets.len() > 24
+        || data.settings.floating_ball_presets.iter().any(|preset| {
+            preset.id.is_empty() || preset.id.len() > 64
+                || !preset.id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+                || !preset_ids.insert(&preset.id)
+                || preset.name.trim() != preset.name || !(1..=32).contains(&preset.name.chars().count())
+                || preset.name.chars().any(char::is_control)
+                || !preset_names.insert(preset.name.to_lowercase()) || !preset.appearance.is_valid()
+        }) {
+        return Err("悬笺球方案无效或重复，最多可保留 24 套。".into());
+    }
     if !ISLAND_OPACITY_RANGE.contains(&data.settings.island_compact_opacity)
         || !ISLAND_OPACITY_RANGE.contains(&data.settings.island_panel_opacity)
     {
@@ -838,7 +913,27 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if !(90..=120).contains(&data.settings.ui_font_scale) || data.settings.ui_font_scale % 5 != 0 {
         return Err("界面字号应为 90% 至 120%，每档相差 5%。".into());
     }
-    for palette in data.settings.island_palette.values() {
+    let mut palette_ids = HashSet::new();
+    let mut palette_names = HashSet::new();
+    if data.settings.named_palettes.len() > 24 {
+        return Err("最多保存 24 套命名配色。".into());
+    }
+    for palette in &data.settings.named_palettes {
+        if palette.id.is_empty() || palette.id.len() > 64 ||
+            !palette.id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_') ||
+            !palette_ids.insert(palette.id.as_str()) || palette.name.is_empty() || palette.name.trim() != palette.name ||
+            palette.name.chars().count() > 24 || palette.name.chars().any(char::is_control) ||
+            !palette_names.insert(palette.name.to_lowercase()) ||
+            [&palette.colors.paper, &palette.colors.ink, &palette.colors.button, &palette.colors.button_text]
+                .iter().any(|value| value.is_none()) {
+            return Err("命名配色的名称、标识或颜色无效。".into());
+        }
+    }
+    if data.settings.active_named_palette.as_ref().is_some_and(|id|
+        data.settings.island_theme != IslandTheme::Custom || !palette_ids.contains(id.as_str())) {
+        return Err("当前配色方案已失效。".into());
+    }
+    for palette in data.settings.island_palette.values().chain(data.settings.named_palettes.iter().map(|item| &item.colors)) {
         for color in [&palette.paper, &palette.ink, &palette.button, &palette.button_text].into_iter().flatten() {
             let bytes = color.as_bytes();
             if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
@@ -1054,7 +1149,8 @@ mod tests {
         assert_eq!(data.settings.floating_island_shape, FloatingIslandShape::Circle);
         assert!(!data.settings.floating_island_auto_shape);
         assert!(!data.settings.top_island_auto_hide);
-        for key in ["floatingIslandShape", "floatingIslandAutoShape", "topIslandAutoHide"] {
+        for key in ["floatingIslandShape", "floatingIslandAutoShape", "topIslandAutoHide",
+            "floatingBallAppearance", "floatingBallPresets"] {
             assert!(saved["settings"].get(key).is_none(), "{key}");
         }
         assert_eq!(data.settings.island_surface, SurfaceMaterial::Paper);
@@ -1080,6 +1176,32 @@ mod tests {
         assert_eq!(restored.settings.floating_island_shape, FloatingIslandShape::Rounded);
         assert!(restored.settings.floating_island_auto_shape);
         assert!(restored.settings.top_island_auto_hide);
+    }
+
+    #[test]
+    fn ball_effect_presets_keep_readable_legacy_format_and_reject_invalid_values() {
+        let mut data = AppData::default();
+        let preset = serde_json::from_value::<FloatingBallPreset>(serde_json::json!({
+            "id": "test-orbit",
+            "name": "雪夜环流",
+            "style": "outline",
+            "appearance": { "motion": "orbit", "ornament": "dotted-ring", "accent": "#739487", "intensity": 60 }
+        })).unwrap();
+        data.settings.floating_ball_appearance = Some(preset.appearance.clone());
+        data.settings.floating_ball_presets.push(preset);
+        assert!(validate(&data).is_ok());
+        let saved = serde_json::to_value(&data).unwrap();
+        assert_eq!(saved["settings"]["floatingBallAppearance"]["motion"], "orbit");
+        assert_eq!(saved["settings"]["floatingBallPresets"][0]["appearance"]["ornament"], "dotted-ring");
+        let mut restored: AppData = serde_json::from_value(saved).unwrap();
+        assert!(validate(&restored).is_ok());
+        restored.settings.floating_ball_presets[0].appearance.intensity = 99;
+        assert!(validate(&restored).is_err());
+        restored.settings.floating_ball_appearance.as_mut().unwrap().accent = Some("url(no)".into());
+        assert!(validate(&restored).is_err());
+        assert!(serde_json::from_value::<FloatingBallAppearance>(serde_json::json!({
+            "motion": "breathe", "ornament": "halo", "intensity": 25, "script": "unexpected"
+        })).is_err());
     }
 
     #[test]

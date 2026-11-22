@@ -94,6 +94,48 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   }
   pass('Windows 获取三种悬笺球的原生窗口与命中区域，验证透明四角、可用边缘和中心，短胶囊在最小和最大尺寸均在工作区内');
 
+  const presetDisclosure = bench.locator('summary').filter({ hasText: '球面方案与待机动效' });
+  await presetDisclosure.click();
+  const presetSettings = bench.getByRole('region', { name: '球面方案与待机动效', exact: true });
+  const standby = presetSettings.getByRole('group', { name: '待机动效', exact: true });
+  const ornament = presetSettings.getByRole('group', { name: '球面饰边', exact: true });
+  const sample = presetSettings.getByRole('img', { name: '球面方案预览', exact: true }).locator('.ball-decoration');
+  const animation = node => getComputedStyle(node, '::after').animationName;
+  assert.equal(await sample.count(), 0, '旧设置保持原来的静止球面');
+  const originalBall = (await state()).data.settings;
+  await update({ islandCompactContent: 'summary' });
+  for (const [label, motion] of [['呼吸', 'breathe'], ['涟漪', 'ripple'], ['环流', 'orbit'], ['微闪', 'shimmer']]) {
+    await standby.getByRole('button', { name: label, exact: true }).click();
+    await wait(async () => await sample.evaluate(animation) === 'ball-idle-' + motion, '预览待机效果 ' + label);
+  }
+  assert.equal((await state()).data.settings.floatingBallAppearance, undefined, '预览期间不更改已使用的悬笺球');
+  await ornament.getByRole('button', { name: '点环', exact: true }).click();
+  await presetSettings.getByRole('textbox', { name: '方案名称', exact: true }).fill('验收用球面');
+  await presetSettings.getByRole('button', { name: '保存方案', exact: true }).click();
+  const savedPreset = await wait(async () => (await state()).data.settings.floatingBallPresets?.find(item =>
+    item.name === '验收用球面'), '在资料库保存带名称的球面方案');
+  assert.equal(savedPreset.appearance.ornament, 'dotted-ring');
+  assert.equal(savedPreset.appearance.motion, 'shimmer');
+  await presetSettings.getByRole('button', { name: '应用到悬笺球', exact: true }).click();
+  const runtimeEffect = ball.locator('.ball-decoration');
+  await wait(async () => await runtimeEffect.evaluate(animation) === 'ball-idle-shimmer', '原生运行的悬笺球使用已应用的动效');
+  assert.equal(await runtimeEffect.getAttribute('data-ornament'), 'dotted-ring');
+  assert.equal(await preview.locator('.ball-decoration').getAttribute('data-ornament'), 'dotted-ring');
+  await shot(bench, 'desktop-entry-ball-preset-library');
+  await shot(main, 'desktop-entry-ball-idle-effect');
+  await main.emulateMedia({ reducedMotion: 'reduce' });
+  await wait(async () => await runtimeEffect.evaluate(animation) === 'none', '系统减少动效时保留饰边并停止待机动画');
+  await main.emulateMedia({ reducedMotion: 'no-preference' });
+  await presetSettings.getByRole('button', { name: '移除方案 验收用球面', exact: true }).click();
+  await bench.getByRole('dialog', { name: '移除悬笺球方案', exact: true })
+    .getByRole('button', { name: '移除方案', exact: true }).click();
+  await wait(async () => !(await state()).data.settings.floatingBallPresets?.length, '移除已保存的方案');
+  assert.equal((await state()).data.settings.floatingBallAppearance.ornament, 'dotted-ring', '移除方案不改变正在使用的样式');
+  await update({ islandCompactContent: originalBall.islandCompactContent,
+    floatingBallAppearance: originalBall.floatingBallAppearance, floatingBallPresets: originalBall.floatingBallPresets });
+  await presetDisclosure.click();
+  pass('悬笺球的呼吸、涟漪、环流与微闪可预览，保存命名方案后可应用到原生球，减少动效时停播，移除方案保留当前效果');
+
   for (let index = 0; index < 8; index += 1) {
     await change(main, { type: 'saveCategory', id: 'desktop-preview-category-' + index, name: `验收分类${index + 1}` });
   }

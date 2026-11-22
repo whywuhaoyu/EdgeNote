@@ -285,6 +285,8 @@
 }
 .island-appearance-form, .island-appearance-aside { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .quick-panel-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.quick-panel-category-placement { align-content: center; }
+.quick-panel-category-placement .island-settings-segments { align-items: center; min-height: 36px; }
 .island-display-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr)); }
 .island-display-options > section { align-content: start; }
 .island-appearance-preview-row { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); align-items: start; }

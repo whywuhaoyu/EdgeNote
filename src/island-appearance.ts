@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { surfaceOpacityRange } from './types';
 import type { AppearanceSurface, Dock, IslandMotion, IslandPalette, IslandSpeed, IslandTheme, Settings, SurfaceMaterial } from './types';
 
 export const islandThemes = {
@@ -19,28 +20,41 @@ export const islandThemes = {
 } satisfies Record<IslandTheme, { label: string; paper: string; ink: string; accent: string; muted: string; onAccent: string; solid: boolean }>;
 
 export const surfaceMaterials = {
-  paper: { label: '实底纸面', opacity: 100 },
-  frosted: { label: '磨砂玻璃', opacity: 84 },
-  clear: { label: '清透玻璃', opacity: 76 },
-  acrylic: { label: '亚克力', opacity: 90 },
-  gradient: { label: '渐变玻璃', opacity: 86 },
-} satisfies Record<SurfaceMaterial, { label: string; opacity: number }>;
+  paper: { label: '纸面', legacyOpacity: 100 },
+  frosted: { label: '磨砂玻璃', legacyOpacity: 84 },
+  clear: { label: '清透玻璃', legacyOpacity: 76 },
+  acrylic: { label: '亚克力', legacyOpacity: 90 },
+  gradient: { label: '渐变玻璃', legacyOpacity: 86 },
+} satisfies Record<SurfaceMaterial, { label: string; legacyOpacity: number }>;
 
-export function surfaceOpacity(material: SurfaceMaterial, paperOpacity = 100): number {
-  if (material === 'paper') return paperOpacity;
-  // 玻璃使用较窄的纸色浓度区间。保留透明度调节，并给文字留出足够的对比度。
-  return Math.round(surfaceMaterials[material].opacity - (100 - paperOpacity) / 5);
+function savedMaterial(settings: Settings | undefined, target: AppearanceSurface): SurfaceMaterial {
+  const island = settings?.islandSurface ?? 'paper';
+  if (target === 'ball') return settings?.floatingIslandSurface ?? island;
+  if (target === 'quickPanel') return settings?.quickPanelSurface ?? island;
+  return target === 'workbench' ? settings?.workbenchSurface ?? 'paper' : island;
 }
 
 export function getSurfaceAppearance(settings: Settings | undefined, target: AppearanceSurface): { material: SurfaceMaterial; opacity: number } {
-  const islandMaterial = settings?.islandSurface ?? 'paper';
-  const material = target === 'workbench' ? settings?.workbenchSurface ?? 'paper' :
-    target === 'ball' ? settings?.floatingIslandSurface ?? islandMaterial :
-    target === 'quickPanel' ? settings?.quickPanelSurface ?? islandMaterial : islandMaterial;
-  // 旧库只保存纸色浓度。沿用旧配方换算实际不透明度，直到用户为该界面单独调整。
-  const legacyOpacity = target === 'quickPanel' ? settings?.islandPanelOpacity :
-    target === 'workbench' ? undefined : settings?.islandCompactOpacity;
-  return { material, opacity: settings?.surfaceOpacities?.[target] ?? surfaceOpacity(material, legacyOpacity) };
+  const material = savedMaterial(settings, target);
+  const explicit = settings?.surfaceOpacities?.[target];
+  if (explicit !== undefined) return { material, opacity: explicit };
+  // 原版以材质推算缺省透明度。旧库首次显示保留原值，切换材质前将当前数值独立保存。
+  const legacy = (target === 'quickPanel' ? settings?.islandPanelOpacity :
+    target === 'workbench' ? undefined : settings?.islandCompactOpacity) ?? surfaceOpacityRange.default;
+  return { material, opacity: material === 'paper' ? legacy : Math.round(surfaceMaterials[material].legacyOpacity - (100 - legacy) / 5) };
+}
+
+export function preserveOpacityOnMaterialChange(current: Settings, patch: Partial<Settings>): Partial<Settings> {
+  if (!['islandSurface', 'floatingIslandSurface', 'quickPanelSurface', 'workbenchSurface'].some(key => key in patch)) return patch;
+  const next = { ...current, ...patch };
+  const independent = { ...next.surfaceOpacities };
+  let changed = false;
+  for (const target of ['island', 'ball', 'quickPanel', 'workbench'] as const) {
+    if (independent[target] !== undefined || savedMaterial(current, target) === savedMaterial(next, target)) continue;
+    independent[target] = getSurfaceAppearance(current, target).opacity;
+    changed = true;
+  }
+  return changed ? { ...patch, surfaceOpacities: independent } : patch;
 }
 
 function luminance(hex: string): number {
@@ -68,6 +82,15 @@ function readable(color: string, background: string, fallback: string, opacity =
   if (worstContrast(color) >= 4.5) return color;
   if (worstContrast(fallback) >= 4.5) return fallback;
   return worstContrast('#FFFFFF') > worstContrast('#000000') ? '#FFFFFF' : '#000000';
+}
+
+export function activeNamedPalette(settings?: Settings) {
+  return settings?.islandTheme === 'custom'
+    ? settings.namedPalettes?.find(palette => palette.id === settings.activeNamedPalette) : undefined;
+}
+
+export function activeIslandPalette(settings: Settings | undefined, theme: IslandTheme) {
+  return (theme === 'custom' ? activeNamedPalette(settings)?.colors : undefined) ?? settings?.islandPalette?.[theme];
 }
 
 export function islandThemeTone(theme: IslandTheme, palette?: IslandPalette): 'light' | 'dark' {

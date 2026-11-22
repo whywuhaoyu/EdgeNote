@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
-import { getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion, surfaceMaterials } from './island-appearance';
+import { activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion, surfaceMaterials } from './island-appearance';
 import { floatingIslandDisplays, floatingIslandShapes, floatingIslandSizeRange, floatingIslandStyles, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearanceSurface, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace } from './FloatingIslandButton';
+import BallPresetSettings from './BallPresetSettings';
+import type { FloatingBallDesign } from './types';
 import { floatingCapsuleDuration } from './floating-entry-motion';
 import PaperSelect from './PaperSelect';
-import PaletteGenerator from './PaletteGenerator';
+import PaletteGenerator, { paletteNameAvailable } from './PaletteGenerator';
+import NamedPaletteLibrary from './NamedPaletteLibrary';
+import { namedPaletteLimit } from './types';
 import TypographySettings from './TypographySettings';
 import './island-settings.css';
 
@@ -81,6 +85,7 @@ function MaterialControl({ target, selection, onMaterial }: {
         {surfaceMaterialIds.map(material => <option key={material} value={material}>{surfaceMaterials[material].label}</option>)}
       </PaperSelect>
     </label>
+    <p className="island-setting-hint">只调整材质。透明度在「通用」独立设置。</p>
   </section>;
 }
 
@@ -146,11 +151,11 @@ function WindowOpacitySetting({ target, settings, onSave }: {
   target: AppearanceSurface; settings: Settings; onSave: (opacity: number) => void;
 }) {
   const [draft, setDraft] = useState<number>();
-  const { material, opacity } = getSurfaceAppearance(settings, target);
+  const { opacity } = getSurfaceAppearance(settings, target);
   const name = appearanceNames[target];
   useEffect(() => setDraft(undefined), [opacity]);
   return <IslandSizeSetting id={`appearance-${target}-opacity`} label={`${name}不透明度`} visibleLabel={name}
-    resetLabel={`恢复${name}材质默认不透明度`} unit="%" range={{ ...surfaceOpacityRange, default: surfaceMaterials[material].opacity }}
+    resetLabel={`恢复${name}默认不透明度`} unit="%" range={surfaceOpacityRange}
     value={draft ?? opacity} onPreview={setDraft} onSave={value => { setDraft(undefined); onSave(value); }} />;
 }
 
@@ -167,17 +172,19 @@ export function WindowOpacitySettings({ settings, update }: {
 }
 
 export default function IslandAppearanceSettings({ settings, categories, defaultCategories, systemReduced, update,
-  generation, calendarOpacity, onSaveCalendarOpacity }: {
+  generation, calendarOpacity, onSaveCalendarOpacity, initialPage, onOpenAiSettings }: {
   settings: Settings; categories: Category[]; defaultCategories?: DefaultCategories;
   systemReduced: boolean;
   update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
   generation: number; calendarOpacity: number; onSaveCalendarOpacity: (percent: number) => Promise<void>;
+  initialPage?: 'theme' | 'ball'; onOpenAiSettings: (page: 'theme' | 'ball') => void;
 }) {
-  const [surface, setSurface] = useState<AppearancePage>('theme');
+  const [surface, setSurface] = useState<AppearancePage>(initialPage ?? 'theme');
   const [chosenPreview, setChosenPreview] = useState<IslandDock | null>(null);
   const [islandMode, setIslandMode] = useState<PreviewMode>('peek');
   const [ballMode, setBallMode] = useState<PreviewMode>('compact');
   const [ballPreviewState, setBallPreviewState] = useState<BallPreviewState>('normal');
+  const [ballDraft, setBallDraft] = useState<FloatingBallDesign>();
   const [playingMorph, setPlayingMorph] = useState(false);
   const [previewStageWidth, setPreviewStageWidth] = useState<number>();
   const [quickPanelMode, setQuickPanelMode] = useState<PreviewMode>('peek');
@@ -206,7 +213,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const theme = settings.islandTheme ?? 'warm';
   const placement = settings.islandCategoryPlacement ?? 'left';
   const base = islandThemes[theme];
-  const themeColors = settings.islandPalette?.[theme];
+  const selectedPalette = activeNamedPalette(settings);
+  const palettes = settings.namedPalettes ?? [];
+  const themeColors = activeIslandPalette(settings, theme);
   const themeTone = islandThemeTone(theme, themeColors);
   const colorFields: [keyof IslandPalette, string, string][] = [
     ['button', '主按钮背景', base.accent], ['buttonText', '主按钮文字', base.onAccent],
@@ -267,9 +276,12 @@ export default function IslandAppearanceSettings({ settings, categories, default
   };
 
   function changeThemeColor(key: keyof IslandPalette, color: string) {
-    update(current => ({ islandPalette: { ...current.islandPalette,
-      [theme]: { ...current.islandPalette?.[theme], [key]: color },
-    } }));
+    update(current => {
+      const named = activeNamedPalette(current);
+      if (named) return { namedPalettes: current.namedPalettes?.map(item =>
+        item.id === named.id ? { ...item, colors: { ...item.colors, [key]: color } } : item) };
+      return { islandPalette: { ...current.islandPalette, [theme]: { ...current.islandPalette?.[theme], [key]: color } } };
+    });
   }
 
   function restoreThemeColors() {
@@ -279,7 +291,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
       return { islandPalette };
     });
   }
-  const changeTheme = (id: typeof theme) => update({ islandTheme: id,
+  const changeTheme = (id: typeof theme) => update({ islandTheme: id, activeNamedPalette: undefined,
     ...(id === 'warm' || id === 'rice' ? { paperPreset: id } : {}) });
 
   useLayoutEffect(() => {
@@ -331,9 +343,10 @@ export default function IslandAppearanceSettings({ settings, categories, default
       aria-label={['悬笺球预览', previewBallSubject, ballPreviewActivity === 'deadline' ? '距截止' :
         ballPreviewActivity === 'focus' ? '专注剩余' : '待办数量', previewBallValue].filter(Boolean).join('，')}>
       <span className="island-preview-ball island-ball-surface"
-        data-ball-style={ballStyle} data-shape={ballPreviewShape} data-surface={ballAppearance.material}
+        data-ball-style={ballDraft?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={ballAppearance.material}
         data-activity={ballPreviewActivity} data-urgent={ballPreviewActivity === 'deadline' || undefined} data-display={ballDisplay}>
         <FloatingBallFace shape={ballPreviewShape} kind={ballPreviewActivity} count={previewRows.length}
+          appearance={ballDraft?.appearance ?? settings.floatingBallAppearance} standby={ballPreviewState === 'normal'}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
           motionEnabled={effectiveMotion !== 'off'}
           value={previewBallValue}
@@ -389,22 +402,40 @@ export default function IslandAppearanceSettings({ settings, categories, default
           {islandThemeIds.map(id => {
             const sample = islandThemes[id];
             return <label key={id} style={islandThemeStyle(id, settings.islandPalette?.[id])}>
-              <input className="sr-only" type="radio" name="全局主题" value={id} checked={id === theme}
-                onClick={id === theme ? () => changeTheme(id) : undefined} onChange={() => changeTheme(id)} />
+              <input className="sr-only" type="radio" name="全局主题" value={id} checked={!selectedPalette && id === theme}
+                onClick={!selectedPalette && id === theme ? () => changeTheme(id) : undefined} onChange={() => changeTheme(id)} />
               <i className="island-swatch-preview" aria-hidden="true"><i /><i /><i /></i>
-              <span>{sample.label}{id === theme && <Icon name="check" size={14} />}</span>
+              <span>{sample.label}{!selectedPalette && id === theme && <Icon name="check" size={14} />}</span>
             </label>;
           })}
         </div>
       </fieldset>
     </section>
-    <PaletteGenerator onApply={palette => update(current => ({
-      islandTheme: 'custom', islandPalette: { ...current.islandPalette, custom: palette },
-    }))} />
+    <NamedPaletteLibrary palettes={palettes} selected={selectedPalette?.id}
+      onApply={id => update(current => current.namedPalettes?.some(item => item.id === id)
+        ? { islandTheme: 'custom', activeNamedPalette: id } : {})}
+      onRename={(id, name) => update(current => {
+        const items = current.namedPalettes ?? [];
+        if (!paletteNameAvailable(name, items, id)) throw new Error('已有同名配色方案。');
+        return { namedPalettes: items.map(item => item.id === id ? { ...item, name } : item) };
+      })}
+      onRemove={id => update(current => ({
+        namedPalettes: current.namedPalettes?.filter(item => item.id !== id),
+        activeNamedPalette: current.activeNamedPalette === id ? undefined : current.activeNamedPalette,
+      }))} />
+    <PaletteGenerator palettes={palettes} onOpenServices={() => onOpenAiSettings('theme')}
+      onApply={palette => update(current => ({
+        islandTheme: 'custom', activeNamedPalette: undefined, islandPalette: { ...current.islandPalette, custom: palette },
+      }))}
+      onSave={scheme => update(current => {
+        const items = current.namedPalettes ?? [];
+        if (items.length >= namedPaletteLimit || !paletteNameAvailable(scheme.name, items)) throw new Error('无法保存这套命名配色。');
+        return { namedPalettes: [...items, scheme], islandTheme: 'custom', activeNamedPalette: scheme.id };
+      })} />
     <section className="island-appearance-options island-theme-color-settings" aria-labelledby="island-color-heading">
         <div className="island-motion-heading">
-          <h2 id="island-color-heading">{base.label}配色</h2>
-          <button className="text-button" type="button" disabled={!themeColors} onClick={restoreThemeColors}>恢复当前主题</button>
+          <h2 id="island-color-heading">{selectedPalette?.name ?? base.label}配色</h2>
+          <button className="text-button" type="button" disabled={!themeColors || Boolean(selectedPalette)} onClick={restoreThemeColors}>恢复当前主题</button>
         </div>
         <div className="island-theme-color-grid">
           {colorFields.map(([key, label, fallback]) => {
@@ -487,7 +518,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const quickPanelSettings = <div className="island-appearance-pane quick-panel-appearance">
     <div className="island-appearance-form quick-panel-controls">
       {materialControl('quickPanel')}
-      <section className="island-appearance-options" aria-label="分类栏设置">
+      <section className="island-appearance-options quick-panel-category-placement" aria-label="分类栏设置">
         <AppearanceOptions legend="分类栏位置" options={[[ 'left', '左侧' ], [ 'top', '顶部' ], [ 'right', '右侧' ]]}
           value={placement} onChange={islandCategoryPlacement => { setQuickPanelMode('peek'); update({ islandCategoryPlacement }); }} />
       </section>
@@ -532,7 +563,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   return <div className="island-appearance-page" data-surface={surface}>
     <div className="island-surface-picker" role="group" aria-label="外观对象">
       {appearancePages.map(page => <button key={page} type="button" data-object={page} aria-pressed={surface === page}
-        onClick={() => setSurface(page)}>
+        onClick={() => { if (page !== 'ball') setBallDraft(undefined); setSurface(page); }}>
         {page === 'theme' ? <OutlineIcon name="layers" size={16} />
           : page === 'quickPanel' || page === 'workbench' || page === 'calendar'
           ? <Icon name={page === 'quickPanel' ? 'list' : page === 'workbench' ? 'board' : 'calendar'} size={16} />
@@ -572,7 +603,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
             {floatingIslandStyles.map(([key, label]) => <label className="island-ball-style-choice" key={key}>
               <input type="radio" className="sr-only" name="球面样式" value={key} checked={ballStyle === key}
                 onClick={ballStyle === key ? () => setBallMode('compact') : undefined}
-                onChange={() => { setBallMode('compact'); update({ floatingIslandStyle: key }); }} />
+                onChange={() => { setBallMode('compact'); setBallDraft(undefined); update({ floatingIslandStyle: key }); }} />
               <span>{label}</span>
             </label>)}
           </div>
@@ -609,6 +640,14 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <div className="island-preview-footer">{previewBackdrop}<small>桌面背景示意</small></div>
       </section>
       {materialControl('ball')}</div>
+      <BallPresetSettings settings={settings} update={update} preview={ballDraft} onOpenAiSettings={() => onOpenAiSettings('ball')}
+        themeStyle={{ ...islandThemeStyle(theme, themeColors, ballAppearance.opacity),
+          '--material-alpha': `${ballAppearance.opacity}%` } as CSSProperties} tone={themeTone}
+        material={ballAppearance.material} themeAccent={themeColors?.button ?? base.accent}
+        motionEnabled={effectiveMotion !== 'off'} onPreview={draft => {
+          if (draft && !ballDraft) { setBallMode('compact'); setBallPreviewState('normal'); }
+          setBallDraft(draft);
+        }} />
     </div> : surface === 'theme' ? themeSettings
       : surface === 'calendar' ? <CalendarOpacitySettings key={generation} value={calendarOpacity} onSave={onSaveCalendarOpacity} />
       : surface === 'typography' ? <TypographySettings settings={settings} update={update} />

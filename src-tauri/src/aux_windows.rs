@@ -138,7 +138,6 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
             .build()
             .map_err(|error| error.to_string())?;
             windowing::configure_app_frame(&window)?;
-            windowing::apply_workbench_backdrop(&window, runtime.store.load_snapshot()?.data.settings.workbench_surface);
             window
         }
     };

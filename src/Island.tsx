@@ -16,7 +16,7 @@ import CategoryDialog from './CategoryDialog';
 import EmptyState from './EmptyState';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
-import { getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } from './island-appearance';
+import { activeIslandPalette, getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion } from './island-appearance';
 import { islandTextExcerpt, islandTextTitle } from './island-text';
 import { parseQuickReminder } from './quick-reminder';
 import { captureReferenceLabels } from './capture-references';
@@ -29,6 +29,7 @@ import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
 import { useFloatingEntryMotion } from './floating-entry-motion';
 import { useIslandWindowDrag } from './island-window-drag';
+import type { NativeDragPointer } from './island-window-drag';
 import PaperSelect from './PaperSelect';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
 import './island.css';
@@ -191,7 +192,7 @@ export default function Island() {
     if (mode === 'floatMenu') firstFloatAction.current?.focus({ preventScroll: true });
   }, [mode]);
   const islandTheme = settings?.islandTheme ?? 'warm';
-  const islandPalette = settings?.islandPalette?.[islandTheme];
+  const islandPalette = activeIslandPalette(settings, islandTheme);
   const categoryPlacement = settings?.islandCategoryPlacement ?? 'left';
   const compactContent = settings?.islandCompactContent ?? 'detail';
   const content = settings?.islandContent ?? 'auto';
@@ -855,7 +856,7 @@ export default function Island() {
     const allPending = fillOrderSlots([...new Set(pending.map(row => row.item.id))], ordered);
     return saveIslandOrder(fillOrderSlots(savedOrder, allPending));
   };
-  const movePanel = (x: number, y: number, commit: boolean) => api.dragPaperPanel(x, y, commit, dock, snapshot?.generation);
+  const movePanel = (x: number, y: number, commit: boolean, nativePointer?: NativeDragPointer) => api.dragPaperPanel(x, y, commit, dock, snapshot?.generation, nativePointer);
   const floatingPanel = api.isDesktop && dock === 'float';
   const panelDraggable = floatingPanel && snapshot?.generation !== undefined && !captureLocked && !categoryForm;
   const panelDrag = useIslandWindowDrag(mode === 'peek' && panelDraggable, movePanel, report, active => {
@@ -1312,6 +1313,7 @@ export default function Island() {
     {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton count={compactPending.length} activity={glanceActivity}
       subject={summaryCompact || !compactSubject ? undefined : compactText}
       material={paintMaterial} skin={settings?.floatingIslandStyle ?? 'paper'} display={floatingDisplay} onResize={resizeBall}
+      appearance={settings?.floatingBallAppearance}
       shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}
       onQuickActions={() => {

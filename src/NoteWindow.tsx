@@ -11,7 +11,7 @@ import { FormattedTextarea, StyledText } from './TextFormatting';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import { remapTextStyles, sameTextStyles, textareaDocument } from './text-styles';
 import { useAppConfirmation } from './AppConfirmation';
-import { islandThemeStyle, islandThemeTone } from './island-appearance';
+import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
 import type { Draft } from './types';
 import './main-panel.css';
 import './note-edge.css';
@@ -51,7 +51,7 @@ export default function NoteWindow({ id }: { id: string }) {
   const collapsed = layout?.collapsed ?? false;
   const settings = snapshot?.data.settings;
   const theme = settings?.islandTheme ?? 'warm';
-  const palette = settings?.islandPalette?.[theme];
+  const palette = activeIslandPalette(settings, theme);
   const tone = islandThemeTone(theme, palette);
   const owners = useEntryEditOwners(snapshot?.generation);
   const workbenchOwns = owners[id] === 'workbench';

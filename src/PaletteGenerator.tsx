@@ -1,93 +1,61 @@
-import { useState } from 'react';
-import { generateThemePalette, isDesktop, type GeneratedPalette, type PaletteProvider } from './api';
+import { useId, useState } from 'react';
+import type { GeneratedPalette } from './ai-client';
+import { generateThemePalette } from './ai-client';
+import { AiComposer } from './AiComposer';
 import { Icon } from './icons';
 import { islandThemeStyle, readablePalette } from './island-appearance';
-import PaperSelect from './PaperSelect';
+import { namedPaletteLimit, paletteNameLimit } from './types';
+import type { NamedPalette } from './types';
 
-const providers = {
-  deepseek: { label: 'DeepSeek', model: 'deepseek-flash' },
-  glm: { label: '智谱 GLM', model: 'glm-4.7-flash' },
-} satisfies Record<PaletteProvider, { label: string; model: string }>;
+export function paletteNameAvailable(name: string, palettes: readonly NamedPalette[], id?: string) {
+  const clean = name.trim();
+  return Boolean(clean) && [...clean].length <= paletteNameLimit &&
+    !/[\x00-\x1f\x7f-\x9f]/.test(clean) && !palettes.some(item => item.id !== id && item.name.toLowerCase() === clean.toLowerCase());
+}
 
-export default function PaletteGenerator({ onApply }: { onApply: (palette: GeneratedPalette) => void }) {
+export default function PaletteGenerator({ palettes, onApply, onSave, onOpenServices }: {
+  palettes: readonly NamedPalette[];
+  onApply: (palette: GeneratedPalette) => void;
+  onSave: (scheme: NamedPalette) => void;
+  onOpenServices: () => void;
+}) {
+  const id = useId();
   const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState<PaletteProvider>('deepseek');
-  const [model, setModel] = useState(providers.deepseek.model);
-  const [key, setKey] = useState('');
-  const [description, setDescription] = useState('');
+  const [name, setName] = useState('');
   const [preview, setPreview] = useState<GeneratedPalette>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const atLimit = palettes.length >= namedPaletteLimit;
+  const duplicate = Boolean(name.trim() && !paletteNameAvailable(name, palettes));
 
-  const generate = async () => {
-    if (busy || !isDesktop || !key.trim() || !model.trim() || !description.trim()) return;
-    setBusy(true);
-    setPreview(undefined);
-    setError('');
-    try {
-      setPreview(readablePalette(await generateThemePalette({ provider, model, apiKey: key, description })));
-    } catch (cause) {
-      setError(typeof cause === 'string' ? cause : '生成未完成，请稍后再试。');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const toggle = () => {
-    if (open) {
-      setKey('');
-      setPreview(undefined);
-      setError('');
-    }
-    setOpen(!open);
-  };
-
-  return <section className="island-appearance-options palette-generator" aria-labelledby="palette-generator-heading">
+  return <section className="island-appearance-options palette-generator" aria-labelledby={id}>
     <div className="island-motion-heading">
-      <h2 id="palette-generator-heading">生成配色</h2>
-      <button className="plain-button" type="button" aria-expanded={open} aria-controls="palette-generator-form" disabled={busy} onClick={toggle}>
-        {open ? '收起' : <><Icon name="spark" size={15} />用 AI 生成</>}
+      <h2 id={id}>AI 配色</h2>
+      <button className="plain-button" type="button" aria-expanded={open} aria-controls={id + '-form'} onClick={() => setOpen(!open)}>
+        {open ? '收起' : <><Icon name="spark" size={15} />生成配色</>}
       </button>
     </div>
-    {open && <form id="palette-generator-form" onSubmit={event => { event.preventDefault(); void generate(); }}>
-      <fieldset disabled={busy} aria-describedby="palette-generator-privacy">
-        <div className="palette-connection">
-          <label>模型服务
-            <PaperSelect value={provider} onChange={event => {
-              const next = event.target.value as PaletteProvider;
-              setProvider(next);
-              setModel(providers[next].model);
-              setKey('');
-              setPreview(undefined);
-              setError('');
-            }}>
-              {Object.entries(providers).map(([id, item]) => <option key={id} value={id}>{item.label}</option>)}
-            </PaperSelect>
-          </label>
-          <label>模型名称<input value={model} maxLength={80} onChange={event => setModel(event.target.value)} required /></label>
-          <label>接口密钥<input type="password" value={key} maxLength={512} autoComplete="off" spellCheck={false}
-            onChange={event => setKey(event.target.value)} required /></label>
-        </div>
-        <label>配色描述
-          <textarea rows={2} value={description} maxLength={240} placeholder="例如：像旧书一样温暖，墨色清晰，按钮用深松绿"
-            onChange={event => setDescription(event.target.value)} required />
-        </label>
-      </fieldset>
-      <div className="palette-generator-actions">
-        <p className="island-setting-hint" id="palette-generator-privacy">配色描述会发给 {providers[provider].label}。密钥只在本页临时使用，调用可能产生费用。</p>
-        <button type="submit" className="primary-button" disabled={busy || !isDesktop || !key.trim() || !model.trim() || !description.trim()}>
-          {busy ? '正在生成…' : '生成预览'}
-        </button>
-      </div>
-      {!isDesktop && <p className="island-setting-hint">请在 Windows 应用中生成配色。</p>}
-      {busy && <p className="sr-only" role="status">正在等待模型生成配色</p>}
-      {error && <p className="palette-generator-error" role="alert">{error}</p>}
-      {preview && <div className="palette-generator-result">
+    {open && <div id={id + '-form'} className="ai-palette-workspace">
+      <AiComposer target="palette" placeholder="例如：像旧书一样温暖，墨色清晰，按钮用深松绿"
+        generate={generateThemePalette} onOpenServices={onOpenServices} onGenerated={palette => {
+          setPreview(readablePalette(palette));
+          setName('');
+        }} />
+      {preview && <div className="palette-generator-result" aria-label="配色预览" role="group">
         <div className="palette-generator-sample" style={islandThemeStyle('custom', preview)}>
-          <span>纸面和正文预览</span><span>主按钮示例</span>
+          <span><strong>纸面与正文</strong><small>预览笔记的阅读效果</small></span><span>主按钮</span>
         </div>
-        <button type="button" className="plain-button" onClick={() => onApply(preview)}>应用到自定义主题</button>
+        <div className="ai-palette-save">
+          <label>方案名称<input value={name} maxLength={paletteNameLimit * 2} placeholder="例如：雨后的松林"
+            aria-invalid={duplicate || undefined} onChange={event => setName(event.target.value)} /></label>
+          <button type="button" className="plain-button" onClick={() => onApply(preview)}>仅应用</button>
+          <button type="button" className="primary-button" disabled={atLimit || !name.trim() || duplicate}
+            onClick={() => {
+              onSave({ id: crypto.randomUUID(), name: name.trim(), colors: preview });
+              setPreview(undefined);
+            }}>保存并应用</button>
+          {atLimit && <small>已保存 24 套方案，可在「我的配色」移除旧方案。</small>}
+          {duplicate && <small>请使用 24 字以内、未使用过的名称。</small>}
+        </div>
       </div>}
-    </form>}
+    </div>}
   </section>;
 }

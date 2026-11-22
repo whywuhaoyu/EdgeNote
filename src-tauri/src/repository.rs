@@ -135,6 +135,10 @@ pub struct Workspace {
     pub floating_island_position: Option<FloatingIslandPosition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper_panel_position: Option<FloatingIslandPosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floating_island_monitor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paper_panel_monitor: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -428,10 +432,14 @@ pub enum Operation {
     },
     SetFloatingIslandPosition {
         position: FloatingIslandPosition,
+        #[serde(default)]
+        monitor: Option<String>,
     },
     SetPaperPanelPosition {
         position: FloatingIslandPosition,
         dock: String,
+        #[serde(default)]
+        monitor: Option<String>,
     },
     ResizeFloatingIsland {
         steps: i16,
@@ -1048,6 +1056,10 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
     }) {
         return Err("纸笺面板位置不在显示器工作区内。".into());
     }
+    if [workspace.floating_island_monitor.as_deref(), workspace.paper_panel_monitor.as_deref()]
+        .into_iter().flatten().any(|id| id.trim().is_empty() || id.len() > 256 || id.chars().any(char::is_control)) {
+        return Err("桌面入口的显示器标识无效。".into());
+    }
     if !(0.25..=3.0).contains(&workspace.viewport.zoom)
         || !valid_coord(workspace.viewport.x)
         || !valid_coord(workspace.viewport.y)
@@ -1622,23 +1634,33 @@ fn change(
             }
             snapshot.workspace.island_order = ids;
         }
-        Operation::SetFloatingIslandPosition { position } => {
+        Operation::SetFloatingIslandPosition { position, monitor } => {
             if snapshot.data.settings.dock != "float" {
                 return Err("当前已切换为其他停靠方式。".into());
             }
-            if snapshot.workspace.floating_island_position == Some(position) {
+            if monitor.is_some() && !snapshot.data.settings.floating_island_cross_monitor {
+                return Err("跨屏拖动已关闭，请重新拖动。".into());
+            }
+            if snapshot.workspace.floating_island_position == Some(position)
+                && snapshot.workspace.floating_island_monitor == monitor {
                 return Ok(false);
             }
             snapshot.workspace.floating_island_position = Some(position);
+            snapshot.workspace.floating_island_monitor = monitor;
         }
-        Operation::SetPaperPanelPosition { position, dock } => {
+        Operation::SetPaperPanelPosition { position, dock, monitor } => {
             if dock != "float" || snapshot.data.settings.dock != "float" {
                 return Err("只有从悬笺球打开的纸笺面板可以移动。".into());
             }
-            if snapshot.workspace.paper_panel_position == Some(position) {
+            if monitor.is_some() && !snapshot.data.settings.floating_island_cross_monitor {
+                return Err("跨屏拖动已关闭，请重新拖动。".into());
+            }
+            if snapshot.workspace.paper_panel_position == Some(position)
+                && snapshot.workspace.paper_panel_monitor == monitor {
                 return Ok(false);
             }
             snapshot.workspace.paper_panel_position = Some(position);
+            snapshot.workspace.paper_panel_monitor = monitor;
         }
         Operation::SetSettings { settings } => snapshot.data.settings = settings,
         Operation::ResizeFloatingIsland { steps } => {
@@ -2476,9 +2498,9 @@ mod tests {
         settings.dock = "float".into();
         assert!(store.apply(generation, Operation::SetSettings { settings }).unwrap().applied);
         let position = FloatingIslandPosition { x: 3000, y: 7200 };
-        assert!(store.apply(generation, Operation::SetFloatingIslandPosition { position }).unwrap().applied);
+        assert!(store.apply(generation, Operation::SetFloatingIslandPosition { position, monitor: None }).unwrap().applied);
         let invalid = FloatingIslandPosition { x: 10_001, y: 0 };
-        assert!(!store.apply(generation, Operation::SetFloatingIslandPosition { position: invalid }).unwrap().applied);
+        assert!(!store.apply(generation, Operation::SetFloatingIslandPosition { position: invalid, monitor: None }).unwrap().applied);
         drop(store);
 
         let reopened = Repository::new(directory).load_snapshot().unwrap();

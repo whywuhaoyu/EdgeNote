@@ -1,0 +1,64 @@
+.ball-decoration {
+  --ball-effect-ink: var(--ball-ornament-accent, var(--ball-accent));
+  position: absolute;
+  inset: 3px;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--ball-ornament-strength);
+}
+.ball-decoration[data-ornament=double-ring] { box-shadow: inset 0 0 0 1px var(--ball-effect-ink); }
+.ball-decoration[data-ornament=dotted-ring] { border: 1px dotted var(--ball-effect-ink); }
+.ball-decoration[data-ornament=halo] { box-shadow: inset 0 0 10px 2px var(--ball-effect-ink); }
+.ball-decoration[data-animate]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ball-decoration[data-animate][data-motion=breathe]::after {
+    box-shadow: inset 0 0 8px 2px var(--ball-effect-ink);
+    animation: ball-idle-breathe 5.5s ease-in-out infinite;
+  }
+  .ball-decoration[data-animate][data-motion=ripple]::after {
+    border: 1px solid var(--ball-effect-ink);
+    animation: ball-idle-ripple 6s ease-out infinite;
+  }
+  .ball-decoration[data-animate][data-motion=orbit]::after {
+    inset: 0 32%;
+    background: linear-gradient(var(--ball-effect-ink) 0 9%, transparent 9% 94%, var(--ball-effect-ink) 94%);
+    opacity: .7;
+    animation: ball-idle-orbit 7s linear infinite;
+  }
+  .ball-decoration[data-animate][data-motion=shimmer]::after {
+    inset: 0 5px;
+    border: 2px solid transparent;
+    border-top-color: var(--ball-effect-ink);
+    animation: ball-idle-shimmer 6.5s ease-in-out infinite;
+  }
+  .island-floating-ball:is(:hover, :focus-visible, :active) .ball-decoration::after,
+  .island-floating-ball[data-interacting] .ball-decoration::after {
+    animation-play-state: paused;
+    visibility: hidden;
+  }
+}
+@keyframes ball-idle-breathe {
+  0%, 85%, 100% { opacity: 0; }
+  30% { opacity: .85; }
+}
+@keyframes ball-idle-ripple {
+  0% { opacity: 0; transform: scale(.78); }
+  12% { opacity: .8; }
+  52%, 100% { opacity: 0; transform: scale(1); }
+}
+@keyframes ball-idle-orbit { to { transform: rotate(360deg); } }
+@keyframes ball-idle-shimmer {
+  0%, 47%, 100% { transform: rotate(-72deg); opacity: 0; }
+  10% { opacity: .6; }
+  37% { transform: rotate(125deg); opacity: .2; }
+}
+@media (forced-colors: active) {
+  .ball-decoration { display: none; }
+}

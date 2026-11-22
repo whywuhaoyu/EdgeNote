@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function verifyFloatingIsland({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report }) {
+  const context = { main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report };
+  if (process.env.EDGENOTE_CROSS_MONITOR_ONLY === '1') return verifyCrossMonitor(context);
   const windowName = '悬笺 EdgeNote';
   const native = () => windowFor(windowName);
   const app = () => main.getByTestId('app');
@@ -455,6 +457,90 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   pass('重启后悬笺球大小与球面样式继续生效');
   await module.exports.verifyPaperPanel({ main, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report });
 };
+
+async function verifyCrossMonitor({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report }) {
+  const switcher = bench.getByRole('switch', { name:'允许跨屏拖动', exact:true });
+  const tab = bench.getByRole('tab', { name:'停靠', exact:true });
+  await tab.click();
+  assert.equal(await switcher.isChecked(), false, '原版资料默认保持限定屏幕拖动');
+  const settings = async patch => change(main, { type:'setSettings', settings:{ ...(await state()).data.settings, ...patch } });
+  const monitors = await invoke(main,'get_monitors');
+  const primary = monitors.find(screen => screen.primary) ?? monitors[0];
+  const secondary = monitors.find(screen => screen.id !== primary.id);
+  const frame = () => windowFor('悬笺 EdgeNote');
+  const area = () => probe('monitor-work', frame().hwnd);
+  const inside = (window, bounds) => window && window.left >= bounds.left && window.top >= bounds.top
+    && window.left + window.width <= bounds.right && window.top + window.height <= bounds.bottom;
+  const selected = async id => {
+    await settings({ dock:'float', monitor:id, floatingIslandShape:'circle', floatingIslandSize:56, floatingIslandAutoShape:false });
+    await wait(() => frame()?.width === Math.round(56 * frame().dpi / 96), '悬笺球原生窗已定位');
+    return area();
+  };
+  const mainArea = await selected(primary.id);
+  await wait(() => switcher.isEnabled(), '悬笺球启用跨屏开关');
+  if (!secondary) {
+    await switcher.click();
+    await wait(async () => (await state()).data.settings.floatingIslandCrossMonitor === true, '跨屏设置保存');
+    pass('跨屏开关设置可保存。当前连接一块显示器，跨两屏拖动由几何用例覆盖');
+    return;
+  }
+  const otherArea = await selected(secondary.id);
+  assert.notDeepEqual(otherArea, mainArea);
+  await selected(primary.id);
+  const drag = async (command, target, commit, dock) => {
+    const before = frame();
+    const scale = before.dpi / 96;
+    const dx = ((target.left + target.right) - (2 * before.left + before.width)) / (2 * scale);
+    const dy = ((target.top + target.bottom) - (2 * before.top + before.height)) / (2 * scale);
+    await invoke(main, command, { dx, dy, commit, dock, generation:(await state()).generation });
+  };
+  await drag('drag_floating_island', otherArea, true);
+  assert(inside(frame(),mainArea),'关闭跨屏时悬笺球始终留在指定显示器');
+  assert.equal((await state()).workspace.floatingIslandMonitor,undefined);
+  await switcher.click();
+  await wait(async () => (await state()).data.settings.floatingIslandCrossMonitor === true,'跨屏开关写入资料');
+
+  await drag('drag_floating_island', otherArea, false);
+  const dragging = frame();
+  assert(inside(dragging,otherArea),'拖动中已进入第二屏');
+  assert.equal(dragging.dpi,Math.round(secondary.scaleFactor * 96));
+  await invoke(main,'drag_floating_island',{ dx:0, dy:0, commit:true, nativePointer:'cancel', generation:(await state()).generation });
+  assert(inside(frame(),mainArea),'取消跨屏拖动恢复原始屏幕');
+  await drag('drag_floating_island', otherArea, true);
+  const moved = frame();
+  assert(inside(moved,otherArea) && moved.width === Math.round(56 * secondary.scaleFactor));
+  await wait(async () => await main.evaluate(() => devicePixelRatio) === secondary.scaleFactor, '悬笺球第二屏 WebView 跟随 DPI');
+  assert.equal((await state()).workspace.floatingIslandMonitor,secondary.id);
+  await shot(main,'cross-monitor-ball-secondary');
+  await drag('drag_floating_island', mainArea, true);
+  assert(inside(frame(),mainArea) && frame()?.width === Math.round(56 * primary.scaleFactor),'悬笺球可跨屏回到主屏');
+  assert.equal((await state()).workspace.floatingIslandMonitor,primary.id);
+  await drag('drag_floating_island', otherArea, true);
+
+  await main.getByTestId('floating-island-ball').click();
+  await wait(async () => await main.getByTestId('app').getAttribute('data-mode') === 'peek' && inside(frame(),otherArea), '第一次展开跟随球所在的第二屏');
+  await drag('drag_paper_panel', mainArea, true,'float');
+  const movedPanel = frame();
+  assert(inside(movedPanel,mainArea) && movedPanel.width === Math.round(576 * primary.scaleFactor));
+  assert.equal((await state()).workspace.paperPanelMonitor,primary.id);
+  await shot(main,'cross-monitor-panel-primary');
+  await drag('drag_paper_panel', otherArea, true,'float');
+  assert(inside(frame(),otherArea) && frame()?.width === Math.round(576 * secondary.scaleFactor),'纸笺面板可跨屏回到副屏');
+  assert.equal((await state()).workspace.paperPanelMonitor,secondary.id);
+  await drag('drag_paper_panel', mainArea, true,'float');
+  await main.getByRole('button',{name:'收起纸笺面板',exact:true}).click();
+  await wait(() => inside(frame(),otherArea) && frame()?.width === moved.width,'收起仍回到悬笺球记住的第二屏');
+  main = await restart();
+  await wait(() => inside(frame(),otherArea) && frame()?.width === moved.width,'双屏球位置重启保存');
+  await main.getByTestId('floating-island-ball').click();
+  await wait(async () => await main.getByTestId('app').getAttribute('data-mode') === 'peek' && inside(frame(),mainArea),'展开恢复面板在主屏的位置');
+  await settings({ floatingIslandCrossMonitor:false });
+  await main.getByRole('button',{name:'收起纸笺面板',exact:true}).click();
+  await wait(() => inside(frame(),mainArea),'关闭开关恢复原先选定的主屏');
+  assert.equal((await state()).data.settings.monitor,primary.id,'跨屏拖动从未改动停靠的目标显示器设置');
+  pass('两块原生显示器实测开关、拖动和取消、WebView DPI、恢复以及球与面板独立记屏');
+  report.crossMonitor = { primaryScale:primary.scaleFactor, secondaryScale:secondary.scaleFactor, ballDpi:moved.dpi, panelDpi:movedPanel.dpi };
+}
 
 module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report }) {
   const native = () => windowFor('悬笺 EdgeNote');

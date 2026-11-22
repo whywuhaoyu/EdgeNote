@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { closeQuickFind, navigateQuickFind, onNative } from './api';
 import { Icon } from './icons';
-import { islandThemeStyle, islandThemeTone } from './island-appearance';
+import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
 import { createQuickFindIndex, searchQuickFind } from './quick-find-search';
 import { useSnapshot } from './state';
 import type { QuickFindTarget } from './types';
@@ -184,7 +184,7 @@ export default function QuickFind() {
 
   const settings = snapshot?.data.settings;
   const theme = settings?.islandTheme ?? settings?.paperPreset ?? 'warm';
-  const palette = settings?.islandPalette?.[theme];
+  const palette = activeIslandPalette(settings, theme);
   const error = issue || storeError;
   const noResults = searching && !choices.length;
   const resultSummary = choices.length >= resultLimit || matchedViews.length > viewChoices.length

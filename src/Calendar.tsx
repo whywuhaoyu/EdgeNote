@@ -6,7 +6,7 @@ import { StitchIcon as Icon } from './icons';
 import PaperSelect from './PaperSelect';
 import TemplatePicker from './TemplatePicker';
 import { FormattedTextarea } from './TextFormatting';
-import { islandThemeStyle, islandThemeTone } from './island-appearance';
+import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
 import { applyTemplate, templateInsertsText } from './templates';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { entryPriority, priorityLabels, priorityLevels, templateTextLimit, type CalendarPreferences as Preferences, type Draft, type Entry, type EntryTemplate, type PriorityLevel, type Snapshot } from './types';
@@ -80,7 +80,7 @@ export function CalendarView({ model, inline }: {
   const { snapshot, error: storeError, dispatch, mutate, reload } = model;
   const data = snapshot?.data;
   const theme = data?.settings.islandTheme ?? 'warm';
-  const palette = data?.settings.islandPalette?.[theme];
+  const palette = activeIslandPalette(data?.settings, theme);
   const tone = islandThemeTone(theme, palette);
   const [error, setError] = useState('');
   const [maximized, setMaximized] = useState(false);

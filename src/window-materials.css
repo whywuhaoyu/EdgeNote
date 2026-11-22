@@ -11,6 +11,9 @@
   --material-fill: linear-gradient(150deg, var(--material-light), var(--material-tint) 72%);
   --material-preview-filter: blur(8px) saturate(.82);
 }
+:is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface=clear] {
+  --material-fill: color-mix(in srgb, color-mix(in srgb, var(--material-paper) 94%, #cde2f0) var(--material-strength), transparent);
+}
 :is(.island, .workbench, .island-preview, .workbench-material-preview, .island-ball-surface)[data-surface=acrylic] {
   --material-fill: radial-gradient(ellipse at 7% 2%, var(--material-light), var(--material-tint) 54%, var(--material-accent));
   --material-preview-filter: blur(15px) saturate(1.35);
@@ -30,6 +33,14 @@
 .island-ball-frame:hover > .island-ball-surface[data-surface] {
   --material-paper: color-mix(in srgb, var(--ball-accent) 9%, var(--ball-paper));
 }
+/* 透出的是整张桌面。仅在文字、图标附近柔和遮底，避免底下的图标误作球面内容。 */
+:is(.island, .island-preview)[data-surface-translucent] .island-ball-face::after {
+  content: ''; grid-area: auto; position: absolute; inset: -1% -17%; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse closest-side, var(--ball-paper) 38%, color-mix(in srgb, var(--ball-paper) 86%, transparent) 72%, transparent);
+}
+:is(.island, .island-preview)[data-surface-translucent] .island-ball-face {
+  isolation: isolate;
+}
 /* 面板纸色只由窗口底层一次铺设，行与工具区用低浓度墨色区分层次。 */
 :is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent] {
   --island-panel-card: transparent;
@@ -40,6 +51,10 @@
 :is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent]
   :is(.island-feed-head, .island-feed-footer, .island-feed-nav, .island-preview-expanded header, .island-preview-tabs, .island-preview-actions) {
   background: var(--island-panel-highlight);
+}
+:is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent]
+  :is(.island-feed-head, .island-preview-expanded header) {
+  background: color-mix(in srgb, var(--island-paper) 92%, transparent);
 }
 :is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent]
   :is(.island-feed-head .island-focus-status small, .island-feed-link, .island-feed-add-category, .island-event input:not(:checked)) {
@@ -80,6 +95,7 @@
     --island-panel-highlight: var(--island-tint);
     --island-panel-hover: var(--island-hover, var(--island-tint));
   }
+  :is(.island, .island-preview)[data-surface-translucent] .island-ball-face::after { display: none; }
 }
 
 .workbench-material-settings { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }

@@ -1,0 +1,28 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { FloatingBallDesign, IslandPalette } from './types';
+
+export type AiTarget = 'palette' | 'ball';
+export type GeneratedPalette = Required<IslandPalette>;
+export type GeneratedBallPreset = FloatingBallDesign;
+
+export type AiProvider = {
+  id: string;
+  label: string;
+  models: { id: string; label: string }[];
+  credentialSaved: boolean;
+};
+
+export type AiConnection = { provider: string; model: string };
+export type AiRequest = AiConnection & { description: string };
+
+export const getAiProviders = () => invoke<AiProvider[]>('get_ai_providers');
+export const saveAiCredential = (provider: string, apiKey: string) => invoke<boolean>('save_ai_credential', { provider, apiKey });
+export const removeAiCredential = (provider: string) => invoke<boolean>('remove_ai_credential', { provider });
+export const generateThemePalette = (request: AiRequest) => invoke<GeneratedPalette>('generate_theme_palette', { request });
+export const generateBallPreset = (request: AiRequest) => invoke<GeneratedBallPreset>('generate_ball_preset', { request });
+export const suggestAiDescription = (request: AiRequest & { variation: string; previous?: string; target: AiTarget }) =>
+  invoke<{ description: string }>('suggest_ai_description', { request });
+
+export function aiError(error: unknown, fallback: string) {
+  return typeof error === 'string' && error ? error : fallback;
+}

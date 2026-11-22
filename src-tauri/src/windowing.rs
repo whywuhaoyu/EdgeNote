@@ -1,5 +1,5 @@
 use crate::repository::FloatingIslandPosition;
-use crate::storage::{FloatingIslandShape, SurfaceMaterial};
+use crate::storage::FloatingIslandShape;
 use std::mem::size_of;
 use std::ptr::null_mut;
 use tauri::{Manager, Monitor, WebviewWindow};
@@ -12,7 +12,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows_sys::Win32::UI::Shell::{SHAppBarMessage, APPBARDATA, ABE_TOP, ABM_GETAUTOHIDEBAREX};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect, IsChild, IsWindowVisible,
+    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPhysicalCursorPos, GetWindowRect, IsChild, IsWindowVisible,
     IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GA_ROOTOWNER, HWND_NOTOPMOST,
     HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
 };
@@ -66,28 +66,6 @@ pub fn configure_app_frame(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-pub fn apply_workbench_backdrop(window: &WebviewWindow, surface: SurfaceMaterial) {
-    use windows_sys::Win32::Graphics::Dwm::{
-        DwmGetWindowAttribute, DwmSetWindowAttribute, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
-    };
-    let Ok(handle) = window.hwnd() else { return };
-    let wanted = match surface {
-        SurfaceMaterial::Frosted | SurfaceMaterial::Acrylic => DWMSBT_TRANSIENTWINDOW,
-        _ => DWMSBT_NONE,
-    };
-    let mut current = DWMSBT_NONE;
-    unsafe {
-        let attribute = DWMWA_SYSTEMBACKDROP_TYPE as u32;
-        let bytes = size_of::<i32>() as u32;
-        // 较旧的 Windows 使用同一套 WebView 纸面配方。岛的原生圆角区域继续关闭系统背景。
-        if DwmGetWindowAttribute(handle.0, attribute, (&mut current as *mut i32).cast(), bytes) >= 0
-            && current != wanted
-        {
-            DwmSetWindowAttribute(handle.0, attribute, (&wanted as *const i32).cast(), bytes);
-        }
-    }
-}
-
 pub fn monitor_id(monitor: &Monitor) -> String {
     monitor
         .name()
@@ -121,12 +99,14 @@ pub fn connected_monitors(window: &WebviewWindow) -> Result<(Vec<Monitor>, Optio
 
 pub fn selected_monitor(window: &WebviewWindow, selected: Option<&str>) -> Result<Monitor, String> {
     let (monitors, primary_id) = connected_monitors(window)?;
-    let connected = |id: &str| monitors.iter().find(|monitor| monitor_id(monitor) == id);
-    // 临时断开的目标仅用于回退。保留已选的标识，重连后自动回到该屏幕。
-    selected.and_then(connected)
-        .or_else(|| primary_id.as_deref().and_then(connected))
+    placement_monitor(&monitors, primary_id.as_deref(), &[selected]).cloned()
+}
+
+fn placement_monitor<'a>(monitors: &'a [Monitor], primary: Option<&str>, selected: &[Option<&str>]) -> Result<&'a Monitor, String> {
+    // 保留暂时断开的显示器标识，运行时选下一块仍连接的显示器。
+    selected.iter().flatten().copied().chain(primary)
+        .find_map(|id| monitors.iter().find(|monitor| monitor_id(monitor) == id))
         .or_else(|| monitors.first())
-        .cloned()
         .ok_or_else(|| "没有找到可用显示器".to_string())
 }
 
@@ -307,6 +287,13 @@ impl FloatingFrame {
         }
     }
 
+    fn saved_position(&self, point: POINT) -> FloatingIslandPosition {
+        let base_x = if point.x == self.bounds.left { self.square_bounds.left }
+            else if point.x == self.bounds.right { self.square_bounds.right }
+            else { (point.x + self.expansion()).clamp(self.square_bounds.left, self.square_bounds.right) };
+        relative_position(POINT { x: base_x, y: point.y }, self.square_bounds)
+    }
+
     fn drag(&self, saved: Option<FloatingIslandPosition>, scale: f64, dx: f64, dy: f64) -> (POINT, FloatingIslandPosition) {
         let origin = self.origin(saved);
         let square = floating_location(self.square_bounds, saved);
@@ -356,49 +343,115 @@ fn move_island_window(window: &WebviewWindow, next: POINT, error: &str) -> Resul
     Ok(())
 }
 
-pub fn drag_floating_island(
-    window: &WebviewWindow,
-    selected: Option<&str>,
-    saved: Option<FloatingIslandPosition>,
-    floating_size: u16,
-    shape: FloatingIslandShape,
-    dx: f64,
-    dy: f64,
-) -> Result<FloatingIslandPosition, String> {
-    let monitor = selected_monitor(window, selected)?;
-    let scale = monitor.scale_factor();
-    let area = monitor_work_area(&monitor);
-    let (next, position) = FloatingFrame::new(area, scale, floating_size, shape).drag(saved, scale, dx, dy);
-    move_island_window(window, next, "暂时无法移动悬笺球。")?;
-    Ok(position)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DragPointer { Start, Move, Cancel }
+
+fn physical_drag_cursor() -> Option<(i32, i32)> {
+    let mut point = POINT { x: 0, y: 0 };
+    (unsafe { GetPhysicalCursorPos(&mut point) } != 0).then_some((point.x, point.y))
 }
 
-pub fn drag_paper_panel(
-    window: &WebviewWindow,
-    selected: Option<&str>,
-    panel_position: Option<FloatingIslandPosition>,
-    floating_position: Option<FloatingIslandPosition>,
-    floating_size: u16,
-    floating_shape: FloatingIslandShape,
-    dx: f64,
-    dy: f64,
-) -> Result<FloatingIslandPosition, String> {
-    let monitor = selected_monitor(window, selected)?;
-    let scale = monitor.scale_factor();
-    let area = monitor_work_area(&monitor);
-    let rect = window_rect(window)?;
-    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
-    let bounds = panel_bounds(area, width, height);
-    let origin = if panel_position.is_some() {
-        floating_location(bounds, panel_position)
+pub fn drag_cursor_start(window: &WebviewWindow) -> Option<(i32, i32)> {
+    let (x, y) = physical_drag_cursor()?;
+    let bounds = window_rect(window).ok()?;
+    ((bounds.left..bounds.right).contains(&x) && (bounds.top..bounds.bottom).contains(&y)).then_some((x, y))
+}
+
+pub struct FloatingDrag<'a> {
+    pub mode: IslandMode,
+    pub selected: [Option<&'a str>; 3],
+    pub cross_monitor: bool,
+    pub panel_height: u16,
+    pub panel_position: Option<FloatingIslandPosition>,
+    pub ball_position: Option<FloatingIslandPosition>,
+    pub ball_size: u16,
+    pub shape: FloatingIslandShape,
+    pub cursor_start: Option<(i32, i32)>,
+}
+
+fn fit_panel(area: RECT, scale: f64, height: u16) -> (i32, i32) {
+    (((576.0 * scale).round() as i32).clamp(1, (area.right - area.left).max(1)),
+     ((f64::from(height) * scale).round() as i32).clamp(1, (area.bottom - area.top).max(1)))
+}
+
+fn distance_to_screen(x: i32, y: i32, left: i32, top: i32, width: u32, height: u32) -> i128 {
+    let dx = i128::from(x) - i128::from(x.clamp(left, left.saturating_add(width as i32).saturating_sub(1).max(left)));
+    let dy = i128::from(y) - i128::from(y.clamp(top, top.saturating_add(height as i32).saturating_sub(1).max(top)));
+    dx * dx + dy * dy
+}
+
+fn scaled_drag_origin(pointer: (i32, i32), anchor: (i32, i32), from: POINT, old_scale: f64, new_scale: f64) -> POINT {
+    let scaled_grip = |value: i32, origin: i32| ((f64::from(value) - f64::from(origin)) / old_scale * new_scale).round() as i32;
+    POINT { x: pointer.0.saturating_sub(scaled_grip(anchor.0, from.x)),
+            y: pointer.1.saturating_sub(scaled_grip(anchor.1, from.y)) }
+}
+
+fn clamped_drag_origin(origin: POINT, bounds: RECT) -> POINT {
+    POINT { x: origin.x.clamp(bounds.left, bounds.right), y: origin.y.clamp(bounds.top, bounds.bottom) }
+}
+
+pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f64, dy: f64) -> Result<(FloatingIslandPosition, Option<String>), String> {
+    let (monitors, primary_id) = connected_monitors(window)?;
+    let from = placement_monitor(&monitors, primary_id.as_deref(), &drag.selected)?;
+    let area = monitor_work_area(from);
+    let scale = from.scale_factor();
+    let ball = drag.mode == IslandMode::Compact;
+    let frame = FloatingFrame::new(area, scale, drag.ball_size, drag.shape);
+    let (width, height) = if ball { (frame.width, frame.height) } else { fit_panel(area, scale, drag.panel_height) };
+    let origin = if ball {
+        frame.origin(drag.ball_position)
+    } else if drag.panel_position.is_some() {
+        floating_location(panel_bounds(area, width, height), drag.panel_position)
     } else {
-        let frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
-        let (x, y) = floating_panel_origin(area, frame.origin(floating_position), &frame, width, height);
+        let (x, y) = floating_panel_origin(area, frame.origin(drag.ball_position), &frame, width, height);
         POINT { x, y }
     };
-    let next = shift_window_origin(origin, bounds, scale, dx, dy);
-    move_island_window(window, next, "暂时无法移动纸笺面板。")?;
-    Ok(relative_position(next, bounds))
+    // 真实鼠标取 Win32 的虚拟桌面物理坐标；键盘和自动化仍可按起点屏的逻辑偏移定位。
+    let cursor = drag.cursor_start.zip(physical_drag_cursor()).filter(|(start, point)| start != point);
+    let (anchor, pointer) = cursor.unwrap_or_else(|| {
+        let anchor = (origin.x + width / 2, origin.y + height / 2);
+        (anchor, (anchor.0.saturating_add((dx * scale).round() as i32), anchor.1.saturating_add((dy * scale).round() as i32)))
+    });
+    let to = if drag.cross_monitor {
+        monitors.iter().min_by_key(|monitor| {
+            let pos = monitor.position();
+            let size = monitor.size();
+            distance_to_screen(pointer.0, pointer.1, pos.x, pos.y, size.width, size.height)
+        }).unwrap_or(from)
+    } else { from };
+    let screen = drag.cross_monitor.then(|| monitor_id(to));
+    if monitor_id(from) == monitor_id(to) && !drag.cross_monitor {
+        let (offset_x, offset_y) = ((f64::from(pointer.0) - f64::from(anchor.0)) / scale,
+                                   (f64::from(pointer.1) - f64::from(anchor.1)) / scale);
+        let (next, position) = if ball {
+            frame.drag(drag.ball_position, scale, offset_x, offset_y)
+        } else {
+            let bounds = panel_bounds(area, width, height);
+            let next = shift_window_origin(origin, bounds, scale, offset_x, offset_y);
+            (next, relative_position(next, bounds))
+        };
+        move_island_window(window, next, "暂时无法移动桌面入口。")?;
+        return Ok((position, screen));
+    }
+
+    let target_area = monitor_work_area(to);
+    let target_scale = to.scale_factor();
+    let requested = scaled_drag_origin(pointer, anchor, origin, scale, target_scale);
+    let saved = if ball {
+        let target = FloatingFrame::new(target_area, target_scale, drag.ball_size, drag.shape);
+        let next = clamped_drag_origin(requested, target.bounds);
+        target.saved_position(next)
+    } else {
+        let (w, h) = fit_panel(target_area, target_scale, drag.panel_height);
+        let bounds = panel_bounds(target_area, w, h);
+        relative_position(clamped_drag_origin(requested, bounds), bounds)
+    };
+    arrange(
+        window, drag.mode, false, "float", [screen.as_deref(), None, None], 0, 0,
+        drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape,
+    )?;
+    Ok((saved, screen))
 }
 
 pub fn arrange(
@@ -406,7 +459,7 @@ pub fn arrange(
     mode: IslandMode,
     activate: bool,
     dock: &str,
-    selected: Option<&str>,
+    selected: [Option<&str>; 3],
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
@@ -415,7 +468,8 @@ pub fn arrange(
     floating_size: u16,
     floating_shape: FloatingIslandShape,
 ) -> Result<(), String> {
-    let monitor = selected_monitor(window, selected)?;
+    let (monitors, primary_id) = connected_monitors(window)?;
+    let monitor = placement_monitor(&monitors, primary_id.as_deref(), &selected)?.clone();
     let target = window.clone();
     let dock = dock.to_owned();
     let (send, receive) = std::sync::mpsc::sync_channel(1);
@@ -699,6 +753,25 @@ mod edge_tests {
     }
 
     #[test]
+    fn desktop_drag_keeps_physical_grip_when_crossing_negative_mixed_dpi_screen() {
+        let origin = POINT { x: 35, y: 205 };
+        let first_cursor = (53, 212);
+        let left_cursor = (-317, 285);
+        let left = scaled_drag_origin(left_cursor, first_cursor, origin, 1.0, 1.5);
+        assert_eq!((left.x, left.y), (-344, 274));
+        assert_eq!(distance_to_screen(left_cursor.0, left_cursor.1, -1920, -160, 1920, 1080), 0);
+        assert!(distance_to_screen(left_cursor.0, left_cursor.1, 0, 0, 1920, 1080) > 0);
+        let right = scaled_drag_origin(first_cursor, left_cursor, left, 1.5, 1.0);
+        assert_eq!((right.x, right.y), (origin.x, origin.y));
+        let target = RECT { left: -1920, top: -160, right: 0, bottom: 880 };
+        let bounds = panel_bounds(target, 864, 765);
+        let inside = clamped_drag_origin(left, bounds);
+        assert_eq!((inside.x, inside.y), (-864, 115));
+        let round_trip = floating_location(bounds, Some(relative_position(inside, bounds)));
+        assert_eq!((round_trip.x, round_trip.y), (inside.x, inside.y));
+    }
+
+    #[test]
     fn top_edge_is_tied_to_work_area_and_scaled_only_on_the_target_display() {
         let zone = TopEdgeZone::for_work_area(
             RECT { left: -1600, top: -160, right: 0, bottom: 680 },
@@ -886,11 +959,16 @@ pub fn activate_window(window: &WebviewWindow) -> Result<(), String> {
 }
 
 pub fn fullscreen_on_selected(window: &WebviewWindow, selected: Option<&str>) -> bool {
+    fullscreen_on_placement(window, &[selected])
+}
+
+pub fn fullscreen_on_placement(window: &WebviewWindow, selected: &[Option<&str>]) -> bool {
     let own = match window.hwnd() {
         Ok(hwnd) => hwnd.0,
         Err(_) => return false,
     };
-    let monitor = match selected_monitor(window, selected) {
+    let Ok((monitors, primary)) = connected_monitors(window) else { return false; };
+    let monitor = match placement_monitor(&monitors, primary.as_deref(), selected) {
         Ok(monitor) => monitor,
         Err(_) => return false,
     };

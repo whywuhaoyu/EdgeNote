@@ -66,6 +66,9 @@ export type IslandTheme = typeof islandThemeIds[number];
 export const islandCategoryPlacements = ['left', 'top', 'right'] as const;
 export type IslandCategoryPlacement = typeof islandCategoryPlacements[number];
 export interface IslandPalette { paper?: string; ink?: string; button?: string; buttonText?: string }
+export interface NamedPalette { id: string; name: string; colors: Required<IslandPalette> }
+export const namedPaletteLimit = 24;
+export const paletteNameLimit = 24;
 export type IslandCompactContent = 'detail' | 'summary';
 export const islandContentIds = ['auto', 'today', 'tasks', 'notes', 'category'] as const;
 export type IslandContent = typeof islandContentIds[number];
@@ -76,6 +79,25 @@ export const islandOpacityRange = { min: 80, max: 100, default: 100 } as const;
 export const floatingIslandSizeRange = { min: 48, max: 96, default: 56 } as const;
 export const floatingIslandStyles = [['paper', '纸签'], ['glow', '微光'], ['outline', '轮廓']] as const;
 export type FloatingIslandStyle = typeof floatingIslandStyles[number][0];
+export const ballStandbyMotions = [
+  ['none', '静止'], ['breathe', '呼吸'], ['ripple', '涟漪'], ['orbit', '环流'], ['shimmer', '微闪'],
+] as const;
+export const ballOrnaments = [
+  ['plain', '无饰边'], ['double-ring', '双环'], ['dotted-ring', '点环'], ['halo', '柔光'],
+] as const;
+export const ballPresetLimit = 24;
+export interface FloatingBallAppearance {
+  motion: typeof ballStandbyMotions[number][0];
+  ornament: typeof ballOrnaments[number][0];
+  accent?: string;
+  intensity: number;
+}
+export interface FloatingBallDesign {
+  name: string;
+  style: FloatingIslandStyle;
+  appearance: FloatingBallAppearance;
+}
+export interface FloatingBallPreset extends FloatingBallDesign { id: string }
 export const floatingIslandShapes = [['circle', '圆球'], ['rounded', '圆角纸签'], ['capsule', '短胶囊']] as const;
 export type FloatingIslandShape = typeof floatingIslandShapes[number][0];
 export const floatingIslandDisplays = [['smart', '智能摘要'], ['title', '当前纸笺'], ['count', '待办数量']] as const;
@@ -97,6 +119,7 @@ export type IslandSpeed = typeof islandSpeedIds[number];
 export interface Settings {
   dock: Dock;
   monitor: string | null;
+  floatingIslandCrossMonitor?: boolean;
   hideFullscreen: boolean;
   reducedMotion?: boolean;
   solidIslandFallback?: boolean;
@@ -104,6 +127,8 @@ export interface Settings {
   snapGrid?: boolean;
   islandTheme?: IslandTheme;
   islandPalette?: Partial<Record<IslandTheme, IslandPalette>>;
+  namedPalettes?: NamedPalette[];
+  activeNamedPalette?: string;
   islandCategoryPlacement?: IslandCategoryPlacement;
   islandCompactContent?: IslandCompactContent;
   islandContent?: IslandContent;
@@ -119,6 +144,8 @@ export interface Settings {
   surfaceOpacities?: Partial<Record<AppearanceSurface, number>>;
   floatingIslandSize?: number;
   floatingIslandStyle?: FloatingIslandStyle;
+  floatingBallAppearance?: FloatingBallAppearance;
+  floatingBallPresets?: FloatingBallPreset[];
   floatingIslandShape?: FloatingIslandShape;
   floatingIslandAutoShape?: boolean;
   topIslandAutoHide?: boolean;
@@ -184,6 +211,8 @@ export interface Workspace {
   islandOrder?: string[];
   floatingIslandPosition?: { x: number; y: number };
   paperPanelPosition?: { x: number; y: number };
+  floatingIslandMonitor?: string;
+  paperPanelMonitor?: string;
 }
 export interface Focus { entryId: string; minutes: number; elapsedSeconds: number; status: 'running' | 'paused' | 'finished' }
 export interface Snapshot {
@@ -335,9 +364,10 @@ export function validateData(value: unknown): AppData {
     !data.settings || !['top', 'left', 'right', 'float'].includes(data.settings.dock) ||
     typeof data.settings.hideFullscreen !== 'boolean' ||
     (data.settings.monitor !== null && typeof data.settings.monitor !== 'string') ||
+    (data.settings.floatingIslandCrossMonitor !== undefined && typeof data.settings.floatingIslandCrossMonitor !== 'boolean') ||
     (data.settings.islandTheme !== undefined && !islandThemeIds.includes(data.settings.islandTheme)) ||
     (data.settings.islandCategoryPlacement !== undefined && !islandCategoryPlacements.includes(data.settings.islandCategoryPlacement)) ||
-    !validIslandPalette(data.settings.islandPalette) ||
+    !validIslandPalette(data.settings.islandPalette) || !validNamedPalettes(data.settings) ||
     (data.settings.islandCompactContent !== undefined && !['detail', 'summary'].includes(data.settings.islandCompactContent)) ||
     (data.settings.islandContent !== undefined && !islandContentIds.includes(data.settings.islandContent)) ||
     (data.settings.islandWidth !== undefined && (!Number.isInteger(data.settings.islandWidth) ||
@@ -357,6 +387,8 @@ export function validateData(value: unknown): AppData {
     (data.settings.floatingIslandSize !== undefined && (!Number.isInteger(data.settings.floatingIslandSize) ||
       data.settings.floatingIslandSize < floatingIslandSizeRange.min || data.settings.floatingIslandSize > floatingIslandSizeRange.max)) ||
     (data.settings.floatingIslandStyle !== undefined && !floatingIslandStyles.some(([style]) => style === data.settings.floatingIslandStyle)) ||
+    (data.settings.floatingBallAppearance !== undefined && !validBallAppearance(data.settings.floatingBallAppearance)) ||
+    !validBallPresets(data.settings.floatingBallPresets) ||
     (data.settings.floatingIslandShape !== undefined && !floatingIslandShapes.some(([shape]) => shape === data.settings.floatingIslandShape)) ||
     [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide].some(value => value !== undefined && typeof value !== 'boolean') ||
     (data.settings.floatingIslandDisplay !== undefined && !floatingIslandDisplays.some(([display]) => display === data.settings.floatingIslandDisplay)) ||
@@ -420,6 +452,49 @@ export function validateData(value: unknown): AppData {
   data.settings.categoryNameLimit ??= categoryNameLengthRange.default;
   initializeDefaultCategories(data);
   return data;
+}
+
+function validBallAppearance(value: unknown): value is FloatingBallAppearance {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { motion, ornament, accent, intensity } = value as Partial<FloatingBallAppearance>;
+  return ballStandbyMotions.some(([id]) => id === motion) && ballOrnaments.some(([id]) => id === ornament) &&
+    (accent == null || (typeof accent === 'string' && /^#[a-fA-F0-9]{6}$/.test(accent))) &&
+    typeof intensity === 'number' && Number.isInteger(intensity) && intensity >= 20 && intensity <= 80;
+}
+
+function validBallPresets(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length > ballPresetLimit) return false;
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  return value.every(preset => {
+    if (!preset || typeof preset !== 'object' || typeof preset.id !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(preset.id) || ids.has(preset.id) ||
+      typeof preset.name !== 'string' || preset.name !== preset.name.trim() || !preset.name ||
+      Array.from(preset.name).length > 32 || /[\u0000-\u001F\u007F-\u009F]/.test(preset.name) ||
+      names.has(preset.name.toLowerCase()) || !floatingIslandStyles.some(([id]) => id === preset.style) ||
+      !validBallAppearance(preset.appearance)) return false;
+    ids.add(preset.id);
+    names.add(preset.name.toLowerCase());
+    return true;
+  });
+}
+
+function validNamedPalettes(settings: Settings): boolean {
+  const { namedPalettes = [], activeNamedPalette } = settings;
+  if (!Array.isArray(namedPalettes) || namedPalettes.length > namedPaletteLimit) return false;
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  for (const palette of namedPalettes) {
+    if (!palette || typeof palette.id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(palette.id) ||
+        typeof palette.name !== 'string' || !palette.name || palette.name !== palette.name.trim() ||
+        [...palette.name].length > paletteNameLimit || /[\x00-\x1f\x7f-\x9f]/.test(palette.name) ||
+        ids.has(palette.id) || names.has(palette.name.toLowerCase()) ||
+        !palette.colors || Object.keys(palette.colors).length !== 4 || !validIslandPalette({ custom: palette.colors })) return false;
+    ids.add(palette.id);
+    names.add(palette.name.toLowerCase());
+  }
+  return activeNamedPalette === undefined || (settings.islandTheme === 'custom' && ids.has(activeNamedPalette));
 }
 
 function validIslandPalette(value: unknown): boolean {

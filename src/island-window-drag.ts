@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { PointerEvent } from 'react';
 
-type Offset = { x: number; y: number; commit: boolean };
+export type NativeDragPointer = 'start' | 'move' | 'cancel';
+type Offset = { x: number; y: number; commit: boolean; nativePointer?: NativeDragPointer };
 type Gesture = {
   target: HTMLElement;
   pointer: number;
@@ -10,10 +11,11 @@ type Gesture = {
   moved: boolean;
   ended: boolean;
   sending: boolean;
+  trackMouse: boolean;
   pending?: Offset;
 };
 
-export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: number, commit: boolean) => Promise<void>,
+export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: number, commit: boolean, nativePointer?: NativeDragPointer) => Promise<void>,
   onError: (reason: unknown) => void, onActivity?: (active: boolean) => void) {
   const gesture = useRef<Gesture>();
   const suppressClick = useRef(false);
@@ -31,7 +33,7 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
       while (gesture.current === active && active.pending) {
         const next = active.pending;
         active.pending = undefined;
-        await move(next.x, next.y, next.commit);
+        await move(next.x, next.y, next.commit, next.nativePointer);
       }
     } catch (reason) {
       onError(reason);
@@ -41,16 +43,16 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
     }
   };
 
-  const finish = (active: Gesture, x: number, y: number) => {
+  const finish = (active: Gesture, x: number, y: number, cancelled = false) => {
     if (active.ended) return;
     active.ended = true;
-    if (active.moved) void sendOffset(active, { x, y, commit: true });
+    if (active.moved) void sendOffset(active, { x, y, commit: true, nativePointer: cancelled ? 'cancel' : active.trackMouse ? 'move' : undefined });
     else clear();
   };
   const end = (event: PointerEvent, cancelled = false) => {
     const active = gesture.current;
     if (active?.pointer !== event.pointerId) return;
-    finish(active, cancelled ? 0 : event.screenX - active.screenX, cancelled ? 0 : event.screenY - active.screenY);
+    finish(active, cancelled ? 0 : event.screenX - active.screenX, cancelled ? 0 : event.screenY - active.screenY, cancelled);
   };
   return {
     isActive: () => Boolean(gesture.current),
@@ -65,7 +67,7 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
     cancel: () => {
       const active = gesture.current;
       if (!active) return false;
-      finish(active, 0, 0);
+      finish(active, 0, 0, true);
       if (active.target.hasPointerCapture(active.pointer)) active.target.releasePointerCapture(active.pointer);
       return true;
     },
@@ -73,10 +75,12 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
         if (event.button !== 0 || !event.isPrimary || gesture.current || !enabled) return;
         suppressClick.current = false;
-        gesture.current = { target: event.currentTarget, pointer: event.pointerId, screenX: event.screenX,
-          screenY: event.screenY, moved: false, ended: false, sending: false };
+        const active: Gesture = { target: event.currentTarget, pointer: event.pointerId, screenX: event.screenX,
+          screenY: event.screenY, moved: false, ended: false, sending: false, trackMouse: event.pointerType === 'mouse' && event.isTrusted };
+        gesture.current = active;
         onActivity?.(true);
         event.currentTarget.setPointerCapture(event.pointerId);
+        if (active.trackMouse) void sendOffset(active, { x: 0, y: 0, commit: false, nativePointer: 'start' });
       },
       onPointerMove: (event: PointerEvent) => {
         const active = gesture.current;
@@ -86,7 +90,7 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
         if (!active.moved && Math.hypot(x, y) < 5) return;
         active.moved = true;
         suppressClick.current = true;
-        void sendOffset(active, { x, y, commit: false });
+        void sendOffset(active, { x, y, commit: false, nativePointer: active.trackMouse ? 'move' : undefined });
       },
       onPointerUp: (event: PointerEvent) => end(event),
       onPointerCancel: (event: PointerEvent) => end(event, true),

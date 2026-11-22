@@ -1,18 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import type { NativeDragPointer } from './island-window-drag';
 import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, LibraryInfo, LibraryPreview, Monitor, Mutation, QuickFindTarget, Snapshot, V2Operation, WorkbenchEntryHandoff, WorkbenchRequest, validateData } from './types';
 
 export const isDesktop = '__TAURI_INTERNALS__' in window;
 const DEMO_KEY = 'edgenote-browser-preview-v1';
-
-export type PaletteProvider = 'deepseek' | 'glm';
-export interface GeneratedPalette { paper: string; ink: string; button: string; buttonText: string }
-
-export function generateThemePalette(request: {
-  provider: PaletteProvider; model: string; apiKey: string; description: string;
-}): Promise<GeneratedPalette> {
-  return invoke<GeneratedPalette>('generate_theme_palette', { request });
-}
 
 function loadPreviewData(): AppData {
   const text = localStorage.getItem(DEMO_KEY);
@@ -86,12 +78,12 @@ export async function isTopPeekPointerOutside(): Promise<boolean> {
   return isDesktop ? invoke('is_top_peek_pointer_outside') : false;
 }
 
-export async function dragFloatingIsland(dx: number, dy: number, commit: boolean, generation?: number): Promise<void> {
-  if (isDesktop && generation !== undefined) await invoke('drag_floating_island', { dx, dy, commit, generation });
+export async function dragFloatingIsland(dx: number, dy: number, commit: boolean, generation?: number, nativePointer?: NativeDragPointer): Promise<void> {
+  if (isDesktop && generation !== undefined) await invoke('drag_floating_island', { dx, dy, commit, generation, nativePointer });
 }
 
-export async function dragPaperPanel(dx: number, dy: number, commit: boolean, dock: Dock, generation?: number): Promise<void> {
-  if (isDesktop && generation !== undefined) await invoke('drag_paper_panel', { dx, dy, commit, dock, generation });
+export async function dragPaperPanel(dx: number, dy: number, commit: boolean, dock: Dock, generation?: number, nativePointer?: NativeDragPointer): Promise<void> {
+  if (isDesktop && generation !== undefined) await invoke('drag_paper_panel', { dx, dy, commit, dock, generation, nativePointer });
 }
 
 export async function openWorkbench(entryId?: string, date?: string, occurrenceDate?: string, entryHandoff?: WorkbenchEntryHandoff): Promise<void> {

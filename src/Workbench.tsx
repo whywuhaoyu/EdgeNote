@@ -23,9 +23,10 @@ import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
 import { CalendarView, calendarCreateFormId } from './Calendar';
 import IslandAppearanceSettings, { WindowOpacitySettings } from './IslandAppearanceSettings';
+import AiServiceSettings, { AiServicesProvider } from './AiServiceSettings';
 import MonitorPicker from './MonitorPicker';
 import PaperSelect from './PaperSelect';
-import { getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone } from './island-appearance';
+import { activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, preserveOpacityOnMaterialChange } from './island-appearance';
 import LibrarySettings from './LibrarySettings';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
@@ -104,6 +105,7 @@ const settingsSections = [
   ['general', '通用', 'settings'],
   ['dock', '停靠', 'pin'],
   ['appearance', '外观', 'layers'],
+  ['ai', 'AI', 'spark'],
   ['runtime', '运行', 'play'],
   ['data', '数据与备份', 'drive'],
   ['templates', '纸笺模板', 'note'],
@@ -164,6 +166,10 @@ function overdueAge(date: string, time: string | null, now: Date) {
 }
 
 export default function Workbench() {
+  return <AiServicesProvider><WorkbenchContent /></AiServicesProvider>;
+}
+
+function WorkbenchContent() {
   const { snapshot, error, mutate, dispatch, reload, clearError } = useSnapshot(true);
   const { confirm, dismissConfirmation, showAlert } = useAppConfirmation();
   const initialRequest = api.isDesktop ? null : new URLSearchParams(location.search);
@@ -229,6 +235,7 @@ export default function Workbench() {
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
   const [islandSettingsSection, setIslandSettingsSection] = useState<typeof settingsSections[number][0]>('general');
+  const [aiReturnPage, setAiReturnPage] = useState<'theme' | 'ball'>();
   const [templateEdit, setTemplateEdit] = useState<TemplateEdit>();
   useEffect(() => { setTemplateEdit(undefined); }, [snapshot?.generation]);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -1146,7 +1153,7 @@ export default function Workbench() {
     settingsQueue.current = settingsQueue.current.then(async () => {
       const latest = await api.loadSnapshot();
       if (latest.generation !== generation) throw new Error('数据已更换，请重新调整设置。');
-      const patch = typeof change === 'function' ? change(latest.data.settings) : change;
+      const patch = preserveOpacityOnMaterialChange(latest.data.settings, typeof change === 'function' ? change(latest.data.settings) : change);
       if (Object.entries(patch).every(([key, value]) => latest.data.settings[key as keyof Settings] === value)) return;
       await dispatch({ type: 'setSettings', settings: { ...latest.data.settings, ...patch } }, generation);
     }).catch(reason => {
@@ -1509,7 +1516,9 @@ export default function Workbench() {
   const calendarOpen = view === 'calendar';
   const reviewOpen = view === 'review';
   const workbenchTheme = settings?.islandTheme ?? 'warm';
-  const workbenchPalette = settings?.islandPalette?.[workbenchTheme];
+  const workbenchNamedPalette = activeNamedPalette(settings);
+  const workbenchThemeLabel = workbenchNamedPalette?.name ?? islandThemes[workbenchTheme].label;
+  const workbenchPalette = activeIslandPalette(settings, workbenchTheme);
   const workbenchTone = islandThemeTone(workbenchTheme, workbenchPalette);
   const { material: workbenchMaterial, opacity: preferredOpacity } = getSurfaceAppearance(settings, 'workbench');
   // 最大化时压低其他应用的文字干扰，用户保存的不透明度在还原窗口后继续生效。
@@ -1681,12 +1690,24 @@ export default function Workbench() {
         </div>
         <div className="rail-bottom">
           <div className="rail-primary-actions">
-            <label className="rail-action rail-theme-select" title={`纸墨预设 · ${islandThemes[workbenchTheme].label}`}>
-              <OutlineIcon name="layers" size={16} /><span>主题</span><small>{islandThemes[workbenchTheme].label}</small>
-              <select aria-label="纸墨预设" value={workbenchTheme} onChange={event => {
-                const next = event.currentTarget.value as IslandTheme;
-                updateSettings({ islandTheme: next, ...(next === 'warm' || next === 'rice' ? { paperPreset: next } : {}) });
-              }}>{islandThemeIds.map(theme => <option key={theme} value={theme}>{islandThemes[theme].label}</option>)}</select>
+            <label className="rail-action rail-theme-select" title={'纸墨预设 · ' + workbenchThemeLabel}>
+              <OutlineIcon name="layers" size={16} /><span>主题</span><small>{workbenchThemeLabel}</small>
+              <select aria-label="纸墨预设" value={workbenchNamedPalette ? 'saved:' + workbenchNamedPalette.id : workbenchTheme} onChange={event => {
+                const value = event.currentTarget.value;
+                const named = settings?.namedPalettes?.find(item => 'saved:' + item.id === value);
+                if (named) {
+                  updateSettings({ islandTheme: 'custom', activeNamedPalette: named.id });
+                } else {
+                  const next = value as IslandTheme;
+                  updateSettings({ islandTheme: next, activeNamedPalette: undefined,
+                    ...(next === 'warm' || next === 'rice' ? { paperPreset: next } : {}) });
+                }
+              }}>
+                {islandThemeIds.map(theme => <option key={theme} value={theme}>{islandThemes[theme].label}</option>)}
+                {Boolean(settings?.namedPalettes?.length) && <optgroup label="我的配色">
+                  {settings?.namedPalettes?.map(item => <option key={item.id} value={'saved:' + item.id}>{item.name}</option>)}
+                </optgroup>}
+              </select>
             </label>
             <button className="rail-action" type="button" aria-label="设置"
               onClick={() => navigatePage('settings')}><Icon name="settings" size={16} /><span>设置</span></button>
@@ -1734,12 +1755,12 @@ export default function Workbench() {
           </nav>
           <div className="settings-header-actions">
             {islandSettingsSection === 'appearance' && snapshot && <button type="button" className="text-button island-appearance-reset"
-              onClick={() => updateSettings({ islandTheme: 'warm', islandPalette: {}, islandCategoryPlacement: 'left', solidIslandFallback: false,
+              onClick={() => updateSettings({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, islandCategoryPlacement: 'left', solidIslandFallback: false,
                 islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
                 islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
                 islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: undefined,
                 quickPanelSurface: undefined,
-                floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper',
+                floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
                 floatingIslandShape: 'circle', floatingIslandAutoShape: false,
                 floatingIslandDisplay: undefined })}>恢复默认</button>}
             {islandSettingsSection !== 'templates' && <span className="settings-save-state" data-state={settingsSaveState} role="status">
@@ -1795,7 +1816,11 @@ export default function Workbench() {
         {islandSettingsSection === 'appearance' && snapshot &&
           <IslandAppearanceSettings settings={snapshot.data.settings} categories={categories} defaultCategories={defaultCategories}
              systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation}
+             initialPage={aiReturnPage} onOpenAiSettings={page => { setAiReturnPage(page); setIslandSettingsSection('ai'); }}
              calendarOpacity={Math.round(snapshot.calendarPreferences.opacity * 100)} onSaveCalendarOpacity={saveCalendarOpacity} />}
+        {islandSettingsSection === 'ai' && <AiServiceSettings
+          returnLabel={aiReturnPage === 'ball' ? '返回悬笺球外观' : aiReturnPage === 'theme' ? '返回主题外观' : undefined}
+          onReturn={() => setIslandSettingsSection('appearance')} />}
         {islandSettingsSection === 'dock' && <section className="settings-section settings-dock-page" aria-label="停靠">
           <fieldset className="settings-dock">
             <legend>屏幕停靠位置</legend>
@@ -1807,7 +1832,7 @@ export default function Workbench() {
                 <span className="settings-dock-label">{dockLabels[value]}</span>
               </label>)}
             </div>
-            {floatingDock && <p className="settings-floating-island-hint">按住悬笺球，或按住展开后面板标题旁的圆点，即可在选定显示器上拖动。</p>}
+            {floatingDock && <p className="settings-floating-island-hint">按住悬笺球或纸笺面板标题旁的圆点即可拖动。</p>}
             {settings?.dock === 'top' && <label className="settings-row settings-top-auto-hide">
               <span className="settings-top-auto-hide-mark" aria-hidden="true"><Icon name="arrow" size={16} /></span>
               <span>收起时藏到顶边
@@ -1846,6 +1871,12 @@ export default function Workbench() {
           <div className="settings-dock-details">
             <MonitorPicker available={monitors ?? undefined} preferredId={settings?.monitor ?? ''} disabled={!settings}
               onChange={monitor => updateSettings({ monitor: monitor || null })} />
+            <label className="settings-row">
+              <span>允许跨屏拖动<small id="floating-cross-monitor-hint">悬笺球和纸笺面板各自记住落点。关闭后使用上方选定的显示器。</small></span>
+              <input type="checkbox" role="switch" aria-label="允许跨屏拖动" aria-describedby="floating-cross-monitor-hint"
+                disabled={!floatingDock} checked={settings?.floatingIslandCrossMonitor ?? false}
+                onChange={event => updateSettings({ floatingIslandCrossMonitor: event.target.checked })} />
+            </label>
             <label className="settings-row"><span>全屏时避让</span><input type="checkbox" role="switch" aria-label="全屏时避让" checked={settings?.hideFullscreen ?? true} onChange={event => updateSettings({ hideFullscreen: event.target.checked })} /></label>
           </div>
         </section>}

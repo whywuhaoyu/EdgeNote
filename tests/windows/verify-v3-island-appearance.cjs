@@ -79,7 +79,7 @@ module.exports = async function verifyIslandAppearance({
 }) {
   const app = main.getByTestId('app');
   const capsule = main.getByTestId('capsule');
-  const preview = bench.locator('.island-preview');
+  const preview = bench.locator('.appearance-desktop-preview');
   const tab = name => bench.getByRole('tab',{name,exact:true});
   const radio = name => bench.getByRole('radio',{name,exact:true});
   const button = name => bench.getByRole('button',{name,exact:true});
@@ -276,9 +276,9 @@ module.exports = async function verifyIslandAppearance({
   });
   await shot(bench,'03-floating-ball-default-dark');
   await wait(async () => {
-    const { scroll, scrollHeight, visibleHeight } = await measureBallLayout();
-    return scroll === 0 && scrollHeight <= visibleHeight + 1;
-  }, '默认窗口完整显示悬笺球设置，无需滚动');
+    const { scroll, y, height, sliderBottom, viewportHeight } = await measureBallLayout();
+    return scroll === 0 && y >= 0 && y + height <= viewportHeight && sliderBottom <= viewportHeight;
+  }, '新方案入口位于基础设置后方，默认窗口先完整显示主预览和尺寸调节');
   const layoutBefore = await measureBallLayout();
   const ballControls = await bench.locator('.island-ball-controls').boundingBox();
   assert.ok(ballControls && ballControls.x + ballControls.width <= layoutBefore.x, '球面样式放在预览左侧');

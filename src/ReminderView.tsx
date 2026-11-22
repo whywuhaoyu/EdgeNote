@@ -5,7 +5,7 @@ import { useSnapshot } from './state';
 import { entryPriority, priorityLabels, type Entry } from './types';
 import { categoryColor, scheduleForOccurrence } from './calendar-utils';
 import { Icon } from './icons';
-import { islandThemeStyle, islandThemeTone } from './island-appearance';
+import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
 import './reminder-view.css';
 
 interface DueReminder { key: string; item: Entry; occurrence: string; occurrenceDate: string }
@@ -21,7 +21,7 @@ export default function ReminderView() {
   const categories = snapshot?.data.categories ?? [];
   const settings = snapshot?.data.settings;
   const theme = settings?.islandTheme ?? settings?.paperPreset ?? 'warm';
-  const palette = settings?.islandPalette?.[theme];
+  const palette = activeIslandPalette(settings, theme);
   const revision = useRef(0);
   const reload = async () => {
     const request = ++revision.current;

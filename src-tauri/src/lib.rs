@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State};
-use windowing::IslandMode;
+use windowing::{DragPointer, IslandMode};
 
 #[derive(Clone)]
 struct WindowState {
@@ -35,6 +35,10 @@ struct WindowState {
     generation: Option<u64>,
     dock: String,
     monitor: Option<String>,
+    floating_cross_monitor: bool,
+    floating_monitor: Option<String>,
+    paper_panel_monitor: Option<String>,
+    drag_cursor_start: Option<(i32, i32)>,
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
@@ -88,6 +92,15 @@ impl WindowState {
         true
     }
 
+    fn placement_monitors(&self) -> [Option<&str>; 3] {
+        if self.dock == "float" && self.floating_cross_monitor {
+            let panel_monitor = if self.mode == IslandMode::Peek && self.paper_panel_detached {
+                self.paper_panel_monitor.as_deref()
+            } else { None };
+            [panel_monitor, self.floating_monitor.as_deref(), self.monitor.as_deref()]
+        } else { [self.monitor.as_deref(), None, None] }
+    }
+
     fn arrange(&self, window: &tauri::WebviewWindow, activate: bool) -> Result<(), String> {
         if self.suppressed || self.waiting_for_top_edge() {
             return windowing::set_visible(window, false);
@@ -97,7 +110,7 @@ impl WindowState {
             self.mode,
             activate,
             &self.dock,
-            self.monitor.as_deref(),
+            self.placement_monitors(),
             self.island_width,
             self.island_side_length,
             self.island_panel_height,
@@ -219,7 +232,7 @@ async fn apply_operation(
     );
     let apply_window_settings = matches!(
         &operation,
-        Operation::SetSettings { .. } | Operation::SetFloatingIslandPosition { .. }
+        Operation::SetSettings { .. } | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }
             | Operation::ResizeFloatingIsland { .. }
     );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
@@ -264,6 +277,10 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
         || window.dock != settings.dock;
     let changed = window.dock != settings.dock
         || window.monitor != settings.monitor
+        || (settings.dock == "float" && window.floating_cross_monitor != settings.floating_island_cross_monitor)
+        || (settings.dock == "float" && settings.floating_island_cross_monitor
+            && (window.floating_monitor != snapshot.workspace.floating_island_monitor
+                || (window.mode == IslandMode::Peek && window.paper_panel_monitor != snapshot.workspace.paper_panel_monitor)))
         || (settings.dock == "top" && window.mode == IslandMode::Compact && edge_changed)
         || (settings.dock == "float" && (window.floating_position != snapshot.workspace.floating_island_position
             || window.floating_size != settings.floating_island_size || shape_changed))
@@ -271,9 +288,14 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     if window.dock != settings.dock || window.generation != Some(snapshot.generation) {
         window.paper_panel_detached = false;
     }
-    if window.generation != Some(snapshot.generation) {
-        window.paper_panel_position = snapshot.workspace.paper_panel_position;
+    if window.generation != Some(snapshot.generation) || window.dock != settings.dock
+        || window.monitor != settings.monitor || window.floating_cross_monitor != settings.floating_island_cross_monitor {
+        window.drag_cursor_start = None;
     }
+    window.paper_panel_position = snapshot.workspace.paper_panel_position;
+    window.paper_panel_monitor = snapshot.workspace.paper_panel_monitor.clone();
+    window.floating_monitor = snapshot.workspace.floating_island_monitor.clone();
+    window.floating_cross_monitor = settings.floating_island_cross_monitor;
     if edge_changed {
         window.reset_top_edge();
     }
@@ -297,9 +319,6 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     drop(window);
     update_top_edge_status(app, blocked);
     runtime.window_changed.notify_one();
-    if let Some(workbench) = app.get_webview_window("workbench") {
-        windowing::apply_workbench_backdrop(&workbench, settings.workbench_surface);
-    }
     if (changed || reposition) && !current.suppressed {
         if let Some(window) = main {
             if let Err(message) = current.arrange(&window, false) {
@@ -644,6 +663,7 @@ fn set_island_mode(
             state.reset_top_edge();
         }
         if moved {
+            state.drag_cursor_start = None;
             state.paper_panel_detached = mode == IslandMode::Peek && dock == "float";
         }
         state.floating_shape_override = override_shape;
@@ -732,30 +752,12 @@ async fn drag_floating_island(
     dx: f64,
     dy: f64,
     commit: bool,
+    native_pointer: Option<DragPointer>,
     generation: u64,
     source: tauri::WebviewWindow,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
-    if source.label() != "main" || !dx.is_finite() || !dy.is_finite() {
-        return Err("无法从此窗口移动悬笺球。".into());
-    }
-    let runtime = app.state::<Runtime>();
-    ensure_not_restoring(&runtime)?;
-    let current = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?.clone();
-    if current.dock != "float" || current.mode != IslandMode::Compact || current.suppressed {
-        return Err("只有收起的悬笺球可以移动。".into());
-    }
-    let position = windowing::drag_floating_island(
-        &source, current.monitor.as_deref(), current.floating_position, current.floating_size,
-        current.active_floating_shape(), dx, dy,
-    )?;
-    if commit && (dx != 0.0 || dy != 0.0) {
-        let result = runtime.store.apply(generation, Operation::SetFloatingIslandPosition { position })?;
-        refresh_window_settings(&app, &result.snapshot, true);
-        if result.applied { notify_changes(&app); }
-        if let Some(error) = result.error { return Err(error); }
-    }
-    Ok(())
+    drag_desktop_surface(&app, &source, IslandMode::Compact, (dx, dy), commit, native_pointer, generation)
 }
 
 #[tauri::command]
@@ -764,40 +766,66 @@ async fn drag_paper_panel(
     dy: f64,
     commit: bool,
     dock: String,
+    native_pointer: Option<DragPointer>,
     generation: u64,
     source: tauri::WebviewWindow,
-    runtime: State<'_, Runtime>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
+    if dock != "float" { return Err("只有从悬笺球打开的纸笺面板可以移动。".into()); }
+    drag_desktop_surface(&app, &source, IslandMode::Peek, (dx, dy), commit, native_pointer, generation)
+}
+
+fn drag_desktop_surface(
+    app: &tauri::AppHandle,
+    source: &tauri::WebviewWindow,
+    mode: IslandMode,
+    (dx, dy): (f64, f64),
+    commit: bool,
+    native_pointer: Option<DragPointer>,
+    generation: u64,
+) -> Result<(), String> {
     if source.label() != "main" || !dx.is_finite() || !dy.is_finite() {
-        return Err("无法从此窗口移动纸笺面板。".into());
+        return Err("无法从此窗口移动桌面入口。".into());
     }
+    let runtime = app.state::<Runtime>();
     ensure_not_restoring(&runtime)?;
-    let current = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?.clone();
-    if current.dock != "float" || dock != "float" {
-        return Err("只有从悬笺球打开的纸笺面板可以移动。".into());
-    }
-    if current.generation != Some(generation)
-        || current.mode != IslandMode::Peek || current.suppressed
-    {
-        return Err("纸笺面板状态已变化，请重新展开后再移动。".into());
-    }
-    let position = windowing::drag_paper_panel(
-        &source, current.monitor.as_deref(),
-        current.paper_panel_position.filter(|_| current.paper_panel_detached), current.floating_position,
-        current.floating_size, current.active_floating_shape(), dx, dy,
-    )?;
-    if commit && (dx != 0.0 || dy != 0.0) {
-        let result = runtime.store.apply(generation, Operation::SetPaperPanelPosition { position, dock: dock.clone() })?;
-        if result.applied {
-            if let Ok(mut state) = runtime.window.lock() {
-                if state.generation == Some(generation) && state.dock == dock {
-                    state.paper_panel_position = result.snapshot.workspace.paper_panel_position;
-                    state.paper_panel_detached = state.mode == IslandMode::Peek;
-                }
-            }
-            notify_changes(&app);
+    let (current, cursor_start) = {
+        let mut window = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        if window.dock != "float" || mode != window.mode {
+            return Err(if mode == IslandMode::Peek { "只有从悬笺球打开的纸笺面板可以移动。" }
+                else { "只有收起的悬笺球可以移动。" }.into());
         }
+        if window.generation != Some(generation) || window.suppressed {
+            return Err("桌面入口状态已变化，请重新打开后再拖动。".into());
+        }
+        if native_pointer == Some(DragPointer::Start) {
+            window.drag_cursor_start = window.floating_cross_monitor.then(|| windowing::drag_cursor_start(source)).flatten();
+            return Ok(());
+        }
+        let use_cursor = window.floating_cross_monitor && native_pointer == Some(DragPointer::Move);
+        let cursor_start = if use_cursor { window.drag_cursor_start } else { None };
+        if commit || native_pointer == Some(DragPointer::Cancel) { window.drag_cursor_start = None; }
+        (window.clone(), cursor_start)
+    };
+    if native_pointer == Some(DragPointer::Cancel) || (commit && dx == 0.0 && dy == 0.0 && cursor_start.is_none()) {
+        return current.arrange(source, false);
+    }
+    let drag = windowing::FloatingDrag {
+        mode, selected: current.placement_monitors(), cross_monitor: current.floating_cross_monitor,
+        panel_height: current.island_panel_height, panel_position: current.paper_panel_position.filter(|_| current.paper_panel_detached),
+        ball_position: current.floating_position, ball_size: current.floating_size, shape: current.active_floating_shape(),
+        cursor_start,
+    };
+    let (position, monitor) = windowing::drag_floating_surface(source, &drag, dx, dy)?;
+    if commit {
+        let operation = if mode == IslandMode::Peek {
+            Operation::SetPaperPanelPosition { position, dock: current.dock, monitor }
+        } else {
+            Operation::SetFloatingIslandPosition { position, monitor }
+        };
+        let result = runtime.store.apply(generation, operation)?;
+        refresh_window_settings(app, &result.snapshot, true);
+        if result.applied { notify_changes(app); }
         if let Some(error) = result.error { return Err(error); }
     }
     Ok(())
@@ -1361,7 +1389,7 @@ fn refresh_island_display(
     let runtime = app.state::<Runtime>();
     let Ok(previous) = runtime.window.lock().map(|state| state.clone()) else { return };
     let fullscreen = previous.hide_fullscreen && Instant::now() > previous.manual_until
-        && windowing::fullscreen_on_selected(window, previous.monitor.as_deref());
+        && windowing::fullscreen_on_placement(window, &previous.placement_monitors());
     let blocked = previous.dock == "top" && previous.top_auto_hide
         && windowing::top_auto_hide_bar(window, previous.monitor.as_deref());
     let new_fingerprint = windowing::screen_fingerprint(window);
@@ -1369,6 +1397,7 @@ fn refresh_island_display(
     let (current, changed) = {
         let Ok(mut state) = runtime.window.lock() else { return };
         if state.monitor != previous.monitor || state.dock != previous.dock
+            || state.placement_monitors() != previous.placement_monitors()
             || state.top_auto_hide != previous.top_auto_hide || state.hide_fullscreen != previous.hide_fullscreen
         {
             return;
@@ -1575,6 +1604,10 @@ pub fn run() {
                 generation: None,
                 dock: "top".into(),
                 monitor: None,
+                floating_cross_monitor: false,
+                floating_monitor: None,
+                paper_panel_monitor: None,
+                drag_cursor_start: None,
                 island_width: DEFAULT_ISLAND_WIDTH,
                 island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
@@ -1598,7 +1631,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load_state,
+            ai_palette::get_ai_providers,
+            ai_palette::save_ai_credential,
+            ai_palette::remove_ai_credential,
             ai_palette::generate_theme_palette,
+            ai_palette::suggest_ai_description,
+            ai_palette::generate_ball_preset,
             load_snapshot,
             apply_operation,
             edit_claims::claim_entry_edit,
@@ -1669,6 +1707,9 @@ pub fn run() {
                     let settings = snapshot.data.settings;
                     window.dock = settings.dock;
                     window.monitor = settings.monitor;
+                    window.floating_cross_monitor = settings.floating_island_cross_monitor;
+                    window.floating_monitor = snapshot.workspace.floating_island_monitor;
+                    window.paper_panel_monitor = snapshot.workspace.paper_panel_monitor;
                     window.island_width = settings.island_width;
                     window.island_side_length = settings.island_side_length;
                     window.island_panel_height = settings.island_panel_height;
