@@ -1,5 +1,6 @@
 mod aux_windows;
 mod ai_palette;
+mod ball_design;
 mod auxiliary;
 mod calendar_window;
 mod edit_claims;
@@ -226,6 +227,11 @@ async fn apply_operation(
     runtime: State<'_, Runtime>,
     app: tauri::AppHandle,
 ) -> Result<Mutation, String> {
+    if source.label() != "workbench" && matches!(
+        &operation, Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
+    ) {
+        return Err("请从纸笺中心设置管理球面方案。".into());
+    }
     let apply_note_visibility = matches!(
         &operation,
         Operation::SetArchived { .. } | Operation::SetTrashed { .. } | Operation::SetNoteWindow { .. }
@@ -233,7 +239,7 @@ async fn apply_operation(
     let apply_window_settings = matches!(
         &operation,
         Operation::SetSettings { .. } | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }
-            | Operation::ResizeFloatingIsland { .. }
+            | Operation::ResizeFloatingIsland { .. } | Operation::ApplyBallDesign { .. }
     );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
     if mutation.applied && apply_note_visibility {
@@ -1637,6 +1643,10 @@ pub fn run() {
             ai_palette::generate_theme_palette,
             ai_palette::suggest_ai_description,
             ai_palette::generate_ball_preset,
+            ai_palette::generate_ball_design,
+            ball_design::validate_ball_design,
+            ball_design::import_ball_design,
+            ball_design::export_ball_design,
             load_snapshot,
             apply_operation,
             edit_claims::claim_entry_edit,

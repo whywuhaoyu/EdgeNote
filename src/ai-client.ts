@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { FloatingBallDesign, IslandPalette } from './types';
+import type { BallDesign } from './ball-design';
 
 export type AiTarget = 'palette' | 'ball';
 export type GeneratedPalette = Required<IslandPalette>;
@@ -20,6 +21,7 @@ export const saveAiCredential = (provider: string, apiKey: string) => invoke<boo
 export const removeAiCredential = (provider: string) => invoke<boolean>('remove_ai_credential', { provider });
 export const generateThemePalette = (request: AiRequest) => invoke<GeneratedPalette>('generate_theme_palette', { request });
 export const generateBallPreset = (request: AiRequest) => invoke<GeneratedBallPreset>('generate_ball_preset', { request });
+export const generateBallDesign = (request: AiRequest) => invoke<BallDesign>('generate_ball_design', { request });
 export const suggestAiDescription = (request: AiRequest & { variation: string; previous?: string; target: AiTarget }) =>
   invoke<{ description: string }>('suggest_ai_description', { request });
 

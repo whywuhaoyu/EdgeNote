@@ -19,7 +19,7 @@ const periodPattern = '凌晨|早晨|早上|上午|中午|下午|傍晚|晚上|�
 const periodPrefix = new RegExp(`^(?:${periodPattern})[\\s，,：:]*`, 'u');
 const clockHint = /^[\s0-9０-９零〇一二两三四五六七八九十:：.．点时钟分半刻]+/u;
 const clock = new RegExp(
-  `^\\s*(?<period>${periodPattern})?\\s*(?:(?<hour24>[0-9]{1,2}):(?<minute24>[0-9]{2}|[0-9](?=\\s*(?:请)?提醒我))(?![0-9:])|(?<hour>${numberPattern})\\s*(?:点钟?|时)(?:\\s*(?<fraction>半|一刻|三刻)|\\s*(?<minute>${numberPattern})\\s*分钟?)?)`,
+  `^[\\s,，]*(?<period>${periodPattern})?\\s*(?:(?<hour24>[0-9]{1,2}):(?<minute24>[0-9]{2}|[0-9](?=\\s*(?:请)?提醒我))(?![0-9:])|(?<hour>${numberPattern})\\s*(?:点钟?|时)(?:\\s*(?<fraction>半|一刻|三刻)|\\s*(?<minute>${numberPattern})\\s*分钟?)?)`,
   'u',
 );
 
@@ -72,7 +72,7 @@ function unresolvedReminder(text: string, withoutRequest: string, dateLength?: n
 }
 
 /**
- * 识别快记句首的日期和时间。明确有提醒意图但缺少有效时间时返回空候选。
+ * 识别快记句首排期。未写日期的明确时刻按今天计算。
  */
 export function parseQuickReminder(text: string, now = new Date()): QuickReminder | null {
   const input = text.trim();
@@ -84,18 +84,19 @@ export function parseQuickReminder(text: string, now = new Date()): QuickReminde
   const absolute = absoluteDay.exec(normalized);
   const dateMatch = relative ?? weekly ?? absolute;
   if (Number.isNaN(now.getTime())) return null;
-  if (!dateMatch) return unresolvedReminder(input, raw);
-  const timeMatch = clock.exec(normalized.slice(dateMatch[0].length));
-  if (!timeMatch?.groups) return unresolvedReminder(input, raw, dateMatch[0].length);
-  const end = dateMatch[0].length + timeMatch[0].length;
+  const dateLength = dateMatch?.[0].length;
+  const timeMatch = clock.exec(normalized.slice(dateLength ?? 0));
+  if (!timeMatch?.groups) return unresolvedReminder(input, raw, dateLength);
+  const { hour24, minute24, hour, fraction, minute, period: typedPeriod } = timeMatch.groups;
+  const end = (dateLength ?? 0) + timeMatch[0].length;
   const suffix = raw.slice(end);
-  const title = suffix.replace(/^[\s，,：:；;。]+/u, '')
-    .replace(reminderRequest, '').trim();
+  const afterTime = suffix.replace(/^[\s，,：:；;。]+/u, '');
+  if (!dateMatch && !typedPeriod && hour24 === undefined && raw === input && !reminderRequest.test(afterTime)) return null;
+  const title = afterTime.replace(reminderRequest, '').trim();
   if (!title || /^\.[A-Za-z0-9]+(?:\s|$)/u.test(suffix) || /^[0-9０-９:：]/u.test(suffix)) {
-    return unresolvedReminder(input, raw, dateMatch[0].length);
+    return unresolvedReminder(input, raw, dateLength);
   }
 
-  const { hour24, minute24, hour, fraction, minute, period: typedPeriod } = timeMatch.groups;
   const note = relative?.[0].replace(/晚上$/u, '晚');
   const fixedPeriod = note?.endsWith('早') ? '早上' : note?.endsWith('晚') ? '晚上' : undefined;
   const choices: QuickReminderChoice[] = [];
@@ -112,7 +113,8 @@ export function parseQuickReminder(text: string, now = new Date()): QuickReminde
     return target;
   };
   const dayGroups: Date[] = [];
-  if (note) dayGroups.push(offset(dayOffsets[note]));
+  if (!dateMatch) dayGroups.push(base);
+  else if (note) dayGroups.push(offset(dayOffsets[note]));
   if (weekly) {
     const delta = weekdays[weekly[2]] - (base.getDay() || 7);
     if (!weekly[1]) {

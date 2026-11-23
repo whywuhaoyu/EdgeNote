@@ -1,5 +1,5 @@
 use crate::{
-    auxiliary,
+    auxiliary, ball_design,
     calendar_window::CalendarPreferences,
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
@@ -447,6 +447,19 @@ pub enum Operation {
     SetSettings {
         settings: Settings,
     },
+    SaveBallDesign {
+        id: String,
+        design: ball_design::BallDesign,
+    },
+    ApplyBallDesign {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        design: Option<ball_design::BallDesign>,
+    },
+    DeleteBallDesign {
+        id: String,
+    },
     SetOccurrence {
         id: String,
         date: String,
@@ -661,8 +674,9 @@ impl Repository {
         }
         let mut next = current.clone();
         let retry = matches!(operation, Operation::RetrySave);
-        let save_view_atomically = matches!(operation,
+        let save_atomically = matches!(operation,
             Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
+            | Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
         );
         let now = Local::now();
         let result = change(&mut next, operation, now).and_then(|changed| {
@@ -678,9 +692,9 @@ impl Repository {
         if changed {
             next.revision = next_revision(next.revision)?;
             Self::persist(state.library.active_directory(&self.directory), &mut next);
-            if save_view_atomically {
+            if save_atomically {
                 if let Some(error) = &next.save_error {
-                    // 保留原顺序和版本号，让同一个视图编辑草稿可以直接重试。
+                    // 写盘失败时保留生效版本和修订号，当前编辑草稿可原样重试。
                     return Ok(rejected(current, error));
                 }
             }
@@ -1662,7 +1676,21 @@ fn change(
             snapshot.workspace.paper_panel_position = Some(position);
             snapshot.workspace.paper_panel_monitor = monitor;
         }
-        Operation::SetSettings { settings } => snapshot.data.settings = settings,
+        Operation::SetSettings { mut settings } => {
+            // 常规设置覆盖不能绕过方案事务，也不能用旧快照替换方案库。
+            settings.ball_designs = std::mem::take(&mut snapshot.data.settings.ball_designs);
+            settings.active_ball_design = snapshot.data.settings.active_ball_design.take();
+            snapshot.data.settings = settings;
+        }
+        Operation::SaveBallDesign { id, design } => {
+            return ball_design::save_to_library(&mut snapshot.data.settings, id, design);
+        }
+        Operation::ApplyBallDesign { id, design } => {
+            return ball_design::apply_to_settings(&mut snapshot.data.settings, id, design);
+        }
+        Operation::DeleteBallDesign { id } => {
+            return ball_design::delete_from_library(&mut snapshot.data.settings, &id);
+        }
         Operation::ResizeFloatingIsland { steps } => {
             let settings = &mut snapshot.data.settings;
             if settings.dock != "float" {
@@ -2188,6 +2216,51 @@ mod tests {
         fs::rename(&bak, bak.with_extension("blocker")).unwrap();
         assert!(apply(reorder()).applied);
         assert!(apply(edit()).applied);
+    }
+
+    #[test]
+    fn ball_design_writes_keep_active_snapshot_and_revision_on_disk_failure() {
+        let store = Repository::new(c2_test_directory("ball-design-write-failure"));
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        let jade = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
+        let dusk = ball_design::parse(include_bytes!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
+        let save = |id: &str, design: &ball_design::BallDesign| Operation::SaveBallDesign {
+            id: id.into(), design: design.clone(),
+        };
+        let select = |id: &str| Operation::ApplyBallDesign { id: Some(id.into()), design: None };
+        let remove = |id: &str| Operation::DeleteBallDesign { id: id.into() };
+
+        assert!(apply(save("jade", &jade)).applied);
+        assert!(apply(save("dusk", &dusk)).applied);
+        let before = apply(select("jade")).snapshot;
+        let original = fs::read(store.file()).unwrap();
+        let bak = store.file().with_extension("json.bak");
+        fs::rename(&bak, bak.with_extension("held")).unwrap();
+        fs::create_dir(&bak).unwrap();
+        let mut new_design = dusk.clone();
+        new_design.name = "新方案".into();
+        for operation in [select("dusk"), remove("jade"), save("new", &new_design)] {
+            let rejected = apply(operation);
+            assert!(!rejected.applied && rejected.error.is_some());
+            assert_eq!(rejected.snapshot.revision, before.revision);
+            assert_eq!(rejected.snapshot.data.settings.active_ball_design, before.data.settings.active_ball_design);
+            assert_eq!(rejected.snapshot.data.settings.ball_designs, before.data.settings.ball_designs);
+            assert_eq!(rejected.snapshot.data.settings.surface_opacities.ball, Some(92));
+        }
+        assert_eq!(fs::read(store.file()).unwrap(), original);
+        fs::rename(&bak, bak.with_extension("blocker")).unwrap();
+
+        let stale = store.apply(generation + 1, select("dusk")).unwrap();
+        assert!(!stale.applied && stale.error.is_some());
+        let applied = apply(select("dusk"));
+        assert!(applied.applied && applied.error.is_none());
+        assert_eq!(applied.snapshot.data.settings.surface_opacities.ball, Some(100));
+        let after_removal = apply(remove("dusk"));
+        assert!(after_removal.applied && after_removal.error.is_none());
+        let active = after_removal.snapshot.data.settings.active_ball_design.unwrap();
+        assert_eq!(active.id, None);
+        assert_eq!(active.design, dusk);
     }
 
     #[test]

@@ -460,10 +460,16 @@
 .island-preview[data-dock=left] > div { top: 50%; left: 0; transform: translateY(-50%); border-radius: 0 5px 5px 0; }
 .island-preview[data-dock=right] > div { top: 50%; right: 0; transform: translateY(-50%); border-radius: 5px 0 0 5px; }
 .island-ball-appearance { grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: 14px; }
+@media (min-width: 761px) {
+  .island-ball-appearance > :is(.island-ball-controls, .island-appearance-aside) { align-self: stretch; }
+  .island-ball-appearance > .island-ball-controls { align-content: space-between; }
+  .island-ball-appearance > .island-appearance-aside { grid-template-rows: 1fr auto; }
+}
 .island-ball-appearance :is(.island-ball-preview-settings, .island-ball-controls) { padding: 14px; border-radius: 7px; }
 .island-ball-preview-settings { align-content: start; }
 .island-ball-preview-settings .island-preview-header, .island-ball-preview-settings .island-preview-footer { margin: 0; }
 .island-ball-preview-settings .island-preview-header { padding-bottom: 8px; border-bottom: 1px solid var(--settings-line); }
+.island-ball-preview-settings .island-preview-header .island-settings-segments { display: flex; flex-wrap: wrap; }
 .island-ball-preview-settings button[data-activity=deadline][aria-pressed=true] { color: var(--error); }
 .island-ball-preview-settings .island-preview {
   height: clamp(154px, 23vw, 276px); aspect-ratio: auto;

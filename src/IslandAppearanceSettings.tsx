@@ -3,9 +3,10 @@ import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion, surfaceMaterials } from './island-appearance';
 import { floatingIslandDisplays, floatingIslandShapes, floatingIslandSizeRange, floatingIslandStyles, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearanceSurface, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
-import { FloatingBallFace } from './FloatingIslandButton';
+import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
 import BallPresetSettings from './BallPresetSettings';
-import type { FloatingBallDesign } from './types';
+import type { BallDesign, BallDesignAction, BallScenario } from './ball-design';
+import type { Snapshot } from './types';
 import { floatingCapsuleDuration } from './floating-entry-motion';
 import PaperSelect from './PaperSelect';
 import PaletteGenerator, { paletteNameAvailable } from './PaletteGenerator';
@@ -19,8 +20,7 @@ type IslandDock = Exclude<Dock, 'float'>;
 type AppearancePage = AppearanceSurface | 'theme' | 'calendar' | 'typography';
 const locations = { top: '顶部', left: '左侧', right: '右侧' } as const;
 const previewModes = { compact: '收起', peek: '展开', capture: '快记' } as const;
-const ballPreviewStates = [['normal', '日常'], ['focus', '专注'], ['deadline', '临近截止']] as const;
-type BallPreviewState = typeof ballPreviewStates[number][0];
+const ballPreviewStates = [['idle', '日常'], ['hover', '悬停'], ['pressed', '按下'], ['focus', '专注'], ['deadline', '临近截止']] as const;
 const appearanceNames = {
   theme: '主题', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', calendar: '月历', typography: '字体',
 } satisfies Record<AppearancePage, string>;
@@ -172,19 +172,21 @@ export function WindowOpacitySettings({ settings, update }: {
 }
 
 export default function IslandAppearanceSettings({ settings, categories, defaultCategories, systemReduced, update,
-  generation, calendarOpacity, onSaveCalendarOpacity, initialPage, onOpenAiSettings }: {
+  generation, calendarOpacity, onSaveCalendarOpacity, initialPage, onOpenAiSettings, onChangeBallDesign }: {
   settings: Settings; categories: Category[]; defaultCategories?: DefaultCategories;
   systemReduced: boolean;
   update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
   generation: number; calendarOpacity: number; onSaveCalendarOpacity: (percent: number) => Promise<void>;
   initialPage?: 'theme' | 'ball'; onOpenAiSettings: (page: 'theme' | 'ball') => void;
+  onChangeBallDesign: (action: BallDesignAction) => Promise<Snapshot>;
 }) {
   const [surface, setSurface] = useState<AppearancePage>(initialPage ?? 'theme');
   const [chosenPreview, setChosenPreview] = useState<IslandDock | null>(null);
   const [islandMode, setIslandMode] = useState<PreviewMode>('peek');
   const [ballMode, setBallMode] = useState<PreviewMode>('compact');
-  const [ballPreviewState, setBallPreviewState] = useState<BallPreviewState>('normal');
-  const [ballDraft, setBallDraft] = useState<FloatingBallDesign>();
+  const [ballPreviewState, setBallPreviewState] = useState<BallScenario>('idle');
+  const [ballDraft, setBallDraft] = useState<BallDesign>();
+  const [ballPlayKey, setBallPlayKey] = useState(0);
   const [playingMorph, setPlayingMorph] = useState(false);
   const [previewStageWidth, setPreviewStageWidth] = useState<number>();
   const [quickPanelMode, setQuickPanelMode] = useState<PreviewMode>('peek');
@@ -237,27 +239,40 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const panelRows = isBall ? previewRows.slice(0, 2) : previewRows;
   const compactCaption = summary ? (focusedPreview ? '专注中' : previewSummary) : previewRows[0].title;
   const compactTimer = (summary ? focusedPreview : Boolean(previewRows[0].time)) ? '24:15' : undefined;
-  const ballPreviewActivity = ballDisplay === 'count' || ballPreviewState === 'normal' ||
-    (summary && ballPreviewState === 'deadline') ? undefined : ballPreviewState;
+  const ballDesign = ballDraft ?? settings.activeBallDesign?.design;
+  const legacyBallAppearance = ballDesign ? ballDesign.legacyAppearance : settings.floatingBallAppearance;
+  const canPlayBall = Boolean(ballDesign?.states?.[ballPreviewState]?.tracks?.length ||
+    (ballPreviewState === 'idle' && legacyBallAppearance && legacyBallAppearance.motion !== 'none'));
+  const draftBase = ballDraft?.base;
+  const previewBallDisplay = draftBase?.display ?? ballDisplay;
+  const previewBallSize = draftBase?.size ?? ballSize;
+  const previewBallShapeBase = draftBase?.shape ?? ballShape;
+  const ballPreviewActivity = previewBallDisplay === 'count' ? undefined :
+    ballPreviewState === 'focus' ? 'focus' : ballPreviewState === 'deadline' && !summary ? 'deadline' : undefined;
   const canPlayMorph = isBall && ballMode === 'compact' && ballPreviewActivity === 'deadline' &&
-    settings.floatingIslandAutoShape === true && effectiveMotion !== 'off' && ballShape !== 'capsule';
+    (draftBase?.autoShape ?? settings.floatingIslandAutoShape) === true && effectiveMotion !== 'off' && previewBallShapeBase !== 'capsule';
   const previewMorph = canPlayMorph && playingMorph;
-  const ballPreviewShape = previewMorph ? 'capsule' : ballShape;
-  const naturalBallWidth = (ballPreviewShape === 'capsule' ? 2 : 1) * ballSize;
-  const ballPreviewScale = previewStageWidth === undefined ? 1 : Math.min(1, Math.max(1, previewStageWidth - 24) / naturalBallWidth);
-  const previewBallSubject = ballDisplay !== 'count' && !summary ? '校对纸张色样' : undefined;
+  const ballPreviewShape = previewMorph ? 'capsule' : previewBallShapeBase;
+  const ballDevicePixel = useBallDevicePixel();
+  const ballAspect = ballPreviewShape === 'capsule' ? 2 : 1;
+  const fittedBallSize = previewStageWidth === undefined ? previewBallSize
+    : Math.min(previewBallSize, Math.max(1, Math.floor((previewStageWidth - 24) / ballAspect)));
+  const previewBallSubject = previewBallDisplay !== 'count' && !summary ? '校对纸张色样' : undefined;
   const previewBallValue = ballPreviewActivity === 'deadline' ? '04:59' : ballPreviewActivity === 'focus' ? '24:15' : previewRows.length;
   const previewTarget = mode === 'compact' ? isBall ? 'ball' : 'island' : 'quickPanel';
-  const { material: previewMaterial, opacity: previewOpacity } = getSurfaceAppearance(settings, previewTarget);
   const ballAppearance = getSurfaceAppearance(settings, 'ball');
+  const { material: previewMaterial, opacity: previewOpacity } = previewTarget === 'ball'
+    ? { material: draftBase?.material ?? ballAppearance.material, opacity: draftBase?.opacity ?? ballAppearance.opacity }
+    : getSurfaceAppearance(settings, previewTarget);
   const workbenchAppearance = getSurfaceAppearance(settings, 'workbench');
   const previewStyle = {
     ...islandThemeStyle(theme, themeColors, previewOpacity),
+    '--ball-device-pixel': ballDevicePixel,
     '--material-alpha': `${previewOpacity}%`,
     '--preview-capsule-width': `${width / islandWidthRange.max * 96}%`,
     '--preview-side-length': `${sideLength / islandSideLengthRange.max * 60}%`,
     '--preview-panel-height': `${48 + (panelHeight - islandPanelHeightRange.min) / (islandPanelHeightRange.max - islandPanelHeightRange.min) * 46}%`,
-    '--island-ball-size': `${ballSize}px`,
+    '--island-ball-size': `${fittedBallSize}px`,
   } as CSSProperties;
 
   const materialControl = (target: AppearanceSurface) => {
@@ -305,6 +320,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   useEffect(() => setSideLength(savedSideLength), [savedSideLength]);
   useEffect(() => setPanelHeight(savedPanelHeight), [savedPanelHeight]);
   useEffect(() => setBallSize(savedBallSize), [savedBallSize]);
+  useEffect(() => setBallDraft(undefined), [generation]);
   useEffect(() => {
     if (!canPlayMorph) {
       setPlayingMorph(false);
@@ -333,25 +349,27 @@ export default function IslandAppearanceSettings({ settings, categories, default
   </div>;
 
   const visualPreview = <div className="island-preview appearance-desktop-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={themeTone}
-    data-category-placement={placement} data-dock={dock} data-state={mode} data-display={isBall ? ballDisplay : undefined}
+    data-category-placement={placement} data-dock={dock} data-state={mode} data-display={isBall ? previewBallDisplay : undefined}
     data-surface={previewMaterial} data-preview-object={previewTarget} data-surface-translucent={previewOpacity < 100 || undefined}
     data-backdrop={backdrop} aria-hidden={isBall && mode === 'compact' ? undefined : true}>
     {mode === 'compact' && dock === 'float' ? <div className="island-ball-frame island-preview-ball-frame"
       data-island-motion-part data-shape={ballPreviewShape} data-motion-enabled={effectiveMotion !== 'off' || undefined}
-      style={{ scale: String(ballPreviewScale) }} role="img" tabIndex={0}
+      role="img" tabIndex={0}
       title={ballPreviewShape === 'capsule' ? previewBallSubject : undefined}
       aria-label={['悬笺球预览', previewBallSubject, ballPreviewActivity === 'deadline' ? '距截止' :
         ballPreviewActivity === 'focus' ? '专注剩余' : '待办数量', previewBallValue].filter(Boolean).join('，')}>
       <span className="island-preview-ball island-ball-surface"
-        data-ball-style={ballDraft?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={ballAppearance.material}
-        data-activity={ballPreviewActivity} data-urgent={ballPreviewActivity === 'deadline' || undefined} data-display={ballDisplay}>
+        data-ball-style={draftBase?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={previewMaterial}
+        data-design-surface={ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
+        data-activity={ballPreviewActivity} data-urgent={ballPreviewActivity === 'deadline' || undefined} data-display={previewBallDisplay}>
         <FloatingBallFace shape={ballPreviewShape} kind={ballPreviewActivity} count={previewRows.length}
-          appearance={ballDraft?.appearance ?? settings.floatingBallAppearance} standby={ballPreviewState === 'normal'}
+          appearance={legacyBallAppearance}
+          design={ballDesign} scenario={ballPreviewState} playKey={ballPlayKey}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
           motionEnabled={effectiveMotion !== 'off'}
           value={previewBallValue}
           progress={ballPreviewActivity === 'deadline' ? .083 : ballPreviewActivity === 'focus' ? .61 : undefined}
-          display={ballDisplay}
+          display={previewBallDisplay}
           label={ballPreviewActivity === 'focus' ? '专注中' : ballPreviewActivity === 'deadline' ? '距截止' : undefined}
           subject={previewBallSubject} />
       </span>
@@ -423,15 +441,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
         namedPalettes: current.namedPalettes?.filter(item => item.id !== id),
         activeNamedPalette: current.activeNamedPalette === id ? undefined : current.activeNamedPalette,
       }))} />
-    <PaletteGenerator palettes={palettes} onOpenServices={() => onOpenAiSettings('theme')}
-      onApply={palette => update(current => ({
-        islandTheme: 'custom', activeNamedPalette: undefined, islandPalette: { ...current.islandPalette, custom: palette },
-      }))}
-      onSave={scheme => update(current => {
-        const items = current.namedPalettes ?? [];
-        if (items.length >= namedPaletteLimit || !paletteNameAvailable(scheme.name, items)) throw new Error('无法保存这套命名配色。');
-        return { namedPalettes: [...items, scheme], islandTheme: 'custom', activeNamedPalette: scheme.id };
-      })} />
     <section className="island-appearance-options island-theme-color-settings" aria-labelledby="island-color-heading">
         <div className="island-motion-heading">
           <h2 id="island-color-heading">{selectedPalette?.name ?? base.label}配色</h2>
@@ -446,6 +455,15 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </div>
         <p className="island-setting-hint">字色对比不足时自动调整。</p>
     </section>
+    <PaletteGenerator palettes={palettes} onOpenServices={() => onOpenAiSettings('theme')}
+      onApply={palette => update(current => ({
+        islandTheme: 'custom', activeNamedPalette: undefined, islandPalette: { ...current.islandPalette, custom: palette },
+      }))}
+      onSave={scheme => update(current => {
+        const items = current.namedPalettes ?? [];
+        if (items.length >= namedPaletteLimit || !paletteNameAvailable(scheme.name, items)) throw new Error('无法保存这套命名配色。');
+        return { namedPalettes: [...items, scheme], islandTheme: 'custom', activeNamedPalette: scheme.id };
+      })} />
   </div>;
 
   const islandSettings = <div className="island-appearance-pane island-settings-layout">
@@ -579,7 +597,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           <div className="island-ball-style-options island-ball-shape-options">
             {floatingIslandShapes.map(([shape, label]) => <label key={shape} className="island-ball-style-choice">
               <input type="radio" className="sr-only" name="悬笺球形态" value={shape} checked={ballShape === shape}
-                onChange={() => { setBallMode('compact'); setBallPreviewState('normal'); update({ floatingIslandShape: shape }); }} />
+                onChange={() => { setBallMode('compact'); setBallPreviewState('idle'); setBallDraft(undefined); update({ floatingIslandShape: shape }); }} />
               <span className="island-ball-shape-sample" data-shape={shape} aria-hidden="true"><Icon name="note" size={13} /></span>
               <span>{label}</span>
               {ballShape === shape && <span className="island-ball-shape-selected" aria-hidden="true"><Icon name="check" size={10} /></span>}
@@ -634,18 +652,22 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {visualPreview}
         <div className="island-ball-preview-actions">
           <div className="island-preview-controls">{previewStates}</div>
+          <button type="button" className="plain-button island-ball-play" disabled={ballMode !== 'compact' || effectiveMotion === 'off' || !canPlayBall}
+            onClick={() => setBallPlayKey(key => key + 1)}><Icon name="play" size={14} />播放动效</button>
           <button type="button" className="plain-button island-ball-play" disabled={!canPlayMorph || playingMorph}
             onClick={() => setPlayingMorph(true)}><Icon name="play" size={14} />{playingMorph ? '播放中' : '播放变形'}</button>
         </div>
         <div className="island-preview-footer">{previewBackdrop}<small>桌面背景示意</small></div>
       </section>
       {materialControl('ball')}</div>
-      <BallPresetSettings settings={settings} update={update} preview={ballDraft} onOpenAiSettings={() => onOpenAiSettings('ball')}
-        themeStyle={{ ...islandThemeStyle(theme, themeColors, ballAppearance.opacity),
-          '--material-alpha': `${ballAppearance.opacity}%` } as CSSProperties} tone={themeTone}
-        material={ballAppearance.material} themeAccent={themeColors?.button ?? base.accent}
-        motionEnabled={effectiveMotion !== 'off'} onPreview={draft => {
-          if (draft && !ballDraft) { setBallMode('compact'); setBallPreviewState('normal'); }
+      <BallPresetSettings key={generation} settings={settings} preview={ballDraft}
+        onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
+        onRevealPreview={() => {
+          preview.current?.scrollIntoView({ block: 'nearest' });
+          preview.current?.querySelector<HTMLElement>('[role="img"]')?.focus({ preventScroll: true });
+        }}
+        onPreview={draft => {
+          if (draft) { setBallMode('compact'); if (!ballDraft) setBallPreviewState('idle'); }
           setBallDraft(draft);
         }} />
     </div> : surface === 'theme' ? themeSettings

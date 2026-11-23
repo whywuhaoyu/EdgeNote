@@ -234,4 +234,11 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
     [savedEntry.kind, savedEntry.categoryId, savedEntry.priorityLevel, savedEntry.references, savedEntry.schedule]);
   pass('工作台原生文件选择支持取消、新建和编辑附加、同文件去重、保存重开、移除引用，保留原文件');
   pass('已有纸笺在居中弹窗编辑，模板显示分类，插入正文保留标题、分类、优先级、排期与附件');
+  await bench.locator('.workbench-status').getByText('已记下', { exact: true }).waitFor();
+  await button('设置').click();
+  await bench.getByRole('tab', { name: '停靠', exact: true }).click();
+  await bench.getByText('自动保存', { exact: true }).waitFor();
+  assert.equal(await bench.getByText('已记下', { exact: true }).count(), 0, '设置不显示上一条纸笺的保存提示');
+  await shot(bench, 'settings-no-entry-saved-notice');
+  pass('新建或编辑后的保存提示留在纸笺页面，进入设置与停靠页时只保留设置自己的反馈');
 };

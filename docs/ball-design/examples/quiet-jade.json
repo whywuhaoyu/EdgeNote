@@ -1,0 +1,196 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "静玉流光",
+  "base": {
+    "shape": "circle",
+    "size": 72,
+    "material": "frosted",
+    "opacity": 92,
+    "display": "smart",
+    "style": "paper",
+    "autoShape": false
+  },
+  "layout": {
+    "readout": {
+      "x": 50,
+      "y": 50,
+      "scale": 1,
+      "color": "#E1FFF1"
+    },
+    "icon": {
+      "x": 50,
+      "y": 51,
+      "scale": 1,
+      "color": "#E1FFF1"
+    },
+    "badge": {
+      "x": 76,
+      "y": 22,
+      "scale": 0.8,
+      "color": "#FFFFFF",
+      "background": "#1A6354"
+    },
+    "progress": {
+      "color": "#67E1B6",
+      "width": 2
+    }
+  },
+  "layers": [
+    {
+      "id": "jade",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 50,
+        "cy": 50,
+        "rx": 46,
+        "ry": 46
+      },
+      "paint": {
+        "type": "radialGradient",
+        "stops": [
+          {
+            "offset": 0,
+            "color": "#2A7767"
+          },
+          {
+            "offset": 0.62,
+            "color": "#144B43"
+          },
+          {
+            "offset": 1,
+            "color": "#092822"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ring",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 50,
+        "cy": 50,
+        "rx": 40,
+        "ry": 40
+      },
+      "stroke": {
+        "color": "#83D4AE",
+        "width": 0.7
+      },
+      "opacity": 0.55,
+      "glow": {
+        "color": "#5DD1A2",
+        "blur": 2
+      }
+    },
+    {
+      "id": "spark",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 26,
+        "cy": 22,
+        "rx": 2.4,
+        "ry": 2.4
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#AEF2D1"
+      },
+      "glow": {
+        "color": "#6CDBB7",
+        "blur": 2
+      }
+    }
+  ],
+  "states": {
+    "idle": {
+      "tracks": [
+        {
+          "layerId": "ring",
+          "property": "opacity",
+          "durationMs": 4800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.45
+            },
+            {
+              "offset": 0.5,
+              "value": 0.9
+            },
+            {
+              "offset": 1,
+              "value": 0.45
+            }
+          ]
+        },
+        {
+          "layerId": "spark",
+          "property": "translateY",
+          "durationMs": 4800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0
+            },
+            {
+              "offset": 0.5,
+              "value": 3
+            },
+            {
+              "offset": 1,
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "tracks": [
+        {
+          "layerId": "spark",
+          "property": "color",
+          "durationMs": 420,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": "#AEF2D1"
+            },
+            {
+              "offset": 1,
+              "value": "#FFFFFF"
+            }
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "tracks": [
+        {
+          "layerId": "ring",
+          "property": "scale",
+          "durationMs": 360,
+          "easing": "ease-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 1
+            },
+            {
+              "offset": 0.45,
+              "value": 0.94
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

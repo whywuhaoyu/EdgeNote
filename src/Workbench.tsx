@@ -23,6 +23,7 @@ import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
 import { CalendarView, calendarCreateFormId } from './Calendar';
 import IslandAppearanceSettings, { WindowOpacitySettings } from './IslandAppearanceSettings';
+import type { BallDesignAction } from './ball-design';
 import AiServiceSettings, { AiServicesProvider } from './AiServiceSettings';
 import MonitorPicker from './MonitorPicker';
 import PaperSelect from './PaperSelect';
@@ -223,9 +224,13 @@ function WorkbenchContent() {
   const [choosingAttachment, setChoosingAttachment] = useState(false);
   const attachmentPickerOpen = useRef(false);
   const [categoryOrderSaving, setCategoryOrderSaving] = useState(false);
-  const [notice, writeNotice] = useState('');
+  const [latestNotice, writeNotice] = useState<{ text: string; inSettings: boolean }>();
   const [operationFailure, setOperationFailure] = useState<{ message: string }>();
-  const setNotice = (message: string) => { setOperationFailure(undefined); writeNotice(message); };
+  const notice = latestNotice?.inSettings === (view === 'settings') ? latestNotice.text : '';
+  const setNotice = (message: string) => {
+    setOperationFailure(undefined);
+    writeNotice(message ? { text: message, inSettings: view === 'settings' } : undefined);
+  };
   const [busy, setBusy] = useState(false);
   const [editorSavePending, setEditorSavePending] = useState(false);
   const pendingOccurrenceFinish = useRef<(saved: Snapshot) => Promise<void>>();
@@ -353,7 +358,7 @@ function WorkbenchContent() {
   }, []);
 
   const announce = (reason: unknown) => {
-    writeNotice('');
+    writeNotice(undefined);
     setOperationFailure({ message: reason instanceof Error ? reason.message : String(reason) });
   };
   const openBodyEditor = async (item: Entry, afterOpen?: () => void) => {
@@ -1163,6 +1168,32 @@ function WorkbenchContent() {
       if (trackSave) setSettingsWrites(count => count - 1);
     });
   };
+  const changeBallDesign = (action: BallDesignAction) => {
+    const generation = snapshot?.generation;
+    if (generation === undefined) return Promise.reject(new Error('请等资料载入后再操作。'));
+    setSettingsFailure('');
+    setSettingsWrites(count => count + 1);
+    const operation = settingsQueue.current.then(async () => {
+      const result = await dispatch(action, generation);
+      if (result.saveError) throw new Error(result.saveError);
+      return result;
+    }).finally(() => setSettingsWrites(count => count - 1));
+    settingsQueue.current = operation.then(() => undefined, () => undefined);
+    return operation;
+  };
+  const resetAppearance = async () => {
+    try {
+      if (snapshot?.data.settings.activeBallDesign) await changeBallDesign({ type: 'applyBallDesign' });
+      updateSettings({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, islandCategoryPlacement: 'left', solidIslandFallback: false,
+        islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
+        islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
+        islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: undefined, quickPanelSurface: undefined,
+        floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
+        floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined });
+    } catch (reason) {
+      setSettingsFailure(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
   const saveCalendarOpacity = async (percent: number) => {
     if (!snapshot || !api.isDesktop) return;
     const { generation } = snapshot;
@@ -1755,14 +1786,7 @@ function WorkbenchContent() {
           </nav>
           <div className="settings-header-actions">
             {islandSettingsSection === 'appearance' && snapshot && <button type="button" className="text-button island-appearance-reset"
-              onClick={() => updateSettings({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, islandCategoryPlacement: 'left', solidIslandFallback: false,
-                islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
-                islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
-                islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: undefined,
-                quickPanelSurface: undefined,
-                floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
-                floatingIslandShape: 'circle', floatingIslandAutoShape: false,
-                floatingIslandDisplay: undefined })}>恢复默认</button>}
+              onClick={() => { void resetAppearance(); }}>恢复默认</button>}
             {islandSettingsSection !== 'templates' && <span className="settings-save-state" data-state={settingsSaveState} role="status">
               {settingsSaveState === 'error' ? '保存未完成' : settingsSaveState === 'pending' ? '正在保存…' : '自动保存'}
             </span>}
@@ -1815,7 +1839,7 @@ function WorkbenchContent() {
          </section>}
         {islandSettingsSection === 'appearance' && snapshot &&
           <IslandAppearanceSettings settings={snapshot.data.settings} categories={categories} defaultCategories={defaultCategories}
-             systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation}
+             systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation} onChangeBallDesign={changeBallDesign}
              initialPage={aiReturnPage} onOpenAiSettings={page => { setAiReturnPage(page); setIslandSettingsSection('ai'); }}
              calendarOpacity={Math.round(snapshot.calendarPreferences.opacity * 100)} onSaveCalendarOpacity={saveCalendarOpacity} />}
         {islandSettingsSection === 'ai' && <AiServiceSettings

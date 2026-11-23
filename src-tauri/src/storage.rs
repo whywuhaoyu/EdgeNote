@@ -463,6 +463,10 @@ pub struct Settings {
     pub floating_ball_appearance: Option<FloatingBallAppearance>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub floating_ball_presets: Vec<FloatingBallPreset>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) ball_designs: Vec<crate::ball_design::BallDesignPreset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) active_ball_design: Option<crate::ball_design::ActiveBallDesign>,
     #[serde(default, skip_serializing_if = "FloatingIslandShape::is_circle")]
     pub floating_island_shape: FloatingIslandShape,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -507,7 +511,7 @@ impl FloatingIslandShape {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FloatingIslandStyle {
     #[default]
@@ -516,15 +520,15 @@ pub enum FloatingIslandStyle {
     Outline,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BallStandbyMotion { None, Breathe, Ripple, Orbit, Shimmer }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum BallOrnament { Plain, DoubleRing, DottedRing, Halo }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FloatingBallAppearance {
     pub motion: BallStandbyMotion,
@@ -552,7 +556,7 @@ pub struct FloatingBallPreset {
     pub appearance: FloatingBallAppearance,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FloatingIslandDisplay { Smart, Title, Count }
 
@@ -577,6 +581,8 @@ pub struct Draft {
     pub category_id: Option<String>,
     #[serde(default)]
     pub schedule: Option<Schedule>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub capture_date_cleared: bool,
     #[serde(default)]
     pub base_revision: Option<u64>,
     #[serde(default)]
@@ -756,6 +762,8 @@ impl Default for AppData {
                 floating_island_style: FloatingIslandStyle::default(),
                 floating_ball_appearance: None,
                 floating_ball_presets: Vec::new(),
+                ball_designs: Vec::new(),
+                active_ball_design: None,
                 floating_island_shape: FloatingIslandShape::Circle,
                 floating_island_auto_shape: false,
                 top_island_auto_hide: false,
@@ -777,6 +785,7 @@ impl Default for AppData {
                 editing_id: None,
                 category_id: None,
                 schedule: None,
+                capture_date_cleared: false,
                 base_revision: None,
                 occurrence_date: None,
                 tags: Vec::new(),
@@ -899,6 +908,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         }) {
         return Err("悬笺球方案无效或重复，最多可保留 24 套。".into());
     }
+    crate::ball_design::validate_library(&data.settings)?;
     if !ISLAND_OPACITY_RANGE.contains(&data.settings.island_compact_opacity)
         || !ISLAND_OPACITY_RANGE.contains(&data.settings.island_panel_opacity)
     {

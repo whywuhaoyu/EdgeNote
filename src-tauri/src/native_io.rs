@@ -223,6 +223,11 @@ pub fn choose_backup(owner: HWND, export: Option<&str>) -> Result<Option<PathBuf
     choose_path(owner, title, "悬笺备份（*.json）\0*.json\0", Some("json"), export)
 }
 
+pub fn choose_ball_design(owner: HWND, export: Option<&str>) -> Result<Option<PathBuf>, String> {
+    let title = if export.is_some() { "导出悬笺球方案" } else { "导入悬笺球方案" };
+    choose_path(owner, title, "悬笺球方案（*.json）\0*.json\0", Some("json"), export)
+}
+
 pub fn choose_trial_package(owner: HWND, filename: &str) -> Result<Option<PathBuf>, String> {
     choose_path(owner, "导出一键部署包", "ZIP 压缩包（*.zip）\0*.zip\0", Some("zip"), Some(filename))
 }

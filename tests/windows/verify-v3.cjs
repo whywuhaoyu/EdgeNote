@@ -505,7 +505,7 @@ async function verify() {
     report.scope = 'windows-ai-studio';
     await invoke(main, 'open_workbench', { section: 'settings' });
     const bench = await getPage('workbench');
-    await require('./verify-ai-studio.cjs')({ main, bench, invoke, state, wait, shot, pass, restart, getPage });
+    await require('./verify-ai-studio.cjs')({ main, bench, invoke, state, wait, shot, pass, restart, getPage, run, probe, windowFor, getPid: () => child.pid });
     return;
   }
   if (paperReading) {

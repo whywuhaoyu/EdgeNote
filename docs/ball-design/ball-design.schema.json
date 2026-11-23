@@ -1,0 +1,1040 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "悬笺球方案 v1",
+  "description": "UTF-8 JSON，最大 64 KiB。图层 ID 需唯一，状态中的引用需存在，同一状态下同一图层的同一属性只能有一条轨道。关键帧与渐变偏移须严格递增。悬笺额外检查这些跨字段约束。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "name",
+    "layers"
+  ],
+  "properties": {
+    "format": {
+      "const": "edgenote.ball-design"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^(?!\\s)(?!.*\\s$)[^\\u0000-\\u001F\\u007F-\\u009F]+$"
+    },
+    "base": {
+      "$ref": "#/$defs/base"
+    },
+    "layout": {
+      "$ref": "#/$defs/layout"
+    },
+    "legacyAppearance": {
+      "$ref": "#/$defs/legacyAppearance"
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/layer"
+      },
+      "minItems": 0,
+      "maxItems": 16
+    },
+    "states": {
+      "$ref": "#/$defs/states"
+    }
+  },
+  "$defs": {
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "coordinate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "width": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 8
+    },
+    "offset": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "scale": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 1.5
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shape": {
+          "enum": [
+            "circle",
+            "rounded",
+            "capsule"
+          ]
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 48,
+          "maximum": 96
+        },
+        "material": {
+          "enum": [
+            "paper",
+            "frosted",
+            "clear",
+            "acrylic",
+            "gradient"
+          ]
+        },
+        "opacity": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 100
+        },
+        "display": {
+          "enum": [
+            "smart",
+            "title",
+            "count"
+          ]
+        },
+        "style": {
+          "enum": [
+            "paper",
+            "glow",
+            "outline"
+          ]
+        },
+        "autoShape": {
+          "type": "boolean"
+        },
+        "showSurface": {
+          "type": "boolean",
+          "default": true,
+          "description": "false 时由方案图层绘制可见球面，系统读数与原生点击区域仍由悬笺管理。"
+        }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "scale"
+          ],
+          "properties": {
+            "x": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "scale": {
+              "$ref": "#/$defs/scale"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        "badge": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "scale"
+          ],
+          "properties": {
+            "x": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "scale": {
+              "$ref": "#/$defs/scale"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "background": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        "icon": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "scale"
+          ],
+          "properties": {
+            "x": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "scale": {
+              "$ref": "#/$defs/scale"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "visible": {
+              "type": "boolean"
+            }
+          }
+        },
+        "progress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "width": {
+              "$ref": "#/$defs/width"
+            }
+          }
+        }
+      }
+    },
+    "legacyAppearance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "motion",
+        "ornament",
+        "intensity"
+      ],
+      "properties": {
+        "motion": {
+          "enum": [
+            "none",
+            "breathe",
+            "ripple",
+            "orbit",
+            "shimmer"
+          ]
+        },
+        "ornament": {
+          "enum": [
+            "plain",
+            "double-ring",
+            "dotted-ring",
+            "halo"
+          ]
+        },
+        "accent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intensity": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 80
+        }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "geometry"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "geometry": {
+          "$ref": "#/$defs/geometry"
+        },
+        "paint": {
+          "$ref": "#/$defs/paint"
+        },
+        "stroke": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "color",
+            "width"
+          ],
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "width": {
+              "$ref": "#/$defs/width"
+            }
+          }
+        },
+        "opacity": {
+          "$ref": "#/$defs/offset"
+        },
+        "glow": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "color",
+            "blur"
+          ],
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "blur": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 10
+            }
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "paint"
+          ]
+        },
+        {
+          "required": [
+            "stroke"
+          ]
+        }
+      ]
+    },
+    "geometry": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "cx",
+            "cy",
+            "rx",
+            "ry"
+          ],
+          "properties": {
+            "kind": {
+              "const": "ellipse"
+            },
+            "cx": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "cy": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "rx": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 50
+            },
+            "ry": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 50
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "properties": {
+            "kind": {
+              "const": "rect"
+            },
+            "x": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 100
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 100
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 50
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "commands"
+          ],
+          "properties": {
+            "kind": {
+              "const": "path"
+            },
+            "commands": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/command"
+              },
+              "minItems": 2,
+              "maxItems": 64,
+              "prefixItems": [
+                {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/command"
+                    },
+                    {
+                      "properties": {
+                        "op": {
+                          "const": "M"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "contains": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "L",
+                      "Q",
+                      "C"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "command": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "x",
+            "y"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "M",
+                "L"
+              ]
+            },
+            "x": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "#/$defs/coordinate"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "x1",
+            "y1",
+            "x",
+            "y"
+          ],
+          "properties": {
+            "op": {
+              "const": "Q"
+            },
+            "x1": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y1": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "x": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "#/$defs/coordinate"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op",
+            "x1",
+            "y1",
+            "x2",
+            "y2",
+            "x",
+            "y"
+          ],
+          "properties": {
+            "op": {
+              "const": "C"
+            },
+            "x1": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y1": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "x2": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y2": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "x": {
+              "$ref": "#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "#/$defs/coordinate"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "op"
+          ],
+          "properties": {
+            "op": {
+              "const": "Z"
+            }
+          }
+        }
+      ]
+    },
+    "paint": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "color"
+          ],
+          "properties": {
+            "type": {
+              "const": "solid"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "angle",
+            "stops"
+          ],
+          "properties": {
+            "type": {
+              "const": "linearGradient"
+            },
+            "angle": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 360
+            },
+            "stops": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/stop"
+              },
+              "minItems": 2,
+              "maxItems": 8
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "stops"
+          ],
+          "properties": {
+            "type": {
+              "const": "radialGradient"
+            },
+            "stops": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/stop"
+              },
+              "minItems": 2,
+              "maxItems": 8
+            }
+          }
+        }
+      ]
+    },
+    "stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "offset",
+        "color"
+      ],
+      "properties": {
+        "offset": {
+          "$ref": "#/$defs/offset"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        }
+      }
+    },
+    "states": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idle": {
+          "$ref": "#/$defs/scene"
+        },
+        "hover": {
+          "$ref": "#/$defs/scene"
+        },
+        "pressed": {
+          "$ref": "#/$defs/scene"
+        },
+        "focus": {
+          "$ref": "#/$defs/scene"
+        },
+        "deadline": {
+          "$ref": "#/$defs/scene"
+        }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layerIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "description": "省略时显示所有图层。数组只允许引用 layers 中存在的 ID。动画轨道只能作用于该状态显示的图层。"
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/track"
+          },
+          "minItems": 0,
+          "maxItems": 16
+        }
+      }
+    },
+    "track": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "layerId",
+            "property",
+            "durationMs",
+            "keyframes"
+          ],
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/id"
+            },
+            "property": {
+              "const": "opacity"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 300,
+              "maximum": 20000
+            },
+            "repeat": {
+              "type": "boolean",
+              "default": false
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "ease-in",
+                "ease-out",
+                "ease-in-out"
+              ]
+            },
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "value"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "#/$defs/offset"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/offset"
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 12,
+              "description": "首帧 offset 为 0，末帧为 1，其余严格递增。color 动画只适用于有纯色填充的图层。"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "layerId",
+            "property",
+            "durationMs",
+            "keyframes"
+          ],
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/id"
+            },
+            "property": {
+              "const": "scale"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 300,
+              "maximum": 20000
+            },
+            "repeat": {
+              "type": "boolean",
+              "default": false
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "ease-in",
+                "ease-out",
+                "ease-in-out"
+              ]
+            },
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "value"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "#/$defs/offset"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/scale"
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 12,
+              "description": "首帧 offset 为 0，末帧为 1，其余严格递增。color 动画只适用于有纯色填充的图层。"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "layerId",
+            "property",
+            "durationMs",
+            "keyframes"
+          ],
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/id"
+            },
+            "property": {
+              "const": "rotate"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 300,
+              "maximum": 20000
+            },
+            "repeat": {
+              "type": "boolean",
+              "default": false
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "ease-in",
+                "ease-out",
+                "ease-in-out"
+              ]
+            },
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "value"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "#/$defs/offset"
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -360,
+                    "maximum": 360
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 12,
+              "description": "首帧 offset 为 0，末帧为 1，其余严格递增。color 动画只适用于有纯色填充的图层。"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "layerId",
+            "property",
+            "durationMs",
+            "keyframes"
+          ],
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/id"
+            },
+            "property": {
+              "const": "translateX"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 300,
+              "maximum": 20000
+            },
+            "repeat": {
+              "type": "boolean",
+              "default": false
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "ease-in",
+                "ease-out",
+                "ease-in-out"
+              ]
+            },
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "value"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "#/$defs/offset"
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -25,
+                    "maximum": 25
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 12,
+              "description": "首帧 offset 为 0，末帧为 1，其余严格递增。color 动画只适用于有纯色填充的图层。"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "layerId",
+            "property",
+            "durationMs",
+            "keyframes"
+          ],
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/id"
+            },
+            "property": {
+              "const": "translateY"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 300,
+              "maximum": 20000
+            },
+            "repeat": {
+              "type": "boolean",
+              "default": false
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "ease-in",
+                "ease-out",
+                "ease-in-out"
+              ]
+            },
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "value"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "#/$defs/offset"
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -25,
+                    "maximum": 25
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 12,
+              "description": "首帧 offset 为 0，末帧为 1，其余严格递增。color 动画只适用于有纯色填充的图层。"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "layerId",
+            "property",
+            "durationMs",
+            "keyframes"
+          ],
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/id"
+            },
+            "property": {
+              "const": "color"
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 300,
+              "maximum": 20000
+            },
+            "repeat": {
+              "type": "boolean",
+              "default": false
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "ease-in",
+                "ease-out",
+                "ease-in-out"
+              ]
+            },
+            "keyframes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "value"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "#/$defs/offset"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/color"
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 12,
+              "description": "首帧 offset 为 0，末帧为 1，其余严格递增。color 动画只适用于有纯色填充的图层。"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

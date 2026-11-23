@@ -1,0 +1,322 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "暮色环线",
+  "base": {
+    "shape": "circle",
+    "size": 72,
+    "material": "paper",
+    "opacity": 100,
+    "display": "smart",
+    "style": "outline",
+    "autoShape": false,
+    "showSurface": false
+  },
+  "layout": {
+    "readout": {
+      "x": 50,
+      "y": 51,
+      "scale": 0.96,
+      "color": "#FFF3DA"
+    },
+    "icon": {
+      "x": 50,
+      "y": 51,
+      "scale": 0.95,
+      "color": "#FFF3DA"
+    },
+    "badge": {
+      "x": 76,
+      "y": 23,
+      "scale": 0.85,
+      "color": "#321422",
+      "background": "#F4BD85"
+    },
+    "progress": {
+      "color": "#F5A976",
+      "width": 1.8
+    }
+  },
+  "layers": [
+    {
+      "id": "silhouette",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 50,
+            "y": 4
+          },
+          {
+            "op": "C",
+            "x1": 65,
+            "y1": 5,
+            "x2": 90,
+            "y2": 19,
+            "x": 94,
+            "y": 41
+          },
+          {
+            "op": "C",
+            "x1": 98,
+            "y1": 64,
+            "x2": 78,
+            "y2": 85,
+            "x": 59,
+            "y": 94
+          },
+          {
+            "op": "C",
+            "x1": 44,
+            "y1": 99,
+            "x2": 12,
+            "y2": 83,
+            "x": 7,
+            "y": 61
+          },
+          {
+            "op": "C",
+            "x1": 2,
+            "y1": 42,
+            "x2": 10,
+            "y2": 22,
+            "x": 24,
+            "y": 12
+          },
+          {
+            "op": "Q",
+            "x1": 35,
+            "y1": 5,
+            "x": 50,
+            "y": 4
+          },
+          {
+            "op": "Z"
+          }
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 130,
+        "stops": [
+          {
+            "offset": 0,
+            "color": "#281C3A"
+          },
+          {
+            "offset": 0.55,
+            "color": "#60324A"
+          },
+          {
+            "offset": 1,
+            "color": "#3A233B"
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#A65C68",
+        "width": 0.8
+      }
+    },
+    {
+      "id": "arc",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 15,
+            "y": 57
+          },
+          {
+            "op": "C",
+            "x1": 25,
+            "y1": 79,
+            "x2": 72,
+            "y2": 84,
+            "x": 86,
+            "y": 47
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#FBC087",
+        "width": 1.8
+      },
+      "opacity": 0.8,
+      "glow": {
+        "color": "#FF967F",
+        "blur": 1.8
+      }
+    },
+    {
+      "id": "track",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 51,
+        "cy": 50,
+        "rx": 35,
+        "ry": 35
+      },
+      "stroke": {
+        "color": "#EDA3CB",
+        "width": 1.1
+      },
+      "opacity": 0.7
+    },
+    {
+      "id": "deadline",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 50,
+        "cy": 49,
+        "rx": 42,
+        "ry": 42
+      },
+      "stroke": {
+        "color": "#FBC087",
+        "width": 1.6
+      },
+      "glow": {
+        "color": "#FF967F",
+        "blur": 2.5
+      }
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": [
+        "silhouette",
+        "arc"
+      ],
+      "tracks": [
+        {
+          "layerId": "arc",
+          "property": "rotate",
+          "durationMs": 9400,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0
+            },
+            {
+              "offset": 1,
+              "value": 360
+            }
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": [
+        "silhouette",
+        "arc"
+      ],
+      "tracks": [
+        {
+          "layerId": "arc",
+          "property": "opacity",
+          "durationMs": 450,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.62
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": [
+        "silhouette",
+        "arc"
+      ],
+      "tracks": [
+        {
+          "layerId": "silhouette",
+          "property": "scale",
+          "durationMs": 380,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 1
+            },
+            {
+              "offset": 0.5,
+              "value": 0.95
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": [
+        "silhouette",
+        "track"
+      ],
+      "tracks": [
+        {
+          "layerId": "track",
+          "property": "scale",
+          "durationMs": 3700,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 1
+            },
+            {
+              "offset": 0.5,
+              "value": 1.08
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": [
+        "silhouette",
+        "deadline"
+      ],
+      "tracks": [
+        {
+          "layerId": "deadline",
+          "property": "opacity",
+          "durationMs": 2400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.5
+            },
+            {
+              "offset": 0.5,
+              "value": 1
+            },
+            {
+              "offset": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

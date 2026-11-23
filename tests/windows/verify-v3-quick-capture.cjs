@@ -195,6 +195,96 @@ module.exports = async function verifyQuickCapture({
   const modeReport = { dockFrames: [], settingsTabs: [], captureRegions: [], dataPath: path.basename(dataDir) };
   report.quickCapture = modeReport;
 
+  const footerLayout = () => main.locator('.island-capture-editor .island-actions:visible').evaluate(footer => {
+    const tools = footer.querySelector('.island-tool-actions');
+    const actions = footer.querySelector('.island-save-actions');
+    const toolbar = footer.getBoundingClientRect();
+    const toolRow = tools.getBoundingClientRect();
+    const actionRow = actions.getBoundingClientRect();
+    const horizontalOverflow = Math.max(0, footer.scrollWidth - footer.clientWidth, tools.scrollWidth - tools.clientWidth);
+    return {
+      sameRow: Math.abs(toolRow.top - actionRow.top) <= 1,
+      horizontalOverflow,
+      fits: horizontalOverflow <= 1 && actionRow.right <= toolbar.right + 1 && actionRow.bottom <= toolbar.bottom + 1 &&
+        actionRow.bottom <= innerHeight + 1,
+      actionTop: Math.round(actionRow.top - toolbar.top),
+      actionRight: Math.round(toolbar.right - actionRow.right),
+    };
+  });
+  if (process.argv.includes('--quick-capture-footer')) {
+    const textClipped = locator => locator.evaluate(label => {
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      return text.getBoundingClientRect().width > label.getBoundingClientRect().width + .1;
+    });
+    const configure = async options => {
+      const current = await state();
+      const result = await invoke(main, 'apply_operation', {
+        generation: current.generation, operation: { type: 'setSettings', settings: { ...current.data.settings, ...options } },
+      });
+      assert.ok(result.applied);
+      await app.and(main.locator('.dock-' + options.dock)).waitFor();
+    };
+    const normal = { dock: 'top', islandPanelHeight: 510, islandExpandTrigger: 'click',
+      islandCategoryPlacement: 'left', reducedMotion: true, uiFontScale: 100, categoryNameLimit: 32 };
+    await configure(normal);
+    const longCategory = '一个专门用来检查快记底栏省略规则的较长分类名称';
+    const { generation } = await state();
+    const category = await invoke(main,'apply_operation',{
+      generation, operation:{type:'saveCategory',id:'footer-long-category',name:longCategory},
+    });
+    assert.ok(category.applied);
+    const schedule = button('快记截止');
+    for (const variant of ['top', 'top-task', 'top-long-category', 'standalone', 'left-large-font']) {
+      const narrow = variant === 'left-large-font';
+      if (narrow) await configure({ ...normal, dock: 'left', islandPanelHeight: 320, uiFontScale: 120 });
+      if (variant === 'standalone') {
+        await invoke(main,'plugin:event|emit',{event:'request-open',payload:null});
+        await waitMode('capture');
+      } else {
+        await openPeek();
+        if (variant === 'top-task') await main.getByRole('tab',{name:'待办',exact:true}).click();
+        if (variant === 'top-long-category') await main.getByRole('tab',{name:longCategory,exact:true}).click();
+        await quickAction();
+      }
+      const title = '快记底栏验收 ' + variant;
+      await field.fill(title);
+      if (variant === 'top-long-category') {
+        await button('设置快记标签').click();
+        const tags = main.getByRole('textbox',{name:'快记标签',exact:true});
+        await tags.fill('验收');
+        await tags.press('Enter');
+      }
+      const original = await footerLayout();
+      assert.equal(original.sameRow,!narrow,variant + ' 的快记底栏行数');
+      assert.ok(original.fits,variant + ' 的所有操作都在快记底栏内');
+      await shot(main,'quick-footer-' + variant + '-today');
+
+      await schedule.click();
+      await main.getByRole('textbox',{name:'快记截止日期',exact:true}).fill(day(1));
+      await main.getByRole('textbox',{name:'快记截止时间',exact:true}).fill('15:00');
+      assert.deepEqual(await footerLayout(),original,variant + ' 选定时刻后取消、保存保持原位');
+      await shot(main,'quick-footer-' + variant + '-time');
+      await main.getByRole('switch',{name:'重复纸笺',exact:true}).check();
+      await shot(main,'quick-footer-' + variant + '-repeat');
+      assert.deepEqual(await footerLayout(),original,variant + ' 开启重复后取消、保存保持原位');
+      assert.match(await schedule.getAttribute('title'),/15:00.*重复纸笺/u);
+      if (!narrow) {
+        assert.ok(await main.locator('.island-actions .template-trigger > span').isVisible(),'常规宽度保留模板文字');
+        assert.ok(await button('设置快记标签').locator('span').isVisible(),'常规宽度保留标签文字');
+        assert.ok(!await textClipped(schedule.locator('span')),'常规宽度完整显示日期和时间');
+        assert.equal(await textClipped(button('快记分类').locator('span')),variant === 'top-long-category',
+          '仅长分类名称允许省略');
+      }
+      await button('存入纸笺').click();
+      const saved = await findSaved(title,variant + ' 快记保存成功');
+      assert.deepEqual([saved.schedule.date,saved.schedule.time,saved.schedule.repeat],[day(1),'15:00','weekly']);
+      await collapse();
+      pass(variant + ' 设置时刻和重复后底栏稳定，操作可点击并保存');
+    }
+    return;
+  }
+
   await tab('停靠').waitFor();
   assert.equal((await state()).data.settings.islandExpandTrigger ?? 'hover','hover');
   const compactDone = main.locator('.island-compact-done');
@@ -412,7 +502,7 @@ module.exports = async function verifyQuickCapture({
   await button('存入纸笺').click();
   const referenceTask = await findSaved(title,'链接和文件共同写入待办');
   assert.equal(referenceTask.categoryId,taskCategory);
-  assert.equal(referenceTask.schedule ?? null,null);
+  assert.deepEqual(referenceTask.schedule,{date:day(0),time:null,repeat:'none',remind:false});
   const expected = [{kind:'url',target:url},{kind:'file',target:fileTarget},{kind:'url',target:sameHost}];
   assert.deepEqual(referenceTask.references,expected);
   const diskSnapshot = JSON.parse(fs.readFileSync(path.join(dataDir,'edgenote-v3.json'),'utf8'));

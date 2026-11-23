@@ -262,8 +262,15 @@ export default function Island() {
   const candidateTime = candidate?.date && candidate.time ? candidate : null;
   const customTime = candidateTime && !review?.choices.some(choice => choice.date === candidateTime.date && choice.time === candidateTime.time);
   const unresolvedTime = review?.choices.length === 0 && !candidateTime;
-  const scheduleCaption = draft.schedule && timeCaption({ date: draft.schedule.date, time: draft.schedule.time ?? '' });
-  const repeats = Boolean(draft.schedule && draft.schedule.repeat !== 'none');
+  const today = dateKey(now);
+  const scheduleSuggestion = useMemo(() => draft.schedule || draft.captureDateCleared || !draft.text
+    ? null : parseQuickReminder(draft.text, now), [draft.schedule, draft.captureDateCleared, draft.text, now]);
+  const detectedTime = scheduleSuggestion?.choices.length === 1 ? scheduleSuggestion.choices[0] : null;
+  const captureSchedule = draft.schedule ?? (draft.captureDateCleared ? null : {
+    ...emptyCaptureSchedule, date: today, ...detectedTime,
+  });
+  const scheduleCaption = captureSchedule && timeCaption({ date: captureSchedule.date, time: captureSchedule.time ?? '' });
+  const repeats = Boolean(captureSchedule && captureSchedule.repeat !== 'none');
   const captureLayout = categoryForm || schedulePickerOpen || scheduleOpen && repeats || tagsOpen && Boolean(review || references.length)
     ? 'capturePicker' : scheduleOpen || tagsOpen || formatOpen ? 'captureDetails' : review
       ? (references.length || reviewEditing || categoryPanel ? 'captureDetails' : 'captureReview')
@@ -718,8 +725,9 @@ export default function Island() {
       title = review.title;
       textStyles = reminderTitleStyles(current, title);
       schedule = { ...candidate, repeat: 'none', remind: true };
-    } else if (!confirmed && !schedule) {
-      const proposal = parseQuickReminder(title);
+    } else if (!confirmed && !schedule && !current.captureDateCleared) {
+      const savedAt = new Date();
+      const proposal = parseQuickReminder(title, savedAt);
       if (proposal) {
         setStatus('');
         setReview(proposal);
@@ -731,6 +739,7 @@ export default function Island() {
         setCategoryPanel(false);
         return;
       }
+      schedule = { ...emptyCaptureSchedule, date: dateKey(savedAt) };
     }
     setSaving(true);
     try {
@@ -750,7 +759,6 @@ export default function Island() {
     finally { setSaving(false); }
   };
 
-  const today = dateKey(now);
   const items = snapshot?.data.items;
   const activeItems = useMemo(() => (items ?? []).filter(item => !item.archived && !item.trashed), [items]);
   const { todayRows, otherRows, doneRows } = useMemo(() => {
@@ -948,7 +956,13 @@ export default function Island() {
   const canComplete = compactSubject && (compactOccurrence || !compactSubject.schedule || compactSubject.schedule.repeat === 'none');
   const floatingShape = settings?.floatingIslandShape ?? 'circle';
   const floatingDisplay = settings?.floatingIslandDisplay ?? 'smart';
+  const deadlineRemaining = (compactDueAt?.getTime() ?? timerNow) - timerNow;
+  const ballScenario = floatingDisplay === 'count' ? 'idle' : glanceActivity?.kind === 'focus' ? 'focus'
+    : glanceActivity?.kind === 'deadline' && deadlineRemaining > 0 && deadlineRemaining <= 5 * 60_000 ? 'deadline' : 'idle';
+  const ballDesign = settings?.activeBallDesign?.design;
   const floatingCompact = mode === 'compact' && dock === 'float';
+  const floatingPendingCount = floatingCompact
+    ? new Set(pending.filter(row => row.item.kind === 'task').map(row => row.item.id)).size : 0;
   const motionEnabled = islandMotion !== 'off' && !systemReducedMotion;
   const floatingMotion = useFloatingEntryMotion({
     generation: snapshot?.generation, enabled: dock === 'float', visible: floatingCompact, motion: motionEnabled,
@@ -1053,9 +1067,9 @@ export default function Island() {
   };
   const quickSchedule = (patch: Partial<Schedule>) => {
     const current = draftRef.current;
-    const next = { ...emptyCaptureSchedule, date: today, ...current.schedule, ...patch };
+    const next = { ...emptyCaptureSchedule, date: today, ...(current.schedule ?? captureSchedule), ...patch };
     next.remind = Boolean(next.time && next.remind);
-    changeDraft({ ...current, schedule: next.date ? next : null });
+    changeDraft({ ...current, schedule: next.date ? next : null, captureDateCleared: next.date ? undefined : true });
   };
   const openSchedule = (open: boolean) => {
     clearReview();
@@ -1310,10 +1324,10 @@ export default function Island() {
         switchMode('compact');
       }
     }}>
-    {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton count={compactPending.length} activity={glanceActivity}
+    {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount} activity={glanceActivity}
       subject={summaryCompact || !compactSubject ? undefined : compactText}
       material={paintMaterial} skin={settings?.floatingIslandStyle ?? 'paper'} display={floatingDisplay} onResize={resizeBall}
-      appearance={settings?.floatingBallAppearance}
+      design={ballDesign} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
       shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}
       onQuickActions={() => {
@@ -1490,18 +1504,18 @@ export default function Island() {
         {scheduleOpen && !review && <section id="capture-schedule" className="island-capture-schedule" aria-label="快记安排">
           <div className="island-capture-schedule-heading">
             <strong>截止与提醒</strong>
-            {draft.schedule && <button className="text-button" type="button" disabled={saving}
-              onClick={() => { changeDraft({ ...draftRef.current, schedule: null }); openSchedule(false); }}>清除安排</button>}
+            {captureSchedule && <button className="text-button" type="button" disabled={saving}
+              onClick={() => { quickSchedule({ date: '' }); openSchedule(false); }}>清除安排</button>}
           </div>
           <div className="island-inline-schedule island-deadline-field">
-            <DateField label="快记截止日期" value={draft.schedule?.date ?? ''} allowClear={!repeats} disabled={saving}
+            <DateField label="快记截止日期" value={captureSchedule?.date ?? ''} allowClear={!repeats} disabled={saving} commitUnchanged
               onPickerOpenChange={setSchedulePickerOpen} onChange={date => quickSchedule({ date })} />
-            <TimeField label="快记截止时间" value={draft.schedule?.time ?? ''} disabled={saving}
+            <TimeField label="快记截止时间" value={captureSchedule?.time ?? ''} disabled={saving} commitUnchanged={Boolean(captureSchedule)}
               onPickerOpenChange={setSchedulePickerOpen} onChange={time => quickSchedule({ time: time || null })} />
-            <label className="island-remind-toggle"><input type="checkbox" checked={Boolean(draft.schedule?.remind)} disabled={saving || !draft.schedule?.time}
+            <label className="island-remind-toggle"><input type="checkbox" checked={Boolean(captureSchedule?.remind)} disabled={saving || !captureSchedule?.time}
               onChange={event => quickSchedule({ remind: event.target.checked })} />到时提醒</label>
           </div>
-          <AdvancedSchedule schedule={draft.schedule ?? emptyCaptureSchedule} onChange={quickSchedule} readOnly={saving} />
+          <AdvancedSchedule schedule={captureSchedule ?? emptyCaptureSchedule} onChange={quickSchedule} readOnly={saving} />
         </section>}
         {tagsOpen && <div className="island-tag-field">
           {draftTags.length > 0 && <ul className="island-tag-chips" aria-label="已添加标签">
@@ -1577,7 +1591,7 @@ export default function Island() {
           <button type="button" className="plain-button island-category" aria-label="快记分类" aria-expanded={Boolean(categoryPanel)}
             aria-controls={categoryPanel ? 'capture-category' : undefined} disabled={!snapshot || captureLocked}
             title={selectedCategory?.name} onClick={event => openCategory(event.currentTarget)}><Icon name={selectedCategoryIcon} size={14} /><span>{selectedCategory?.name ?? '分类'}</span></button>
-          <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，')} aria-label="设置快记标签" disabled={captureLocked}
+          <button className="plain-button island-secondary" type="button" aria-expanded={tagsOpen} title={draft.tags?.join('，') || '设置快记标签'} aria-label="设置快记标签" disabled={captureLocked}
             onClick={openTags}><Icon name="tag" size={14} /><span>标签</span>{draftTags.length > 0 && <small>{draftTags.length}</small>}</button>
           {!captureLocked && <details className="island-capture-tools"
             onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}

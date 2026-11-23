@@ -15,7 +15,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     return window && window.height === Math.round(height * window.dpi / 96) &&
       await app.getAttribute('data-mode') === name ? window : null;
   }, '原生入口进入 ' + name);
-  const observed = { shapes: [], sizes: [], previews: [], ballParity: [], deferred: [
+  const observed = { shapes: [], sizes: [], previews: [], ballParity: [], nativeVector: [], deferred: [
     '隔离桌面无法控制系统鼠标，顶边驻留、保留前台焦点、实际越过顶边和鼠标移开未实测。',
     '顶置自动隐藏任务栏、真实全屏窗口与物理断开副屏需要相应桌面环境。',
   ] };
@@ -67,6 +67,21 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     assert.deepEqual([runtime.color, runtime.fill, runtime.border, runtime.filter],
       [simulated.color, simulated.fill, simulated.border, simulated.filter]);
     observed.ballParity.push({ shape, size, runtime, simulated });
+    const details = await ball.evaluate(element => {
+      const surface = element.querySelector('.island-ball-surface');
+      const frame = element.getBoundingClientRect();
+      const face = surface.getBoundingClientRect();
+      const inset = [(face.left - frame.left) * devicePixelRatio, (face.top - frame.top) * devicePixelRatio];
+      return { dpi: devicePixelRatio * 96, width: Math.round(frame.width * devicePixelRatio),
+        snappedInset: inset.every(value => Math.abs(value - Math.round(value)) < .07),
+        hasSvg: surface.querySelector('svg.island-ball-ring') instanceof SVGSVGElement,
+        bitmapLayers: surface.querySelectorAll('img, canvas').length,
+        frameScale: getComputedStyle(element).scale, surfaceScale: getComputedStyle(surface).scale };
+    });
+    assert.ok(details.hasSvg && details.bitmapLayers === 0 && details.frameScale === 'none' && details.surfaceScale === 'none',
+      '原生球用矢量轮廓渲染，不整球拉伸位图');
+    assert.ok(details.snappedInset, '原生球的绘制内缩对齐屏幕物理像素');
+    observed.nativeVector.push({ shape, size, ...details });
   }
 
   await main.emulateMedia({ reducedMotion: 'no-preference' });
@@ -77,6 +92,22 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   await ball.waitFor();
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
   await bench.getByRole('button', { name: '悬笺球', exact: true }).click();
+  const sections = bench.locator('.island-ball-appearance');
+  const ballPaneLayout = () => sections.evaluate(pane => {
+    const left = pane.querySelector('.island-ball-controls').getBoundingClientRect();
+    const right = pane.querySelector('.island-appearance-aside').getBoundingClientRect();
+    const library = pane.querySelector('.ball-preset-settings').getBoundingClientRect();
+    return {
+      width: innerWidth, topOffset: Math.abs(left.top - right.top), bottomOffset: Math.abs(left.bottom - right.bottom),
+      libraryGap: library.top - Math.max(left.bottom, right.bottom), noOverflow: pane.scrollWidth <= pane.clientWidth + 1,
+    };
+  });
+  const wideLayout = await wait(async () => {
+    const value = await ballPaneLayout();
+    return value.width >= 761 && value.topOffset <= 1 && value.bottomOffset <= 1 ? value : null;
+  }, '宽窗悬笺球设置和预览材质同起止');
+  assert(Math.abs(wideLayout.libraryGap - 14) <= 1 && wideLayout.noOverflow, '球面方案与两列留白一致');
+  await shot(bench, 'desktop-entry-ball-aligned-settings');
   for (const [shape, label] of [['circle', '圆球'], ['rounded', '圆角纸签'], ['capsule', '短胶囊']]) {
     await select(label);
     await wait(async () => await preview.getAttribute('data-shape') === shape, label + '设置预览');
@@ -87,54 +118,151 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   for (const size of [48, 96]) {
     await update({ floatingIslandSize: size });
     observed.sizes.push(await outline('capsule', size));
-    await wait(async () => await preview.evaluate(element => parseFloat(getComputedStyle(element).width)) === 2 * size - 2.5,
+    await wait(async () => await preview.evaluate(element => parseFloat(getComputedStyle(element).getPropertyValue('--island-ball-size'))) === size,
       '预览更新短胶囊尺寸');
     await checkBallParity('capsule', size);
     await shot(main, 'desktop-entry-capsule-' + size);
   }
   pass('Windows 获取三种悬笺球的原生窗口与命中区域，验证透明四角、可用边缘和中心，短胶囊在最小和最大尺寸均在工作区内');
 
-  const presetDisclosure = bench.locator('summary').filter({ hasText: '球面方案与待机动效' });
-  await presetDisclosure.click();
-  const presetSettings = bench.getByRole('region', { name: '球面方案与待机动效', exact: true });
-  const standby = presetSettings.getByRole('group', { name: '待机动效', exact: true });
-  const ornament = presetSettings.getByRole('group', { name: '球面饰边', exact: true });
-  const sample = presetSettings.getByRole('img', { name: '球面方案预览', exact: true }).locator('.ball-decoration');
-  const animation = node => getComputedStyle(node, '::after').animationName;
-  assert.equal(await sample.count(), 0, '旧设置保持原来的静止球面');
   const originalBall = (await state()).data.settings;
-  await update({ islandCompactContent: 'summary' });
-  for (const [label, motion] of [['呼吸', 'breathe'], ['涟漪', 'ripple'], ['环流', 'orbit'], ['微闪', 'shimmer']]) {
-    await standby.getByRole('button', { name: label, exact: true }).click();
-    await wait(async () => await sample.evaluate(animation) === 'ball-idle-' + motion, '预览待机效果 ' + label);
-  }
-  assert.equal((await state()).data.settings.floatingBallAppearance, undefined, '预览期间不更改已使用的悬笺球');
-  await ornament.getByRole('button', { name: '点环', exact: true }).click();
-  await presetSettings.getByRole('textbox', { name: '方案名称', exact: true }).fill('验收用球面');
-  await presetSettings.getByRole('button', { name: '保存方案', exact: true }).click();
-  const savedPreset = await wait(async () => (await state()).data.settings.floatingBallPresets?.find(item =>
-    item.name === '验收用球面'), '在资料库保存带名称的球面方案');
-  assert.equal(savedPreset.appearance.ornament, 'dotted-ring');
-  assert.equal(savedPreset.appearance.motion, 'shimmer');
-  await presetSettings.getByRole('button', { name: '应用到悬笺球', exact: true }).click();
-  const runtimeEffect = ball.locator('.ball-decoration');
-  await wait(async () => await runtimeEffect.evaluate(animation) === 'ball-idle-shimmer', '原生运行的悬笺球使用已应用的动效');
-  assert.equal(await runtimeEffect.getAttribute('data-ornament'), 'dotted-ring');
-  assert.equal(await preview.locator('.ball-decoration').getAttribute('data-ornament'), 'dotted-ring');
-  await shot(bench, 'desktop-entry-ball-preset-library');
-  await shot(main, 'desktop-entry-ball-idle-effect');
+  const quiet = require('../../docs/ball-design/examples/quiet-jade.json');
+  const dusk = require('../../docs/ball-design/examples/dusk-orbit.json');
+  const studio = bench.locator('.ball-preset-settings');
+  const listing = studio.locator('summary').filter({ hasText: '悬笺球插件库' });
+  const studioButton = name => studio.getByRole('button', { name, exact: true });
+  const plugin = ball.locator('.ball-design-visual');
+  const shownScene = plugin.locator('svg');
+  const saveDraft = async design => {
+    const editor = studio.getByRole('textbox', { name: '方案 JSON', exact: true });
+    await editor.fill(JSON.stringify(design));
+    assert(await studioButton('应用到悬笺球').isDisabled());
+    await studioButton('验证并预览').click();
+    await studio.getByText('验证通过。', { exact: true }).waitFor();
+    await studioButton('保存方案').click();
+    await studio.getByText('方案已保存。', { exact: true }).waitFor();
+    return (await state()).data.settings.ballDesigns.find(preset => preset.design.name === design.name);
+  };
+  await listing.click();
+  await studioButton('JSON 编辑').click();
+  const first = await saveDraft(quiet);
+  assert.equal((await state()).data.settings.activeBallDesign, undefined, '验证和保存草稿不应用');
+  assert.equal(await plugin.count(), 0);
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
+  const date = [tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate()]
+    .map(value => String(value).padStart(2, '0')).join('-');
+  const taskCategoryId = (await state()).data.defaultCategories.task;
+  const byTomorrow = { type: 'saveEntry', id: 'ball-design-tomorrow', expectedRevision: null, kind: 'task',
+    categoryId: taskCategoryId, text: '明早提交纸面设计', schedule: { date, time: '09:15', repeat: 'none', remind: false } };
+  await change(main, byTomorrow);
+  await studioButton('应用方案 ' + quiet.name).click();
+  await wait(async () => (await state()).data.settings.activeBallDesign?.id === first.id, '库中的插件一键应用');
+  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'idle', '明日排期仍显示日常球面');
+  assert.equal(await ball.locator('.island-ball-surface').getAttribute('data-activity'), 'deadline');
+  const readFrames = () => shownScene.evaluate(node => node.getAnimations({ subtree: true })
+    .filter(action => action.playState === 'running').map(action => {
+      const target = action.effect.target;
+      const css = getComputedStyle(target);
+      return [css.opacity, css.transform, css.fill];
+    }));
+  await wait(async () => (await readFrames()).length > 0, '真实悬笺球已经开始播放');
+  const firstFrame = await readFrames();
+  await shot(main, 'ball-design-tomorrow-frame-a');
+  await wait(async () => JSON.stringify(await readFrames()) !== JSON.stringify(firstFrame), '默认详情状态的原生球动画持续变化');
+  await shot(main, 'ball-design-tomorrow-frame-b');
   await main.emulateMedia({ reducedMotion: 'reduce' });
-  await wait(async () => await runtimeEffect.evaluate(animation) === 'none', '系统减少动效时保留饰边并停止待机动画');
+  await wait(async () => !(await readFrames()).length, '系统减少动效仍保留静态球面');
+  assert.equal(await plugin.count(), 1);
   await main.emulateMedia({ reducedMotion: 'no-preference' });
-  await presetSettings.getByRole('button', { name: '移除方案 验收用球面', exact: true }).click();
-  await bench.getByRole('dialog', { name: '移除悬笺球方案', exact: true })
-    .getByRole('button', { name: '移除方案', exact: true }).click();
-  await wait(async () => !(await state()).data.settings.floatingBallPresets?.length, '移除已保存的方案');
-  assert.equal((await state()).data.settings.floatingBallAppearance.ornament, 'dotted-ring', '移除方案不改变正在使用的样式');
-  await update({ islandCompactContent: originalBall.islandCompactContent,
-    floatingBallAppearance: originalBall.floatingBallAppearance, floatingBallPresets: originalBall.floatingBallPresets });
-  await presetDisclosure.click();
-  pass('悬笺球的呼吸、涟漪、环流与微闪可预览，保存命名方案后可应用到原生球，减少动效时停播，移除方案保留当前效果');
+  await wait(async () => (await readFrames()).length > 0, '关闭减少动效后恢复日常动画');
+  for (const [label, expected] of [['悬停', 'hover'], ['按下', 'pressed'], ['专注', 'focus'], ['临近截止', 'deadline']]) {
+    await previewState.getByRole('button', { name: label, exact: true }).click();
+    await wait(async () => await preview.locator('[data-ball-scenario]').getAttribute('data-ball-scenario') === expected,
+      '同一渲染器预览 ' + label);
+    await shot(bench, 'ball-design-preview-' + expected);
+  }
+  await change(main, { type: 'setTrashed', id: byTomorrow.id, trashed: true });
+  const near = new Date(Date.now() + 4 * 60_000);
+  const today = [near.getFullYear(), near.getMonth() + 1, near.getDate()]
+    .map(value => String(value).padStart(2, '0')).join('-');
+  await change(main, { ...byTomorrow, id: 'ball-design-near', text: '即将截止的方案验收',
+    schedule: { ...byTomorrow.schedule, date: today, time: near.toTimeString().slice(0, 5) } });
+  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'deadline', '实际球切换到临近期样式');
+  await shot(main, 'ball-design-deadline-runtime');
+  await change(main, { type: 'setTrashed', id: 'ball-design-near', trashed: true });
+  await change(main, { ...byTomorrow, id: 'ball-design-no-date', text: '专注样例', schedule: null });
+  await invoke(main, 'focus_control', { action: 'start', entryId: 'ball-design-no-date', durationSeconds: 1500,
+    generation: (await state()).generation });
+  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'focus', '正式球面进入专注');
+  await invoke(main, 'focus_control', { action: 'end', generation: (await state()).generation });
+  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'idle', '专注结束后回到日常');
+  await change(main, { type: 'setTrashed', id: 'ball-design-no-date', trashed: true });
+
+  await studioButton('取消预览').click();
+  const second = await saveDraft(dusk);
+  await studioButton('应用方案 ' + dusk.name).click();
+  await wait(async () => (await state()).data.settings.activeBallDesign?.id === second.id, '切换第二套真实球面');
+  let current = (await state()).data.settings;
+  const base = dusk.base ?? {};
+  if (base.shape) assert.equal(current.floatingIslandShape ?? 'circle', base.shape);
+  if (base.size) assert.equal(current.floatingIslandSize, base.size);
+  if (base.material) assert.equal(current.floatingIslandSurface, base.material);
+  if (base.opacity) assert.equal(current.surfaceOpacities.ball, base.opacity);
+  await frame(current.floatingIslandShape ?? 'circle', current.floatingIslandSize ?? 56);
+  await shot(main, 'ball-design-dusk-runtime');
+  await studioButton('恢复内置球面').click();
+  await wait(async () => !(await state()).data.settings.activeBallDesign, '恢复内置球面');
+  await wait(async () => !(await plugin.count()), '实际球返回内置样式');
+  await update({ floatingIslandSize: originalBall.floatingIslandSize, floatingIslandShape: originalBall.floatingIslandShape,
+    floatingIslandSurface: originalBall.floatingIslandSurface, surfaceOpacities: originalBall.surfaceOpacities,
+    floatingIslandStyle: originalBall.floatingIslandStyle, floatingIslandDisplay: originalBall.floatingIslandDisplay,
+    floatingIslandAutoShape: originalBall.floatingIslandAutoShape });
+  await listing.click();
+  pass('两套 JSON 插件进入预览后才写盘，全库一键切换。明日有排期时原生球动效持续，减少动效与专注切换正确');
+
+  const originals = (await state()).data.settings;
+  await change(main, { type: 'saveCategory', id: 'badge-empty', name: '空分类验收' });
+  await change(main, { type: 'saveCategory', id: 'badge-other', name: '另一分类验收' });
+  const badgeDate = await main.evaluate(() => {
+    const future = new Date();
+    future.setDate(future.getDate() + 3);
+    return [future.getFullYear(), future.getMonth() + 1, future.getDate()].map(value => String(value).padStart(2, '0')).join('-');
+  });
+  const badgeFixtures = [
+    ['badge-no-due', 'task', 'work', null],
+    ['badge-future', 'task', 'badge-other', { date: badgeDate, time: null, repeat: 'none', remind: false }],
+    ['badge-repeat', 'task', 'badge-other', { date: badgeDate, time: null, repeat: 'daily', remind: false }],
+    ['badge-note', 'note', 'badge-other', null],
+    ['badge-done', 'task', 'badge-other', null],
+    ['badge-archived', 'task', 'badge-other', null],
+    ['badge-trashed', 'task', 'badge-other', null],
+  ];
+  await update({ floatingIslandDisplay: 'count', islandContent: 'today' });
+  for (const [id, kind, categoryId, schedule] of badgeFixtures) {
+    await change(main, { type: 'saveEntry', id, expectedRevision: null, kind, text: id, categoryId, schedule });
+  }
+  await change(main, { type: 'setDone', id: 'badge-done', done: true });
+  await change(main, { type: 'setArchived', id: 'badge-archived', archived: true });
+  await change(main, { type: 'setTrashed', id: 'badge-trashed', trashed: true });
+  const expectCount = value => wait(async () => await timer.innerText() === String(value) &&
+    (await ball.getAttribute('aria-label')).includes('未完成 ' + value + ' 项'), '球面待办数 ' + value);
+  await expectCount(3);
+  await update({ islandContent: 'category', islandCategoryId: 'badge-empty' });
+  await expectCount(3);
+  await update({ floatingIslandDisplay: 'smart' });
+  await expectCount(3);
+  await change(main, { type: 'setDone', id: 'badge-no-due', done: true });
+  await expectCount(2);
+  await change(main, { type: 'setDone', id: 'badge-no-due', done: false });
+  await expectCount(3);
+  await shot(main, 'desktop-entry-ball-global-task-badge');
+  for (const [id] of badgeFixtures.slice(0, 5)) {
+    await change(main, { type: 'setTrashed', id, trashed: true });
+  }
+  await update({ floatingIslandDisplay: originals.floatingIslandDisplay,
+    islandContent: originals.islandContent, islandCategoryId: originals.islandCategoryId });
+  await expectCount(0);
+  pass('球面徽标显示全库未完成待办，今日待办为空及指定空分类时仍正确；未来、无日期和重复待办计入，便签、完成、归档及废纸篓排除');
 
   for (let index = 0; index < 8; index += 1) {
     await change(main, { type: 'saveCategory', id: 'desktop-preview-category-' + index, name: `验收分类${index + 1}` });
@@ -237,13 +365,18 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     const content = element.getBoundingClientRect();
     return content.left >= stage.left && content.right <= stage.right;
   }), true, '窄窗最大短胶囊可完整显示');
+  const narrowLayout = await ballPaneLayout();
+  assert(narrowLayout.width <= 760 && narrowLayout.noOverflow && narrowLayout.libraryGap >= 12,
+    '窄窗自动适应内容高度，完整留出方案入口');
   await shot(bench, 'desktop-entry-preview-narrow-120');
   await previewDeck.evaluate(node => { node.style.maxWidth = '130px'; });
   await wait(async () => previewFrame.evaluate(element => {
-    const naturalWidth = parseFloat(getComputedStyle(element).width);
-    const renderedWidth = element.getBoundingClientRect().width;
-    return naturalWidth === 192 && renderedWidth < naturalWidth && renderedWidth <= element.parentElement.clientWidth;
-  }), '预览容器受限时整体等比缩小，球面不改变排版宽度');
+    const style = getComputedStyle(element);
+    const rendered = element.getBoundingClientRect();
+    return rendered.width > 0 && rendered.width < 192 && rendered.width <= element.parentElement.clientWidth &&
+      rendered.width === rendered.height * 2 && Math.abs(rendered.width - parseFloat(style.width)) <= .01 &&
+      style.scale === 'none';
+  }), '预览受限时按目标尺寸重绘短胶囊，保留 2:1 轮廓');
   await previewDeck.evaluate(node => { node.style.removeProperty('max-width'); });
   probe('resize', settingsWindow.hwnd, settingsWindow.width, settingsWindow.height);
   await update({ uiFontScale: 100, floatingIslandSize: 56, floatingIslandShape: 'rounded' });
@@ -484,6 +617,15 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
       onSecondary.push(floating);
     }
     await shot(main, 'desktop-entry-secondary-capsule');
+    for (const size of [48, 96]) {
+      await update({ floatingIslandSize: size });
+      const resized = await outline('capsule', size);
+      assert.equal(resized.window.dpi, shown.dpi);
+      await wait(async () => await preview.evaluate(element => element.getBoundingClientRect().width) > size,
+        '副屏设置预览随缩放更新');
+      await checkBallParity('capsule', size);
+      await shot(main, `desktop-entry-secondary-capsule-${size}`);
+    }
     await shot(bench, 'desktop-entry-secondary-preview');
     observed.secondaryDisplay = { primaryDpi: top.dpi, selected: secondary, hidden, shown, area, floating: onSecondary };
     pass(`切换目标副屏后继续全隐，显示时顶部胶囊居中，圆角纸签及短胶囊原生轮廓与工作区随副屏 ${shown.dpi} DPI 同步`);

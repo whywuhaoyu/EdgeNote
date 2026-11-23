@@ -8,10 +8,12 @@ use std::time::Duration;
 use tauri::Manager;
 
 const RESPONSE_LIMIT: usize = 32 * 1024;
+const DESIGN_RESPONSE_LIMIT: usize = 160 * 1024;
 const DESCRIPTION_LIMIT: usize = 240;
 const PALETTE_FORMAT_ERROR: &str = "模型返回的配色格式不正确，请重新生成。";
 const SUGGESTION_FORMAT_ERROR: &str = "模型返回的描述格式不正确，请重新生成。";
 const BALL_FORMAT_ERROR: &str = "模型返回的悬笺球方案格式不正确，请重新生成。";
+const BALL_DESIGN_FORMAT_ERROR: &str = "模型没有返回完整的球面方案，请缩短描述或换一个模型。";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -307,21 +309,32 @@ pub(crate) fn remove_ai_credential(
     Ok(false)
 }
 
-fn parse_result<T: DeserializeOwned>(bytes: &[u8], format_error: &str) -> Result<T, String> {
-    let response: Value = serde_json::from_slice(bytes).map_err(|_| format_error)?;
+fn completion_content<'a>(response: &'a Value, format_error: &str) -> Result<&'a str, String> {
     let output = response
         .pointer("/choices/0/message/content")
         .and_then(Value::as_str)
         .ok_or(format_error)?
         .trim();
     // 少数模型会包裹代码块。仅接受一个完整 JSON 对象，不执行返回内容。
-    let output = output
+    Ok(output
         .strip_prefix("```json")
         .or_else(|| output.strip_prefix("```"))
         .and_then(|text| text.strip_suffix("```"))
         .unwrap_or(output)
-        .trim();
-    serde_json::from_str(output).map_err(|_| format_error.into())
+        .trim())
+}
+
+fn parse_result<T: DeserializeOwned>(bytes: &[u8], format_error: &str) -> Result<T, String> {
+    let response: Value = serde_json::from_slice(bytes).map_err(|_| format_error)?;
+    serde_json::from_str(completion_content(&response, format_error)?)
+        .map_err(|_| format_error.into())
+}
+
+fn parse_design_response(bytes: &[u8]) -> Result<crate::ball_design::BallDesign, String> {
+    let response: Value = serde_json::from_slice(bytes).map_err(|_| BALL_DESIGN_FORMAT_ERROR)?;
+    let content = completion_content(&response, BALL_DESIGN_FORMAT_ERROR)?;
+    crate::ball_design::parse(content.as_bytes())
+        .map_err(|error| format!("模型生成的方案无法使用。{error}"))
 }
 
 fn parse_palette(bytes: &[u8]) -> Result<GeneratedPalette, String> {
@@ -411,8 +424,13 @@ async fn exchange(
         .into());
     }
     let mut body = Vec::new();
+    let limit = if format_error == BALL_DESIGN_FORMAT_ERROR {
+        DESIGN_RESPONSE_LIMIT
+    } else {
+        RESPONSE_LIMIT
+    };
     while let Some(chunk) = response.chunk().await.map_err(network_error)? {
-        if body.len() + chunk.len() > RESPONSE_LIMIT {
+        if body.len() + chunk.len() > limit {
             return Err(format_error.into());
         }
         body.extend_from_slice(&chunk);
@@ -441,7 +459,16 @@ async fn model_response(
         .timeout(Duration::from_secs(50))
         .build()
         .map_err(|_| "无法初始化模型连接。")?;
-    let request = provider.request_body(model, system, input);
+    let mut request = provider.request_body(model, system, input);
+    if format_error == BALL_DESIGN_FORMAT_ERROR {
+        match provider {
+            PaletteProvider::Deepseek | PaletteProvider::Glm | PaletteProvider::Siliconflow => {
+                request["max_tokens"] = json!(4_096);
+            }
+            PaletteProvider::Moonshot => request["max_completion_tokens"] = json!(8_192),
+            PaletteProvider::Openai => request["max_completion_tokens"] = json!(4_096),
+        }
+    }
     exchange(&client, provider.endpoint(), &key, &request, format_error).await
 }
 
@@ -465,6 +492,13 @@ fn generation_description(text: &str) -> Result<&str, String> {
 const PALETTE_PROMPT: &str = r##"你为中文桌面纸笺应用设计耐看的无障碍配色。根据用户描述选择纸面、正文、主按钮、主按钮文字颜色。正文与纸面、按钮文字与主按钮的对比度都应至少为 4.5:1。只输出以下四个键的 JSON 对象，每个值都是 #RRGGBB，例如 { "paper":"#F8F5EB", "ink":"#252A25", "button":"#765424", "buttonText":"#FFFFFF" }。"##;
 const SUGGESTION_PROMPT: &str = r#"你为桌面的悬笺应用写设计提示词。参考用户给出的方向，写一句具体的中文描述，24 至 100 字。和上一条选择不同的灵感意象与设计搭配，以本轮灵感角度为引子；用户提供的方向优先。只输出 JSON {"description":"描述文字"}，不要复述用户原文或输出参数表。"#;
 const BALL_PROMPT: &str = r##"你为中文桌面应用的悬笺球设计外观。只输出 JSON 对象，结构为 { "name":"中文方案名", "style":"paper", "appearance": { "motion":"breathe", "ornament":"double-ring", "accent":"#587B74", "intensity":50 } }。name 为一行且不超过 32 字。style 只可取 paper、glow、outline。motion 只可取 none、breathe、ripple、orbit、shimmer。ornament 只可取 plain、double-ring、dotted-ring、halo。accent 是 #RRGGBB，若沿用主题可省略。intensity 是 20 到 80 的整数。请准确匹配用户偏好，保持被动待机动效克制。不要创建其它字段、HTML、CSS、脚本或链接。"##;
+
+const BALL_DESIGN_PROMPT: &str = r##"你为中文桌面应用设计小尺寸悬笺球。遵循视觉需求，用可绘制图层及关键帧设计形状、纹理与动态，保留中心可读，边缘留白。只返回一个 JSON 对象，不输出代码、SVG、CSS、链接、文本标签或额外字段。
+顶层为 {"format":"edgenote.ball-design","version":1,"name":"中文名称","base":{},"layout":{},"layers":[],"states":{}}。name 为 1 到 32 字单行且首尾无空白。base、layout 和 states 可以省略，layers 必填且最多 16 层。每个颜色都是 #RRGGBB。坐标是 0 到 100 的画布数值。
+base 可选字段 shape(circle/rounded/capsule)，size(整数48–96)，material(paper/frosted/clear/acrylic/gradient)，opacity(整数60–100)，display(smart/title/count)，style(paper/glow/outline)，autoShape 和 showSurface(布尔)。不规则轮廓令 showSurface=false，以图层描出可见外形。layout 可选字段 readout:{x,y,scale,color?}，badge:{x,y,scale,color?,background?}，icon:{x,y,scale,color?,visible?}，progress:{color?,width?}。缩放 0.5 到 1.5，线宽 0.1 到 8。问号表示字段可省略。
+图层字段 id（唯一，1 到 64 个 ASCII 字母、数字、_ 或 -），geometry，paint?，stroke?:{color,width}，opacity?(0–1)，glow?:{color,blur}（模糊0–10）。每层至少有 paint 或 stroke。geometry 为 {kind:"ellipse",cx,cy,rx,ry}（半径0.1–50），{kind:"rect",x,y,width,height,radius?}（宽高0.1–100，圆角0–50）或 {kind:"path",commands:[...]}（2–64 个命令，首个 M，且有 L/Q/C）。命令只有 {op:"M"或"L",x,y}、{op:"Q",x1,y1,x,y}、{op:"C",x1,y1,x2,y2,x,y}、{op:"Z"}。
+paint 为 {type:"solid",color}、{type:"linearGradient",angle,stops} 或 {type:"radialGradient",stops}。angle 0–360，每个 stops 是 2 到 8 个 {offset,color}，offset 在 0 到 1 间严格递增。
+states 只可包含 idle、hover、pressed、focus、deadline。每个状态可包含 layerIds（要显示的图层 id 数组，缺省显示全部）和 tracks（最多16轨）。每轨 {layerId,property,durationMs,repeat?,easing?,keyframes}，layerId 必须是该状态显示的图层，同层同属性只有一轨。property 取 opacity(0–1)、scale(0.5–1.5)、rotate(-360–360)、translateX/translateY(-25–25) 或 color(仅用于 solid 填色，值为颜色)。durationMs 是 300–20000 的整数，repeat 是布尔值，easing 取 linear/ease-in/ease-out/ease-in-out。keyframes 是 2 到 12 个 {offset,value}，第一 offset=0，最后 offset=1，严格递增。视觉元素与需求对应，避免高频闪烁。"##;
 
 #[tauri::command]
 pub(crate) async fn generate_theme_palette(
@@ -556,9 +590,40 @@ pub(crate) async fn generate_ball_preset(
     parse_ball(&bytes)
 }
 
+#[tauri::command]
+pub(crate) async fn generate_ball_design(
+    window: tauri::WebviewWindow,
+    request: PaletteRequest,
+) -> Result<crate::ball_design::BallDesign, String> {
+    check_window(&window)?;
+    let description = generation_description(&request.description)?;
+    let bytes = model_response(
+        &window,
+        request.provider,
+        &request.model,
+        request.api_key.as_deref(),
+        BALL_DESIGN_PROMPT,
+        description,
+        BALL_DESIGN_FORMAT_ERROR,
+    )
+    .await?;
+    parse_design_response(&bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_ball_design_uses_the_file_and_editor_validator() {
+        let example = include_str!("../../docs/ball-design/examples/dusk-orbit.json");
+        let wrapped = response(&format!("```json\n{example}\n```"));
+        assert_eq!(parse_design_response(&wrapped).unwrap().name, "暮色环线");
+        let invalid = example.replace("\"showSurface\": false", "\"markup\": \"script\"");
+        assert!(parse_design_response(&response(&invalid))
+            .unwrap_err()
+            .contains("markup"));
+    }
 
     fn response(content: &str) -> Vec<u8> {
         json!({"choices": [{"message": {"content": content}}]})

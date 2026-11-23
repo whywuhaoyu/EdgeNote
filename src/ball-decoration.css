@@ -59,6 +59,73 @@
   10% { opacity: .6; }
   37% { transform: rotate(125deg); opacity: .2; }
 }
+.ball-design-backdrop, .ball-design-visual {
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  position: absolute;
+}
+.ball-design-backdrop { inset: 0; }
+.ball-design-visual { inset: 2px; }
+.ball-design-visual svg { display: block; width: 100%; height: 100%; shape-rendering: geometricPrecision; }
+.ball-design-transform-local { transform-box: fill-box; transform-origin: 50% 50%; }
+@media (forced-colors: none) {
+  .island-ball-surface[data-surface]:has(> .ball-design-backdrop) {
+    --material-strength: 100%;
+    background: transparent;
+  }
+  .island-ball-surface[data-surface] > .ball-design-backdrop {
+    background: var(--material-fill);
+    opacity: var(--material-alpha, 100%);
+  }
+  .island-ball-surface[data-surface][data-design-surface=artwork],
+  .island-ball-surface[data-design-surface=artwork] > .ball-design-backdrop {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .island-ball-surface[data-design-surface=artwork] .island-ball-ring > :not(.island-ball-progress),
+  .island-ball-surface[data-design-surface=artwork] .island-ball-face::after {
+    display: none;
+  }
+}
+
+/* Decorations stay below the native readout. Keep the real values legible even over a solid layer. */
+.island-ball-face[data-design-readout] > .glyph {
+  color: var(--design-icon-ink, var(--ball-accent));
+  background: var(--design-icon-paper, var(--ball-paper));
+  border-radius: 22%;
+}
+.island-ball-surface .island-ball-face[data-design-readout] > .island-ball-caption,
+.island-ball-surface .island-ball-face[data-design-readout]:not([data-has-badge]) > :is(span, .island-ball-count-label) {
+  max-width: 91%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--design-readout-ink, var(--ball-readout));
+  background: var(--design-readout-paper, var(--ball-paper));
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--design-readout-paper, var(--ball-paper));
+  position: relative;
+  left: round(nearest, clamp(-5cqw, var(--design-readout-dx, 0px), 5cqw), var(--ball-pixel));
+  top: round(nearest, clamp(-5cqw, var(--design-readout-dy, 0px), 5cqw), var(--ball-pixel));
+}
+.island-ball-surface .island-ball-face[data-design-readout][data-has-badge] > span {
+  color: var(--design-badge-ink, var(--island-on-accent));
+  background: var(--design-badge-paper, var(--island-button));
+}
+.island-ball-face[data-design-readout] > .island-ball-capsule-badge {
+  color: var(--design-badge-ink, var(--island-on-accent));
+  background: var(--design-badge-paper, var(--island-button));
+  position: relative;
+  left: round(nearest, clamp(-3cqw, var(--design-badge-dx, 0px), 3cqw), var(--ball-pixel));
+  top: round(nearest, clamp(-5cqw, var(--design-badge-dy, 0px), 5cqw), var(--ball-pixel));
+}
 @media (forced-colors: active) {
-  .ball-decoration { display: none; }
+  .ball-decoration, .ball-design-visual { display: none; }
+  .island-ball-ring .island-ball-progress { stroke: Highlight !important; }
+  .island-ball-face[data-design-readout] > :is(.glyph, span, strong, small) {
+    color: ButtonText !important;
+    background: ButtonFace !important;
+    box-shadow: none !important;
+  }
 }

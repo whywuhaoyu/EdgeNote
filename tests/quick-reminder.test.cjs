@@ -27,6 +27,11 @@ for (const [input, result] of [
   ['明早九点提醒我提交报价', expected('提交报价', choice('2026-11-19', '09:00'))],
   ['请提醒我：明早九点半，提交Ａ类报价', expected('提交Ａ类报价', choice('2026-11-19', '09:30'))],
   ['明天15:30 跟进客户', expected('跟进客户', choice('2026-11-19', '15:30'))],
+  ['明天下午3点提醒同事帮我取件', expected('提醒同事帮我取件', choice('2026-11-19', '15:00'))],
+  ['明天，下午三点开会', expected('开会', choice('2026-11-19', '15:00'))],
+  ['下午3点提醒同事帮我取件', expected('提醒同事帮我取件', choice('2026-11-18', '15:00'))],
+  ['15:30 跟进客户', expected('跟进客户', choice('2026-11-18', '15:30'))],
+  ['三点提醒我发邮件', expected('发邮件', choice('2026-11-18', '15:00'))],
   ['后天下午两点一刻提醒我准备材料', expected('准备材料', choice('2026-11-20', '14:15'))],
   ['今晚上七点三刻取快递', expected('取快递', choice('2026-11-18', '19:45'))],
   ['明天凌晨十二点十分发车', expected('发车', choice('2026-11-19', '00:10'))],
@@ -64,6 +69,8 @@ for (const [input, result] of [
   ['明天9:300发邮件', null],
   ['明天9:5号楼送材料', null],
   ['明天九点5发送', null],
+  ['三点意见需要汇总', null],
+  ['15:30:47 日志', null],
   ['明早九点 5号楼送材料', expected('5号楼送材料', choice('2026-11-19', '09:00'))]
 ]) {
   assert.deepEqual(parseQuickReminder(input, wednesday), result, input);
@@ -71,4 +78,4 @@ for (const [input, result] of [
 
 assert.deepEqual(parseQuickReminder('明早八点领取材料', new Date(2026, 11, 31, 20)),
   expected('领取材料', choice('2027-01-01', '08:00')));
-console.log('通过 42 项中文快记时间识别检查。');
+console.log('通过 49 项中文快记时间识别检查。');

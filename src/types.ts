@@ -1,5 +1,6 @@
 import { validTextStyles, type TextStyleSpan } from './text-styles';
 import type { SavedView } from './saved-views';
+import type { ActiveBallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
 export type { TextColor, TextStyleSpan } from './text-styles';
 
 export type EntryKind = 'task' | 'note';
@@ -146,6 +147,8 @@ export interface Settings {
   floatingIslandStyle?: FloatingIslandStyle;
   floatingBallAppearance?: FloatingBallAppearance;
   floatingBallPresets?: FloatingBallPreset[];
+  ballDesigns?: BallDesignPreset[];
+  activeBallDesign?: ActiveBallDesign;
   floatingIslandShape?: FloatingIslandShape;
   floatingIslandAutoShape?: boolean;
   topIslandAutoHide?: boolean;
@@ -160,7 +163,7 @@ export interface Settings {
   islandCollapseSpeed?: IslandSpeed;
   categoryNameLimit?: number;
 }
-export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; priorityLevel?: PriorityLevel; occurrenceEdit?: OccurrenceEdit; text: string; textStyles?: TextStyleSpan[]; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; baseRevision?: number | null; occurrenceDate?: string | null }
+export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; priorityLevel?: PriorityLevel; occurrenceEdit?: OccurrenceEdit; text: string; textStyles?: TextStyleSpan[]; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; captureDateCleared?: boolean; baseRevision?: number | null; occurrenceDate?: string | null }
 
 export const templateNameLimit = 32;
 export const templateTextLimit = 10_000;
@@ -261,7 +264,7 @@ export interface WorkbenchRequest {
   savedView?: { id: string; generation: number } | null;
 }
 
-export type V2Operation =
+export type V2Operation = BallDesignAction
   | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: PriorityLevel; id: string; expectedRevision: number | null; kind: EntryKind; text: string; textStyles?: TextStyleSpan[]; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }
   | { type: 'setDone'; id: string; date?: string | null; done: boolean }
   | { type: 'setArchived'; id: string; archived: boolean }

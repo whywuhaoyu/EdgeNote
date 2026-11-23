@@ -12,10 +12,12 @@ type FieldProps = {
   autoFocus?: boolean;
   placeholder?: string;
   allowClear?: boolean;
+  commitUnchanged?: boolean;
   onPickerOpenChange?: (open: boolean) => void;
 };
 
-function ScheduleField({ label, value, onChange, disabled, autoFocus, placeholder, type, valid, renderPicker, allowClear = true, onPickerOpenChange }: FieldProps & {
+function ScheduleField({ label, value, onChange, disabled, autoFocus, placeholder, type, valid, renderPicker, allowClear = true,
+  commitUnchanged, onPickerOpenChange }: FieldProps & {
   type: 'date' | 'time';
   valid: (value: string) => boolean;
   renderPicker: (choose: (next: string) => void) => ReactNode;
@@ -89,7 +91,7 @@ function ScheduleField({ label, value, onChange, disabled, autoFocus, placeholde
   };
   const choose = (next: string) => {
     setEditing(null);
-    if (next !== value) onChange(next);
+    if (commitUnchanged || next !== value) onChange(next);
     close();
   };
 
