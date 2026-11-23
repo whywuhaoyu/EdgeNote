@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -54,7 +55,11 @@ function findRecovery(directory, known, entryId, text) {
 module.exports = async function verifyLibraryHistory({
   bench, invoke, state, change, wait, shot, pass, restart, openSettings, run, dataDir, digest, day, getPid,
 }) {
-  const original = await state();
+  const privacyMarker = 'EDGENOTE_QA_PRIVATE_TRIAL_' + randomUUID();
+  const original = await change(bench, {
+    type: 'saveEntry', id: 'trial-export-private', expectedRevision: null,
+    kind: 'note', text: '隔离资料库部署包检查\n' + privacyMarker, categoryId: null, schedule: null,
+  });
   const originalItems = original.data.items;
   const legacy = seedLegacy(run, dataDir, day);
   const oldHash = digest(legacy.file);
@@ -105,6 +110,7 @@ module.exports = async function verifyLibraryHistory({
   const exportPackage = file => chooseFile('导出一键部署包', '导出一键部署包', file, true);
   const share = bench.getByRole('region', { name: '分享试用' });
   const trialZip = path.join(run, '悬笺 试用包.zip');
+  assert(fs.readFileSync(snapshotFile(dataDir), 'utf8').includes(privacyMarker), '隔离纸笺标记必须已经落盘');
   const dataHash = digest(snapshotFile(dataDir));
   await exportPackage('--cancel');
   assert.equal(await share.getByRole('status').count(), 0);
@@ -114,20 +120,57 @@ module.exports = async function verifyLibraryHistory({
   await exported.waitFor();
   assert.equal(normalized((await exported.textContent()).split(' · ')[1]), normalized(trialZip));
   assert.equal(digest(snapshotFile(dataDir)), dataHash);
-  const verification = spawnSync('python', ['-X', 'utf8', '-c', [
-    'import hashlib, json, pathlib, sys, zipfile',
-    'with zipfile.ZipFile(sys.argv[1]) as package:',
-    '    names = package.namelist()',
-    '    notices = {"第三方许可/" + ("组件说明.md" if p.name == "README.md" else p.name) for p in pathlib.Path(sys.argv[3]).iterdir() if p.is_file()}',
-    '    assert set(names) == {"EdgeNote.exe", "一键部署.cmd", "部署悬笺.ps1", "部署清单.json", "试用说明.txt"} | notices and len(names) == len(set(names)), names',
-    '    assert package.testzip() is None',
-    '    digest = hashlib.sha256(package.read("EdgeNote.exe")).hexdigest()',
-    '    assert digest == sys.argv[2].lower()',
-    '    assert json.loads(package.read("部署清单.json")) == {"format": 1, "application": "local.edgenote.prototype", "version": sys.argv[4], "sha256": digest}',
-  ].join('\n'), trialZip, digest(process.env.EDGENOTE_QA_EXE), path.join(__dirname, '..', '..', 'docs', 'third-party'), require('../../package.json').version], {
-    encoding: 'utf8', windowsHide: true, timeout: 10000,
+  const project = path.resolve(__dirname, '..', '..');
+  const candidate = process.env.EDGENOTE_QA_EXE;
+  const candidateDir = path.dirname(path.resolve(candidate));
+  const nativeRoot = path.dirname(candidateDir);
+  const privateDirectories = [
+    ['用户目录', process.env.USERPROFILE], ['项目目录', project], ['运行目录', run], ['资料目录', dataDir],
+    ['候选目录', candidateDir], ['构建目录', path.basename(nativeRoot) === 'dist-native' ? path.dirname(nativeRoot) : undefined],
+    ['Cargo 缓存目录', process.env.CARGO_HOME], ['Cargo 目标目录', process.env.CARGO_TARGET_DIR],
+    ['Cargo 中间产物目录', process.env.CARGO_BUILD_BUILD_DIR],
+  ].filter(([, directory]) => directory && path.isAbsolute(directory)
+    && path.resolve(directory) !== path.parse(directory).root);
+  const verification = spawnSync('python', ['-X', 'utf8', '-c', String.raw`
+import hashlib, json, pathlib, re, sys, zipfile
+
+def require(condition, check):
+    if not condition:
+        sys.exit(check)
+
+def normalized(text):
+    return re.sub(r"[\\/]+", "/", text).casefold().rstrip("/")
+
+archive, expected_sha, licenses, version, marker, roots_json = sys.argv[1:]
+private_roots = [(label, normalized(root)) for label, root in json.loads(roots_json)]
+pdb_path = re.compile(r'''(?i)(?:[a-z]:[\\/]+|[\\/]{2,}(?:[\w.-]+[\\/]+|\?[\\/]+))[^\x00-\x1f\x7f<>"|?*:]{1,1024}\.pdb\b''')
+with zipfile.ZipFile(archive) as package:
+    names = package.namelist()
+    notices = {"第三方许可/" + ("组件说明.md" if p.name == "README.md" else p.name) for p in pathlib.Path(licenses).iterdir() if p.is_file()}
+    require(set(names) == {"EdgeNote.exe", "一键部署.cmd", "部署悬笺.ps1", "部署清单.json", "试用说明.txt"} | notices and len(names) == len(set(names)), "核对包内文件清单")
+    require(package.testzip() is None, "核对 ZIP 校验和")
+    executable_sha = hashlib.sha256(package.read("EdgeNote.exe")).hexdigest()
+    require(executable_sha == expected_sha.lower(), "核对程序 SHA-256")
+    require(json.loads(package.read("部署清单.json")) == {"format": 1, "application": "local.edgenote.prototype", "version": version, "sha256": executable_sha}, "核对部署清单")
+
+    for name in names:
+        payload = package.read(name)
+        # 可执行文件中的 Windows 宽字符串可能出现在任意字节对齐位置。
+        for encoding, offset in (("utf-8", 0), ("utf-16-le", 0), ("utf-16-le", 1)):
+            text = payload[offset:].decode(encoding, "replace")
+            require(marker not in text, "包内成员含隔离纸笺标记 · " + name)
+            folded = normalized(text)
+            for label, root in private_roots:
+                require(root not in folded, "包内成员含发送者路径 · " + label + " · " + name)
+            require(not pdb_path.search(text), "包内成员含 PDB 绝对路径 · " + name)
+`, trialZip, digest(candidate), path.join(project, 'docs', 'third-party'), require('../../package.json').version, privacyMarker,
+    JSON.stringify(privateDirectories)], {
+    encoding: 'utf8', windowsHide: true, timeout: 20000,
   });
-  assert.equal(verification.status, 0, verification.error?.message || verification.stderr);
+  const verificationLabel = verification.stderr?.trim();
+  const safeFailureLabel = verificationLabel && !verificationLabel.includes('\n') && /^(核对|包内成员含)/.test(verificationLabel);
+  assert.equal(verification.status, 0, safeFailureLabel ? verificationLabel : '检查部署包文件、完整性与隐私失败');
+  pass('解压检查通过，部署包各成员均无隔离纸笺标记、发送者本机目录和 PDB 绝对路径');
   await exportPackage('--cancel');
   await button('导出一键部署包', share).waitFor();
   assert.equal(normalized((await exported.textContent()).split(' · ')[1]), normalized(trialZip));

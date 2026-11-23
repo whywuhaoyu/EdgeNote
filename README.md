@@ -20,6 +20,8 @@ Windows x64 便携版从 [GitHub Releases](https://github.com/whywuhaoyu/EdgeNot
 
 分享当前构建时，可打开「设置 → 数据与备份 → 分享试用」，导出 Windows x64 部署 ZIP。收件人解压后双击「一键部署.cmd」，可安装到当前用户并从开始菜单启动。使用旧一键包安装的用户先从托盘退出，再运行新版部署入口。部署成功后继续使用原快捷方式和资料库。设备需有 Microsoft Edge WebView2。ZIP 包含程序、部署工具、校验清单、试用说明和第三方许可。
 
+请用 `pwsh -NoProfile -File scripts/build.ps1` 生成供分享的构建。正式构建会移除程序中的本机编译路径，校验通过后才输出。部署 ZIP 不包含发送者的纸笺、设置、资料库备份、日志或模型密钥。
+
 ## 目录
 
 - `src/` 为 React 界面，`src-tauri/` 为 Rust 和 Win32 实现，`scripts/` 为构建入口。

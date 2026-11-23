@@ -18,6 +18,7 @@ const PACKAGE_FILES: &[(&str, &[u8])] = &[
     ("第三方许可/noto-serif-sc-OFL.txt", include_bytes!("../../docs/third-party/noto-serif-sc-OFL.txt")),
     ("第三方许可/react-dom-LICENSE.txt", include_bytes!("../../docs/third-party/react-dom-LICENSE.txt")),
     ("第三方许可/react-LICENSE.txt", include_bytes!("../../docs/third-party/react-LICENSE.txt")),
+    ("第三方许可/reqwest-LICENSE-MIT.txt", include_bytes!("../../docs/third-party/reqwest-LICENSE-MIT.txt")),
     ("第三方许可/rust-notices.txt", include_bytes!("../../docs/third-party/rust-notices.txt")),
     ("第三方许可/scheduler-LICENSE.txt", include_bytes!("../../docs/third-party/scheduler-LICENSE.txt")),
     ("第三方许可/single-instance-LICENSE-MIT.txt", include_bytes!("../../docs/third-party/single-instance-LICENSE-MIT.txt")),
@@ -31,6 +32,9 @@ const PACKAGE_FILES: &[(&str, &[u8])] = &[
 ];
 
 pub fn export(path: &Path) -> Result<(), String> {
+    if cfg!(debug_assertions) || option_env!("EDGENOTE_SHARE_BUILD") != Some("1") {
+        return Err("当前构建未启用安全分发。请使用正式分发构建导出部署包。".into());
+    }
     if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) {
         return Err("请将部署包保存为 .zip 文件。".into());
     }
