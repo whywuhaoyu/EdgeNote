@@ -7,6 +7,11 @@ import PaperSelect from './PaperSelect';
 
 const descriptionLimits = { palette: 420, ball: 240 };
 const targetNames = { palette: '配色', ball: '悬笺球方案' };
+const recoverablePaletteSuggestions = new Set([
+  '模型生成的主题描述不够详细，请重新生成。',
+  '模型没有返回主题描述，请重试。',
+  '模型返回的主题描述被截断，请重试。',
+]);
 const directions: Record<AiTarget, [string, string][]> = {
   palette: [['浅色纸面', '采用浅色纸面和深色正文'], ['深色纸面', '采用深色纸面和浅色正文']],
   ball: [['轻柔动效', '优先克制的待机动效，强度不超过 40'], ['静态球面', '只设计静态球面，待机动效设为 none']],
@@ -72,7 +77,8 @@ export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOp
           received = { ...response, description: response.description.trim() };
         } catch (cause) {
           if (attempt === 0 && typeof cause === 'string' && (cause.startsWith('模型重复了上一条描述') ||
-            (target === 'palette' && cause.startsWith('模型生成的主题描述不够详细')))) continue;
+            (target === 'palette' && (recoverablePaletteSuggestions.has(cause) ||
+              cause.startsWith('模型返回的主题描述格式不正确'))))) continue;
           throw cause;
         }
         if (!hasSeen(received.description)) break;

@@ -17,6 +17,9 @@ const PALETTE_RECENT_LIMIT: usize = 8;
 const BALL_DESCRIPTION_LIMIT: usize = 240;
 const PALETTE_FORMAT_ERROR: &str = "模型返回的配色格式不正确，请重新生成。";
 const SUGGESTION_FORMAT_ERROR: &str = "模型返回的描述格式不正确，请重新生成。";
+const THEME_SUGGESTION_EMPTY: &str = "模型没有返回主题描述，请重试。";
+const THEME_SUGGESTION_TRUNCATED: &str = "模型返回的主题描述被截断，请重试。";
+const THEME_SUGGESTION_FORMAT: &str = "模型返回的主题描述格式不正确，请重试。";
 const PALETTE_SUGGESTION_SHORT: &str = "模型生成的主题描述不够详细，请重新生成。";
 const PALETTE_SUGGESTION_REPEAT: &str = "模型重复了上一条描述或最近的建议，请换一个方向再试。";
 const BALL_FORMAT_ERROR: &str = "模型返回的悬笺球方案格式不正确，请重新生成。";
@@ -30,6 +33,12 @@ pub(crate) enum PaletteProvider {
     Moonshot,
     Siliconflow,
     Openai,
+}
+
+#[derive(Clone, Copy)]
+enum CompletionFormat {
+    Json,
+    PlainText,
 }
 
 #[derive(Serialize)]
@@ -141,16 +150,18 @@ impl PaletteProvider {
         }
     }
 
-    fn request_body(self, model: &str, system: &str, input: &str) -> Value {
+    fn request_body(self, model: &str, system: &str, input: &str, format: CompletionFormat) -> Value {
         let mut body = json!({
             "model": model,
             "stream": false,
-            "response_format": { "type": "json_object" },
             "messages": [
                 { "role": "system", "content": system },
                 { "role": "user", "content": input }
             ]
         });
+        if matches!(format, CompletionFormat::Json) {
+            body["response_format"] = json!({ "type": "json_object" });
+        }
         let recommended = self.models().iter().any(|choice| choice.id == model);
         match self {
             Self::Deepseek | Self::Glm => {
@@ -328,15 +339,19 @@ fn completion_content<'a>(response: &'a Value, format_error: &str) -> Result<&'a
     let output = response
         .pointer("/choices/0/message/content")
         .and_then(Value::as_str)
-        .ok_or(format_error)?
-        .trim();
+        .ok_or(format_error)?;
+    Ok(strip_completion_fence(output))
+}
+
+fn strip_completion_fence(output: &str) -> &str {
+    let output = output.trim();
     // 少数模型会包裹代码块。仅接受一个完整 JSON 对象，不执行返回内容。
-    Ok(output
+    output
         .strip_prefix("```json")
         .or_else(|| output.strip_prefix("```"))
         .and_then(|text| text.strip_suffix("```"))
         .unwrap_or(output)
-        .trim())
+        .trim()
 }
 
 fn parse_result<T: DeserializeOwned>(bytes: &[u8], format_error: &str) -> Result<T, String> {
@@ -447,25 +462,142 @@ fn similar_suggestion(characters: &[char], phrases: &HashSet<[char; 3]>, recent:
     compared >= 30 && phrases.intersection(&old_phrases).count() * 100 >= compared * 62
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelSuggestion {
+    description: String,
+}
+
+#[derive(Deserialize)]
+struct ThemeSuggestion {
+    description: String,
+}
+
+fn strip_theme_heading(text: &str) -> &str {
+    let heading = text.trim_start_matches('#').trim_start().trim_start_matches("**");
+    let labels = [
+        "以下是本轮主题描述", "以下是本轮配色描述", "以下是配色描述", "以下是主题描述",
+        "主题配色描述", "主题描述", "配色描述", "描述", "Description", "description",
+    ];
+    labels.into_iter().find_map(|label| {
+        let rest = heading.strip_prefix(label)?.trim_start_matches(' ').trim_start_matches("**");
+        if rest.starts_with(['\r', '\n']) {
+            return Some(rest.trim());
+        }
+        let body = rest.strip_prefix('：').or_else(|| rest.strip_prefix(':'))?;
+        Some(body.trim_start().trim_start_matches("**").trim())
+    }).unwrap_or(text)
+}
+
+fn theme_format_error(detail: &str) -> String {
+    format!("{THEME_SUGGESTION_FORMAT}（{detail}）")
+}
+
+fn unwrap_theme_text(content: &str) -> Result<&str, String> {
+    let body = strip_theme_heading(content.trim().trim_start_matches('\u{feff}').trim());
+    let body = if let Some(fence) = body.strip_prefix("```") {
+        let (language, payload) = fence.split_once('\n').ok_or(THEME_SUGGESTION_TRUNCATED)?;
+        if !matches!(
+            language.trim().to_ascii_lowercase().as_str(),
+            "" | "text" | "txt" | "plaintext" | "md" | "markdown" | "json"
+        ) {
+            return Err(theme_format_error("返回了代码块"));
+        }
+        payload.trim_end().strip_suffix("```").ok_or(THEME_SUGGESTION_TRUNCATED)?.trim()
+    } else {
+        body
+    };
+    let body = strip_theme_heading(body);
+    Ok(body.strip_prefix('“').and_then(|quoted| quoted.strip_suffix('”')).unwrap_or(body))
+}
+
+fn theme_suggestion_text(bytes: &[u8]) -> Result<String, String> {
+    let response: Value = serde_json::from_slice(bytes).map_err(|_| SUGGESTION_FORMAT_ERROR)?;
+    if response.get("error").is_some_and(|error| !error.is_null()) {
+        return Err(SUGGESTION_FORMAT_ERROR.into());
+    }
+    let choice = response.pointer("/choices/0").ok_or(SUGGESTION_FORMAT_ERROR)?;
+    let content = choice.pointer("/message/content").ok_or(SUGGESTION_FORMAT_ERROR)?;
+    match choice.get("finish_reason").and_then(Value::as_str) {
+        Some("length") => return Err(THEME_SUGGESTION_TRUNCATED.into()),
+        None | Some("stop") => {}
+        _ => return Err(SUGGESTION_FORMAT_ERROR.into()),
+    }
+    let body = match content {
+        Value::Null => "",
+        Value::String(body) => unwrap_theme_text(body)?,
+        _ => return Err(SUGGESTION_FORMAT_ERROR.into()),
+    };
+    if body.is_empty() || body == "null" {
+        return Err(THEME_SUGGESTION_EMPTY.into());
+    }
+    let json_error = |error: serde_json::Error| {
+        if error.is_eof() {
+            THEME_SUGGESTION_TRUNCATED.to_owned()
+        } else {
+            theme_format_error("返回的描述字段无法读取")
+        }
+    };
+    let decoded;
+    let text = if body.starts_with('{') {
+        if serde_json::from_str::<Value>(body).is_ok_and(|value| value.get("error").is_some()) {
+            return Err(SUGGESTION_FORMAT_ERROR.into());
+        }
+        let output = serde_json::from_str::<ThemeSuggestion>(body).map_err(json_error)?;
+        decoded = output.description;
+        decoded.as_str()
+    } else if let Some(quoted) = body.strip_prefix('"').and_then(|text| text.strip_suffix('"')) {
+        decoded = serde_json::from_str::<String>(body).unwrap_or_else(|_| quoted.to_owned());
+        &decoded
+    } else {
+        body
+    };
+    let text = strip_theme_heading(text.trim());
+    let lead = text.chars().take(40).collect::<String>().to_ascii_lowercase();
+    if text.starts_with(['<', '{', '[']) || [
+        "error:", "error ", "http 4", "http 5", "internal server error", "invalid api key",
+        "service unavailable", "rate limit", "unauthorized", "access denied",
+        "请求失败", "调用失败", "接口错误", "错误：",
+    ].into_iter().any(|prefix| lead.starts_with(prefix)) {
+        return Err(SUGGESTION_FORMAT_ERROR.into());
+    }
+    if text.contains("```") || text.contains(['{', '}']) {
+        return Err(theme_format_error("描述中夹杂了代码或 JSON"));
+    }
+    let mut description = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if description.is_empty() {
+        return Err(THEME_SUGGESTION_EMPTY.into());
+    }
+    if description.chars().any(char::is_control) {
+        return Err(theme_format_error("描述中含有无效字符"));
+    }
+    if let Some((limit, _)) = description.char_indices().nth(PALETTE_DESCRIPTION_LIMIT) {
+        let prefix = &description[..limit];
+        let sentence_end = prefix.char_indices().skip(PALETTE_DESCRIPTION_LIMIT * 2 / 3)
+            .filter(|&(_, ch)| matches!(ch, '。' | '！' | '？' | '；'))
+            .map(|(index, ch)| index + ch.len_utf8())
+            .last();
+        let Some(end) = sentence_end else {
+            return Err(theme_format_error("描述超过 420 字，且缺少可截取的完整句子"));
+        };
+        description.truncate(end);
+        if description.ends_with('；') {
+            description.pop();
+            description.push('。');
+        }
+    }
+    Ok(description)
+}
+
 fn parse_suggestion(
     bytes: &[u8],
     previous: &str,
     recent: &[RecentSuggestion],
     brief: Option<&'static PaletteBrief>,
 ) -> Result<GeneratedSuggestion, String> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct ModelSuggestion {
-        description: String,
-    }
-    let output: ModelSuggestion = parse_result(bytes, SUGGESTION_FORMAT_ERROR)?;
-    let description = output.description.trim();
-    let (format_min, max_chars) = if brief.is_some() { (0, PALETTE_DESCRIPTION_LIMIT) } else { (8, BALL_DESCRIPTION_LIMIT) };
-    if !valid_text(description, format_min, max_chars) {
-        return Err(SUGGESTION_FORMAT_ERROR.into());
-    }
-    if brief.is_some() {
-        let characters = normalized_suggestion(description);
+    let description = if brief.is_some() {
+        let description = theme_suggestion_text(bytes)?;
+        let characters = normalized_suggestion(&description);
         if description.chars().count() < PALETTE_SUGGESTION_MIN || characters.len() < 100 {
             return Err(PALETTE_SUGGESTION_SHORT.into());
         }
@@ -475,14 +607,21 @@ fn parse_suggestion(
         {
             return Err(PALETTE_SUGGESTION_REPEAT.into());
         }
+        description
     } else {
+        let output: ModelSuggestion = parse_result(bytes, SUGGESTION_FORMAT_ERROR)?;
+        let description = output.description.trim();
+        if !valid_text(description, 8, BALL_DESCRIPTION_LIMIT) {
+            return Err(SUGGESTION_FORMAT_ERROR.into());
+        }
         let comparable = |text: &str| text.chars().filter(|character| character.is_alphanumeric()).collect::<String>();
         if comparable(description) == comparable(previous) {
             return Err("模型重复了上一条描述，请换一个方向再试。".into());
         }
-    }
+        description.to_owned()
+    };
     Ok(GeneratedSuggestion {
-        description: description.to_owned(),
+        description,
         direction_id: brief.map(|brief| brief.id),
     })
 }
@@ -553,6 +692,7 @@ async fn model_response(
     provided_key: Option<&str>,
     system: &str,
     input: &str,
+    format: CompletionFormat,
     format_error: &str,
 ) -> Result<Vec<u8>, String> {
     let model = model.trim();
@@ -567,7 +707,7 @@ async fn model_response(
         .timeout(Duration::from_secs(50))
         .build()
         .map_err(|_| "无法初始化模型连接。")?;
-    let mut request = provider.request_body(model, system, input);
+    let mut request = provider.request_body(model, system, input, format);
     if format_error == BALL_DESIGN_FORMAT_ERROR {
         match provider {
             PaletteProvider::Deepseek | PaletteProvider::Glm | PaletteProvider::Siliconflow => {
@@ -666,11 +806,11 @@ fn palette_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &st
     format!("设计目标：全局主题配色。\n用户条件：{direction}\n本轮风格取向：{}\n近期建议（仅用于避开相似搭配）：\n{comparisons}", brief.concept)
 }
 
-const PALETTE_SUGGESTION_PROMPT: &str = r#"为悬笺写一段可直接用于 AI 配色的中文主题描述，约 150–280 字。认真采用本轮指定的灵感、材质和配色方向，让人看完能想象出实际界面。用户明确要求的浅色/深色和必须使用的颜色优先，如果与本轮方向冲突，就保留用户的约束，从背景材质、辅助色、冷暖、饱和度或控件层次里换至少两项。近期建议只用来比较，不照搬原句或主辅搭配。可从材质、光线、一个典型控件或色块关系切入，避免每次同一句式开头。
+const PALETTE_SUGGESTION_PROMPT: &str = r#"为悬笺写一段可直接用于 AI 配色的中文主题描述，约 150–220 字，最多 350 字。认真采用本轮指定的灵感、材质和配色方向，让人看完能想象出实际界面。用户明确要求的浅色/深色和必须使用的颜色优先，如果与本轮方向冲突，就保留用户的约束，从背景材质、辅助色、冷暖、饱和度或控件层次里换至少两项。近期建议只用来比较，不照搬原句或主辅搭配。可从材质、光线、一个典型控件或色块关系切入，避免每次同一句式开头。
 
 描述中都要有具体颜色和层次：主窗口、侧栏、卡片、菜单和弹窗的表面，以及标题、正文、弱文字和占位；主按钮底色和字色，次按钮、链接与图标；边框、分隔线，搜索框、下拉、复选、开关、滑杆的默认与开启态；悬停、选中、键盘焦点、禁用，以及完成、临期、逾期和错误；最后说明如何保证文字与关键控件的对比，以及高饱和色只用在哪里。可以把相关内容写在同一句，保留自然语气，不照抄清单。
 
-只输出 JSON {"description":"描述文字"}，不附标题、样式代码或参数表。"#;
+只输出一段可直接使用的中文描述。用正常标点写成完整句子，不加标题、代码块、JSON、注解或问候语。"#;
 const SUGGESTION_PROMPT: &str = r#"你为桌面的悬笺应用写设计提示词。参考用户给出的方向，写一句具体的中文描述，24 至 100 字。和上一条选择不同的灵感意象与设计搭配，以本轮灵感角度为引子；用户提供的方向优先。只输出 JSON {"description":"描述文字"}，不要复述用户原文或输出参数表。"#;
 const BALL_PROMPT: &str = r##"你为中文桌面应用的悬笺球设计外观。只输出 JSON 对象，结构为 { "name":"中文方案名", "style":"paper", "appearance": { "motion":"breathe", "ornament":"double-ring", "accent":"#587B74", "intensity":50 } }。name 为一行且不超过 32 字。style 只可取 paper、glow、outline。motion 只可取 none、breathe、ripple、orbit、shimmer。ornament 只可取 plain、double-ring、dotted-ring、halo。accent 是 #RRGGBB，若沿用主题可省略。intensity 是 20 到 80 的整数。请准确匹配用户偏好，保持被动待机动效克制。不要创建其它字段、HTML、CSS、脚本或链接。"##;
 
@@ -705,6 +845,7 @@ pub(crate) async fn generate_theme_palette(
         request.api_key.as_deref(),
         PALETTE_PROMPT,
         description,
+        CompletionFormat::Json,
         PALETTE_FORMAT_ERROR,
     )
     .await?;
@@ -756,6 +897,7 @@ pub(crate) async fn suggest_ai_description(
         request.api_key.as_deref(),
         prompt,
         &input,
+        if is_theme { CompletionFormat::PlainText } else { CompletionFormat::Json },
         SUGGESTION_FORMAT_ERROR,
     )
     .await?;
@@ -776,6 +918,7 @@ pub(crate) async fn generate_ball_preset(
         request.api_key.as_deref(),
         BALL_PROMPT,
         description,
+        CompletionFormat::Json,
         BALL_FORMAT_ERROR,
     )
     .await?;
@@ -801,6 +944,7 @@ pub(crate) async fn generate_ball_design(
             provided_key,
             BALL_DESIGN_PROMPT,
             &input,
+            CompletionFormat::Json,
             BALL_DESIGN_FORMAT_ERROR,
         )
         .await
@@ -1100,6 +1244,102 @@ mod tests {
     }
 
     #[test]
+    fn theme_suggestion_distinguishes_blank_truncated_and_invalid_model_text() {
+        let parse = |body: &[u8]| parse_suggestion(body, "", &[], Some(&PALETTE_BRIEFS[0]));
+        let completed = |content: Value, reason: &str| json!({
+            "choices": [{ "finish_reason": reason, "message": { "content": content } }]
+        }).to_string();
+        for content in [json!("    "), Value::Null, json!(r#"{"description":" \t "}"#)] {
+            let envelope = completed(content, "stop");
+            assert_eq!(parse(envelope.as_bytes()).unwrap_err(), THEME_SUGGESTION_EMPTY);
+        }
+        let partial = r#"{"description":"浅纸面"#;
+        assert_eq!(
+            parse(completed(json!(partial), "length").as_bytes()).unwrap_err(),
+            THEME_SUGGESTION_TRUNCATED,
+        );
+        assert_eq!(
+            parse(&response(partial)).unwrap_err(),
+            THEME_SUGGESTION_TRUNCATED,
+        );
+        for (wrong, detail) in [
+            (r#"{"description":123}"#, "返回的描述字段无法读取"),
+            (r#"{"name":"缺少主题描述"}"#, "返回的描述字段无法读取"),
+            (r#"{"description":"浅纸面","description":"重复字段"}"#, "返回的描述字段无法读取"),
+            (r#"正文：{"description":"浅纸面"}"#, "描述中夹杂了代码或 JSON"),
+            ("```python\nprint(123)\n```", "返回了代码块"),
+        ] {
+            assert_eq!(parse(&response(wrong)).unwrap_err(), theme_format_error(detail));
+        }
+        for invalid in [r#"{"error":"service"}"#, r#"{"choices":[{"message":{}}]}"#] {
+            assert_eq!(parse(invalid.as_bytes()).unwrap_err(), SUGGESTION_FORMAT_ERROR);
+        }
+        assert_eq!(
+            parse(completed(Value::Null, "content_filter").as_bytes()).unwrap_err(),
+            SUGGESTION_FORMAT_ERROR,
+        );
+        assert_eq!(
+            parse_suggestion(&response("   "), "", &[], None).unwrap_err(),
+            SUGGESTION_FORMAT_ERROR,
+        );
+    }
+
+    #[test]
+    fn theme_suggestion_normalizes_text_separators_at_the_description_boundary() {
+        let first = "纸面柔和，主标题深蓝，侧栏采用靛青，窗口边界用灰蓝。".repeat(3);
+        let second = "按钮文字清楚，输入框和选中态用淡青，禁用态用中性灰。".repeat(3);
+        let text = json!({ "description": format!("\t{first}\r\n  {second}\u{2028}  ") });
+        let fenced = format!("```json\n{text}\n```");
+        let active = Some(&PALETTE_BRIEFS[0]);
+        let theme = parse_suggestion(&response(&fenced), "", &[], active).unwrap();
+        assert_eq!(theme.description, format!("{first} {second}"));
+        assert_eq!(theme.direction_id, active.map(|brief| brief.id));
+        assert_eq!(
+            parse_suggestion(&response(&fenced), "", &[], None).unwrap_err(),
+            SUGGESTION_FORMAT_ERROR,
+        );
+        let control = json!({ "description": format!("{first}\u{0000}{second}") });
+        assert_eq!(
+            parse_suggestion(&response(&control.to_string()), "", &[], active).unwrap_err(),
+            theme_format_error("描述中含有无效字符"),
+        );
+    }
+
+    #[test]
+    fn theme_suggestion_accepts_plain_text_and_known_wrappers_with_the_same_quality_rules() {
+        let description = "以深蓝夜航站的导视屏为参考，主窗口用沉静靛色，标题栏与侧栏稍深，卡片上浮到偏灰的蓝。正文是雾白，说明和占位用黛蓝灰。主按钮用亮琥珀配墨黑字，小链接和图标选青蓝。搜索、下拉和空复选都加细蓝边，选中开关与滑动轨道用明亮荧青。悬停呈云蓝晕，选中项加亮一阶，禁用态向灰取色，键盘焦点用明黄描边。完成、临期与逾期分用亮绿、杏黄和洋红，有辨识度的描线与字色保证操作清晰。";
+        let brief = Some(&PALETTE_BRIEFS[1]);
+        for model_text in [
+            description.to_owned(),
+            format!("配色描述：{description}"),
+            format!("### 主题描述\n```text\n{description}\n```"),
+            format!("```plaintext\n**主题描述：** {description}\n```"),
+            format!("```markdown\n{description}\n```"),
+            format!("“{description}”"),
+            serde_json::to_string(description).unwrap(),
+            json!({ "description": description }).to_string(),
+            json!({ "description": description, "name": "夜航蓝" }).to_string(),
+        ] {
+            let body = response(&model_text);
+            assert_eq!(parse_suggestion(&body, "", &[], brief).unwrap().description, description);
+            assert_eq!(parse_suggestion(&body, description, &[], brief).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
+        }
+        assert_eq!(parse_suggestion(&response(description), "", &[], None).unwrap_err(), SUGGESTION_FORMAT_ERROR);
+
+        for invalid in [
+            format!(r#"{{"error":{{"message":"{description}"}}}}"#),
+            format!("Error 503: {description}"),
+            format!("<html><body>{description}</body></html>"),
+        ] {
+            assert_eq!(parse_suggestion(&response(&invalid), "", &[], brief).unwrap_err(), SUGGESTION_FORMAT_ERROR);
+        }
+        let truncated = format!("```text\n{description}");
+        assert_eq!(parse_suggestion(&response(&truncated), "", &[], brief).unwrap_err(), THEME_SUGGESTION_TRUNCATED);
+        let truncated = json!({"choices":[{"finish_reason":"length","message":{"content":description}}]}).to_string();
+        assert_eq!(parse_suggestion(truncated.as_bytes(), "", &[], brief).unwrap_err(), THEME_SUGGESTION_TRUNCATED);
+    }
+
+    #[test]
     fn full_theme_description_has_its_own_input_and_suggestion_bounds() {
         let detailed = "画布与正文、侧栏和卡片、控件和焦点。".repeat(20);
         assert!(generation_description(&detailed, PALETTE_DESCRIPTION_LIMIT).is_ok());
@@ -1111,6 +1351,12 @@ mod tests {
         let oversized = response(&json!({"description": over_limit}).to_string());
         assert!(generation_description(&over_limit, PALETTE_DESCRIPTION_LIMIT).is_err());
         assert!(parse_suggestion(&oversized, "", &[], Some(&PALETTE_BRIEFS[0])).is_err());
+        let lengthy = "主窗口用雾蓝灰，侧栏稍深，卡片和弹窗用银白色。按钮用群青配白字，正文用靛黑。输入控件用蓝灰描边；键盘焦点用高对比蓝色。完成用海绿，临期用琥珀，逾期用朱红。".repeat(6);
+        assert!(lengthy.chars().count() > PALETTE_DESCRIPTION_LIMIT);
+        let shortened = parse_suggestion(&response(&lengthy), "", &[], Some(&PALETTE_BRIEFS[0])).unwrap().description;
+        assert!(shortened.chars().count() <= PALETTE_DESCRIPTION_LIMIT);
+        assert!(shortened.ends_with('。'));
+        assert!(generation_description(&shortened, PALETTE_DESCRIPTION_LIMIT).is_ok());
     }
 
     #[test]
@@ -1222,6 +1468,7 @@ mod tests {
             "deepseek-flash",
             PALETTE_PROMPT,
             "使用柔和的暖纸色",
+            CompletionFormat::Json,
         );
         let response = tauri::async_runtime::block_on(exchange(
             &client,
@@ -1256,7 +1503,7 @@ mod tests {
             assert!(!valid_model_name(value));
         }
         let provider = PaletteProvider::Openai;
-        let body = provider.request_body(model, "JSON", "用浅色");
+        let body = provider.request_body(model, "JSON", "用浅色", CompletionFormat::Json);
         assert_eq!(body["model"], model);
         assert!(body.get("reasoning_effort").is_none());
         assert_eq!(
@@ -1271,7 +1518,7 @@ mod tests {
             assert!(provider.endpoint().starts_with("https://"));
             assert!(provider.models().len() > 1);
             let choices = provider.models();
-            let body = provider.request_body(choices[1].id, "JSON", "用浅色");
+            let body = provider.request_body(choices[1].id, "JSON", "用浅色", CompletionFormat::Json);
             assert_eq!(body["model"], choices[1].id);
             assert_eq!(body["stream"], false);
             assert_eq!(body["response_format"]["type"], "json_object");
@@ -1284,6 +1531,18 @@ mod tests {
                 PaletteProvider::Siliconflow => assert_eq!(body["enable_thinking"], false),
                 _ => assert!(body["max_completion_tokens"].is_u64()),
             }
+        }
+    }
+
+    #[test]
+    fn plain_text_completion_only_omits_the_json_format_constraint() {
+        for provider in PaletteProvider::ALL {
+            let model = provider.models()[0].id;
+            let mut json = provider.request_body(model, "写一段描述", "纸与墨", CompletionFormat::Json);
+            assert_eq!(json["response_format"], json!({ "type": "json_object" }));
+            json.as_object_mut().unwrap().remove("response_format");
+            let plain = provider.request_body(model, "写一段描述", "纸与墨", CompletionFormat::PlainText);
+            assert_eq!(plain, json);
         }
     }
 }

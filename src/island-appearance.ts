@@ -220,6 +220,31 @@ export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette, pa
   return style as CSSProperties;
 }
 
+// Use the paper center's actual styles when a role has no saved override.
+export const workbenchThemeColorSamples = {
+  paper: '--paper', ink: '--ink', button: '--island-button', buttonText: '--island-on-accent',
+  surface: '--surface', muted: '--muted', accent: '--accent', border: '--line',
+  control: '--workbench-control', controlBorder: '--workbench-control-line', hover: '--workbench-hover',
+  selected: '--soft', focus: '--workbench-focus', checked: '--workbench-checked', checkedText: '--workbench-on-green',
+  success: '--green', warning: '--priority-important', danger: '--error',
+} satisfies Record<keyof IslandPalette, string>;
+
+export function readWorkbenchThemeColors(reference: HTMLElement): IslandPalette {
+  const pixel = document.createElement('canvas');
+  pixel.width = pixel.height = 1;
+  const context = pixel.getContext('2d', { willReadFrequently: true });
+  if (!context) return {};
+  const colors: IslandPalette = {};
+  for (const sample of reference.querySelectorAll<HTMLElement>('[data-color-role]')) {
+    const role = sample.dataset.colorRole as keyof IslandPalette;
+    context.fillStyle = getComputedStyle(sample).color;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    colors[role] = '#' + [red, green, blue].map(channel => channel.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+  return colors;
+}
+
 export const islandSpeedTiming = {
   fast: { expandDelay: 100, collapseDelay: 250, durationScale: .65 },
   standard: { expandDelay: 200, collapseDelay: 550, durationScale: 1 },

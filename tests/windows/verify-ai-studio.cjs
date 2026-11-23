@@ -83,7 +83,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       const nativeFetch = window.fetch.bind(window);
       const calls = [];
       const commands = ['suggest_ai_description', 'generate_theme_palette', 'generate_ball_design'];
-      window.__edgenoteAiTest = { calls, failNext: false };
+      window.__edgenoteAiTest = { calls, failNext: false, suggestionErrors: [], suggestionsReturned: 0 };
       window.fetch = async (input, options) => {
         const url = new URL(input instanceof Request ? input.url : input, location.href);
         const command = url.pathname.slice(1);
@@ -98,8 +98,10 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
           return reply('模拟服务暂时不可用。', 'error');
         }
         if (command === 'suggest_ai_description') {
-          const count = calls.filter(item => item.command === command).length;
-          return reply({ description: suggestions[count - 1], directionId: directions[count - 1] }, 'ok');
+          const error = window.__edgenoteAiTest.suggestionErrors.shift();
+          if (error) return reply(error, 'error');
+          const index = window.__edgenoteAiTest.suggestionsReturned++;
+          return reply({ description: suggestions[index], directionId: directions[index] }, 'ok');
         }
         return reply(command === 'generate_theme_palette' ? { name: '雨后松林', colors: color } : selectedBall, 'ok');
       };
@@ -109,10 +111,44 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert(await bench.locator('.named-palette-library').evaluate(node => Boolean(
       node.compareDocumentPosition(document.querySelector('.palette-generator')) & Node.DOCUMENT_POSITION_FOLLOWING)),
     '已有配色库在 AI 生成区上方');
+    const themeControls = bench.locator('.island-theme-color-settings');
+    const expandedColors = themeControls.locator('.theme-color-details');
+    const expandColors = async () => {
+      await expandedColors.locator('summary').waitFor();
+      if (!(await expandedColors.evaluate(node => node.open))) await expandedColors.locator('summary').click();
+      assert.equal(await themeControls.locator('input[type=color]:visible').count(), 18);
+    };
+    const chooseRice = async () => {
+      await bench.locator('.island-theme-swatches label').filter({ has: bench.locator('input[value=rice]') }).click();
+      await wait(async () => (await state()).data.settings.islandTheme === 'rice' &&
+        await themeControls.getByRole('heading', { name: '生宣配色' }).count() === 1, '应用生宣主题');
+    };
+    await chooseRice();
+    await expandColors();
+    await shot(bench, 'theme-rice-full-colors');
+    const nativeFocus = themeControls.getByLabel('焦点描边', { exact: true });
+    await nativeFocus.evaluate(node => {
+      node.value = '#354868';
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await wait(async () => {
+      const data = (await state()).data.settings;
+      return data.islandPalette?.rice?.focus === '#354868' && Object.keys(data.islandPalette.rice).length === 1;
+    }, '内置主题只保存显式修改的一项');
+    await button(themeControls, '恢复当前主题').click();
+    await wait(async () => !(await state()).data.settings.islandPalette?.rice, '恢复生宣只清除该主题覆盖');
+    await button(bench, '应用配色 ' + legacyTheme.name).click();
+    await wait(async () => (await state()).data.settings.activeNamedPalette === legacyTheme.id, '应用旧四色主题');
+    await expandColors();
+    assert.deepEqual((await state()).data.settings.namedPalettes.find(item => item.id === legacyTheme.id).colors, legacyColors);
+    await shot(bench, 'theme-legacy-full-colors');
+    await chooseRice();
+    pass('生宣和旧四色主题都能展开完整十八项，查看旧配色不改原数据，内置主题只保存修改项并可恢复');
     await button(bench, '生成配色').click();
     const themeGenerator = bench.getByRole('region', { name: 'AI 配色' });
     const prompt = themeGenerator.getByRole('textbox', { name: '配色描述' });
     await prompt.fill('偏暖，用森林色');
+    await bench.evaluate(() => window.__edgenoteAiTest.suggestionErrors.push('模型没有返回主题描述，请重试。'));
     await button(themeGenerator, 'AI 帮我写描述').click();
     const suggestion = themeGenerator.getByRole('group', { name: 'AI 建议描述' });
     await suggestion.getByText(suggestions[0]).waitFor();
@@ -126,10 +162,11 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await prompt.press('Tab');
     assert(await prompt.evaluate(element => document.activeElement !== element), '采纳后 Tab 恢复正常导航');
     const calls = await bench.evaluate(() => window.__edgenoteAiTest.calls);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
     assert.equal(calls[0].description, '偏暖，用森林色');
-    assert.equal(calls[1].previous, suggestions[0]);
-    assert.notEqual(calls[0].variation, calls[1].variation);
+    assert.equal(calls[1].description, calls[0].description);
+    assert.equal(calls[2].previous, suggestions[0]);
+    assert.equal(new Set(calls.map(call => call.variation)).size, 3);
     assert(calls.every(call => call.provider === provider && call.model === models[1].id && !('apiKey' in call)));
     await button(themeGenerator, 'AI 帮我写描述').click();
     await suggestion.getByText(suggestions[2]).waitFor();
@@ -138,6 +175,19 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.deepEqual(third.recent, [1, 0].map(index => ({ description: suggestions[index], directionId: directions[index] })));
     await prompt.press('Tab');
     assert.equal(await prompt.inputValue(), suggestions[2]);
+    const suggestionButton = button(themeGenerator, 'AI 帮我写描述');
+    await bench.evaluate(() => window.__edgenoteAiTest.suggestionErrors.push(
+      '模型返回的主题描述被截断，请重试。', '模型返回的主题描述格式不正确，请重试。'));
+    await suggestionButton.click();
+    await themeGenerator.getByRole('alert').filter({ hasText: '模型返回的主题描述格式不正确，请重试。' }).waitFor();
+    const failedCount = await bench.evaluate(() => window.__edgenoteAiTest.calls.length);
+    assert.equal(failedCount, 6, '持续的回包问题只自动增加一次请求');
+    assert.equal(await prompt.inputValue(), suggestions[2], '重试失败保留原描述');
+    await bench.evaluate(() => { window.__edgenoteAiTest.failNext = true; });
+    await suggestionButton.click();
+    await themeGenerator.getByRole('alert').filter({ hasText: '模拟服务暂时不可用。' }).waitFor();
+    assert.equal(await bench.evaluate(() => window.__edgenoteAiTest.calls.length), failedCount + 1, '接口错误只请求一次');
+    pass('主题 AI 建议空白回包重试后可采纳，重复格式故障只试一次且保留原描述，服务错误直接返回');
     await bench.evaluate(() => { window.__edgenoteAiTest.failNext = true; });
     await button(themeGenerator, '生成预览').click();
     await themeGenerator.getByText('模拟服务暂时不可用。', { exact: true }).waitFor();
@@ -231,7 +281,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       candidate.remove();
       return Boolean(getComputedStyle(node).getPropertyValue(token).trim()) && getComputedStyle(node)[property] === expected;
     }, [property, token]);
-    await bench.getByText('面板、控件与状态配色', { exact: true }).click();
+    await expandColors();
     assert.equal(await bench.locator('.theme-color-details input[type=color]').count(), 14);
     await visibleTab(bench, '通用').click();
     const enabledSwitch = bench.getByRole('switch', { name: '画布网格吸附', exact: true });

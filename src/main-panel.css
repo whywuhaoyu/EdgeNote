@@ -58,7 +58,7 @@
 .workbench-tabs button { display: flex; align-items: center; gap: 4px; padding: 0 0 2px; border-bottom: 2px solid transparent; white-space: nowrap; color: var(--muted); font: var(--workbench-body-font); }
 .workbench-tabs button:hover { color: #252a25; }
 .workbench-tabs button[aria-pressed=true] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 500; }
-.workbench[data-theme] {
+.workbench[data-theme], .theme-color-reference {
   --paper: var(--island-paper);
   --ink: var(--island-ink);
   --surface: var(--palette-surface, color-mix(in srgb, var(--paper) 95%, var(--island-ink)));
@@ -67,7 +67,11 @@
   --accent: var(--island-brass);
   --accent-strong: var(--island-brass);
   --muted: var(--island-muted);
+  --workbench-control: var(--palette-control, var(--paper));
   --workbench-control-line: var(--palette-control-border, color-mix(in srgb, var(--paper) 41%, var(--island-ink)));
+  --workbench-hover: var(--palette-hover, var(--soft));
+  --workbench-focus: var(--palette-focus, var(--accent));
+  --workbench-checked: var(--palette-checked, var(--green));
   --green: var(--palette-success, #385d4d);
   --error: var(--palette-danger, #9f4132);
   --workbench-on-green: var(--palette-checked-text, #fff);
@@ -75,7 +79,7 @@
   background: var(--surface);
   border-color: var(--line);
 }
-.workbench[data-theme][data-tone=dark] {
+.workbench[data-theme][data-tone=dark], .theme-color-reference[data-tone=dark] {
   color-scheme: dark;
   --error: var(--palette-danger, #ffaaaa);
   --green: var(--palette-success, #9cddc3);
@@ -84,7 +88,7 @@
 .workbench[data-theme] :is(.workbench-search input, .workbench-editor) { color: inherit; }
 .workbench[data-theme] .workbench-tabs button:hover { color: var(--island-ink); }
 .workbench[data-theme] :is(.workbench-pin, .workbench-window-controls button:not(.workbench-close-button), .category-choice, .rail-action):hover:not([aria-pressed=true]) {
-  background: var(--palette-hover, var(--soft)); color: var(--island-ink);
+  background: var(--workbench-hover); color: var(--island-ink);
 }
 .workbench[data-theme] :is(.workbench-view-switch, .entry-tag, .editor-references) { background: var(--soft); }
 .workbench[data-theme] :is(.entry-overdue-text, .entry-overdue-tag, .agenda-choice[data-has-items] :is(.glyph,.category-count)) { color: var(--error); }
@@ -94,11 +98,11 @@
 .workbench[data-theme] .entry-completed-status { border-color: var(--line); color: var(--green); background: var(--palette-success-bg, color-mix(in srgb, var(--green) 13%, var(--paper))); }
 .workbench[data-theme] :is(.entry-check, .paper-check-row input) { border-color: var(--workbench-control-line); }
 .workbench[data-theme] :is(.entry-check[aria-checked=true], .paper-check-row input:checked) {
-  background: var(--palette-checked, var(--green)); border-color: var(--palette-checked, var(--green)); color: var(--workbench-on-green);
+  background: var(--workbench-checked); border-color: var(--workbench-checked); color: var(--workbench-on-green);
 }
 .workbench[data-theme] .paper-check-row input:checked::before { border-color: var(--workbench-on-green); }
 .workbench[data-theme] :is(select, textarea, input:not([type=range], [type=color], [type=checkbox], [type=radio])) {
-  background-color: var(--palette-control, var(--paper)); border-color: var(--workbench-control-line);
+  background-color: var(--workbench-control); border-color: var(--workbench-control-line);
 }
 .workbench[data-theme] .primary-button, :root[data-workbench-tone] .data-dialog .primary-button {
   background: var(--island-button); color: var(--island-on-accent);
@@ -325,7 +329,7 @@
 }
 .workbench-search input::placeholder { color: var(--muted); }
 .workbench-search:hover { border-color: color-mix(in srgb, var(--muted) 42%, var(--workbench-rule)); }
-.workbench-search:focus-within { border-color: var(--palette-focus, var(--accent)); background: var(--palette-control, var(--paper)); color: var(--accent); }
+.workbench-search:focus-within { border-color: var(--workbench-focus); background: var(--workbench-control); color: var(--accent); }
 .workbench-search input:focus-visible { outline: 0; }
 .workbench-titlebar .workbench-quick-find { width: 29px; height: 29px; flex: none; color: var(--accent); }
 @media (forced-colors: active) {
@@ -364,8 +368,8 @@
 }
 .workbench-entry:has(.entry-more[open]) { content-visibility: visible; position: relative; z-index: 1; }
 .entry-overdue-text { color: #894e43; }
-.workbench { --priority-important: var(--palette-warning, #865514); }
-.workbench[data-tone=dark] { --priority-important: var(--palette-warning, #f3c479); }
+.workbench, .theme-color-reference { --priority-important: var(--palette-warning, #865514); }
+.workbench[data-tone=dark], .theme-color-reference[data-tone=dark] { --priority-important: var(--palette-warning, #f3c479); }
 .workbench [data-priority=important] { --priority-ink: var(--priority-important); --priority-fill: var(--palette-warning-bg); }
 .workbench [data-priority=urgent] { --priority-ink: var(--error); --priority-fill: var(--palette-danger-bg); }
 .entry-priority {

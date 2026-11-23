@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
-import { activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion, surfaceMaterials } from './island-appearance';
+import {
+  activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone,
+  playIslandMotion, readWorkbenchThemeColors, surfaceMaterials, workbenchThemeColorSamples,
+} from './island-appearance';
 import { floatingIslandDisplays, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
@@ -26,6 +29,7 @@ const appearanceNames = {
   theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', calendar: '月历', typography: '字体',
 } satisfies Record<AppearancePage, string>;
 const appearancePages = Object.keys(appearanceNames) as AppearancePage[];
+const themeColorFields = [['paper', '纸面颜色'], ['ink', '正文颜色'], ['button', '主按钮背景'], ['buttonText', '主按钮文字']] as const;
 const themeColorGroups = [
   { label: '表面与文字', fields: [['surface', '窗口与侧栏'], ['muted', '次要文字'], ['accent', '链接与次按钮文字'], ['border', '边框与分隔线']] },
   { label: '控件与状态', fields: [['control', '控件背景'], ['controlBorder', '控件边框'], ['hover', '悬停背景'], ['selected', '选中背景'],
@@ -226,10 +230,13 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const palettes = settings.namedPalettes ?? [];
   const themeColors = activeIslandPalette(settings, theme);
   const themeTone = islandThemeTone(theme, themeColors);
-  const colorFields: [keyof IslandPalette, string, string][] = [
-    ['button', '主按钮背景', base.accent], ['buttonText', '主按钮文字', base.onAccent],
-  ];
-  if (theme === 'custom') colorFields.unshift(['paper', '纸面颜色', base.paper], ['ink', '正文颜色', base.ink]);
+  const themeColorReference = useRef<HTMLDivElement>(null);
+  const [themeColorDefaults, setThemeColorDefaults] = useState<IslandPalette>({});
+  useLayoutEffect(() => {
+    if (surface === 'theme' && themeColorReference.current) {
+      setThemeColorDefaults(readWorkbenchThemeColors(themeColorReference.current));
+    }
+  }, [surface, theme, themeColors]);
   const motion = settings.islandMotion ?? (settings.reducedMotion ? 'off' : 'system');
   const effectiveMotion = settings.reducedMotion || systemReduced ? 'off' : motion;
   const summary = settings.islandCompactContent === 'summary';
@@ -299,11 +306,16 @@ export default function IslandAppearanceSettings({ settings, categories, default
 
   function changeThemeColor(key: keyof IslandPalette, color: string) {
     update(current => {
-      const named = activeNamedPalette(current);
-      if (named) return { namedPalettes: current.namedPalettes?.map(item =>
-        item.id === named.id ? { ...item, colors: { ...item.colors, [key]: color } } : item) };
+      if (selectedPalette) return { namedPalettes: current.namedPalettes?.map(item =>
+        item.id === selectedPalette.id ? { ...item, colors: { ...item.colors, [key]: color } } : item) };
       return { islandPalette: { ...current.islandPalette, [theme]: { ...current.islandPalette?.[theme], [key]: color } } };
     });
+  }
+
+  function themeColorControl([key, label]: readonly [keyof IslandPalette, string]) {
+    const value = themeColors?.[key] ?? themeColorDefaults[key];
+    return value && <ThemeColorControl key={`${theme}-${key}-${value}`} label={label} value={value}
+      onSave={color => changeThemeColor(key, color)} />;
   }
 
   function restoreThemeColors() {
@@ -449,32 +461,25 @@ export default function IslandAppearanceSettings({ settings, categories, default
         activeNamedPalette: current.activeNamedPalette === id ? undefined : current.activeNamedPalette,
       }))} />
     <section className="island-appearance-options island-theme-color-settings" aria-labelledby="island-color-heading">
+        <div className="theme-color-reference" ref={themeColorReference} data-tone={themeTone} aria-hidden="true"
+          style={{ ...islandThemeStyle(theme, themeColors), display: 'none', forcedColorAdjust: 'none' }}>
+          {Object.entries(workbenchThemeColorSamples).map(([role, property]) =>
+            <span key={role} data-color-role={role} style={{ color: `var(${property})` }} />)}
+        </div>
         <div className="island-motion-heading">
           <h2 id="island-color-heading">{selectedPalette?.name ?? base.label}配色</h2>
           <button className="text-button" type="button" disabled={!themeColors || Boolean(selectedPalette)} onClick={restoreThemeColors}>恢复当前主题</button>
         </div>
         <div className="island-theme-color-grid">
-          {colorFields.map(([key, label, fallback]) => {
-            const value = themeColors?.[key] ?? fallback;
-            return <ThemeColorControl key={`${theme}-${key}-${value}`} label={label} value={value}
-              onSave={color => changeThemeColor(key, color)} />;
-          })}
+          {themeColorFields.map(themeColorControl)}
         </div>
-        {theme === 'custom' && themeColors && themeColorGroups.some(group => group.fields.some(([key]) => themeColors[key])) &&
-          <details className="theme-color-details">
-            <summary>面板、控件与状态配色</summary>
-            {themeColorGroups.map(({ label, fields }) => {
-              const configured = fields.flatMap(([key, title]) => {
-                const value = themeColors[key];
-                return value ? <ThemeColorControl key={`${key}-${value}`} label={title} value={value}
-                  onSave={color => changeThemeColor(key, color)} /> : [];
-              });
-              return !!configured.length && <fieldset key={label} className="island-appearance-row">
-                <legend>{label}</legend>
-                <div className="island-theme-color-grid">{configured}</div>
-              </fieldset>;
-            })}
-          </details>}
+        <details className="theme-color-details">
+          <summary><span>面板、控件与状态配色</span><small aria-hidden="true">14 项</small></summary>
+          {themeColorGroups.map(({ label, fields }) => <fieldset key={label} className="island-appearance-row">
+            <legend>{label}</legend>
+            <div className="island-theme-color-grid">{fields.map(themeColorControl)}</div>
+          </fieldset>)}
+        </details>
         <p className="island-setting-hint">文字和控件边界对比不足时自动调整。</p>
     </section>
     <PaletteGenerator palettes={palettes} onOpenServices={() => onOpenAiSettings('theme')}
