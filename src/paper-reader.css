@@ -1,6 +1,6 @@
 .paper-reader {
-  --reader-paper: var(--island-field-paper, var(--paper));
-  --reader-tint: var(--island-tint, var(--surface));
+  --reader-paper: var(--palette-surface, var(--island-field-paper, var(--paper)));
+  --reader-tint: var(--palette-hover, var(--island-tint, var(--surface)));
   --reader-ink: var(--island-ink, var(--ink, #252a25));
   --reader-muted: var(--island-muted, var(--muted));
   --reader-line: var(--island-line, var(--workbench-divider, var(--line)));
@@ -135,10 +135,10 @@
 .paper-reader-action[aria-disabled] { cursor: default; opacity: .65; }
 .paper-reader-edit, .paper-reader-completion { font-weight: 600; }
 .paper-reader-edit, .paper-reader-edit:not([aria-disabled]):hover { color: var(--reader-accent); border-color: var(--reader-accent); }
-.paper-reader:not([data-done]) .paper-reader-completion { color: #fff; background: #385d4d; border-color: transparent; }
+.paper-reader:not([data-done]) .paper-reader-completion { color: var(--palette-checked-text, #fff); background: var(--palette-checked, #385d4d); border-color: transparent; }
 .paper-reader[data-done] .paper-reader-completion { color: var(--reader-muted); }
 .paper-reader:not([data-done]) .paper-reader-completion:not([aria-disabled]):hover { filter: brightness(1.12); }
-.paper-reader :is(button, .paper-reader-body):focus-visible { outline: 1px solid var(--reader-accent); outline-offset: -1px; }
+.paper-reader :is(button, .paper-reader-body):focus-visible { outline: 1px solid var(--palette-focus, var(--reader-accent)); outline-offset: -1px; }
 .paper-reader-edit:focus-visible, .paper-reader:not([data-done]) .paper-reader-completion:focus-visible { outline-color: currentColor; }
 .island-body-preview .paper-reader { --reader-gutter: 13px; }
 .island-body-preview .paper-reader-header { padding-top: 12px; gap: 8px; }

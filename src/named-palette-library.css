@@ -1,0 +1,67 @@
+.named-palette-library .named-palette-actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+
+.named-palette-library [data-palette-action="apply"] {
+  min-inline-size: calc(3.9rem + 42px);
+}
+
+.named-palette-library [data-palette-action="apply"][aria-pressed="true"] {
+  border: 1px solid var(--settings-line);
+  background: var(--palette-success-bg, var(--settings-selection));
+  color: var(--green);
+  cursor: default;
+  opacity: 1;
+}
+
+.named-palette-library [data-palette-action="edit"],
+.named-palette-library .named-palette-pagination button {
+  border: 1px solid var(--settings-outline);
+  background: var(--palette-control, var(--settings-paper));
+  color: var(--settings-ink);
+}
+
+.named-palette-library :is([data-palette-action="edit"], .named-palette-pagination button):not(:disabled):hover {
+  background: var(--palette-hover, var(--settings-selection));
+}
+
+.named-palette-library [data-palette-action="remove"] {
+  border: 1px solid color-mix(in srgb, var(--error) 55%, var(--settings-paper));
+  background: var(--palette-danger-bg, color-mix(in srgb, var(--error) 10%, var(--settings-paper)));
+  color: var(--error);
+}
+
+.named-palette-library [data-palette-action="remove"]:hover {
+  border-color: var(--error);
+}
+
+.named-palette-library .named-palette-rename input {
+  min-height: 31px;
+  padding: 4px 8px;
+  border: 1px solid var(--settings-outline);
+  border-radius: 5px;
+  background: var(--palette-control, var(--settings-paper));
+  color: var(--settings-ink);
+}
+
+.named-palette-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  margin-block-start: 10px;
+}
+
+.named-palette-library .named-palette-pagination button[aria-current="page"] {
+  border-color: var(--island-brass);
+  background: var(--palette-selected, var(--settings-selection));
+  color: var(--island-brass);
+  font-weight: 650;
+}
+
+.named-palette-pagination button[aria-label] {
+  min-inline-size: 31px;
+  font-variant-numeric: tabular-nums;
+}

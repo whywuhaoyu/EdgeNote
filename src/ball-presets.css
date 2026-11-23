@@ -4,6 +4,30 @@
   padding: 14px;
 }
 
+.ball-preset-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ball-preset-current { overflow-wrap: anywhere; }
+
+.ball-preset-builtins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  align-items: start;
+  gap: 12px 16px;
+}
+
+.ball-preset-builtins .island-ball-style-choice { min-height: 56px; }
+
+.ball-preset-custom {
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--settings-line);
+}
+
 .ball-preset-toggle {
   display: flex;
   align-items: center;
@@ -17,12 +41,12 @@
 
 .ball-preset-toggle::-webkit-details-marker { display: none; }
 .ball-preset-toggle > .glyph { color: var(--settings-muted); }
-.ball-preset-settings[open] > .ball-preset-toggle {
+.ball-preset-custom[open] > .ball-preset-toggle {
   margin-block-end: 12px;
   padding-block-end: 10px;
   border-block-end: 1px solid var(--settings-line);
 }
-.ball-preset-settings[open] > .ball-preset-toggle > .glyph { transform: rotate(180deg); }
+.ball-preset-custom[open] > .ball-preset-toggle > .glyph { transform: rotate(180deg); }
 
 .ball-preset-content {
   display: grid;

@@ -84,44 +84,156 @@
     border-color: transparent;
     box-shadow: none;
   }
-  .island-ball-surface[data-design-surface=artwork] .island-ball-ring > :not(.island-ball-progress),
-  .island-ball-surface[data-design-surface=artwork] .island-ball-face::after {
+  .island-ball-surface[data-design-surface=artwork] .island-ball-ring > :not(.island-ball-progress) {
     display: none;
   }
 }
 
-/* Decorations stay below the native readout. Keep the real values legible even over a solid layer. */
-.island-ball-face[data-design-readout] > .glyph {
-  color: var(--design-icon-ink, var(--ball-accent));
-  background: var(--design-icon-paper, var(--ball-paper));
-  border-radius: 22%;
+/* Use one soft field for text and icon on busy or transparent artwork. */
+.island-ball-face[data-design-readout] {
+  --design-short-unit: 1cqw;
+  --design-readout-factor: clamp(.9, var(--design-readout-scale, 1), 1.12);
+  isolation: isolate;
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-design-readout] { --design-short-unit: .5cqw; }
+:is(.island, .island-preview) .island-ball-surface .island-ball-face[data-design-readout]::after {
+  content: '';
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 50% 50%,
+    color-mix(in srgb, var(--design-readout-tint, transparent) var(--design-readout-tint-strength, 0%), transparent) 0 69%,
+    transparent 100%);
+}
+.island-ball-surface .island-ball-face[data-design-readout] > .glyph {
+  color: var(--design-icon-ink);
+  background: transparent;
+  --ball-glyph-size: clamp(15px, calc(32 * var(--design-short-unit)), 28px);
+  --ball-glyph-render-size: clamp(13px, calc(var(--ball-glyph-size) * clamp(.85, var(--design-icon-scale, 1), 1.15)), 29px);
+}
+.island-ball-surface[data-activity] .island-ball-face[data-design-readout] > .glyph {
+  --ball-glyph-size: clamp(12px, calc(23 * var(--design-short-unit)), 18px);
+  --ball-glyph-render-size: clamp(12px, calc(var(--ball-glyph-size) * clamp(.85, var(--design-icon-scale, 1), 1.15)), 20px);
+}
+.island-ball-face[data-design-readout][data-has-badge] {
+  --design-badge-edge: calc(clamp(13px, 22cqw, 19px) * clamp(.9, var(--design-badge-scale, 1), 1.12));
+  --design-badge-top: clamp(23cqw, calc(27cqw + var(--design-badge-dy, 0px)), 29cqw);
+}
+.island-ball-face[data-design-readout][data-has-badge] > .glyph {
+  /* Keep the app-drawn glyph below the badge, even when both slots use their largest allowed scales. */
+  top: round(nearest, max(
+    calc(var(--ball-glyph-render-size) * .14 + clamp(-3cqw, var(--design-icon-dy, 0px), 3cqw)),
+    calc(var(--design-badge-top) - 50cqw + (var(--design-badge-edge) + var(--ball-glyph-render-size)) / 2 + 2px)
+  ), var(--ball-pixel));
 }
 .island-ball-surface .island-ball-face[data-design-readout] > .island-ball-caption,
-.island-ball-surface .island-ball-face[data-design-readout]:not([data-has-badge]) > :is(span, .island-ball-count-label) {
-  max-width: 91%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--design-readout-ink, var(--ball-readout));
-  background: var(--design-readout-paper, var(--ball-paper));
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px var(--design-readout-paper, var(--ball-paper));
+.island-ball-surface .island-ball-face[data-design-readout]:not([data-has-badge]) > .island-ball-value,
+.island-ball-surface .island-ball-face[data-design-readout] > .island-ball-count-label {
+  min-width: 0;
+  color: var(--design-readout-ink);
+  background: transparent;
   position: relative;
-  left: round(nearest, clamp(-5cqw, var(--design-readout-dx, 0px), 5cqw), var(--ball-pixel));
-  top: round(nearest, clamp(-5cqw, var(--design-readout-dy, 0px), 5cqw), var(--ball-pixel));
+  left: round(nearest, clamp(-3cqw, var(--design-readout-dx, 0px), 3cqw), var(--ball-pixel));
+  top: round(nearest, clamp(-3cqw, var(--design-readout-dy, 0px), 3cqw), var(--ball-pixel));
 }
-.island-ball-surface .island-ball-face[data-design-readout][data-has-badge] > span {
-  color: var(--design-badge-ink, var(--island-on-accent));
-  background: var(--design-badge-paper, var(--island-button));
+.island-ball-surface .island-ball-face[data-design-readout] > .island-ball-caption {
+  width: 73%;
+  font-size: clamp(10px, calc(14.5 * var(--design-short-unit) * var(--design-readout-factor)), 13px);
+  font-weight: 600;
+  line-height: 1.18;
+}
+.island-ball-face[data-design-readout] .island-ball-caption > small { display: none; }
+.island-ball-face[data-design-readout] .island-ball-caption > b { margin-top: 0; font-weight: inherit; }
+.island-ball-surface[data-activity] .island-ball-face[data-design-readout] .island-ball-caption > b { -webkit-line-clamp: 1; }
+@container (min-width: 70px) {
+  .island-ball-surface:not([data-shape=capsule])[data-activity] .island-ball-face[data-design-readout] .island-ball-caption > b { -webkit-line-clamp: 2; }
+}
+
+.island-ball-surface .island-ball-face[data-design-readout]:not([data-has-badge]) > .island-ball-value {
+  padding: 0;
+  font-size: clamp(10px, calc(18 * var(--design-short-unit) * var(--design-readout-factor)), 16px);
+  font-weight: 650;
+  line-height: 1.15;
+}
+.island-ball-surface[data-display=count] .island-ball-face[data-design-readout] > .island-ball-value {
+  font-size: clamp(15px, calc(27 * var(--design-short-unit) * var(--design-readout-factor)), 24px);
+}
+.island-ball-surface .island-ball-face[data-design-readout] > .island-ball-count-label {
+  font-size: clamp(9px, calc(12 * var(--design-short-unit)), 11px);
+}
+/* A title can replace the glyph, while an active timer keeps its own row. */
+.island-ball-surface:not([data-shape=capsule])[data-activity] .island-ball-face[data-design-readout][data-has-title] > .island-ball-caption {
+  grid-row: 1;
+}
+.island-ball-surface:not([data-shape=capsule])[data-activity] .island-ball-face[data-design-readout][data-has-title] > .island-ball-value {
+  display: block;
+  grid-row: 2;
+}
+
+.island-ball-surface .island-ball-face[data-design-title-timer] > .island-ball-value {
+  font-size: clamp(10px, calc(16 * var(--design-short-unit) * var(--design-readout-factor)), 15px);
+}
+.island-ball-surface .island-ball-face[data-design-title-timer] > .island-ball-value[data-wide] {
+  font-size: clamp(10px, calc(14 * var(--design-short-unit) * var(--design-readout-factor)), 13px);
+}
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-design-title-timer] > .island-ball-value[data-long-timer] {
+  font-size: clamp(9px, calc(14 * var(--design-short-unit) * var(--design-readout-factor)), 13px);
+}
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-design-title-timer] > :is(.island-ball-caption, .island-ball-value) {
+  left: round(nearest, clamp(-1cqw, var(--design-readout-dx, 0px), 1cqw), var(--ball-pixel));
+  top: round(nearest, clamp(-1cqw, var(--design-readout-dy, 0px), 1cqw), var(--ball-pixel));
+}
+
+.island-ball-surface .island-ball-face[data-design-readout][data-has-badge] > .island-ball-value {
+  --ball-badge-edge: var(--design-badge-edge);
+  --ball-badge-top: var(--design-badge-top);
+  --ball-badge-right: clamp(61%, var(--design-badge-x, 71%), 74%);
+  font-size: clamp(9px, calc(13cqw * var(--ball-value-factor)), 11px);
+  color: var(--design-badge-ink);
+  background: var(--design-badge-paper);
+}
+.island-ball-surface .island-ball-face[data-design-readout][data-has-badge] > .island-ball-value[data-wide] {
+  --ball-badge-right: clamp(60%, var(--design-badge-x, 66%), 68%);
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-design-readout] > .island-ball-caption {
+  width: auto;
+  -webkit-line-clamp: 1;
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-design-readout][data-has-title] {
+  padding-inline: 14%;
+  gap: clamp(1px, 1.4cqw, 3px) clamp(4px, 3cqw, 7px);
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-design-readout][data-has-title] > :is(.island-ball-caption, .island-ball-value) {
+  left: round(nearest, clamp(-1cqw, var(--design-readout-dx, 0px), 1cqw), var(--ball-pixel));
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-design-title-timer][data-has-title] {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  padding-inline: 15%;
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-design-title-timer][data-has-title] > .island-ball-caption {
+  text-align: center;
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-design-title-timer][data-has-title] > :is(.island-ball-caption, .island-ball-value) {
+  top: round(nearest, clamp(-.5cqw, var(--design-readout-dy, 0px), .5cqw), var(--ball-pixel));
+}
+@container (min-width: 134px) {
+  .island-ball-surface[data-shape=capsule] .island-ball-face[data-design-title-timer] > .island-ball-caption { -webkit-line-clamp: 2; }
 }
 .island-ball-face[data-design-readout] > .island-ball-capsule-badge {
-  color: var(--design-badge-ink, var(--island-on-accent));
-  background: var(--design-badge-paper, var(--island-button));
+  --ball-badge-edge: calc(clamp(13px, 10cqw, 19px) * var(--ball-badge-factor));
+  color: var(--design-badge-ink);
+  background: var(--design-badge-paper);
+  font-size: clamp(9px, calc(7cqw * var(--ball-badge-factor)), 11px);
   position: relative;
-  left: round(nearest, clamp(-3cqw, var(--design-badge-dx, 0px), 3cqw), var(--ball-pixel));
-  top: round(nearest, clamp(-5cqw, var(--design-badge-dy, 0px), 5cqw), var(--ball-pixel));
+  left: round(nearest, clamp(-1cqw, var(--design-badge-dx, 0px), 1cqw), var(--ball-pixel));
+  top: round(nearest, clamp(-2cqw, var(--design-badge-dy, 0px), 2cqw), var(--ball-pixel));
 }
 @media (forced-colors: active) {
-  .ball-decoration, .ball-design-visual { display: none; }
+  .ball-decoration, .ball-design-visual,
+  :is(.island, .island-preview) .island-ball-surface .island-ball-face[data-design-readout]::after { display: none; }
   .island-ball-ring .island-ball-progress { stroke: Highlight !important; }
   .island-ball-face[data-design-readout] > :is(.glyph, span, strong, small) {
     color: ButtonText !important;

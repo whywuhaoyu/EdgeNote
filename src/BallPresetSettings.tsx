@@ -5,7 +5,7 @@ import { useAppConfirmation } from './AppConfirmation';
 import { ballDesignExample, exportBallDesign, importBallDesign, legacyBallDesign, validateBallDesign } from './ball-design';
 import type { BallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
 import { StitchIcon as Icon } from './icons';
-import { ballPresetLimit } from './types';
+import { ballPresetLimit, floatingIslandShapes, floatingIslandStyles } from './types';
 import type { FloatingBallPreset, Settings, Snapshot } from './types';
 import './ball-presets.css';
 
@@ -14,8 +14,8 @@ const designNameLimit = 32;
 const designFileLimit = 64 * 1024;
 const jsonEncoder = new TextEncoder();
 
-type BusyAction = 'validate' | 'import' | 'export' | 'save' | 'apply' | 'remove' | 'restore';
-type Feedback = { text: string; error?: boolean };
+type BusyAction = 'validate' | 'import' | 'export' | 'save' | 'apply' | 'remove' | 'builtin' | 'restore';
+type Feedback = { text: string; error?: boolean; builtin?: boolean };
 
 function readDesignText(design: BallDesign) {
   const formatted = JSON.stringify(design, null, 2);
@@ -30,13 +30,14 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message || fallback : typeof error === 'string' && error ? error : fallback;
 }
 
-export default function BallPresetSettings({ settings, preview, onPreview, onOpenAiSettings, onChange, onRevealPreview }: {
+export default function BallPresetSettings({ settings, preview, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied }: {
   settings: Settings;
   preview?: BallDesign;
   onPreview: (draft?: BallDesign) => void;
   onOpenAiSettings: () => void;
   onChange: (action: BallDesignAction) => Promise<Snapshot>;
   onRevealPreview?: () => void;
+  onBuiltinApplied: () => void;
 }) {
   const id = useId();
   const { confirm } = useAppConfirmation();
@@ -54,6 +55,9 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
   const presets = settings.ballDesigns ?? noPresets;
   const existing = selected?.legacy ? undefined : presets.find(item => item.id === selected?.id);
   const active = settings.activeBallDesign;
+  const builtin = !active && !settings.floatingBallAppearance;
+  const builtinShape = builtin ? settings.floatingIslandShape ?? 'circle' : 'circle';
+  const builtinStyle = builtin ? settings.floatingIslandStyle ?? 'paper' : 'paper';
   const nameForSave = name.trim();
   const validName = Boolean(nameForSave) && [...nameForSave].length <= designNameLimit &&
     !/[\u0000-\u001F\u007F-\u009F]/.test(nameForSave);
@@ -98,7 +102,7 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
     try {
       await task();
     } catch (error) {
-      setFeedback({ text: errorMessage(error, fallback), error: true });
+      setFeedback({ text: errorMessage(error, fallback), error: true, builtin: action === 'builtin' || action === 'restore' });
     } finally {
       pendingAction.current = false;
       setBusy(undefined);
@@ -129,6 +133,17 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
         onPreview(undefined);
       }
       setFeedback({ text: data.settings.dock === 'float' ? '已应用到悬笺球。' : '已应用，切换到桌面悬笺球后可见。' });
+    });
+  }
+
+  function applyBuiltin(action: Extract<BallDesignAction, { type: 'applyBuiltinBallDesign' | 'restoreDefaultBallDesign' }>) {
+    const restore = action.type === 'restoreDefaultBallDesign';
+    void run(restore ? 'restore' : 'builtin', restore ? '恢复默认未完成，请重试。' : '应用未完成，请重试。', async () => {
+      await onChange(action);
+      if (preview) setHeldDraft(preview);
+      onPreview(undefined);
+      onBuiltinApplied();
+      if (restore) setFeedback({ text: '已恢复默认圆球。', builtin: true });
     });
   }
 
@@ -189,9 +204,44 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
   }
 
   const legacy = settings.floatingBallPresets ?? [];
-  return <details className="island-appearance-options ball-preset-settings">
-    <summary id={id} className="ball-preset-toggle">悬笺球插件库<Icon name="down" size={15} /></summary>
-    <div className="ball-preset-content" role="region" aria-labelledby={id}>
+  return <section className="island-appearance-options ball-preset-settings" aria-labelledby={id}>
+    <header className="ball-preset-heading">
+      <div className="ball-preset-library-name">
+        <h2 id={id}>悬笺球插件库</h2>
+        {active && <small className="ball-preset-current" title={active.design.name}>使用中 · {active.design.name}</small>}
+      </div>
+      <button type="button" className="plain-button" disabled={Boolean(busy)}
+        onClick={() => applyBuiltin({ type: 'restoreDefaultBallDesign' })}>恢复默认圆球</button>
+    </header>
+    <div className="ball-preset-builtins">
+      <fieldset className="island-appearance-row" disabled={Boolean(busy)}>
+        <legend>内置形态</legend>
+        <div className="island-ball-style-options island-ball-shape-options">
+          {floatingIslandShapes.map(([shape, label]) => <label key={shape} className="island-ball-style-choice">
+            <input type="radio" className="sr-only" name="悬笺球形态" value={shape} checked={builtin && builtinShape === shape}
+              onChange={() => applyBuiltin({ type: 'applyBuiltinBallDesign', shape, style: builtinStyle })} />
+            <span className="island-ball-shape-sample" data-shape={shape} aria-hidden="true"><Icon name="note" size={13} /></span>
+            <span>{label}</span>
+            {builtin && builtinShape === shape && <span className="island-ball-shape-selected" aria-hidden="true"><Icon name="check" size={10} /></span>}
+          </label>)}
+        </div>
+      </fieldset>
+      <fieldset className="island-appearance-row" disabled={Boolean(busy)}>
+        <legend>内置球面</legend>
+        <div className="island-ball-style-options">
+          {floatingIslandStyles.map(([style, label]) => <label key={style} className="island-ball-style-choice">
+            <input type="radio" className="sr-only" name="球面样式" value={style} checked={builtin && builtinStyle === style}
+              onChange={() => applyBuiltin({ type: 'applyBuiltinBallDesign', shape: builtinShape, style })} />
+            <span>{label}</span>
+          </label>)}
+        </div>
+      </fieldset>
+    </div>
+    {feedback?.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
+      data-error={feedback.error || undefined}>{feedback.text}</p>}
+    <details className="ball-preset-custom">
+      <summary id={id + '-custom'} className="ball-preset-toggle">自定义方案<Icon name="down" size={15} /></summary>
+      <div className="ball-preset-content" role="region" aria-labelledby={id + '-custom'}>
       <section className="ball-preset-library" aria-labelledby={id + '-library'}>
         <div className="ball-preset-library-title">
           <div className="ball-preset-library-name">
@@ -205,13 +255,6 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
             <button type="button" className="plain-button" disabled={Boolean(busy) || !candidateForExport} onClick={exportFile}>
               {busy === 'export' ? '正在导出…' : '导出 JSON'}
             </button>
-            {active && <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => {
-              void run('restore', '恢复未完成，请重试。', async () => {
-                await onChange({ type: 'applyBallDesign' });
-                cancelPreview();
-                setFeedback({ text: '已恢复内置球面。' });
-              });
-            }}>恢复内置球面</button>}
           </div>
         </div>
         {presets.length > 0 && <ul>
@@ -322,9 +365,10 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
             {duplicate ? '已有同名方案。' : full ? '方案库已满，可先移除一套。' : '请输入 32 字以内的名称。'}
           </p>}
         </div>}
-        {feedback && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
+        {feedback && !feedback.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
           data-error={feedback.error || undefined}>{feedback.text}</p>}
       </section>
-    </div>
-  </details>;
+      </div>
+    </details>
+  </section>;
 }

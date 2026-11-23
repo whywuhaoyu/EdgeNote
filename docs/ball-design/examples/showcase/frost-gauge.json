@@ -1,0 +1,346 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "霜蓝刻度",
+  "base": {
+    "shape": "circle",
+    "size": 56,
+    "showSurface": false
+  },
+  "layout": {
+    "readout": {
+      "x": 50,
+      "y": 50,
+      "scale": 0.98,
+      "color": "#F2F7FA"
+    },
+    "badge": {
+      "x": 70,
+      "y": 27,
+      "scale": 1,
+      "color": "#F2F7FA",
+      "background": "#315A73"
+    },
+    "icon": {
+      "x": 50,
+      "y": 50,
+      "scale": 0.96,
+      "color": "#F2F7FA"
+    },
+    "progress": {
+      "color": "#7DDCFF",
+      "width": 2.1
+    }
+  },
+  "layers": [
+    {
+      "id": "face",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 50,
+        "cy": 50,
+        "rx": 46,
+        "ry": 46
+      },
+      "paint": {
+        "type": "radialGradient",
+        "stops": [
+          {
+            "offset": 0,
+            "color": "#233F5A"
+          },
+          {
+            "offset": 0.72,
+            "color": "#162F49"
+          },
+          {
+            "offset": 1,
+            "color": "#0E2237"
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#658DAA",
+        "width": 1.15
+      }
+    },
+    {
+      "id": "ticks",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 50,
+            "y": 10
+          },
+          {
+            "op": "L",
+            "x": 50,
+            "y": 15
+          },
+          {
+            "op": "M",
+            "x": 27,
+            "y": 17
+          },
+          {
+            "op": "L",
+            "x": 30,
+            "y": 21
+          },
+          {
+            "op": "M",
+            "x": 17,
+            "y": 27
+          },
+          {
+            "op": "L",
+            "x": 21,
+            "y": 30
+          },
+          {
+            "op": "M",
+            "x": 10,
+            "y": 50
+          },
+          {
+            "op": "L",
+            "x": 15,
+            "y": 50
+          },
+          {
+            "op": "M",
+            "x": 17,
+            "y": 73
+          },
+          {
+            "op": "L",
+            "x": 21,
+            "y": 70
+          },
+          {
+            "op": "M",
+            "x": 27,
+            "y": 83
+          },
+          {
+            "op": "L",
+            "x": 30,
+            "y": 79
+          },
+          {
+            "op": "M",
+            "x": 50,
+            "y": 90
+          },
+          {
+            "op": "L",
+            "x": 50,
+            "y": 85
+          },
+          {
+            "op": "M",
+            "x": 73,
+            "y": 83
+          },
+          {
+            "op": "L",
+            "x": 70,
+            "y": 79
+          },
+          {
+            "op": "M",
+            "x": 83,
+            "y": 73
+          },
+          {
+            "op": "L",
+            "x": 79,
+            "y": 70
+          },
+          {
+            "op": "M",
+            "x": 90,
+            "y": 50
+          },
+          {
+            "op": "L",
+            "x": 85,
+            "y": 50
+          },
+          {
+            "op": "M",
+            "x": 83,
+            "y": 27
+          },
+          {
+            "op": "L",
+            "x": 79,
+            "y": 30
+          },
+          {
+            "op": "M",
+            "x": 73,
+            "y": 17
+          },
+          {
+            "op": "L",
+            "x": 70,
+            "y": 21
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#9ACCE6",
+        "width": 1.5
+      },
+      "opacity": 0.47
+    },
+    {
+      "id": "scan",
+      "geometry": {
+        "kind": "rect",
+        "x": 40,
+        "y": 15,
+        "width": 11,
+        "height": 1.8,
+        "radius": 0.8
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#8FE8FF"
+      },
+      "glow": {
+        "color": "#4CD0FC",
+        "blur": 2
+      }
+    },
+    {
+      "id": "urgent-mark",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 50,
+        "cy": 83,
+        "rx": 2.5,
+        "ry": 2.5
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#FFD38C"
+      }
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": [
+        "face",
+        "ticks",
+        "scan"
+      ],
+      "tracks": [
+        {
+          "layerId": "scan",
+          "property": "translateX",
+          "durationMs": 4000,
+          "easing": "ease-in-out",
+          "repeat": true,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": -7
+            },
+            {
+              "offset": 0.5,
+              "value": 13
+            },
+            {
+              "offset": 1,
+              "value": -7
+            }
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": [
+        "face",
+        "ticks",
+        "scan"
+      ],
+      "tracks": [
+        {
+          "layerId": "ticks",
+          "property": "opacity",
+          "durationMs": 450,
+          "easing": "ease-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.58
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": [
+        "face",
+        "ticks",
+        "scan"
+      ],
+      "tracks": [
+        {
+          "layerId": "scan",
+          "property": "color",
+          "durationMs": 900,
+          "easing": "linear",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": "#8FE8FF"
+            },
+            {
+              "offset": 1,
+              "value": "#BFFFF1"
+            }
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": [
+        "face",
+        "ticks",
+        "urgent-mark"
+      ],
+      "tracks": [
+        {
+          "layerId": "urgent-mark",
+          "property": "opacity",
+          "durationMs": 1800,
+          "easing": "ease-in-out",
+          "repeat": true,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.5
+            },
+            {
+              "offset": 0.5,
+              "value": 1
+            },
+            {
+              "offset": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

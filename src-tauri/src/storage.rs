@@ -1,9 +1,11 @@
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -23,6 +25,9 @@ const DEFAULT_TASK_CATEGORY_ID: &str = "default-task";
 const TEMPLATE_NAME_LIMIT: usize = 32;
 const TEMPLATE_TEXT_LIMIT: usize = 10_000;
 const SAVED_VIEW_NAME_LIMIT: usize = 32;
+const BACKGROUND_IMAGE_LIMIT: usize = 256 * 1024;
+const BACKGROUND_IMAGE_DIMENSION: u16 = 1920;
+const BACKGROUND_IMAGE_PREFIX: &str = "data:image/jpeg;base64,";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,6 +293,8 @@ pub enum IslandCategoryPlacement {
     Right,
 }
 
+pub(crate) const THEME_COLOR_COUNT: usize = 18;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IslandPalette {
@@ -299,6 +306,50 @@ pub struct IslandPalette {
     button: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     button_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    surface: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    muted: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    accent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    border: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    control: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    control_border: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hover: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selected: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focus: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checked: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checked_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    success: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    danger: Option<String>,
+}
+
+impl IslandPalette {
+    fn colors(&self) -> [&Option<String>; THEME_COLOR_COUNT] {
+        [
+            &self.paper, &self.ink, &self.button, &self.button_text,
+            &self.surface, &self.muted, &self.accent, &self.border, &self.control,
+            &self.control_border, &self.hover, &self.selected, &self.focus, &self.checked,
+            &self.checked_text, &self.success, &self.warning, &self.danger,
+        ]
+    }
+}
+
+pub(crate) fn valid_theme_color(color: &str) -> bool {
+    let bytes = color.as_bytes();
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -455,6 +506,8 @@ pub struct Settings {
     pub workbench_surface: SurfaceMaterial,
     #[serde(default, skip_serializing_if = "SurfaceOpacities::is_empty")]
     pub surface_opacities: SurfaceOpacities,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_image: Option<BackgroundImage>,
     #[serde(default = "default_floating_island_size")]
     pub floating_island_size: u16,
     #[serde(default)]
@@ -494,6 +547,71 @@ pub struct Settings {
     pub island_collapse_speed: IslandSpeed,
     #[serde(default = "default_category_name_limit")]
     pub category_name_limit: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BackgroundImage {
+    data_url: Arc<str>,
+    opacity: u8,
+}
+
+impl BackgroundImage {
+    fn validate(&self) -> Result<(), String> {
+        if self.opacity > 100 {
+            return Err("背景图片不透明度应为 0% 至 100%。".into());
+        }
+        let valid = self.data_url.strip_prefix(BACKGROUND_IMAGE_PREFIX)
+            .filter(|payload| payload.len() <= BACKGROUND_IMAGE_LIMIT.div_ceil(3) * 4)
+            .and_then(|payload| BASE64.decode(payload).ok())
+            .is_some_and(|bytes| bytes.len() <= BACKGROUND_IMAGE_LIMIT && valid_background_jpeg(&bytes));
+        if valid {
+            Ok(())
+        } else {
+            Err("背景图片无效。请选择一张图片重新上传。".into())
+        }
+    }
+}
+
+// Inspect the bounded, baseline JPEG exported by the canvas. Never decode its pixels in storage.
+fn valid_background_jpeg(bytes: &[u8]) -> bool {
+    let Some(mut remaining) = bytes.strip_prefix(&[0xff, 0xd8]).and_then(|bytes| bytes.strip_suffix(&[0xff, 0xd9])) else {
+        return false;
+    };
+    let mut frame_components = None;
+    let mut quantization_table = false;
+    let mut huffman_table = false;
+    while let [0xff, kind, high, low, ..] = remaining {
+        let length = usize::from(u16::from_be_bytes([*high, *low]));
+        let Some(segment) = remaining.get(4..length + 2) else { return false; };
+        remaining = &remaining[length + 2..];
+        match *kind {
+            0xc0 => {
+                let [8, hi, lo, wi, wo, components @ (1 | 3), ..] = segment else { return false; };
+                let width = u16::from_be_bytes([*wi, *wo]);
+                let height = u16::from_be_bytes([*hi, *lo]);
+                if frame_components.is_some() || segment.len() != 6 + usize::from(*components) * 3
+                    || !(1..=BACKGROUND_IMAGE_DIMENSION).contains(&width)
+                    || !(1..=BACKGROUND_IMAGE_DIMENSION).contains(&height)
+                {
+                    return false;
+                }
+                frame_components = Some(*components);
+            }
+            0xda => {
+                let Some(components) = frame_components else { return false; };
+                return quantization_table && huffman_table && segment.first() == Some(&components)
+                    && segment.len() == 4 + usize::from(components) * 2 && segment.ends_with(&[0, 63, 0])
+                    && !remaining.is_empty() && remaining.last() != Some(&0xff)
+                    && remaining.windows(2).all(|bytes| bytes[0] != 0xff || matches!(bytes[1], 0 | 0xd0..=0xd7));
+            }
+            0xc4 => huffman_table |= segment.len() >= 18,
+            0xdb => quantization_table |= segment.len() >= 65,
+            0xdd | 0xe0..=0xef | 0xfe => {}
+            _ => return false,
+        }
+    }
+    false
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -758,6 +876,7 @@ impl Default for AppData {
                 quick_panel_surface: None,
                 workbench_surface: SurfaceMaterial::Paper,
                 surface_opacities: SurfaceOpacities::default(),
+                background_image: None,
                 floating_island_size: DEFAULT_FLOATING_ISLAND_SIZE,
                 floating_island_style: FloatingIslandStyle::default(),
                 floating_ball_appearance: None,
@@ -917,6 +1036,9 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if data.settings.surface_opacities.values().into_iter().flatten().any(|value| !(60..=100).contains(&value)) {
         return Err("界面不透明度应为 60% 至 100%。".into());
     }
+    if let Some(background) = &data.settings.background_image {
+        background.validate()?;
+    }
     if !(1..=32).contains(&data.settings.category_name_limit) {
         return Err("分类名称字数上限应为 1 至 32。".into());
     }
@@ -944,11 +1066,8 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         return Err("当前配色方案已失效。".into());
     }
     for palette in data.settings.island_palette.values().chain(data.settings.named_palettes.iter().map(|item| &item.colors)) {
-        for color in [&palette.paper, &palette.ink, &palette.button, &palette.button_text].into_iter().flatten() {
-            let bytes = color.as_bytes();
-            if bytes.len() != 7 || bytes[0] != b'#' || !bytes[1..].iter().all(u8::is_ascii_hexdigit) {
-                return Err("主题颜色需要使用六位十六进制色值。".into());
-            }
+        if palette.colors().into_iter().flatten().any(|color| !valid_theme_color(color)) {
+            return Err("主题颜色需要使用六位十六进制色值。".into());
         }
     }
     if data
@@ -1139,6 +1258,41 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_image_roundtrips_and_rejects_invalid_data() {
+        // 1×1 baseline JPEG, with the same framing as the canvas export.
+        const JPEG: &str = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP3//2Q==";
+        let mut saved = serde_json::to_value(AppData::default()).unwrap();
+        let legacy: AppData = serde_json::from_value(saved.clone()).unwrap();
+        assert!(legacy.settings.background_image.is_none());
+        assert!(saved["settings"].get("backgroundImage").is_none());
+
+        saved["settings"]["backgroundImage"] = serde_json::json!({
+            "dataUrl": format!("{BACKGROUND_IMAGE_PREFIX}{JPEG}"), "opacity": 0,
+        });
+        let mut restored: AppData = serde_json::from_value(saved.clone()).unwrap();
+        assert!(validate(&restored).is_ok());
+        assert_eq!(serde_json::to_value(&restored).unwrap()["settings"], saved["settings"]);
+
+        let background = restored.settings.background_image.as_mut().unwrap();
+        background.opacity = 101;
+        assert!(background.validate().is_err());
+        background.opacity = 100;
+        assert!(background.validate().is_ok());
+        for invalid in [format!("data:image/png;base64,{JPEG}"), format!("{BACKGROUND_IMAGE_PREFIX}{JPEG}\n"),
+            format!("{BACKGROUND_IMAGE_PREFIX}{}", "A".repeat(BACKGROUND_IMAGE_LIMIT.div_ceil(3) * 4 + 4))]
+        {
+            background.data_url = invalid.into();
+            assert!(background.validate().is_err());
+        }
+        let mut jpeg = BASE64.decode(JPEG).unwrap();
+        let start_of_frame = jpeg.windows(2).position(|bytes| bytes == [0xff, 0xc0]).unwrap();
+        jpeg[start_of_frame + 7..start_of_frame + 9].copy_from_slice(&(BACKGROUND_IMAGE_DIMENSION + 1).to_be_bytes());
+        background.data_url = format!("{BACKGROUND_IMAGE_PREFIX}{}", BASE64.encode(jpeg)).into();
+        assert!(background.validate().is_err());
+        assert!(validate(&restored).is_err());
+    }
     #[test]
     fn old_data_without_calendar_fields_remains_readable() {
         let old = r#"{"version":1,"items":[],"settings":{"dock":"top","monitor":null,"hideFullscreen":true,"reducedMotion":true},"draft":{"text":"旧草稿","kind":"note"}}"#;
@@ -1297,6 +1451,37 @@ mod tests {
         }
         data.settings.island_palette.get_mut(&IslandTheme::Custom).unwrap().ink = Some("rgb(0, 0, 0)".into());
         assert!(validate(&data).is_err());
+    }
+
+    #[test]
+    fn named_theme_palettes_roundtrip_with_optional_control_colors() {
+        let mut saved = serde_json::to_value(AppData::default()).unwrap();
+        let legacy = serde_json::json!({
+            "id": "legacy-paper", "name": "旧纸面",
+            "colors": {"paper": "#F8F5EB", "ink": "#252A25", "button": "#765424", "buttonText": "#FFFFFF"}
+        });
+        let full = serde_json::json!({
+            "id": "rain-harbor", "name": "雨港青瓷",
+            "colors": {
+                "paper": "#EDF2F4", "ink": "#173344", "button": "#255B72", "buttonText": "#FFFFFF",
+                "surface": "#E0E9ED", "muted": "#426176", "accent": "#2C5670", "border": "#AABCD0",
+                "control": "#F8FAFC", "controlBorder": "#63798E", "hover": "#D4E4EC",
+                "selected": "#CADEE8", "focus": "#285F80", "checked": "#326C65", "checkedText": "#F6FCFA",
+                "success": "#235D45", "warning": "#805117", "danger": "#923B4A"
+            }
+        });
+        saved["settings"]["islandTheme"] = serde_json::json!("custom");
+        saved["settings"]["activeNamedPalette"] = serde_json::json!("rain-harbor");
+        saved["settings"]["namedPalettes"] = serde_json::json!([legacy, full]);
+        saved["settings"]["islandPalette"]["custom"] = serde_json::json!({"focus": "#285F80"});
+
+        let restored: AppData = serde_json::from_value(saved.clone()).unwrap();
+        validate(&restored).unwrap();
+        assert_eq!(serde_json::to_value(&restored).unwrap()["settings"], saved["settings"]);
+
+        saved["settings"]["namedPalettes"][1]["colors"]["controlBorder"] = serde_json::json!("red");
+        let invalid: AppData = serde_json::from_value(saved).unwrap();
+        assert!(validate(&invalid).unwrap_err().contains("十六进制"));
     }
 
     #[test]

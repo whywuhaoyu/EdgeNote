@@ -3,11 +3,11 @@
   --find-ink: var(--island-ink);
   --find-accent: var(--island-brass);
   --find-muted: var(--island-muted);
-  --find-edge: color-mix(in srgb, var(--find-paper) 80%, var(--find-ink));
-  --find-divider: color-mix(in srgb, var(--find-paper) 91%, var(--find-ink));
-  --find-field: color-mix(in srgb, var(--find-paper) 62%, #fff);
-  --find-active: color-mix(in srgb, var(--find-paper) 91%, var(--find-accent));
-  --find-error: #944238;
+  --find-edge: var(--palette-border, color-mix(in srgb, var(--find-paper) 80%, var(--find-ink)));
+  --find-divider: var(--palette-border, color-mix(in srgb, var(--find-paper) 91%, var(--find-ink)));
+  --find-field: var(--palette-control, color-mix(in srgb, var(--find-paper) 62%, #fff));
+  --find-active: var(--palette-selected, color-mix(in srgb, var(--find-paper) 91%, var(--find-accent)));
+  --find-error: var(--palette-danger, #944238);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -32,8 +32,8 @@
 }
 
 .quick-find[data-tone=dark] {
-  --find-field: color-mix(in srgb, var(--find-paper) 92%, var(--find-ink));
-  --find-error: #ffb4a8;
+  --find-field: var(--palette-control, color-mix(in srgb, var(--find-paper) 92%, var(--find-ink)));
+  --find-error: var(--palette-danger, #ffb4a8);
   color-scheme: dark;
 }
 
@@ -74,14 +74,14 @@
   min-width: 0;
   min-height: max(35px, 2.65em);
   padding: 4px 10px;
-  border: 1px solid var(--find-edge);
+  border: 1px solid var(--palette-control-border, var(--find-edge));
   border-radius: 6px;
   background: var(--find-field);
   caret-color: var(--find-accent);
 }
 
 .quick-find-search:focus {
-  border-color: var(--find-accent);
+  border-color: var(--palette-focus, var(--find-accent));
   outline: 0;
 }
 
@@ -124,7 +124,7 @@
 }
 
 .quick-find :is(button, input[type=checkbox]):focus-visible {
-  outline: 2px solid var(--find-accent);
+  outline: 2px solid var(--palette-focus, var(--find-accent));
   outline-offset: 2px;
 }
 
@@ -164,7 +164,7 @@
   user-select: none;
 }
 
-.quick-find-row:hover { background: color-mix(in srgb, var(--find-active) 65%, var(--find-paper)); }
+.quick-find-row:hover { background: var(--palette-hover, color-mix(in srgb, var(--find-active) 65%, var(--find-paper))); }
 .quick-find-row[aria-selected=true] { background: var(--find-active); }
 .quick-find-row[aria-selected=true]::before {
   content: '';

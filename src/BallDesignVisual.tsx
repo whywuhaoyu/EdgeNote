@@ -1,13 +1,54 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { BallDesign, BallScenario } from './ball-design';
+import type { FloatingIslandShape } from './types';
 
 type Layer = BallDesign['layers'][number];
 type Geometry = Layer['geometry'];
 type Scene = NonNullable<NonNullable<BallDesign['states']>[BallScenario]>;
 type Track = NonNullable<Scene['tracks']>[number];
-type Layout = NonNullable<BallDesign['layout']>;
-type Slot = NonNullable<Layout['readout']> & { background?: string };
+type Bounds = { left: number; top: number; right: number; bottom: number };
+type Rgb = [number, number, number];
+type ColorRange = { low: Rgb; high: Rgb };
+
+function boundsFor(geometry: Geometry): Bounds {
+  if (geometry.kind === 'ellipse') {
+    return { left: geometry.cx - geometry.rx, right: geometry.cx + geometry.rx,
+      top: geometry.cy - geometry.ry, bottom: geometry.cy + geometry.ry };
+  }
+  if (geometry.kind === 'rect') {
+    return { left: geometry.x, right: geometry.x + geometry.width, top: geometry.y, bottom: geometry.y + geometry.height };
+  }
+  const points = geometry.commands.flatMap(command => {
+    if (command.op === 'Z') return [];
+    const end = [command.x, command.y];
+    if (command.op === 'Q') return [end, [command.x1, command.y1]];
+    if (command.op === 'C') return [end, [command.x1, command.y1], [command.x2, command.y2]];
+    return [end];
+  });
+  const xs = points.map(point => point[0]);
+  const ys = points.map(point => point[1]);
+  return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+}
+
+function designViewBox(design: BallDesign): string {
+  const original = '0 0 100 100';
+  if (design.base?.showSurface !== false) return original;
+  const layers = design.layers.filter(layer => (layer.opacity ?? 1) >= .1);
+  const bounds = layers.map(layer => boundsFor(layer.geometry));
+  if (!layers.some(layer => layer.paint) || !bounds.length) return original;
+  const left = Math.min(...bounds.map(box => box.left));
+  const right = Math.max(...bounds.map(box => box.right));
+  const top = Math.min(...bounds.map(box => box.top));
+  const bottom = Math.max(...bounds.map(box => box.bottom));
+  const extent = Math.max(right - left, bottom - top);
+  const x = (left + right) / 2;
+  const y = (top + bottom) / 2;
+  // Fit small, centered artwork as a whole. A common frame prevents jumps between scenarios.
+  if (extent < 18 || extent >= 68 || Math.abs(x - 50) > 16 || Math.abs(y - 50) > 16) return original;
+  const size = Math.max(34, extent / .76);
+  return `${x - size / 2} ${y - size / 2} ${size} ${size}`;
+}
 
 function pathData(commands: Extract<Geometry, { kind: 'path' }>['commands']): string {
   return commands.map(command => {
@@ -79,6 +120,7 @@ export default function BallDesignVisual({ design, scenario, animate, playKey }:
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const paintPrefix = useId().replace(/:/g, '-');
+  const viewBox = useMemo(() => designViewBox(design), [design]);
   const scene = design.states?.[scenario];
   const layers = design.layers.map((layer, index) => ({ layer, index }))
     .filter(({ layer }) => !scene?.layerIds || scene.layerIds.includes(layer.id));
@@ -117,7 +159,7 @@ export default function BallDesignVisual({ design, scenario, animate, playKey }:
 
   if (!layers.length) return null;
   return <span className="ball-design-visual" aria-hidden="true">
-    <svg ref={svg} viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false" data-ball-scenario={scenario}>
+    <svg ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false" data-ball-scenario={scenario}>
       <defs>{layers.map(({ layer, index }) => layer.paint && gradient(layer.paint, `${paintPrefix}-${index}`))}</defs>
       {layers.map(({ layer, index }) => drawLayer(layer, `${paintPrefix}-${index}`,
         scene?.tracks?.filter(track => track.layerId === layer.id) ?? [], index))}
@@ -125,35 +167,200 @@ export default function BallDesignVisual({ design, scenario, animate, playKey }:
   </span>;
 }
 
-function luminance(hex: string): number {
-  const channel = (offset: number) => {
-    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+function rgb(hex: string): Rgb {
+  return [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16)) as Rgb;
+}
+
+function luminance(color: Rgb): number {
+  const [r, g, b] = color.map(channel => {
+    const value = channel / 255;
     return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  });
+  return r * .2126 + g * .7152 + b * .0722;
+}
+
+function blend(base: Rgb, top: Rgb, opacity: number): Rgb {
+  return base.map((channel, i) => channel + (top[i] - channel) * opacity) as Rgb;
+}
+
+function hex(color: Rgb): string {
+  return '#' + color.map(channel => Math.round(channel).toString(16).padStart(2, '0')).join('');
+}
+
+function colorRange(colors: Rgb[]): ColorRange {
+  return { low: [0, 1, 2].map(channel => Math.min(...colors.map(color => color[channel]))) as Rgb,
+    high: [0, 1, 2].map(channel => Math.max(...colors.map(color => color[channel]))) as Rgb };
+}
+
+function blendRange(base: ColorRange, top: ColorRange, minimum: number, maximum: number): ColorRange {
+  return { low: blend(base.low, top.low, minimum).map((channel, i) =>
+    Math.min(channel, blend(base.low, top.low, maximum)[i])) as Rgb,
+  high: blend(base.high, top.high, minimum).map((channel, i) =>
+    Math.max(channel, blend(base.high, top.high, maximum)[i])) as Rgb };
+}
+
+function contrastWithRange(ink: string, background: ColorRange, ratio = 4.5): boolean {
+  const value = luminance(rgb(ink)) + .05;
+  return value >= (luminance(background.high) + .05) * ratio || (luminance(background.low) + .05) >= value * ratio;
+}
+
+function legibleInk(background: Rgb): string {
+  const dark = luminance(background) > .179;
+  const muted = dark ? '#151715' : '#FCFCF8';
+  return contrastWithRange(muted, { low: background, high: background }) ? muted : dark ? '#000000' : '#FFFFFF';
+}
+
+function readPaint(paint: NonNullable<Layer['paint']>): Rgb {
+  if (paint.type === 'solid') return rgb(paint.color);
+  const offset = paint.type === 'radialGradient' ? .2 : .5;
+  const right = paint.stops.findIndex(stop => stop.offset >= offset);
+  if (right < 0) return rgb(paint.stops[paint.stops.length - 1].color);
+  if (right === 0) return rgb(paint.stops[0].color);
+  const start = paint.stops[right - 1];
+  const end = paint.stops[right];
+  return blend(rgb(start.color), rgb(end.color), (offset - start.offset) / (end.offset - start.offset));
+}
+
+function covers(geometry: Geometry, region: Bounds, inset: number): boolean {
+  if (geometry.kind === 'path') return pathCovers(geometry, region, inset);
+  if (geometry.kind === 'ellipse') {
+    const rx = geometry.rx - inset;
+    const ry = geometry.ry - inset;
+    if (rx <= 0 || ry <= 0) return false;
+    const x = Math.max(Math.abs(region.left - geometry.cx), Math.abs(region.right - geometry.cx)) / rx;
+    const y = Math.max(Math.abs(region.top - geometry.cy), Math.abs(region.bottom - geometry.cy)) / ry;
+    return x * x + y * y < 1;
+  }
+  const left = geometry.x + inset;
+  const right = geometry.x + geometry.width - inset;
+  const top = geometry.y + inset;
+  const bottom = geometry.y + geometry.height - inset;
+  if (region.left < left || region.right > right || region.top < top || region.bottom > bottom) return false;
+  const curve = Math.min(geometry.radius ?? 0, (right - left) / 2, (bottom - top) / 2);
+  return (region.left >= left + curve && region.right <= right - curve) ||
+    (region.top >= top + curve && region.bottom <= bottom - curve);
+}
+
+const desktops: ColorRange = { low: [0, 0, 0], high: [255, 255, 255] };
+const centerTintOpacity = .88;
+const coverageSize = 100;
+const pathCoverage = new WeakMap<Geometry, Uint8ClampedArray>();
+let coverageContext: CanvasRenderingContext2D | null | undefined;
+
+function pathCovers(geometry: Extract<Geometry, { kind: 'path' }>, region: Bounds, inset: number): boolean {
+  const left = Math.floor(region.left - inset);
+  const top = Math.floor(region.top - inset);
+  const right = Math.ceil(region.right + inset);
+  const bottom = Math.ceil(region.bottom + inset);
+  if (left < 0 || top < 0 || right > coverageSize || bottom > coverageSize) return false;
+
+  let pixels = pathCoverage.get(geometry);
+  if (!pixels) {
+    if (coverageContext === undefined) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = coverageSize;
+      coverageContext = canvas.getContext('2d', { willReadFrequently: true });
+    }
+    if (!coverageContext) return false;
+    coverageContext.clearRect(0, 0, coverageSize, coverageSize);
+    coverageContext.fill(new Path2D(pathData(geometry.commands)));
+    pixels = coverageContext.getImageData(0, 0, coverageSize, coverageSize).data;
+    pathCoverage.set(geometry, pixels);
+  }
+  // only count continuous, fully filled coverage as a known backdrop
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      if (pixels[(y * coverageSize + x) * 4 + 3] !== 255) return false;
+    }
+  }
+  return true;
+}
+
+function paintedCenter(design: BallDesign, scenario: BallScenario, shape: FloatingIslandShape, surfaceOpacity: number) {
+  const scene = design.states?.[scenario];
+  const [left, top, width, height] = designViewBox(design).split(' ').map(Number);
+  const capsule = shape === 'capsule';
+  const region: Bounds = {
+    left: left + width * (capsule ? .15 : .16), right: left + width * (capsule ? .85 : .84),
+    top: top + height * .23, bottom: top + height * .77,
   };
-  return channel(1) * .2126 + channel(3) * .7152 + channel(5) * .0722;
+  const layers = design.layers.filter(layer => !scene?.layerIds || scene.layerIds.includes(layer.id));
+  const mainPaint = layers.find(layer => layer.paint && (layer.opacity ?? 1) >= .35 && covers(layer.geometry, region, 0))?.paint ??
+    layers.find(layer => layer.paint && (layer.opacity ?? 1) >= .35)?.paint;
+  const accent = layers.find(layer => layer.stroke)?.stroke?.color ?? design.layout?.badge?.background ?? '#5C655E';
+  const pigment = mainPaint ? readPaint(mainPaint) : rgb(accent);
+
+  // Bound each channel across the central area, including partially covered pixels, motion, and gradient stops.
+  let range = desktops;
+  for (const layer of layers) {
+    const tracks = scene?.tracks?.filter(track => track.layerId === layer.id) ?? [];
+    const moves = tracks.some(track => track.property !== 'color' && track.property !== 'opacity');
+    const box = boundsFor(layer.geometry);
+    const margin = (layer.stroke?.width ?? 0) / 2 + (layer.glow?.blur ?? 0) * 3;
+    if (!moves && (box.right + margin < region.left || box.left - margin > region.right ||
+      box.bottom + margin < region.top || box.top - margin > region.bottom)) continue;
+
+    const opacityValues = tracks.flatMap(track => track.property === 'opacity' ? track.keyframes.map(frame => frame.value) : []);
+    const opacity = layer.opacity ?? 1;
+    const upper = Math.max(opacity, ...opacityValues);
+    const fillsBox = !moves && covers(layer.geometry, region, (layer.stroke?.width ?? 0) / 2);
+    const fills = layer.paint?.type === 'solid' ? [layer.paint.color] : layer.paint?.stops.map(stop => stop.color) ?? [];
+    const animatedFills = tracks.flatMap(track => track.property === 'color' ? track.keyframes.map(frame => frame.value) : []);
+    const paints = [...fills, ...animatedFills];
+    if (paints.length) {
+      const minimum = fills.length && fillsBox ? Math.min(opacity, ...opacityValues) : 0;
+      range = blendRange(range, colorRange(paints.map(rgb)), minimum, upper);
+    }
+    const glowReachesReadout = layer.glow && (moves || !covers(layer.geometry, region, margin));
+    const trim = [!fillsBox ? layer.stroke?.color : undefined, glowReachesReadout ? layer.glow?.color : undefined]
+      .filter((value): value is string => Boolean(value));
+    if (trim.length) range = blendRange(range, colorRange(trim.map(rgb)), 0, upper);
+  }
+  const opacity = surfaceOpacity / 100;
+  return { pigment, range: blendRange(desktops, range, opacity, opacity) };
 }
 
-function protectColors(slot: Slot): { color?: string; background?: string } {
-  const { color, background } = slot;
-  if (!color && !background) return {};
-  const oppositeInk = (value: string) => luminance(value) > .179 ? '#000000' : '#FFFFFF';
-  if (color && !background) return { color, background: oppositeInk(color) };
-  if (!background) return {};
-  if (!color) return { color: oppositeInk(background), background };
-  const a = luminance(color) + .05;
-  const b = luminance(background) + .05;
-  return { color: Math.max(a, b) / Math.min(a, b) >= 4.5 ? color : oppositeInk(background), background };
+function readableCenter(pigment: Rgb, range: ColorRange, preferred: string | undefined) {
+  const standard = legibleInk(pigment);
+  for (const ink of [preferred, standard]) {
+    if (ink && contrastWithRange(ink, range)) return { ink, range };
+  }
+  const darkInk = luminance(rgb(standard)) < .18;
+  const paper = rgb(darkInk ? '#FFFDF8' : '#141717');
+  for (const amount of [.16, .38, .64, 1]) {
+    const tint = rgb(hex(blend(pigment, paper, amount)));
+    const protectedRange = blendRange(range, { low: tint, high: tint }, centerTintOpacity, centerTintOpacity);
+    for (const ink of [preferred, standard]) {
+      if (ink && contrastWithRange(ink, protectedRange)) return { ink, tint: hex(tint), range: protectedRange };
+    }
+  }
+  return { ink: standard, tint: hex(paper), range: { low: paper, high: paper } };
 }
 
-export function ballLayoutStyle(layout: BallDesign['layout']): CSSProperties | undefined {
-  if (!layout) return undefined;
-  const variables: Record<string, string | number> = {};
+export function ballLayoutStyle(design: BallDesign | undefined, scenario: BallScenario, shape: FloatingIslandShape,
+  surfaceOpacity: number): CSSProperties | undefined {
+  if (!design) return undefined;
+  const layout = design.layout;
+  const { pigment, range } = paintedCenter(design, scenario, shape, surfaceOpacity);
+  const center = readableCenter(pigment, range, layout?.readout?.color ?? layout?.icon?.color);
+  const icon = layout?.icon?.color;
+  const badge = layout?.badge;
+  const badgePigment = badge?.background ? rgb(badge.background) : blend(pigment, rgb(center.ink), .16);
+  const badgePaper = hex(badgePigment);
+  const badgeRange = { low: rgb(badgePaper), high: rgb(badgePaper) };
+  const variables: Record<string, string | number> = {
+    '--design-readout-ink': center.ink,
+    '--design-icon-ink': icon && contrastWithRange(icon, center.range, 3) ? icon : center.ink,
+    '--design-badge-paper': badgePaper,
+    '--design-badge-ink': badge?.color && contrastWithRange(badge.color, badgeRange) ? badge.color : legibleInk(rgb(badgePaper)),
+  };
+  if (center.tint) {
+    variables['--design-readout-tint'] = center.tint;
+    variables['--design-readout-tint-strength'] = `${centerTintOpacity * 100}%`;
+  }
   for (const role of ['readout', 'icon', 'badge'] as const) {
-    const slot = layout[role];
+    const slot = layout?.[role];
     if (!slot) continue;
-    const { color, background } = protectColors(slot);
-    if (color) variables[`--design-${role}-ink`] = color;
-    if (background) variables[`--design-${role}-paper`] = background;
     variables[`--design-${role}-scale`] = slot.scale;
     if (role === 'badge') {
       variables['--design-badge-x'] = `${slot.x}%`;
@@ -161,8 +368,8 @@ export function ballLayoutStyle(layout: BallDesign['layout']): CSSProperties | u
     }
     const anchorX = role === 'badge' ? 71 : 50;
     const anchorY = role === 'badge' ? 27 : 50;
-    variables[`--design-${role}-dx`] = `${slot.x - anchorX}cqw`;
-    variables[`--design-${role}-dy`] = `${slot.y - anchorY}cqw`;
+    variables[`--design-${role}-dx`] = `calc(${slot.x - anchorX} * var(--design-short-unit))`;
+    variables[`--design-${role}-dy`] = `calc(${slot.y - anchorY} * var(--design-short-unit))`;
   }
   return variables as CSSProperties;
 }

@@ -36,7 +36,7 @@
   display: block;
   border: 1px solid var(--workbench-control-line, var(--line));
   border-radius: 999px;
-  background: var(--paper);
+  background: var(--palette-control, var(--paper));
 }
 .schedule-switch-control > span::before {
   position: absolute;
@@ -48,9 +48,9 @@
   background: var(--muted);
   content: '';
 }
-.schedule-switch-control input:checked + span { border-color: var(--island-button, var(--accent)); background: var(--island-button, var(--accent)); }
-.schedule-switch-control input:checked + span::before { inset-inline-start: calc(100% - 15px); background: var(--island-on-accent, white); }
-.schedule-switch-control input:focus-visible + span { outline: var(--focus-width) solid var(--accent); outline-offset: 2px; }
+.schedule-switch-control input:checked + span { border-color: var(--palette-checked, var(--island-button, var(--accent))); background: var(--palette-checked, var(--island-button, var(--accent))); }
+.schedule-switch-control input:checked + span::before { inset-inline-start: calc(100% - 15px); background: var(--palette-checked-text, var(--island-on-accent, white)); }
+.schedule-switch-control input:focus-visible + span { outline: var(--focus-width) solid var(--palette-focus, var(--accent)); outline-offset: 2px; }
 .schedule-switch[data-disabled] .schedule-switch-control { opacity: .7; }
 .rule-frequencies, .rule-week-days { display: grid; gap: 4px; }
 .rule-frequencies { grid-template-columns: repeat(auto-fit, minmax(min(100%, 39px), 1fr)); }

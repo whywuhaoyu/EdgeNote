@@ -66,8 +66,13 @@ export const islandThemeIds = [
 export type IslandTheme = typeof islandThemeIds[number];
 export const islandCategoryPlacements = ['left', 'top', 'right'] as const;
 export type IslandCategoryPlacement = typeof islandCategoryPlacements[number];
-export interface IslandPalette { paper?: string; ink?: string; button?: string; buttonText?: string }
-export interface NamedPalette { id: string; name: string; colors: Required<IslandPalette> }
+const corePaletteFields = ['paper', 'ink', 'button', 'buttonText'] as const;
+const paletteFields = [...corePaletteFields, 'surface', 'muted', 'accent', 'border', 'control', 'controlBorder', 'hover', 'selected',
+  'focus', 'checked', 'checkedText', 'success', 'warning', 'danger'] as const;
+type PaletteField = typeof paletteFields[number];
+export type IslandPalette = Partial<Record<PaletteField, string>>;
+export type PaletteColors = IslandPalette & Record<typeof corePaletteFields[number], string>;
+export interface NamedPalette { id: string; name: string; colors: PaletteColors }
 export const namedPaletteLimit = 24;
 export const paletteNameLimit = 24;
 export type IslandCompactContent = 'detail' | 'summary';
@@ -117,6 +122,8 @@ export type IslandExpandTrigger = 'hover' | 'click';
 export const islandSpeedIds = ['fast', 'standard', 'slow'] as const;
 export type IslandSpeed = typeof islandSpeedIds[number];
 
+export interface BackgroundImage { dataUrl: string; opacity: number }
+
 export interface Settings {
   dock: Dock;
   monitor: string | null;
@@ -143,6 +150,7 @@ export interface Settings {
   quickPanelSurface?: SurfaceMaterial;
   workbenchSurface?: SurfaceMaterial;
   surfaceOpacities?: Partial<Record<AppearanceSurface, number>>;
+  backgroundImage?: BackgroundImage;
   floatingIslandSize?: number;
   floatingIslandStyle?: FloatingIslandStyle;
   floatingBallAppearance?: FloatingBallAppearance;
@@ -387,6 +395,7 @@ export function validateData(value: unknown): AppData {
       typeof data.settings.surfaceOpacities !== 'object' || Array.isArray(data.settings.surfaceOpacities) ||
       Object.values(data.settings.surfaceOpacities).some(value => !Number.isInteger(value) ||
         value < surfaceOpacityRange.min || value > surfaceOpacityRange.max))) ||
+    !validBackgroundImage(data.settings.backgroundImage) ||
     (data.settings.floatingIslandSize !== undefined && (!Number.isInteger(data.settings.floatingIslandSize) ||
       data.settings.floatingIslandSize < floatingIslandSizeRange.min || data.settings.floatingIslandSize > floatingIslandSizeRange.max)) ||
     (data.settings.floatingIslandStyle !== undefined && !floatingIslandStyles.some(([style]) => style === data.settings.floatingIslandStyle)) ||
@@ -493,7 +502,8 @@ function validNamedPalettes(settings: Settings): boolean {
         typeof palette.name !== 'string' || !palette.name || palette.name !== palette.name.trim() ||
         [...palette.name].length > paletteNameLimit || /[\x00-\x1f\x7f-\x9f]/.test(palette.name) ||
         ids.has(palette.id) || names.has(palette.name.toLowerCase()) ||
-        !palette.colors || Object.keys(palette.colors).length !== 4 || !validIslandPalette({ custom: palette.colors })) return false;
+        !palette.colors || corePaletteFields.some(field => !Object.hasOwn(palette.colors, field)) ||
+        !validIslandPalette({ custom: palette.colors })) return false;
     ids.add(palette.id);
     names.add(palette.name.toLowerCase());
   }
@@ -505,7 +515,14 @@ function validIslandPalette(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   return Object.entries(value).every(([theme, palette]) => islandThemeIds.some(id => id === theme) &&
     palette && typeof palette === 'object' && !Array.isArray(palette) && Object.entries(palette).every(([part, color]) =>
-      ['paper', 'ink', 'button', 'buttonText'].includes(part) && typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)));
+      paletteFields.some(key => key === part) && typeof color === 'string' && /^#[\da-f]{6}$/i.test(color)));
+}
+
+function validBackgroundImage(value?: BackgroundImage): boolean {
+  if (value === undefined) return true;
+  return Boolean(value) && Number.isInteger(value.opacity) && value.opacity >= 0 && value.opacity <= 100 &&
+    typeof value.dataUrl === 'string' && value.dataUrl.length <= 'data:image/jpeg;base64,'.length + 349_528 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value.dataUrl);
 }
 
 export function validSchedule(schedule: Schedule): boolean {

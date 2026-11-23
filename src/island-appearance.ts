@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import { surfaceOpacityRange } from './types';
-import type { AppearanceSurface, Dock, IslandMotion, IslandPalette, IslandSpeed, IslandTheme, Settings, SurfaceMaterial } from './types';
+import type { AppearanceSurface, Dock, IslandMotion, IslandPalette, IslandSpeed, IslandTheme, PaletteColors, Settings, SurfaceMaterial } from './types';
 
 export const islandThemes = {
   warm: { label: '暖白', paper: '#F8F5EB', ink: '#252A25', accent: '#765424', muted: '#666458', onAccent: '#FFFFFF', solid: false },
@@ -71,6 +71,20 @@ function contrast(color: string, background: string): number {
   return Math.max(light, surface) / Math.min(light, surface);
 }
 
+function mixColor(from: string, to: string, amount: number): string {
+  return '#' + [1, 3, 5].map(offset => {
+    const start = parseInt(from.slice(offset, offset + 2), 16);
+    const end = parseInt(to.slice(offset, offset + 2), 16);
+    return Math.round(start + (end - start) * amount).toString(16).padStart(2, '0');
+  }).join('');
+}
+
+function paperBackgrounds(paper: string, opacity: number): string[] {
+  if (opacity === 100) return [paper];
+  const through = 1 - opacity / 100;
+  return [paper, mixColor(paper, '#000000', through), mixColor(paper, '#FFFFFF', through)];
+}
+
 function readable(color: string, background: string, fallback: string, opacity = 100): string {
   const alpha = opacity / 100;
   const blend = (desk: number) => '#' + [1, 3, 5].map(offset => {
@@ -82,6 +96,84 @@ function readable(color: string, background: string, fallback: string, opacity =
   if (worstContrast(color) >= 4.5) return color;
   if (worstContrast(fallback) >= 4.5) return fallback;
   return worstContrast('#FFFFFF') > worstContrast('#000000') ? '#FFFFFF' : '#000000';
+}
+
+const paletteVariables = {
+  surface: '--palette-surface',
+  border: '--palette-border',
+  control: '--palette-control',
+  controlBorder: '--palette-control-border',
+  hover: '--palette-hover',
+  selected: '--palette-selected',
+  focus: '--palette-focus',
+  checked: '--palette-checked',
+  checkedText: '--palette-checked-text',
+  success: '--palette-success',
+  warning: '--palette-warning',
+  danger: '--palette-danger',
+} as const;
+const paletteRoles = Object.keys(paletteVariables) as (keyof typeof paletteVariables)[];
+const backgroundRoles = ['surface', 'control', 'hover', 'selected'] as const;
+const statusRoles = ['success', 'warning', 'danger'] as const;
+
+function hasExtendedColors(palette: IslandPalette): boolean {
+  return palette.muted !== undefined || palette.accent !== undefined || paletteRoles.some(role => palette[role] !== undefined);
+}
+
+function adjustColor(color: string, toward: string, accepted: (candidate: string) => boolean): string {
+  if (accepted(color)) return color;
+  let low = 0;
+  let high = 1;
+  for (let iteration = 0; iteration < 9; iteration += 1) {
+    const middle = (low + high) / 2;
+    if (accepted(mixColor(color, toward, middle))) high = middle;
+    else low = middle;
+  }
+  return mixColor(color, toward, high);
+}
+
+function matchesContrast(color: string, backgrounds: readonly string[], ratio: number): boolean {
+  const value = luminance(color) + .05;
+  return backgrounds.every(background => {
+    const base = luminance(background) + .05;
+    return Math.max(value, base) / Math.min(value, base) >= ratio;
+  });
+}
+
+function protectPalette(palette: PaletteColors, paperOpacity: number): PaletteColors {
+  const dark = luminance(palette.paper) < .179;
+  const backgroundEnd = dark ? '#000000' : '#FFFFFF';
+  const foregroundEnd = dark ? '#FFFFFF' : '#000000';
+  const result = { ...palette };
+
+  // Keep surfaces on the same side of the contrast boundary so one set of text colors works throughout.
+  result.paper = adjustColor(palette.paper, backgroundEnd, color => matchesContrast(foregroundEnd, paperBackgrounds(color, paperOpacity), 4.5));
+  const backgrounds = paperBackgrounds(result.paper, paperOpacity);
+  for (const role of backgroundRoles) {
+    const color = palette[role];
+    if (!color) continue;
+    result[role] = adjustColor(color, backgroundEnd, next => matchesContrast(foregroundEnd, [next], 4.5));
+    backgrounds.push(result[role]);
+  }
+
+  const onSurface = (color: string, ratio: number) => adjustColor(color, foregroundEnd, next => matchesContrast(next, backgrounds, ratio));
+  result.ink = onSurface(palette.ink, 4.5);
+  result.buttonText = readable(palette.buttonText, palette.button, palette.buttonText);
+  for (const role of ['muted', 'accent', ...statusRoles] as const) {
+    if (palette[role]) result[role] = onSurface(palette[role], 4.5);
+  }
+  for (const role of ['controlBorder', 'focus', 'checked'] as const) {
+    if (palette[role]) result[role] = onSurface(palette[role], 3);
+  }
+  if (palette.checkedText) {
+    result.checkedText = readable(palette.checkedText, result.checked ?? palette.button, palette.checkedText);
+  }
+  return result;
+}
+
+function statusFill(foreground: string, surface: string): string {
+  const fills = [.1, .06, .03].map(amount => mixColor(surface, foreground, amount));
+  return fills.find(fill => contrast(foreground, fill) >= 4.5) ?? surface;
 }
 
 export function activeNamedPalette(settings?: Settings) {
@@ -98,7 +190,8 @@ export function islandThemeTone(theme: IslandTheme, palette?: IslandPalette): 'l
   return luminance(paper) < .179 ? 'dark' : 'light';
 }
 
-export function readablePalette(palette: Required<IslandPalette>): Required<IslandPalette> {
+export function readablePalette(palette: PaletteColors): PaletteColors {
+  if (hasExtendedColors(palette)) return protectPalette(palette, 100);
   return { ...palette, ink: readable(palette.ink, palette.paper, palette.ink),
     buttonText: readable(palette.buttonText, palette.button, palette.buttonText) };
 }
@@ -107,18 +200,24 @@ export function islandThemeStyle(theme: IslandTheme, palette?: IslandPalette, pa
   const base = islandThemes[theme];
   const paper = palette?.paper ?? base.paper;
   const button = palette?.button ?? base.accent;
-  const ink = readable(palette?.ink ?? base.ink, paper, base.ink, paperOpacity);
-  const accent = readable(button, paper, base.accent, paperOpacity);
-  const muted = readable(base.muted, paper, ink, paperOpacity);
-  const onAccent = readable(palette?.buttonText ?? base.onAccent, button, base.onAccent);
-  return {
-    '--island-paper': paper,
+  const full = palette && hasExtendedColors(palette) ? protectPalette({ ...palette, paper, button, ink: palette.ink ?? base.ink,
+    buttonText: palette.buttonText ?? base.onAccent, accent: palette.accent ?? button, muted: palette.muted ?? base.muted }, paperOpacity) : undefined;
+  const ink = full?.ink ?? readable(palette?.ink ?? base.ink, paper, base.ink, paperOpacity);
+  const style: Record<string, string> = {
+    '--island-paper': full?.paper ?? paper,
     '--island-ink': ink,
-    '--island-brass': accent,
-    '--island-muted': muted,
+    '--island-brass': full?.accent ?? readable(button, paper, base.accent, paperOpacity),
+    '--island-muted': full?.muted ?? readable(base.muted, paper, ink, paperOpacity),
     '--island-button': button,
-    '--island-on-accent': onAccent,
-  } as CSSProperties;
+    '--island-on-accent': full?.buttonText ?? readable(palette?.buttonText ?? base.onAccent, button, base.onAccent),
+  };
+  // Reset the optional tokens on nested previews and swatches that may inherit a different active scheme.
+  for (const role of paletteRoles) style[paletteVariables[role]] = full?.[role] ?? 'initial';
+  for (const role of statusRoles) {
+    const color = full?.[role];
+    style[`${paletteVariables[role]}-bg`] = color ? statusFill(color, full?.surface ?? full?.paper ?? paper) : 'initial';
+  }
+  return style as CSSProperties;
 }
 
 export const islandSpeedTiming = {

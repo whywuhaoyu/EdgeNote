@@ -26,6 +26,7 @@ tauri-utils = "=2.9.3"
 tauri-plugin-single-instance = "=2.4.5"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+base64 = "=0.22.1"
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "native-tls", "system-proxy"] }
 sha2 = "=0.10.9"
 chrono = "=0.4.45"

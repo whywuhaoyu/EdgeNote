@@ -2,6 +2,7 @@ const shapes = {
   note: 'M5 3h14v14l-4 4H5zM15 21v-4h4M8 8h8M8 12h6',
   list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   board: 'M3 4h18v16H3zM7 8h4v4H7zM13 12h4v4h-4z',
+  picture: 'M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 5M16 8h.01',
   calendar: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2',
   check: 'm5 12 4 4 10-10',
   plus: 'M12 5v14M5 12h14',

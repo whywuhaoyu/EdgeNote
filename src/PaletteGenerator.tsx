@@ -1,11 +1,11 @@
 import { useId, useState } from 'react';
-import type { GeneratedPalette } from './ai-client';
 import { generateThemePalette } from './ai-client';
 import { AiComposer } from './AiComposer';
 import { Icon } from './icons';
 import { islandThemeStyle, readablePalette } from './island-appearance';
 import { namedPaletteLimit, paletteNameLimit } from './types';
-import type { NamedPalette } from './types';
+import type { NamedPalette, PaletteColors } from './types';
+import './palette-preview.css';
 
 export function paletteNameAvailable(name: string, palettes: readonly NamedPalette[], id?: string) {
   const clean = name.trim();
@@ -13,16 +13,58 @@ export function paletteNameAvailable(name: string, palettes: readonly NamedPalet
     !/[\x00-\x1f\x7f-\x9f]/.test(clean) && !palettes.some(item => item.id !== id && item.name.toLowerCase() === clean.toLowerCase());
 }
 
+function availableThemeName(value: string, palettes: readonly NamedPalette[]): string {
+  const base = paletteNameAvailable(value, []) ? value.trim() : '新主题';
+  let name = base;
+  for (let index = 2; !paletteNameAvailable(name, palettes); index += 1) {
+    const suffix = ` ${index}`;
+    name = [...base].slice(0, paletteNameLimit - suffix.length).join('') + suffix;
+  }
+  return name;
+}
+
+function ThemePalettePreview({ colors }: { colors: PaletteColors }) {
+  return <div className="theme-palette-preview" style={islandThemeStyle('custom', colors)} role="img"
+    aria-label="主题效果示意，包括侧栏、纸笺正文、按钮、输入框、下拉框、开关、复选框、滑杆和状态标签">
+    <aside aria-hidden="true">
+      <strong>纸笺看板</strong>
+      <span className="theme-sample-selected"><Icon name="note" size={14} />全部纸笺</span>
+      <span className="theme-sample-hover">常用视图</span>
+      <span className="theme-sample-muted">归档</span>
+    </aside>
+    <div className="theme-sample-main" aria-hidden="true">
+      <header className="theme-sample-title"><strong>本周工作安排</strong><span className="theme-sample-primary">新建纸笺</span></header>
+      <div className="theme-sample-card">
+        <span>核对本周纸笺与待办</span>
+        <small className="theme-sample-muted">更新于 09:15</small>
+        <div className="theme-sample-statuses">
+          <span data-status="success">已完成</span><span data-status="warning">即将到期</span><span data-status="danger">已逾期</span>
+        </div>
+      </div>
+      <div className="theme-sample-controls">
+        <span className="theme-sample-field theme-sample-focus">搜索纸笺</span>
+        <span className="theme-sample-field">截止时间 <Icon name="down" size={14} /></span>
+        <span className="theme-sample-secondary">筛选</span>
+      </div>
+      <div className="theme-sample-states">
+        <span className="theme-sample-toggle" data-on /><span className="theme-sample-toggle" />
+        <span className="theme-sample-check"><Icon name="check" size={12} /></span><span className="theme-sample-check" />
+        <span className="theme-sample-slider" />
+      </div>
+    </div>
+  </div>;
+}
+
 export default function PaletteGenerator({ palettes, onApply, onSave, onOpenServices }: {
   palettes: readonly NamedPalette[];
-  onApply: (palette: GeneratedPalette) => void;
+  onApply: (palette: PaletteColors) => void;
   onSave: (scheme: NamedPalette) => void;
   onOpenServices: () => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  const [preview, setPreview] = useState<GeneratedPalette>();
+  const [preview, setPreview] = useState<PaletteColors>();
   const atLimit = palettes.length >= namedPaletteLimit;
   const duplicate = Boolean(name.trim() && !paletteNameAvailable(name, palettes));
 
@@ -34,15 +76,13 @@ export default function PaletteGenerator({ palettes, onApply, onSave, onOpenServ
       </button>
     </div>
     {open && <div id={id + '-form'} className="ai-palette-workspace">
-      <AiComposer target="palette" placeholder="例如：像旧书一样温暖，墨色清晰，按钮用深松绿"
-        generate={generateThemePalette} onOpenServices={onOpenServices} onGenerated={palette => {
-          setPreview(readablePalette(palette));
-          setName('');
+      <AiComposer target="palette" placeholder="例如：暖白像旧书纸，正文用深墨色，主按钮用松绿，边框和输入框压低饱和度，选中项用浅绿"
+        generate={generateThemePalette} onOpenServices={onOpenServices} onGenerated={({ name, colors }) => {
+          setPreview(readablePalette(colors));
+          setName(availableThemeName(name, palettes));
         }} />
       {preview && <div className="palette-generator-result" aria-label="配色预览" role="group">
-        <div className="palette-generator-sample" style={islandThemeStyle('custom', preview)}>
-          <span><strong>纸面与正文</strong><small>预览笔记的阅读效果</small></span><span>主按钮</span>
-        </div>
+        <ThemePalettePreview colors={preview} />
         <div className="ai-palette-save">
           <label>方案名称<input value={name} maxLength={paletteNameLimit * 2} placeholder="例如：雨后的松林"
             aria-invalid={duplicate || undefined} onChange={event => setName(event.target.value)} /></label>

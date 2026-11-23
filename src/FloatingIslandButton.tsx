@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { dragFloatingIsland, isDesktop } from './api';
 import { Icon } from './icons';
@@ -26,7 +26,7 @@ export function useBallDevicePixel() {
 
 export function FloatingBallFace({ value, count, kind, progress = 0, subject, label, display = 'smart',
   shape = 'circle', feedbackKey, motionEnabled = true, appearance, standby, design, scenario, playKey,
-  decorationPaused = false }: {
+  decorationPaused = false, surfaceOpacity = 60 }: {
   value: string | number;
   count: number;
   kind?: 'focus' | 'deadline';
@@ -43,6 +43,7 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
   scenario?: BallScenario;
   playKey?: number;
   decorationPaused?: boolean;
+  surfaceOpacity?: number;
 }) {
   const pulse = useRef<HTMLSpanElement>(null);
   const previousFeedback = useRef(feedbackKey);
@@ -75,6 +76,11 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
   const showCountBadge = !capsule && !kind && display !== 'count';
   const ring = display === 'count' ? 0 : Math.max(0, Math.min(1, progress)) * 100;
   const visualScenario = scenario ?? kind ?? 'idle';
+  const hasArtwork = Boolean(design?.layout || design?.layers.length || design?.base?.showSurface === false);
+  const designTitleTimer = hasArtwork && Boolean(kind) && showTitle;
+  const valueLength = String(value).length;
+  const layoutStyle = useMemo(() => hasArtwork ? ballLayoutStyle(design, visualScenario, shape, surfaceOpacity) : undefined,
+    [design, hasArtwork, visualScenario, shape, surfaceOpacity]);
   const animateDecoration = motionEnabled && !decorationPaused;
   const progressStyle = design?.layout?.progress;
   const progressPaint = progressStyle && { stroke: progressStyle.color, strokeWidth: progressStyle.width };
@@ -97,12 +103,13 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
       animate={(standby ?? visualScenario === 'idle') && animateDecoration} />
     <span ref={pulse} className="island-ball-feedback" aria-hidden="true" />
     <span className="island-ball-face" data-has-title={showTitle || undefined} data-has-badge={showCountBadge || undefined}
-      data-design-readout={Boolean(design?.layout || design?.layers.length || design?.base?.showSurface === false) || undefined}
-      style={ballLayoutStyle(design?.layout)} aria-hidden="true">
+      data-design-readout={hasArtwork || undefined} data-design-title-timer={designTitleTimer || undefined}
+      style={layoutStyle} aria-hidden="true">
       {showIcon && <Icon name={kind === 'focus' ? 'hourglass' : kind === 'deadline' ? 'clock' : 'note'} size={kind ? 12 : 20} />}
       {capsuleReadout && <strong className="island-ball-caption">{subject}</strong>}
-      {(!capsuleReadout || kind) && <span data-wide={String(value).length > (showCountBadge ? 1 : 4) || undefined}>{value}</span>}
-      {capsuleReadout && <small className="island-ball-capsule-badge">{count > 99 ? '99+' : count}</small>}
+      {(!capsuleReadout || kind) && <span className="island-ball-value" data-wide={valueLength > (showCountBadge ? 1 : 4) || undefined}
+        data-long-timer={(designTitleTimer && valueLength > 5) || undefined}>{value}</span>}
+      {capsuleReadout && !designTitleTimer && <small className="island-ball-capsule-badge">{count > 99 ? '99+' : count}</small>}
       {!capsule && showTitle && <strong className="island-ball-caption"><small>{label || '纸笺'}</small><b>{subject}</b></strong>}
       {display === 'count' && <small className="island-ball-count-label">待办</small>}
     </span>
@@ -112,7 +119,7 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
 type Interaction = { hovering: boolean; interacting: boolean };
 
 export default function FloatingIslandButton({ pendingTaskCount, activity, subject, material, skin, display, generation, appearance,
-  design, scenario = 'idle',
+  design, scenario = 'idle', surfaceOpacity,
   shape = 'circle', feedbackKey, motionEnabled = true, onInteractionChange, onExpand, onQuickActions, onResize, onError }: {
   pendingTaskCount: number;
   activity?: { kind: 'focus' | 'deadline'; title: string; label: string; compactValue: string; progress?: number; urgent?: boolean };
@@ -127,6 +134,7 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
   appearance?: FloatingBallAppearance;
   design?: BallDesign;
   scenario?: BallScenario;
+  surfaceOpacity?: number;
   onInteractionChange?: (state: Interaction) => void;
   onExpand: () => void;
   onQuickActions: () => void;
@@ -196,7 +204,7 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
     data-shape={shape} data-motion-enabled={motionEnabled || undefined}
     aria-label={['悬笺球', display === 'count' ? undefined : subject, shownActivity?.title,
       !shownActivity || (shape === 'capsule' && subject) ? `未完成 ${pendingTaskCount} 项` : undefined, '展开纸笺面板'].filter(Boolean).join('，')}
-    title={shape === 'capsule' && display !== 'count' ? subject : undefined}
+    title={display !== 'count' ? subject : undefined}
     aria-haspopup="menu"
     aria-keyshortcuts="Shift+F10 ContextMenu"
     onPointerEnter={event => {
@@ -242,7 +250,8 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
         value={shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label}
         shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} motionEnabled={motionEnabled}
-        appearance={appearance} design={design} scenario={visualScenario} decorationPaused={decorationPaused} />
+        appearance={appearance} design={design} scenario={visualScenario} decorationPaused={decorationPaused}
+        surfaceOpacity={surfaceOpacity} />
     </span>
   </button>;
 }

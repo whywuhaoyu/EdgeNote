@@ -3,7 +3,7 @@ import type { FloatingBallDesign, IslandPalette } from './types';
 import type { BallDesign } from './ball-design';
 
 export type AiTarget = 'palette' | 'ball';
-export type GeneratedPalette = Required<IslandPalette>;
+export type GeneratedPalette = { name: string; colors: Required<IslandPalette> };
 export type GeneratedBallPreset = FloatingBallDesign;
 
 export type AiProvider = {
@@ -15,6 +15,7 @@ export type AiProvider = {
 
 export type AiConnection = { provider: string; model: string };
 export type AiRequest = AiConnection & { description: string };
+export type AiSuggestion = { description: string; directionId?: string };
 
 export const getAiProviders = () => invoke<AiProvider[]>('get_ai_providers');
 export const saveAiCredential = (provider: string, apiKey: string) => invoke<boolean>('save_ai_credential', { provider, apiKey });
@@ -22,8 +23,8 @@ export const removeAiCredential = (provider: string) => invoke<boolean>('remove_
 export const generateThemePalette = (request: AiRequest) => invoke<GeneratedPalette>('generate_theme_palette', { request });
 export const generateBallPreset = (request: AiRequest) => invoke<GeneratedBallPreset>('generate_ball_preset', { request });
 export const generateBallDesign = (request: AiRequest) => invoke<BallDesign>('generate_ball_design', { request });
-export const suggestAiDescription = (request: AiRequest & { variation: string; previous?: string; target: AiTarget }) =>
-  invoke<{ description: string }>('suggest_ai_description', { request });
+export const suggestAiDescription = (request: AiRequest & { variation: string; previous?: string; target: AiTarget; recent?: AiSuggestion[] }) =>
+  invoke<AiSuggestion>('suggest_ai_description', { request });
 
 export function aiError(error: unknown, fallback: string) {
   return typeof error === 'string' && error ? error : fallback;

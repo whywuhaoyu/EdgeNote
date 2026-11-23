@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { CSSProperties } from 'react';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, priorityLabels, priorityLevels } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandShapes, floatingIslandSizeRange, priorityLabels, priorityLevels } from './types';
 import type { CaptureReference, Draft, Entry, Schedule } from './types';
+import type { BallDesignAction } from './ball-design';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, upcomingOccurrence } from './calendar-utils';
 import type { Occurrence } from './calendar-utils';
 import { effectiveReminderAt, nextReminderAfter, occurrenceTime } from './reminder-display';
@@ -32,6 +33,7 @@ import { useIslandWindowDrag } from './island-window-drag';
 import type { NativeDragPointer } from './island-window-drag';
 import PaperSelect from './PaperSelect';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
+import { WindowBackground } from './window-background';
 import './island.css';
 import './island-activity.css';
 
@@ -131,6 +133,9 @@ export default function Island() {
   const { snapshot, error, mutate, dispatch, reload, clearError } = useSnapshot(true);
   const [status, setStatus] = useState('');
   const [mode, setMode] = useState<IslandMode>(api.isDesktop ? 'compact' : 'peek');
+  const [floatDesignPicker, setFloatDesignPicker] = useState(false);
+  const [applyingFloatDesign, setApplyingFloatDesign] = useState(false);
+  const floatDesignPending = useRef(false);
   const [feedCategory, setFeedCategory] = useState<string | null>();
   const [orderSaving, setOrderSaving] = useState(false);
   const [captureInPanel, setCaptureInPanel] = useState(false);
@@ -190,7 +195,7 @@ export default function Island() {
   const dock = settings?.dock ?? 'top';
   useLayoutEffect(() => {
     if (mode === 'floatMenu') firstFloatAction.current?.focus({ preventScroll: true });
-  }, [mode]);
+  }, [mode, floatDesignPicker]);
   const islandTheme = settings?.islandTheme ?? 'warm';
   const islandPalette = activeIslandPalette(settings, islandTheme);
   const categoryPlacement = settings?.islandCategoryPlacement ?? 'left';
@@ -960,6 +965,29 @@ export default function Island() {
   const ballScenario = floatingDisplay === 'count' ? 'idle' : glanceActivity?.kind === 'focus' ? 'focus'
     : glanceActivity?.kind === 'deadline' && deadlineRemaining > 0 && deadlineRemaining <= 5 * 60_000 ? 'deadline' : 'idle';
   const ballDesign = settings?.activeBallDesign?.design;
+  const savedBallDesigns = settings?.ballDesigns ?? [];
+  const applyFloatDesign = async (action: Extract<BallDesignAction, { type: 'applyBallDesign' | 'applyBuiltinBallDesign' | 'restoreDefaultBallDesign' }>) => {
+    if (!snapshot || floatDesignPending.current || requestedMode.current !== 'floatMenu') return;
+    floatDesignPending.current = true;
+    setApplyingFloatDesign(true);
+    setStatus('');
+    try {
+      const updated = await dispatch(action, snapshot.generation);
+      if (updated.saveError) throw new Error(updated.saveError);
+      if (requestedMode.current === 'floatMenu') {
+        restoreBallFocus.current = true;
+        switchMode('compact');
+      }
+    } catch (reason) {
+      report(reason);
+      requestAnimationFrame(() => {
+        if (requestedMode.current === 'floatMenu') firstFloatAction.current?.focus();
+      });
+    } finally {
+      floatDesignPending.current = false;
+      setApplyingFloatDesign(false);
+    }
+  };
   const floatingCompact = mode === 'compact' && dock === 'float';
   const floatingPendingCount = floatingCompact
     ? new Set(pending.filter(row => row.item.kind === 'task').map(row => row.item.id)).size : 0;
@@ -1273,6 +1301,7 @@ export default function Island() {
         after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
     </div>;
   }
+  const panelBackground = mode === 'peek' ? settings?.backgroundImage : undefined;
   return <main ref={islandSurface} data-island-motion-surface className={`island ${mode} dock-${dock}${sidePeek ? ' island-side-peek' : ''} ${islandMotion === 'off' ? 'motion-reduced' : ''}`}
     data-drop-active={dropActive || undefined} data-capture-layout={mode === 'capture' ? captureLayout : undefined}
     data-peek-layout={mode === 'peek' ? peekLayout : undefined} data-island-content={content}
@@ -1320,19 +1349,23 @@ export default function Island() {
         if (bodyPreview) { dismissBodyPreview(); return; }
         if (categoryPanel && !savingCategory) { closeCategory(); return; }
         if (captureInPanel) { void closeInlineCapture(); return; }
-        if (mode === 'floatMenu') restoreBallFocus.current = true;
+        if (mode === 'floatMenu') {
+          if (floatDesignPicker && !applyingFloatDesign) { setFloatDesignPicker(false); return; }
+          restoreBallFocus.current = true;
+        }
         switchMode('compact');
       }
     }}>
     {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount} activity={glanceActivity}
       subject={summaryCompact || !compactSubject ? undefined : compactText}
-      material={paintMaterial} skin={settings?.floatingIslandStyle ?? 'paper'} display={floatingDisplay} onResize={resizeBall}
+      material={paintMaterial} surfaceOpacity={paintOpacity} skin={settings?.floatingIslandStyle ?? 'paper'} display={floatingDisplay} onResize={resizeBall}
       design={ballDesign} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
       shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}
       onQuickActions={() => {
         if (requestedMode.current !== 'compact' || openingWindow.current) return;
         setStatus('');
+        setFloatDesignPicker(false);
         switchMode('floatMenu', true);
       }}
       generation={snapshot?.generation} onError={report}
@@ -1377,7 +1410,9 @@ export default function Island() {
         onClick={() => { void toggleRowDone(compactSubject, compactOccurrence); }}>
         <Icon name="check" size={13} /><span>{compactDone ? '已完成' : '完成'}</span>
       </button>}
-    </div> : mode === 'floatMenu' ? <div className="island-float-menu" role="menu" aria-label="悬笺球快捷操作"
+    </div> : mode === 'floatMenu' ? <div className="island-float-menu" role="menu"
+      data-design-picker={floatDesignPicker || undefined}
+      aria-label={floatDesignPicker ? '切换球面方案' : '悬笺球快捷操作'}
       onKeyDown={event => {
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
@@ -1387,6 +1422,30 @@ export default function Island() {
           (current + (event.key === 'ArrowUp' ? -1 : 1) + actions.length) % actions.length;
         actions[next]?.focus();
       }}>
+      {floatDesignPicker ? <>
+        <button ref={firstFloatAction} type="button" role="menuitem" tabIndex={-1} disabled={applyingFloatDesign}
+          onClick={() => setFloatDesignPicker(false)}><StitchIcon name="back" size={15} />返回快捷操作</button>
+        {showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
+        <button type="button" role="menuitem" tabIndex={-1} disabled={applyingFloatDesign}
+          onClick={() => { void applyFloatDesign({ type: 'restoreDefaultBallDesign' }); }}>
+          <Icon name="note" size={15} /><span>恢复默认圆球</span>
+        </button>
+        {savedBallDesigns.map(({ id, design }) => {
+          const active = settings?.activeBallDesign?.id === id && JSON.stringify(ballDesign) === JSON.stringify(design);
+          return <button key={id} type="button" role="menuitemradio" tabIndex={-1} aria-checked={active} title={design.name}
+            disabled={applyingFloatDesign} onClick={() => { void applyFloatDesign({ type: 'applyBallDesign', id }); }}>
+            <Icon name={active ? 'check' : 'note'} size={15} /><span>{design.name}</span>
+          </button>;
+        })}
+        {floatingIslandShapes.map(([shape, name]) => {
+          const active = !ballDesign && !settings?.floatingBallAppearance && floatingShape === shape;
+          return <button key={shape} type="button" role="menuitemradio" tabIndex={-1} aria-checked={active}
+            disabled={applyingFloatDesign} onClick={() => { void applyFloatDesign({ type: 'applyBuiltinBallDesign', shape,
+              style: ballDesign || settings?.floatingBallAppearance ? 'paper' : settings?.floatingIslandStyle ?? 'paper' }); }}>
+            <Icon name={active ? 'check' : 'note'} size={15} /><span>内置 · {name}</span>
+          </button>;
+        })}
+      </> : <>
       <button ref={firstFloatAction} type="button" role="menuitem" tabIndex={-1} onClick={openInlineCapture}><Icon name="plus" size={15} />快记</button>
       <button type="button" role="menuitem" tabIndex={-1} title={compactSubject && islandTextTitle(compactSubject.text).text}
         disabled={!canComplete || compactDone} onClick={async () => {
@@ -1398,8 +1457,13 @@ export default function Island() {
         }}><Icon name="check" size={15} />完成首项</button>
       <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={15} />偏好设置</button>
-      {showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
-    </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}>
+      <button type="button" role="menuitem" tabIndex={-1}
+        onClick={() => { setStatus(''); setFloatDesignPicker(true); }}><Icon name="note" size={15} />切换球面方案</button>
+      </>}
+      {!floatDesignPicker && showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
+    </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}
+      data-background-image={Boolean(panelBackground?.opacity) || undefined}>
+      <WindowBackground image={panelBackground} />
       {mode === 'peek' &&
         <header className="island-feed-head" data-island-motion-part>
           {focusTools}

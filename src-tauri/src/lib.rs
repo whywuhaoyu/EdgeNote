@@ -227,8 +227,13 @@ async fn apply_operation(
     runtime: State<'_, Runtime>,
     app: tauri::AppHandle,
 ) -> Result<Mutation, String> {
-    if source.label() != "workbench" && matches!(
+    let switch_ball = source.label() == "main" && matches!(
+        &operation, Operation::ApplyBallDesign { id: Some(_), design: None }
+            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
+    );
+    if source.label() != "workbench" && !switch_ball && matches!(
         &operation, Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
+            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
     ) {
         return Err("请从纸笺中心设置管理球面方案。".into());
     }
@@ -240,6 +245,7 @@ async fn apply_operation(
         &operation,
         Operation::SetSettings { .. } | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }
             | Operation::ResizeFloatingIsland { .. } | Operation::ApplyBallDesign { .. }
+            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
     );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
     if mutation.applied && apply_note_visibility {

@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone, playIslandMotion, surfaceMaterials } from './island-appearance';
-import { floatingIslandDisplays, floatingIslandShapes, floatingIslandSizeRange, floatingIslandStyles, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
-import type { AppearanceSurface, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
+import { floatingIslandDisplays, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
+import type { AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
 import BallPresetSettings from './BallPresetSettings';
 import type { BallDesign, BallDesignAction, BallScenario } from './ball-design';
@@ -13,18 +13,25 @@ import PaletteGenerator, { paletteNameAvailable } from './PaletteGenerator';
 import NamedPaletteLibrary from './NamedPaletteLibrary';
 import { namedPaletteLimit } from './types';
 import TypographySettings from './TypographySettings';
+import { backgroundImageOpacity, prepareBackgroundImage, WindowBackground } from './window-background';
 import './island-settings.css';
 
 type PreviewMode = 'compact' | 'peek' | 'capture';
 type IslandDock = Exclude<Dock, 'float'>;
-type AppearancePage = AppearanceSurface | 'theme' | 'calendar' | 'typography';
+type AppearancePage = AppearanceSurface | 'theme' | 'calendar' | 'typography' | 'wallpaper';
 const locations = { top: '顶部', left: '左侧', right: '右侧' } as const;
 const previewModes = { compact: '收起', peek: '展开', capture: '快记' } as const;
 const ballPreviewStates = [['idle', '日常'], ['hover', '悬停'], ['pressed', '按下'], ['focus', '专注'], ['deadline', '临近截止']] as const;
 const appearanceNames = {
-  theme: '主题', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', calendar: '月历', typography: '字体',
+  theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', calendar: '月历', typography: '字体',
 } satisfies Record<AppearancePage, string>;
 const appearancePages = Object.keys(appearanceNames) as AppearancePage[];
+const themeColorGroups = [
+  { label: '表面与文字', fields: [['surface', '窗口与侧栏'], ['muted', '次要文字'], ['accent', '链接与次按钮文字'], ['border', '边框与分隔线']] },
+  { label: '控件与状态', fields: [['control', '控件背景'], ['controlBorder', '控件边框'], ['hover', '悬停背景'], ['selected', '选中背景'],
+    ['focus', '焦点描边'], ['checked', '开关开启与复选框'], ['checkedText', '勾选符号与开关圆点']] },
+  { label: '事项状态', fields: [['success', '完成'], ['warning', '临近截止'], ['danger', '逾期与错误']] },
+] as const satisfies readonly { label: string; fields: readonly (readonly [keyof IslandPalette, string])[] }[];
 const opacityTargets: readonly AppearanceSurface[] = ['ball', 'island', 'quickPanel', 'workbench'];
 const exampleTitle = '周五技术方案评审';
 const exampleAgenda = [
@@ -364,7 +371,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         data-activity={ballPreviewActivity} data-urgent={ballPreviewActivity === 'deadline' || undefined} data-display={previewBallDisplay}>
         <FloatingBallFace shape={ballPreviewShape} kind={ballPreviewActivity} count={previewRows.length}
           appearance={legacyBallAppearance}
-          design={ballDesign} scenario={ballPreviewState} playKey={ballPlayKey}
+          design={ballDesign} scenario={ballPreviewState} playKey={ballPlayKey} surfaceOpacity={previewOpacity}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
           motionEnabled={effectiveMotion !== 'off'}
           value={previewBallValue}
@@ -453,7 +460,22 @@ export default function IslandAppearanceSettings({ settings, categories, default
               onSave={color => changeThemeColor(key, color)} />;
           })}
         </div>
-        <p className="island-setting-hint">字色对比不足时自动调整。</p>
+        {theme === 'custom' && themeColors && themeColorGroups.some(group => group.fields.some(([key]) => themeColors[key])) &&
+          <details className="theme-color-details">
+            <summary>面板、控件与状态配色</summary>
+            {themeColorGroups.map(({ label, fields }) => {
+              const configured = fields.flatMap(([key, title]) => {
+                const value = themeColors[key];
+                return value ? <ThemeColorControl key={`${key}-${value}`} label={title} value={value}
+                  onSave={color => changeThemeColor(key, color)} /> : [];
+              });
+              return !!configured.length && <fieldset key={label} className="island-appearance-row">
+                <legend>{label}</legend>
+                <div className="island-theme-color-grid">{configured}</div>
+              </fieldset>;
+            })}
+          </details>}
+        <p className="island-setting-hint">文字和控件边界对比不足时自动调整。</p>
     </section>
     <PaletteGenerator palettes={palettes} onOpenServices={() => onOpenAiSettings('theme')}
       onApply={palette => update(current => ({
@@ -583,6 +605,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
       {appearancePages.map(page => <button key={page} type="button" data-object={page} aria-pressed={surface === page}
         onClick={() => { if (page !== 'ball') setBallDraft(undefined); setSurface(page); }}>
         {page === 'theme' ? <OutlineIcon name="layers" size={16} />
+          : page === 'wallpaper' ? <OutlineIcon name="picture" size={16} />
           : page === 'quickPanel' || page === 'workbench' || page === 'calendar'
           ? <Icon name={page === 'quickPanel' ? 'list' : page === 'workbench' ? 'board' : 'calendar'} size={16} />
           : <span className="appearance-object-mark" aria-hidden="true">{page === 'typography' ? 'Aa' : null}</span>}
@@ -592,18 +615,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
     {isBall ? <div className="island-appearance-pane island-ball-appearance">
       <section className="island-appearance-options island-ball-controls" aria-labelledby="island-ball-title">
         <h2 id="island-ball-title">桌面悬笺球</h2>
-        <fieldset className="island-appearance-row">
-          <legend>形态选择</legend>
-          <div className="island-ball-style-options island-ball-shape-options">
-            {floatingIslandShapes.map(([shape, label]) => <label key={shape} className="island-ball-style-choice">
-              <input type="radio" className="sr-only" name="悬笺球形态" value={shape} checked={ballShape === shape}
-                onChange={() => { setBallMode('compact'); setBallPreviewState('idle'); setBallDraft(undefined); update({ floatingIslandShape: shape }); }} />
-              <span className="island-ball-shape-sample" data-shape={shape} aria-hidden="true"><Icon name="note" size={13} /></span>
-              <span>{label}</span>
-              {ballShape === shape && <span className="island-ball-shape-selected" aria-hidden="true"><Icon name="check" size={10} /></span>}
-            </label>)}
-          </div>
-        </fieldset>
         <label className="settings-row island-ball-auto-shape">
           <span>临近截止时自动变形
             <small id="ball-auto-shape-hint">{effectiveMotion === 'off' ? '关闭或减少动效时暂停自动变形。'
@@ -615,17 +626,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
             aria-label="临近截止时自动变形" checked={settings.floatingIslandAutoShape ?? false}
             onChange={event => update({ floatingIslandAutoShape: event.target.checked })} />
         </label>
-        <fieldset className="island-appearance-row">
-          <legend>球面样式</legend>
-          <div className="island-ball-style-options">
-            {floatingIslandStyles.map(([key, label]) => <label className="island-ball-style-choice" key={key}>
-              <input type="radio" className="sr-only" name="球面样式" value={key} checked={ballStyle === key}
-                onClick={ballStyle === key ? () => setBallMode('compact') : undefined}
-                onChange={() => { setBallMode('compact'); setBallDraft(undefined); update({ floatingIslandStyle: key }); }} />
-              <span>{label}</span>
-            </label>)}
-          </div>
-        </fieldset>
         <AppearanceOptions legend="球面内容" options={floatingIslandDisplays} value={ballDisplay}
           hint={ballDisplay === 'smart' ? '悬停查看纸笺' : undefined}
           onChange={floatingIslandDisplay => { setBallMode('compact'); update({ floatingIslandDisplay }); }} />
@@ -636,6 +636,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           <span>{floatingIslandSizeRange.min}</span><span>{floatingIslandSizeRange.default} 默认</span><span>{floatingIslandSizeRange.max}</span>
         </div>
         <p className="island-setting-hint">单击打开纸笺面板，滚轮调整大小，右键打开快捷菜单。</p>
+        {materialControl('ball')}
       </section>
       <div className="island-appearance-aside"><section className="island-appearance-options island-preview-settings island-ball-preview-settings" aria-label="悬笺球预览">
         <div className="island-preview-header">
@@ -658,10 +659,10 @@ export default function IslandAppearanceSettings({ settings, categories, default
             onClick={() => setPlayingMorph(true)}><Icon name="play" size={14} />{playingMorph ? '播放中' : '播放变形'}</button>
         </div>
         <div className="island-preview-footer">{previewBackdrop}<small>桌面背景示意</small></div>
-      </section>
-      {materialControl('ball')}</div>
+      </section></div>
       <BallPresetSettings key={generation} settings={settings} preview={ballDraft}
         onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
+        onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
         onRevealPreview={() => {
           preview.current?.scrollIntoView({ block: 'nearest' });
           preview.current?.querySelector<HTMLElement>('[role="img"]')?.focus({ preventScroll: true });
@@ -671,10 +672,72 @@ export default function IslandAppearanceSettings({ settings, categories, default
           setBallDraft(draft);
         }} />
     </div> : surface === 'theme' ? themeSettings
+      : surface === 'wallpaper' ? <WallpaperSettings key={generation} image={settings.backgroundImage} update={update} />
       : surface === 'calendar' ? <CalendarOpacitySettings key={generation} value={calendarOpacity} onSave={onSaveCalendarOpacity} />
       : surface === 'typography' ? <TypographySettings settings={settings} update={update} />
       : surface === 'workbench' ? workbenchSettings : isQuickPanel ? quickPanelSettings : islandSettings}
   </div>;
+}
+
+function WallpaperSettings({ image, update }: {
+  image?: BackgroundImage;
+  update: (change: (current: Settings) => Partial<Settings>) => void;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [draftOpacity, setDraftOpacity] = useState<number>();
+  useEffect(() => setDraftOpacity(undefined), [image?.dataUrl, image?.opacity]);
+
+  async function choose(file: File) {
+    setError('');
+    setBusy(true);
+    try {
+      const dataUrl = await prepareBackgroundImage(file);
+      update(current => ({ backgroundImage: { dataUrl, opacity: current.backgroundImage?.opacity ?? backgroundImageOpacity.default } }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '背景图片无法读取，请重试。');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const imagePreview = image && { ...image, opacity: draftOpacity ?? image.opacity };
+  return <section className="island-appearance-options wallpaper-settings" aria-labelledby="wallpaper-heading">
+    <div className="island-motion-heading">
+      <h2 id="wallpaper-heading">共享背景图片</h2>
+      <div className="wallpaper-file-actions">
+        <input type="file" hidden ref={picker} accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+          aria-label="背景图片文件" onChange={event => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (file && !busy) void choose(file);
+          }} />
+        {image && <button type="button" className="plain-button" disabled={busy} onClick={() => {
+          setError('');
+          update(() => ({ backgroundImage: undefined }));
+        }}>移除图片</button>}
+        <button type="button" className="primary-button" disabled={busy} onClick={() => picker.current?.click()}>
+          <Icon name="folderOpen" size={15} />{busy ? '正在处理图片…' : image ? '替换图片' : '选择图片'}
+        </button>
+      </div>
+    </div>
+    <p className="island-setting-hint">纸笺中心和展开后的纸笺面板共用这张图。支持 JPG、PNG、WebP，图片会随当前资料库保存。</p>
+    {error && <p className="palette-generator-error" role="alert">{error}</p>}
+    {imagePreview && <>
+      <div className="wallpaper-opacity">
+        <IslandSizeSetting id="paper-background-opacity" label="图片不透明度" resetLabel="恢复图片默认不透明度"
+          unit="%" range={backgroundImageOpacity} value={imagePreview.opacity} onPreview={setDraftOpacity} onSave={opacity => {
+            update(current => current.backgroundImage?.dataUrl === imagePreview.dataUrl
+              ? { backgroundImage: { ...current.backgroundImage, opacity } } : {});
+          }} />
+      </div>
+      <div className="wallpaper-previews" role="group" aria-label="背景图片预览">
+        <div className="wallpaper-preview-sheet"><WindowBackground image={imagePreview} /><strong>纸笺中心</strong><span>项目评审纪要</span></div>
+        <div className="wallpaper-preview-sheet"><WindowBackground image={imagePreview} /><strong>纸笺面板</strong><span>检查本周待办</span></div>
+      </div>
+    </>}
+  </section>;
 }
 
 function CalendarOpacitySettings({ value, onSave }: { value: number; onSave: (percent: number) => Promise<void> }) {

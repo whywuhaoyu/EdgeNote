@@ -1,0 +1,393 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "柿红邮签",
+  "base": {
+    "shape": "rounded",
+    "size": 76,
+    "showSurface": false
+  },
+  "layout": {
+    "readout": {
+      "x": 50,
+      "y": 50,
+      "scale": 0.98,
+      "color": "#FFF0D6"
+    },
+    "badge": {
+      "x": 70,
+      "y": 27,
+      "scale": 1,
+      "color": "#FFE7CF",
+      "background": "#74392C"
+    },
+    "icon": {
+      "x": 50,
+      "y": 50,
+      "scale": 0.96,
+      "color": "#FFF0D6"
+    },
+    "progress": {
+      "color": "#FFD89D",
+      "width": 2.1
+    }
+  },
+  "layers": [
+    {
+      "id": "face",
+      "geometry": {
+        "kind": "rect",
+        "x": 5,
+        "y": 5,
+        "width": 90,
+        "height": 90,
+        "radius": 24
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 136,
+        "stops": [
+          {
+            "offset": 0,
+            "color": "#874638"
+          },
+          {
+            "offset": 0.52,
+            "color": "#6D302B"
+          },
+          {
+            "offset": 1,
+            "color": "#512428"
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#EEA276",
+        "width": 1.4
+      }
+    },
+    {
+      "id": "seam",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 9,
+            "y": 31
+          },
+          {
+            "op": "L",
+            "x": 29,
+            "y": 19
+          },
+          {
+            "op": "L",
+            "x": 17,
+            "y": 43
+          },
+          {
+            "op": "Q",
+            "x1": 11,
+            "y1": 45,
+            "x": 8,
+            "y": 44
+          },
+          {
+            "op": "L",
+            "x": 8,
+            "y": 36
+          },
+          {
+            "op": "Z"
+          }
+        ]
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#C8704E"
+      },
+      "opacity": 0.48
+    },
+    {
+      "id": "perforation",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 27,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 27,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 33,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 33,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 39,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 39,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 45,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 45,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 51,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 51,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 57,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 57,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 63,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 63,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 69,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 69,
+            "y": 82
+          },
+          {
+            "op": "M",
+            "x": 75,
+            "y": 80
+          },
+          {
+            "op": "L",
+            "x": 75,
+            "y": 82
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#F5C58F",
+        "width": 2
+      },
+      "opacity": 0.43
+    },
+    {
+      "id": "seal",
+      "geometry": {
+        "kind": "rect",
+        "x": 73,
+        "y": 72,
+        "width": 7,
+        "height": 7,
+        "radius": 1.4
+      },
+      "stroke": {
+        "color": "#F1BD8D",
+        "width": 1.5
+      },
+      "opacity": 0.75
+    },
+    {
+      "id": "due",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 48,
+            "y": 16
+          },
+          {
+            "op": "L",
+            "x": 52,
+            "y": 16
+          },
+          {
+            "op": "L",
+            "x": 52,
+            "y": 23
+          },
+          {
+            "op": "L",
+            "x": 50,
+            "y": 21
+          },
+          {
+            "op": "L",
+            "x": 48,
+            "y": 23
+          },
+          {
+            "op": "Z"
+          }
+        ]
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#FFD391"
+      }
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": [
+        "face",
+        "seam",
+        "perforation",
+        "seal"
+      ],
+      "tracks": [
+        {
+          "layerId": "seal",
+          "property": "opacity",
+          "durationMs": 4600,
+          "easing": "ease-in-out",
+          "repeat": true,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.57
+            },
+            {
+              "offset": 0.45,
+              "value": 1
+            },
+            {
+              "offset": 1,
+              "value": 0.57
+            }
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": [
+        "face",
+        "seam",
+        "perforation",
+        "seal"
+      ],
+      "tracks": [
+        {
+          "layerId": "seam",
+          "property": "opacity",
+          "durationMs": 430,
+          "easing": "ease-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.62
+            },
+            {
+              "offset": 1,
+              "value": 0.9
+            }
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": [
+        "face",
+        "seam",
+        "perforation",
+        "seal"
+      ],
+      "tracks": [
+        {
+          "layerId": "seal",
+          "property": "scale",
+          "durationMs": 420,
+          "easing": "ease-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 1
+            },
+            {
+              "offset": 0.33,
+              "value": 0.75
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": [
+        "face",
+        "seam",
+        "perforation",
+        "seal",
+        "due"
+      ],
+      "tracks": [
+        {
+          "layerId": "due",
+          "property": "opacity",
+          "durationMs": 1400,
+          "easing": "ease-in-out",
+          "repeat": true,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.5
+            },
+            {
+              "offset": 0.5,
+              "value": 1
+            },
+            {
+              "offset": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

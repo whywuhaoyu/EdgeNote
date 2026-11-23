@@ -5,10 +5,10 @@
   --reminder-muted: var(--island-muted, #666458);
   --reminder-button: var(--island-button, var(--reminder-accent));
   --reminder-on-button: var(--island-on-accent, #fff);
-  --reminder-chrome: color-mix(in srgb, var(--reminder-paper) 94%, var(--reminder-ink));
-  --reminder-line: color-mix(in srgb, var(--reminder-paper) 80%, var(--reminder-ink));
-  --reminder-tint: color-mix(in srgb, var(--reminder-paper) 89%, var(--reminder-accent));
-  --reminder-urgent: #9c3428;
+  --reminder-chrome: var(--palette-surface, color-mix(in srgb, var(--reminder-paper) 94%, var(--reminder-ink)));
+  --reminder-line: var(--palette-border, color-mix(in srgb, var(--reminder-paper) 80%, var(--reminder-ink)));
+  --reminder-tint: var(--palette-hover, color-mix(in srgb, var(--reminder-paper) 89%, var(--reminder-accent)));
+  --reminder-urgent: var(--palette-danger, #9c3428);
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -19,8 +19,8 @@
   font: 400 1.3rem/1.45 var(--stitch-sans);
 }
 
-.reminder-app[data-tone=dark] { --reminder-urgent: #ffb4a8; }
-.reminder-app :is(button, summary, [tabindex]):focus-visible { outline: var(--focus-width) solid var(--reminder-accent); outline-offset: -2px; }
+.reminder-app[data-tone=dark] { --reminder-urgent: var(--palette-danger, #ffb4a8); }
+.reminder-app :is(button, summary, [tabindex]):focus-visible { outline: var(--focus-width) solid var(--palette-focus, var(--reminder-accent)); outline-offset: -2px; }
 
 .reminder-window-bar, .reminder-window-bar > div { display: flex; align-items: center; }
 .reminder-window-bar {
@@ -132,7 +132,7 @@
   font-weight: 650;
 }
 .reminder-card[data-priority=urgent] .reminder-priority {
-  background: color-mix(in srgb, var(--reminder-paper) 88%, var(--reminder-urgent));
+  background: var(--palette-danger-bg, color-mix(in srgb, var(--reminder-paper) 88%, var(--reminder-urgent)));
   color: var(--reminder-urgent);
 }
 .reminder-context { display: flex; align-items: center; gap: 7px 11px; margin-top: 5px; color: var(--reminder-muted); font-size: 1.1rem; }
@@ -184,7 +184,7 @@
 .reminder-confirm:hover:not(:disabled) {
   background: color-mix(in srgb, var(--reminder-button) 87%, var(--reminder-on-button));
 }
-.reminder-delay { background: var(--reminder-chrome); }
+.reminder-delay { background: var(--palette-control, var(--reminder-chrome)); }
 .reminder-delay:hover:not(:disabled), .reminder-action:hover:not(:disabled), .reminder-window-bar > button:hover {
   background: var(--reminder-tint);
   color: var(--reminder-accent);

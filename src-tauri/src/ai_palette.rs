@@ -1,17 +1,24 @@
 #[path = "ai_credentials.rs"]
 mod credentials;
 
-use crate::storage::{FloatingBallAppearance, FloatingIslandStyle};
+use crate::storage::{
+    valid_theme_color, FloatingBallAppearance, FloatingIslandStyle, IslandPalette, THEME_COLOR_COUNT,
+};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{collections::HashSet, future::Future, time::Duration};
 use tauri::Manager;
 
 const RESPONSE_LIMIT: usize = 32 * 1024;
 const DESIGN_RESPONSE_LIMIT: usize = 160 * 1024;
-const DESCRIPTION_LIMIT: usize = 240;
+const PALETTE_DESCRIPTION_LIMIT: usize = 420;
+const PALETTE_SUGGESTION_MIN: usize = 110;
+const PALETTE_RECENT_LIMIT: usize = 8;
+const BALL_DESCRIPTION_LIMIT: usize = 240;
 const PALETTE_FORMAT_ERROR: &str = "模型返回的配色格式不正确，请重新生成。";
 const SUGGESTION_FORMAT_ERROR: &str = "模型返回的描述格式不正确，请重新生成。";
+const PALETTE_SUGGESTION_SHORT: &str = "模型生成的主题描述不够详细，请重新生成。";
+const PALETTE_SUGGESTION_REPEAT: &str = "模型重复了上一条描述或最近的建议，请换一个方向再试。";
 const BALL_FORMAT_ERROR: &str = "模型返回的悬笺球方案格式不正确，请重新生成。";
 const BALL_DESIGN_FORMAT_ERROR: &str = "模型没有返回完整的球面方案，请缩短描述或换一个模型。";
 
@@ -202,22 +209,30 @@ pub(crate) struct SuggestionRequest {
     variation: String,
     previous: Option<String>,
     #[serde(default)]
+    recent: Vec<RecentSuggestion>,
+    #[serde(default)]
     target: SuggestionTarget,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct GeneratedPalette {
-    paper: String,
-    ink: String,
-    button: String,
-    button_text: String,
+struct RecentSuggestion {
+    description: String,
+    direction_id: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Serialize)]
+pub(crate) struct GeneratedPalette {
+    name: String,
+    colors: IslandPalette,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct GeneratedSuggestion {
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    direction_id: Option<&'static str>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -333,49 +348,142 @@ fn parse_result<T: DeserializeOwned>(bytes: &[u8], format_error: &str) -> Result
 fn parse_design_response(bytes: &[u8]) -> Result<crate::ball_design::BallDesign, String> {
     let response: Value = serde_json::from_slice(bytes).map_err(|_| BALL_DESIGN_FORMAT_ERROR)?;
     let content = completion_content(&response, BALL_DESIGN_FORMAT_ERROR)?;
-    crate::ball_design::parse(content.as_bytes())
-        .map_err(|error| format!("模型生成的方案无法使用。{error}"))
+    crate::ball_design::parse_generated(content.as_bytes())
+}
+
+async fn generate_design_with_correction<F>(
+    description: &str,
+    mut complete: impl FnMut(String) -> F,
+) -> Result<crate::ball_design::BallDesign, String>
+where
+    F: Future<Output = Result<Vec<u8>, String>> + Send,
+{
+    let error = match parse_design_response(&complete(description.to_owned()).await?) {
+        Ok(design) => return Ok(design),
+        Err(error) => error,
+    };
+    // Pass only locally defined validation guidance back to the provider, never its raw response.
+    let guidance = if error.contains("duplicate field") {
+        "同一 JSON 对象里有重复键。一个路径命令只写一对终点 x、y，曲线控制点用 x1、y1（以及 x2、y2）。多个终点拆为多个命令。"
+    } else if error.starts_with("球面状态 ")
+        || error.starts_with("自绘球面")
+        || error.starts_with("生成方案的")
+    {
+        &error
+    } else {
+        "上一份结果没有通过 v1 JSON 校验。请只用已定义的字段、图层和动画属性，确保输出是完整对象。"
+    };
+    let correction = format!(
+        "{description}\n\n请根据上述要求重新生成。校验问题：{guidance}\n保留用户指定的形状、配色和主要意象；用更少的图层和轨道，只为用户要求的状态定义动画。"
+    );
+    let content = complete(correction).await?;
+    parse_design_response(&content).map_err(|error| {
+        let detail = if error.contains("duplicate field") {
+            "同一个对象仍含重复字段。可减少路径装饰，或换一个模型。"
+        } else if error.starts_with("球面状态 ")
+            || error.starts_with("自绘球面")
+            || error.starts_with("生成方案的")
+        {
+            &error
+        } else {
+            "仍未得到完整、有效的球面 JSON。可再试一次或换一个模型。"
+        };
+        format!("模型修正一次后仍无法预览。{detail}")
+    })
 }
 
 fn parse_palette(bytes: &[u8]) -> Result<GeneratedPalette, String> {
-    let mut palette: GeneratedPalette = parse_result(bytes, PALETTE_FORMAT_ERROR)?;
-    for color in [
-        &mut palette.paper,
-        &mut palette.ink,
-        &mut palette.button,
-        &mut palette.button_text,
-    ] {
-        if color.len() != 7
-            || !color.starts_with('#')
-            || !color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-        {
-            return Err(PALETTE_FORMAT_ERROR.into());
-        }
-        color.make_ascii_uppercase();
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ModelPalette {
+        name: String,
+        colors: serde_json::Map<String, Value>,
     }
-    Ok(palette)
+
+    let mut palette: ModelPalette = parse_result(bytes, PALETTE_FORMAT_ERROR)?;
+    let name = palette.name.trim();
+    if !(1..=24).contains(&name.chars().count())
+        || palette.name.chars().any(|character| character.is_control() || matches!(character, '\u{2028}' | '\u{2029}'))
+        || palette.colors.len() != THEME_COLOR_COUNT
+    {
+        return Err(PALETTE_FORMAT_ERROR.into());
+    }
+    for value in palette.colors.values_mut() {
+        let color = value
+            .as_str()
+            .filter(|color| valid_theme_color(color))
+            .ok_or(PALETTE_FORMAT_ERROR)?;
+        *value = Value::String(color.to_ascii_uppercase());
+    }
+    let colors = serde_json::from_value(Value::Object(palette.colors))
+        .map_err(|_| PALETTE_FORMAT_ERROR)?;
+    Ok(GeneratedPalette {
+        name: name.to_owned(),
+        colors,
+    })
 }
 
 fn valid_text(text: &str, min: usize, max: usize) -> bool {
     (min..=max).contains(&text.chars().count()) && !text.chars().any(char::is_control)
 }
 
-fn parse_suggestion(bytes: &[u8], previous: &str) -> Result<GeneratedSuggestion, String> {
-    let output: GeneratedSuggestion = parse_result(bytes, SUGGESTION_FORMAT_ERROR)?;
+fn normalized_suggestion(text: &str) -> Vec<char> {
+    text.chars().filter(|character| character.is_alphanumeric())
+        .map(|character| character.to_ascii_lowercase()).collect()
+}
+
+fn suggestion_trigrams(characters: &[char]) -> HashSet<[char; 3]> {
+    characters.windows(3).map(|group| [group[0], group[1], group[2]]).collect()
+}
+
+fn similar_suggestion(characters: &[char], phrases: &HashSet<[char; 3]>, recent: &str) -> bool {
+    let old = normalized_suggestion(recent);
+    if old.as_slice() == characters {
+        return true;
+    }
+    let old_phrases = suggestion_trigrams(&old);
+    let compared = phrases.len().min(old_phrases.len());
+    // Compare distinct phrases against the shorter text so adding filler does not hide a copy.
+    compared >= 30 && phrases.intersection(&old_phrases).count() * 100 >= compared * 62
+}
+
+fn parse_suggestion(
+    bytes: &[u8],
+    previous: &str,
+    recent: &[RecentSuggestion],
+    brief: Option<&'static PaletteBrief>,
+) -> Result<GeneratedSuggestion, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ModelSuggestion {
+        description: String,
+    }
+    let output: ModelSuggestion = parse_result(bytes, SUGGESTION_FORMAT_ERROR)?;
     let description = output.description.trim();
-    if !valid_text(description, 8, DESCRIPTION_LIMIT) {
+    let (format_min, max_chars) = if brief.is_some() { (0, PALETTE_DESCRIPTION_LIMIT) } else { (8, BALL_DESCRIPTION_LIMIT) };
+    if !valid_text(description, format_min, max_chars) {
         return Err(SUGGESTION_FORMAT_ERROR.into());
     }
-    let comparable = |text: &str| {
-        text.chars()
-            .filter(|character| character.is_alphanumeric())
-            .collect::<String>()
-    };
-    if comparable(description) == comparable(previous) {
-        return Err("模型重复了上一条描述，请换一个方向再试。".into());
+    if brief.is_some() {
+        let characters = normalized_suggestion(description);
+        if description.chars().count() < PALETTE_SUGGESTION_MIN || characters.len() < 100 {
+            return Err(PALETTE_SUGGESTION_SHORT.into());
+        }
+        let phrases = suggestion_trigrams(&characters);
+        if std::iter::once(previous).chain(recent.iter().map(|item| item.description.as_str()))
+            .any(|old| similar_suggestion(&characters, &phrases, old))
+        {
+            return Err(PALETTE_SUGGESTION_REPEAT.into());
+        }
+    } else {
+        let comparable = |text: &str| text.chars().filter(|character| character.is_alphanumeric()).collect::<String>();
+        if comparable(description) == comparable(previous) {
+            return Err("模型重复了上一条描述，请换一个方向再试。".into());
+        }
     }
     Ok(GeneratedSuggestion {
         description: description.to_owned(),
+        direction_id: brief.map(|brief| brief.id),
     })
 }
 
@@ -481,24 +589,107 @@ fn valid_model_name(model: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_.:/".contains(&byte))
 }
 
-fn generation_description(text: &str) -> Result<&str, String> {
+fn generation_description(text: &str, max_chars: usize) -> Result<&str, String> {
     let text = text.trim();
-    if text.is_empty() || text.chars().count() > DESCRIPTION_LIMIT {
-        return Err("请填写 240 字以内的设计描述。".into());
+    if text.is_empty() || text.chars().count() > max_chars {
+        return Err(format!("请填写 {max_chars} 字以内的设计描述。"));
     }
     Ok(text)
 }
 
-const PALETTE_PROMPT: &str = r##"你为中文桌面纸笺应用设计耐看的无障碍配色。根据用户描述选择纸面、正文、主按钮、主按钮文字颜色。正文与纸面、按钮文字与主按钮的对比度都应至少为 4.5:1。只输出以下四个键的 JSON 对象，每个值都是 #RRGGBB，例如 { "paper":"#F8F5EB", "ink":"#252A25", "button":"#765424", "buttonText":"#FFFFFF" }。"##;
+const PALETTE_PROMPT: &str = r##"为中文 Windows 纸笺应用设计一套完整主题，统一纸笺中心、纸笺面板、纸笺岛、悬笺球、独立纸笺、月历和对话框。用户的明暗、色相、材质意象和强调色偏好优先。适合日常长时间阅读，层次明确，色彩克制。
+
+按下列 18 个角色给出协调色值，所有角色都必须填写：
+- paper 用于纸笺卡片、编辑与阅读纸面；surface 用于窗口背景、标题栏、侧栏、面板、菜单和弹窗，与纸面有轻微层次。ink 用于标题、正文和主要图标；muted 用于日期、说明、占位、次要图标及禁用项。次要信息可轻一点，别让文字灰到读不清。
+- button、buttonText 是主按钮底和字；accent 是链接、次按钮文字、活跃图标与导航强调，和主按钮协调，但在纸面和较浅选中底上可独立读清。
+- border 是卡片、弹窗和分栏的细边界；control、controlBorder 分别是搜索框、输入框、下拉框、复选框、开关未开启状态、滑杆轨道及次按钮的常态底与操作边界。区分装饰线与必须辨认的控件轮廓。
+- hover 是导航、菜单与控件的悬停底；selected 是选中行、激活标签和按下态的底；focus 是键盘焦点环；checked、checkedText 分别是开启开关、已勾选框、滑杆已填段的强调底和开关滑块或勾选符号。常态、悬停、选中、焦点、禁用和开启要有清楚层级，避免靠颜色单独传达状态。
+- success 用于完成与成功；warning 用于到期与提醒；danger 用于逾期、错误与危险操作。状态基色要彼此有辨识度且融入主题；标签浅底由应用从这些颜色推导。
+
+自查两类对比。标题、正文、次要文字及链接对各自背景至少 4.5:1；按钮文字与主按钮、勾选标记与开启底也至少 4.5:1。操作边界、焦点和关键图标对相邻背景至少 3:1。浅色主题保留深墨阅读区，深色主题保留浅字阅读区。避免高饱和底色占满窗口，保持背景、边框和控件之间的微妙区分。
+
+从灵感与主色中取一个 2–12 个字、好辨认的中文主题名。名称单行，避免通用的「自动生成」「主题一」以及十六进制色号。只返回一个 JSON 对象，顶层 name 为主题名字符串，colors 为只含上述 18 个键的对象。每个色值严格使用 #RRGGBB。不要附带说明、CSS 或额外字段。"##;
+
+struct PaletteBrief {
+    id: &'static str,
+    concept: &'static str,
+}
+
+const PALETTE_BRIEFS: &[PaletteBrief] = &[
+    PaletteBrief { id: "sunwashed-stucco", concept: "日晒灰泥与海港瓷砖。浅色粉笔白、暖赭陶，辅以少量群青瓷釉。让干燥灰泥托住醒目的冷暖撞色。" },
+    PaletteBrief { id: "night-terminal", concept: "夜间航站楼航显。深靛蓝中性背景、浅银字，少量荧青和琥珀，像电子导航一样突出状态分区。" },
+    PaletteBrief { id: "retro-laminate", concept: "中古现代的层压家具。奶油木皮与奶咖为底，芥末黄和朱橘作有分量的点缀，风格温暖复古。" },
+    PaletteBrief { id: "polar-sonar", concept: "极地气象图。近白冰蓝、大面积低饱和蓝灰，钴蓝标记动作，橘红有限用于风险。强调清冷精确的网格层次。" },
+    PaletteBrief { id: "plum-velvet", concept: "剧院梅紫绒布与灯具。深梅酒色、雾丁香字，哑铜金和低饱和紫红作暖调强调，把表面层次做得浓郁沉静。" },
+    PaletteBrief { id: "industrial-signal", concept: "工业仪表和反光标贴。冷石墨灰与拉丝钢色为主，一小块安全黄作为高饱和唯一主强调，留出明确的边框层次。" },
+    PaletteBrief { id: "two-ink-print", concept: "双色套版杂志。米灰纤维纸与墨蓝黑，洋红和孔雀蓝错位印刷意象，控件分区大胆干脆，让表面仍便于阅读。" },
+    PaletteBrief { id: "citrus-enamel", concept: "果皮清釉。带光感的淡象牙底，高明度青柠与较深葡萄紫落在交互位置，形成轻快的高低明度对比。" },
+    PaletteBrief { id: "herbarium", concept: "植物标本档案。骨白、旧橄榄和灰褐为主，以铜绿协调。强调低饱和标本标签和纸质分隔的安静层次。" },
+    PaletteBrief { id: "obsidian-mint", concept: "黑曜石展台和拉丝银边。近黑中性底、雾银字，一抹冷薄荷用在交互，靠轻微灰阶分出藏品与工具区。" },
+    PaletteBrief { id: "kiln-clay", concept: "窑火陶片。焙烤可可与深棕红为暖暗背景，陶橙和杏色光用于操作与标题，风格偏粗陶哑光。" },
+    PaletteBrief { id: "orchid-glass", concept: "乳紫玻璃与日光实验室。冷淡紫和云白叠层，阴影以蓝灰处理，墨青字与极小橘光强调，保留透光感。" },
+    PaletteBrief { id: "graphic-poster", concept: "现代几何丝网海报。钴蓝与柠檬黄构成强对比强调，背景简明，不让高饱和颜色覆盖正文，显示明确的色块层级。" },
+    PaletteBrief { id: "mono-editorial", concept: "极简报刊版式。白灰与炭墨构成近乎无彩的配色，只有少量朱红像编辑校记，靠字体和细线造层级。" },
+    PaletteBrief { id: "jade-porcelain", concept: "青白瓷和朱砂印。玉白浅青与淡黛纸面，砖红主按钮，青灰控件边界，光润的淡冷背景搭配少量深暖标识。" },
+    PaletteBrief { id: "rosewood-circuit", concept: "玫瑰木机箱与覆铜电路。深暖木色搭配漆黑和浅铜，冷紫只用于控制焦点或开关，质地细腻又有技术感。" },
+];
+
+fn choose_palette_brief(variation: &str, recent: &[RecentSuggestion]) -> &'static PaletteBrief {
+    let available: Vec<_> = PALETTE_BRIEFS.iter().filter(|brief| {
+        !recent.iter().any(|item| item.direction_id.as_deref() == Some(brief.id))
+    }).collect();
+    let seed = variation.bytes().fold(0xcbf29ce484222325u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    if available.is_empty() {
+        &PALETTE_BRIEFS[(seed % PALETTE_BRIEFS.len() as u64) as usize]
+    } else {
+        available[(seed % available.len() as u64) as usize]
+    }
+}
+
+fn palette_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &str, recent: &[RecentSuggestion]) -> String {
+    let samplings = std::iter::once(previous)
+        .chain(recent.iter().map(|item| item.description.as_str()))
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let mut examples = Vec::new();
+    for text in samplings {
+        if !examples.contains(&text) {
+            examples.push(text);
+        }
+        if examples.len() == 3 {
+            break;
+        }
+    }
+    let comparisons = if examples.is_empty() { "无".to_owned() } else { examples.join("\n") };
+    format!("设计目标：全局主题配色。\n用户条件：{direction}\n本轮风格取向：{}\n近期建议（仅用于避开相似搭配）：\n{comparisons}", brief.concept)
+}
+
+const PALETTE_SUGGESTION_PROMPT: &str = r#"为悬笺写一段可直接用于 AI 配色的中文主题描述，约 150–280 字。认真采用本轮指定的灵感、材质和配色方向，让人看完能想象出实际界面。用户明确要求的浅色/深色和必须使用的颜色优先，如果与本轮方向冲突，就保留用户的约束，从背景材质、辅助色、冷暖、饱和度或控件层次里换至少两项。近期建议只用来比较，不照搬原句或主辅搭配。可从材质、光线、一个典型控件或色块关系切入，避免每次同一句式开头。
+
+描述中都要有具体颜色和层次：主窗口、侧栏、卡片、菜单和弹窗的表面，以及标题、正文、弱文字和占位；主按钮底色和字色，次按钮、链接与图标；边框、分隔线，搜索框、下拉、复选、开关、滑杆的默认与开启态；悬停、选中、键盘焦点、禁用，以及完成、临期、逾期和错误；最后说明如何保证文字与关键控件的对比，以及高饱和色只用在哪里。可以把相关内容写在同一句，保留自然语气，不照抄清单。
+
+只输出 JSON {"description":"描述文字"}，不附标题、样式代码或参数表。"#;
 const SUGGESTION_PROMPT: &str = r#"你为桌面的悬笺应用写设计提示词。参考用户给出的方向，写一句具体的中文描述，24 至 100 字。和上一条选择不同的灵感意象与设计搭配，以本轮灵感角度为引子；用户提供的方向优先。只输出 JSON {"description":"描述文字"}，不要复述用户原文或输出参数表。"#;
 const BALL_PROMPT: &str = r##"你为中文桌面应用的悬笺球设计外观。只输出 JSON 对象，结构为 { "name":"中文方案名", "style":"paper", "appearance": { "motion":"breathe", "ornament":"double-ring", "accent":"#587B74", "intensity":50 } }。name 为一行且不超过 32 字。style 只可取 paper、glow、outline。motion 只可取 none、breathe、ripple、orbit、shimmer。ornament 只可取 plain、double-ring、dotted-ring、halo。accent 是 #RRGGBB，若沿用主题可省略。intensity 是 20 到 80 的整数。请准确匹配用户偏好，保持被动待机动效克制。不要创建其它字段、HTML、CSS、脚本或链接。"##;
 
-const BALL_DESIGN_PROMPT: &str = r##"你为中文桌面应用设计小尺寸悬笺球。遵循视觉需求，用可绘制图层及关键帧设计形状、纹理与动态，保留中心可读，边缘留白。只返回一个 JSON 对象，不输出代码、SVG、CSS、链接、文本标签或额外字段。
+const BALL_DESIGN_PROMPT: &str = r##"你为 Windows 桌面设计小型状态控件。用可绘制图层和关键帧实现用户描述的形状、材质、光线和动态。只返回一个 JSON 对象，保证同一个对象中的键各只出现一次。不输出代码、SVG、CSS、链接、文本标签或额外字段。
+
+先确定轮廓、配色和真实数据的位置，再写图层。成品在 48 像素时也要一眼看清。像审查将长期停在桌面上的成品一样检查浅色、深色背景与窗口文字从后方掠过时的可读性。
+- 主体以 (50,50) 为中心，常规圆形半径 42–47，自绘轮廓横纵约占画布的 84–94%。主体轮廓用明确的填色或连续描边，发光和小装饰不计入实占。不要在大团模糊光中心放一个小方盒、外置计数点或第二个小球。短胶囊也用 0–100 坐标，渲染时会横向展开。用户未指定像素大小、显示内容或整体不透明度时，省略 size、display、opacity，保留应用当前设置。
+- 使用一套协调的色系和一个强调色，先定深底配浅字或浅底配深字。主体中心保留约 60×60 的连续填色阅读区；可用明度接近的渐变，别在中心切换明暗或留透明孔。把折线、刻度、光点和亮斑留在外围，避免多圈描边挤压文字。形状边缘用一条细线或轻光交代，不用白色粗线描文字、坚硬横条或覆盖整个球的大块阴影。使用内置纸面时优先省略布局颜色，继承主题；自绘球面优先给文字和图标同一种前景色，从日常到临近截止都与中心底色对比至少 4.5:1。不能确定时省略，交给应用配色。徽标只选一个相协调的强调底色，数字与底色至少 4.5:1。光晕贴合轮廓，通常 blur 0–3。
+- 读数、图标和徽标均由应用叠放真实内容，考虑 48 像素下的中文长标题、三位数徽标、倒计时。布局够用时省略 layout。自定义 readout 和 icon 的 x、y 取 44–56，文字缩放 0.88–1.12，图标缩放 0.8–1.2；徽标 x 取 64–77、y 取 22–34、缩放取 0.8–1.15。优先使用坐标 (50,50) 和缩放 1。勿画黑白条、图标方盒、额外徽标底板、日期、标题、数量或倒计时。
+- 待机、悬停、按下、专注和临近截止都要保留完整主体。关闭内置球面时，每个场景的 layerIds 都要包含至少一个带填色的主体层，横纵覆盖各不小于 70%，不透明度及其关键帧都须至少 0.25。移动、旋转和循环缩放留给装饰层；按下状态可让主体短暂回缩至 0.95，保持覆盖且在 600 毫秒内恢复。优先用 2–5 层，待机只用 1–2 个缓慢变化的描边、光点或反光轨道；循环呼吸的首尾用相同的值。没有专门需求的状态可以省略，避免重复抄写轨道。临近截止主要改变强调轮廓。
+
 顶层为 {"format":"edgenote.ball-design","version":1,"name":"中文名称","base":{},"layout":{},"layers":[],"states":{}}。name 为 1 到 32 字单行且首尾无空白。base、layout 和 states 可以省略，layers 必填且最多 16 层。每个颜色都是 #RRGGBB。坐标是 0 到 100 的画布数值。
-base 可选字段 shape(circle/rounded/capsule)，size(整数48–96)，material(paper/frosted/clear/acrylic/gradient)，opacity(整数60–100)，display(smart/title/count)，style(paper/glow/outline)，autoShape 和 showSurface(布尔)。不规则轮廓令 showSurface=false，以图层描出可见外形。layout 可选字段 readout:{x,y,scale,color?}，badge:{x,y,scale,color?,background?}，icon:{x,y,scale,color?,visible?}，progress:{color?,width?}。缩放 0.5 到 1.5，线宽 0.1 到 8。问号表示字段可省略。
-图层字段 id（唯一，1 到 64 个 ASCII 字母、数字、_ 或 -），geometry，paint?，stroke?:{color,width}，opacity?(0–1)，glow?:{color,blur}（模糊0–10）。每层至少有 paint 或 stroke。geometry 为 {kind:"ellipse",cx,cy,rx,ry}（半径0.1–50），{kind:"rect",x,y,width,height,radius?}（宽高0.1–100，圆角0–50）或 {kind:"path",commands:[...]}（2–64 个命令，首个 M，且有 L/Q/C）。命令只有 {op:"M"或"L",x,y}、{op:"Q",x1,y1,x,y}、{op:"C",x1,y1,x2,y2,x,y}、{op:"Z"}。
+base 可选字段 shape(circle/rounded/capsule)，size(整数48–96)，material(paper/frosted/clear/acrylic/gradient)，opacity(整数60–100)，display(smart/title/count)，style(paper/glow/outline)，autoShape 和 showSurface(布尔)。不规则轮廓令 showSurface=false，以图层描出可见外形。layout 可选字段 readout:{x,y,scale,color?}，badge:{x,y,scale,color?,background?}，icon:{x,y,scale,color?,visible?}，progress:{color?,width?}。线宽 0.1 到 8。问号表示字段可省略。
+图层字段 id（唯一，1 到 64 个 ASCII 字母、数字、_ 或 -），geometry，paint?，stroke?:{color,width}，opacity?(0–1)，glow?:{color,blur}（模糊0–10）。每层至少有 paint 或 stroke。geometry 为 {kind:"ellipse",cx,cy,rx,ry}（半径0.1–50），{kind:"rect",x,y,width,height,radius?}（宽高0.1–100，圆角0–50）或 {kind:"path",commands:[...]}（2–64 个命令，首个 M，且有 L/Q/C）。命令只有 {op:"M"或"L",x,y}、{op:"Q",x1,y1,x,y}、{op:"C",x1,y1,x2,y2,x,y}、{op:"Z"}；一个命令只含一个 x 和一个 y，控制点也各写一次。能用椭圆或圆角矩形表达时就用短几何，对真正不规则的轮廓才用路径。
 paint 为 {type:"solid",color}、{type:"linearGradient",angle,stops} 或 {type:"radialGradient",stops}。angle 0–360，每个 stops 是 2 到 8 个 {offset,color}，offset 在 0 到 1 间严格递增。
-states 只可包含 idle、hover、pressed、focus、deadline。每个状态可包含 layerIds（要显示的图层 id 数组，缺省显示全部）和 tracks（最多16轨）。每轨 {layerId,property,durationMs,repeat?,easing?,keyframes}，layerId 必须是该状态显示的图层，同层同属性只有一轨。property 取 opacity(0–1)、scale(0.5–1.5)、rotate(-360–360)、translateX/translateY(-25–25) 或 color(仅用于 solid 填色，值为颜色)。durationMs 是 300–20000 的整数，repeat 是布尔值，easing 取 linear/ease-in/ease-out/ease-in-out。keyframes 是 2 到 12 个 {offset,value}，第一 offset=0，最后 offset=1，严格递增。视觉元素与需求对应，避免高频闪烁。"##;
+states 只可包含 idle、hover、pressed、focus、deadline。每个状态可包含 layerIds（要显示的图层 id 数组，缺省显示全部）和 tracks（最多16轨）。每轨 {layerId,property,durationMs,repeat?,easing?,keyframes}，layerId 必须是该状态显示的图层，同层同属性只有一轨。property 取 opacity(0–1)、scale(0.5–1.5)、rotate(-360–360)、translateX/translateY(-25–25) 或 color(仅用于 solid 填色，值为颜色)。durationMs 是 300–20000 的整数，repeat 是布尔值，easing 取 linear/ease-in/ease-out/ease-in-out。keyframes 是 2 到 12 个 {offset,value}，第一 offset=0，最后 offset=1，严格递增。输出前核对每个引用、首尾和取值。视觉元素与需求对应，避免高频闪烁。
+
+下面只演示结构与完整动态。按实际描述重新设计轮廓和颜色，不照抄外观：
+{"format":"edgenote.ball-design","version":1,"name":"暮湾微光","base":{"shape":"circle","showSurface":false},"layers":[{"id":"surface","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":46,"ry":46},"paint":{"type":"solid","color":"#183B43"}},{"id":"rim","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":45,"ry":45},"stroke":{"color":"#7AAEA5","width":1.2}}],"states":{"idle":{"tracks":[{"layerId":"rim","property":"opacity","durationMs":4200,"repeat":true,"easing":"ease-in-out","keyframes":[{"offset":0,"value":0.45},{"offset":0.5,"value":0.85},{"offset":1,"value":0.45}]}]}}}"##;
 
 #[tauri::command]
 pub(crate) async fn generate_theme_palette(
@@ -506,7 +697,7 @@ pub(crate) async fn generate_theme_palette(
     request: PaletteRequest,
 ) -> Result<GeneratedPalette, String> {
     check_window(&window)?;
-    let description = generation_description(&request.description)?;
+    let description = generation_description(&request.description, PALETTE_DESCRIPTION_LIMIT)?;
     let bytes = model_response(
         &window,
         request.provider,
@@ -529,9 +720,10 @@ pub(crate) async fn suggest_ai_description(
     let direction = request.description.as_deref().unwrap_or_default().trim();
     let previous = request.previous.as_deref().unwrap_or_default().trim();
     let variation = request.variation.trim();
-    if direction.chars().count() > DESCRIPTION_LIMIT || previous.chars().count() > DESCRIPTION_LIMIT
-    {
-        return Err("灵感方向和上一条描述最多各 240 字。".into());
+    let is_theme = matches!(request.target, SuggestionTarget::Palette);
+    let max_chars = if is_theme { PALETTE_DESCRIPTION_LIMIT } else { BALL_DESCRIPTION_LIMIT };
+    if direction.chars().count() > max_chars || previous.chars().count() > max_chars {
+        return Err(format!("灵感方向和上一条描述最多各 {max_chars} 字。"));
     }
     if variation.is_empty()
         || variation.len() > 64
@@ -541,33 +733,33 @@ pub(crate) async fn suggest_ai_description(
     {
         return Err("本轮生成标记无效，请重新生成描述。".into());
     }
-    let angles = [
-        "自然时令",
-        "纸张与印刷",
-        "器物材质",
-        "晨昏光线",
-        "城市一隅",
-        "传统织物",
-        "安静的风景",
-        "几何秩序",
-    ];
-    let angle = angles[variation.bytes().fold(0u8, u8::wrapping_add) as usize % angles.len()];
-    let target = match request.target {
-        SuggestionTarget::Palette => "全局主题配色。描述纸面、正文和重点色之间的关系",
-        SuggestionTarget::Ball => "悬笺球外观。描述球面、装饰和待机动效",
+    let recent = if is_theme { request.recent.as_slice() } else { &[] };
+    if recent.len() > PALETTE_RECENT_LIMIT || recent.iter().any(|item| {
+        item.description.chars().count() > PALETTE_DESCRIPTION_LIMIT
+            || item.direction_id.as_ref().is_some_and(|id| id.len() > 64)
+    }) {
+        return Err("最近的主题描述超出大小限制，请重新生成描述。".into());
+    }
+    let brief = is_theme.then(|| choose_palette_brief(variation, recent));
+    let (prompt, input) = if let Some(brief) = brief {
+        (PALETTE_SUGGESTION_PROMPT, palette_suggestion_input(direction, brief, previous, recent))
+    } else {
+        let angles = ["自然时令", "纸张与印刷", "器物材质", "晨昏光线", "城市一隅", "传统织物", "安静的风景", "几何秩序"];
+        let angle = angles[variation.bytes().fold(0u8, u8::wrapping_add) as usize % angles.len()];
+        let target = "悬笺球外观。用一句话写清占满大部分球面的主轮廓、一套协调的底色与强调色，以及贴着轮廓的轻微待机动效。给真实读数留出清楚的中心空间";
+        (SUGGESTION_PROMPT, format!("设计目标：{target}。\n本轮编号：{variation}，灵感角度：{angle}。\n用户方向：{direction}\n上一条：{previous}"))
     };
-    let input = format!("设计目标：{target}。\n本轮编号：{variation}，灵感角度：{angle}。\n用户方向：{direction}\n上一条：{previous}");
     let bytes = model_response(
         &window,
         request.provider,
         &request.model,
         request.api_key.as_deref(),
-        SUGGESTION_PROMPT,
+        prompt,
         &input,
         SUGGESTION_FORMAT_ERROR,
     )
     .await?;
-    parse_suggestion(&bytes, previous)
+    parse_suggestion(&bytes, previous, recent, brief)
 }
 
 #[tauri::command]
@@ -576,7 +768,7 @@ pub(crate) async fn generate_ball_preset(
     request: PaletteRequest,
 ) -> Result<GeneratedBallPreset, String> {
     check_window(&window)?;
-    let description = generation_description(&request.description)?;
+    let description = generation_description(&request.description, BALL_DESCRIPTION_LIMIT)?;
     let bytes = model_response(
         &window,
         request.provider,
@@ -596,18 +788,24 @@ pub(crate) async fn generate_ball_design(
     request: PaletteRequest,
 ) -> Result<crate::ball_design::BallDesign, String> {
     check_window(&window)?;
-    let description = generation_description(&request.description)?;
-    let bytes = model_response(
-        &window,
-        request.provider,
-        &request.model,
-        request.api_key.as_deref(),
-        BALL_DESIGN_PROMPT,
-        description,
-        BALL_DESIGN_FORMAT_ERROR,
-    )
-    .await?;
-    parse_design_response(&bytes)
+    let description = generation_description(&request.description, BALL_DESCRIPTION_LIMIT)?;
+    let model = request.model.as_str();
+    let provided_key = request.api_key.as_deref();
+    let provider = request.provider;
+    let window = &window;
+    generate_design_with_correction(description, |input| async move {
+        model_response(
+            window,
+            provider,
+            model,
+            provided_key,
+            BALL_DESIGN_PROMPT,
+            &input,
+            BALL_DESIGN_FORMAT_ERROR,
+        )
+        .await
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -625,36 +823,335 @@ mod tests {
             .contains("markup"));
     }
 
+    #[test]
+    fn generated_ball_design_orders_frames_and_holds_endpoints_without_changing_positional_values() {
+        let example = BALL_DESIGN_PROMPT.lines().last().unwrap();
+        let mut document: Value = serde_json::from_str(example).unwrap();
+        let track = &mut document["states"]["idle"]["tracks"][0];
+        track["keyframes"] = json!([
+            { "offset": 0.8, "value": 0.85 },
+            { "offset": 0.2, "value": 0.45 },
+            { "offset": 0.2, "value": 0.45 }
+        ]);
+        let content = document.to_string();
+        assert!(crate::ball_design::parse(content.as_bytes()).is_err());
+        let mut calls = 0;
+        let generated = tauri::async_runtime::block_on(generate_design_with_correction("薄暮", |_| {
+            calls += 1;
+            std::future::ready(Ok(response(&content)))
+        })).unwrap();
+        assert_eq!(calls, 1);
+        let verified = serde_json::to_value(generated).unwrap();
+        assert_eq!(verified["states"]["idle"]["tracks"][0]["keyframes"], json!([
+            { "offset": 0.0, "value": 0.45 },
+            { "offset": 0.2, "value": 0.45 },
+            { "offset": 0.8, "value": 0.85 },
+            { "offset": 1.0, "value": 0.85 }
+        ]));
+        assert!(crate::ball_design::parse(verified.to_string().as_bytes()).is_ok());
+
+        document["states"]["idle"]["tracks"][0]["keyframes"][2]["value"] = json!(0.75);
+        let error = parse_design_response(&response(&document.to_string())).unwrap_err();
+        assert!(error.contains("球面状态 idle") && error.contains("严格递增"));
+        document["states"]["idle"]["tracks"][0]["layerId"] = json!("missing");
+        let error = parse_design_response(&response(&document.to_string())).unwrap_err();
+        assert!(error.contains("球面状态 idle") && error.contains("当前状态可见的已有图层"));
+    }
+
+    #[test]
+    fn generated_ball_design_requests_one_correction_for_duplicate_keys_or_broken_tracks() {
+        let example = include_str!("../../docs/ball-design/examples/dusk-orbit.json");
+        let duplicate = example.replacen("\"op\": \"M\",", "\"op\": \"M\", \"x\":51,", 1);
+        let invalid_ref = example.replacen("\"layerId\": \"arc\"", "\"layerId\": \"missing\"", 1);
+        assert!(crate::ball_design::parse(duplicate.as_bytes()).unwrap_err().contains("duplicate field"));
+        assert!(crate::ball_design::parse(invalid_ref.as_bytes()).unwrap_err().contains("球面状态 idle"));
+        for (bad, diagnostic) in [(duplicate.as_str(), "重复键"), (invalid_ref.as_str(), "球面状态 idle")] {
+            let description = "使用暮色紫、纸材与缓慢细环";
+            let mut messages = Vec::new();
+            let result = tauri::async_runtime::block_on(generate_design_with_correction(
+                description,
+                |prompt| {
+                    messages.push(prompt);
+                    std::future::ready(Ok(response(if messages.len() == 1 { bad } else { example })))
+                },
+            )).unwrap();
+            assert_eq!(result.name, "暮色环线");
+            assert_eq!(messages.len(), 2);
+            assert_eq!(messages[0], description);
+            assert!(messages[1].starts_with(description) && messages[1].contains(diagnostic));
+            assert!(!messages[1].contains(bad));
+        }
+
+        let mut attempts = 0;
+        let error = tauri::async_runtime::block_on(generate_design_with_correction("偏暖", |_| {
+            attempts += 1;
+            std::future::ready(Ok(response(&duplicate)))
+        })).unwrap_err();
+        assert_eq!(attempts, 2);
+        assert!(error.contains("修正一次") && error.contains("重复字段") && !error.contains("line"));
+
+        attempts = 0;
+        let error = tauri::async_runtime::block_on(generate_design_with_correction("偏暖", |_| {
+            attempts += 1;
+            std::future::ready(Err("余额不足".to_owned()))
+        })).unwrap_err();
+        assert_eq!(attempts, 1);
+        assert_eq!(error, "余额不足");
+    }
+
+    #[test]
+    fn generated_custom_surface_needs_a_main_silhouette_at_idle() {
+        let mut document = json!({
+            "format": "edgenote.ball-design", "version": 1, "name": "小图标",
+            "base": { "showSurface": false },
+            "layers": [{ "id": "body", "geometry": { "kind": "rect", "x": 36, "y": 36,
+                "width": 28, "height": 28 }, "paint": { "type": "solid", "color": "#283045" },
+                "glow": { "color": "#D98740", "blur": 10 } }],
+        });
+        assert!(crate::ball_design::parse(document.to_string().as_bytes()).is_ok());
+        assert!(parse_design_response(&response(&document.to_string()))
+            .unwrap_err()
+            .contains("主体太小"));
+
+        document["layers"][0]["geometry"] =
+            json!({ "kind": "ellipse", "cx": 50, "cy": 50, "rx": 44, "ry": 44 });
+        assert!(parse_design_response(&response(&document.to_string())).is_ok());
+        let mut hollow = document.clone();
+        hollow["layers"][0].as_object_mut().unwrap().remove("paint");
+        hollow["layers"][0]["stroke"] = json!({ "color": "#D98740", "width": 2 });
+        assert!(crate::ball_design::parse(hollow.to_string().as_bytes()).is_ok());
+        assert!(parse_design_response(&response(&hollow.to_string())).unwrap_err().contains("主体太小"));
+        document["states"] = json!({ "idle": { "layerIds": [] } });
+        assert!(parse_design_response(&response(&document.to_string()))
+            .unwrap_err()
+            .contains("待机时不可见"));
+
+        document["states"] = json!({ "hover": { "layerIds": [] } });
+        assert!(crate::ball_design::parse(document.to_string().as_bytes()).is_ok());
+        assert!(parse_design_response(&response(&document.to_string()))
+            .unwrap_err()
+            .contains("悬停时不可见"));
+
+        document["states"] = json!({ "deadline": { "tracks": [{
+            "layerId": "body", "property": "opacity", "durationMs": 2100,
+            "keyframes": [{ "offset": 0, "value": 1 }, { "offset": 1, "value": 0 }]
+        }] } });
+        assert!(crate::ball_design::parse(document.to_string().as_bytes()).is_ok());
+        assert!(parse_design_response(&response(&document.to_string()))
+            .unwrap_err()
+            .contains("临近截止时不可见或不稳定"));
+        document["states"]["deadline"]["tracks"][0]["keyframes"][1]["value"] = json!(0.8);
+        assert!(parse_design_response(&response(&document.to_string())).is_ok());
+
+        document["states"]["deadline"]["tracks"][0]["property"] = json!("scale");
+        assert!(parse_design_response(&response(&document.to_string()))
+            .unwrap_err()
+            .contains("临近截止时不可见或不稳定"));
+
+        document["states"] = json!({ "pressed": { "tracks": [{
+            "layerId": "body", "property": "scale", "durationMs": 380,
+            "keyframes": [{ "offset": 0, "value": 1 }, { "offset": 0.5, "value": 0.95 }, { "offset": 1, "value": 1 }]
+        }] } });
+        assert!(parse_design_response(&response(&document.to_string())).is_ok());
+        document["states"]["pressed"]["tracks"][0]["repeat"] = json!(true);
+        assert!(parse_design_response(&response(&document.to_string())).unwrap_err().contains("按下时不可见或不稳定"));
+        document["states"]["pressed"]["tracks"][0]["repeat"] = json!(false);
+        document["states"]["pressed"]["tracks"][0]["keyframes"][1]["value"] = json!(0.85);
+        assert!(parse_design_response(&response(&document.to_string())).unwrap_err().contains("按下时不可见或不稳定"));
+
+        document["base"]["showSurface"] = json!(true);
+        assert!(parse_design_response(&response(&document.to_string())).is_ok());
+    }
+
+    #[test]
+    fn generated_ball_design_checks_layout_and_contrast_without_changing_v1_import() {
+        let mut document = json!({
+            "format": "edgenote.ball-design", "version": 1, "name": "深蓝刻度",
+            "base": { "showSurface": false },
+            "layout": {
+                "readout": { "x": 50, "y": 50, "scale": 1, "color": "#FAFAFA" },
+                "icon": { "x": 50, "y": 50, "scale": 1, "color": "#FAFAFA" },
+                "badge": { "x": 71, "y": 27, "scale": 1, "color": "#FAFAFA", "background": "#374157" },
+            },
+            "layers": [{ "id": "body", "geometry": { "kind": "ellipse", "cx": 50, "cy": 50, "rx": 44, "ry": 44 },
+                "paint": { "type": "radialGradient", "stops": [
+                    {"offset": 0, "color": "#24354A"}, {"offset": 0.8, "color": "#1B2940"},
+                    {"offset": 1, "color": "#EBEAF5"},
+                ] }
+            }],
+        });
+        let parse = |value: &Value| parse_design_response(&response(&value.to_string()));
+        assert!(
+            parse(&document).is_ok(),
+            "bright edge does not determine the readout contrast"
+        );
+
+        for (path, value, reason) in [
+            ("/layout/readout/scale", json!(1.45), "文字"),
+            (
+                "/layout/readout/color",
+                json!("#24354A"),
+                "文字与球面中心对比不足",
+            ),
+            (
+                "/layout/icon/color",
+                json!("#273549"),
+                "图标与球面中心对比不足",
+            ),
+            (
+                "/layout/badge/color",
+                json!("#394257"),
+                "徽标数字与底色对比不足",
+            ),
+            ("/layout/badge/x", json!(90), "数量徽标离边缘太近"),
+        ] {
+            let mut invalid = document.clone();
+            *invalid.pointer_mut(path).unwrap() = value;
+            assert!(crate::ball_design::parse(invalid.to_string().as_bytes()).is_ok());
+            assert!(parse(&invalid).unwrap_err().contains(reason), "{path}");
+        }
+
+        document["layers"][0]["paint"] = json!({ "type": "solid", "color": "#F3EDD9" });
+        document["layers"].as_array_mut().unwrap().push(json!({
+            "id": "shade", "opacity": 0.8,
+            "geometry": { "kind": "rect", "x": 20, "y": 20, "width": 60, "height": 60 },
+            "paint": { "type": "solid", "color": "#141B28" },
+        }));
+        assert!(
+            parse(&document).is_ok(),
+            "overlapping translucent paint is handled at render time"
+        );
+    }
+
+    #[test]
+    fn generated_quality_accepts_all_five_showcase_designs() {
+        for example in [
+            include_str!("../../docs/ball-design/examples/showcase/frost-gauge.json"),
+            include_str!("../../docs/ball-design/examples/showcase/persimmon-postage.json"),
+            include_str!("../../docs/ball-design/examples/showcase/mint-spectrum.json"),
+            include_str!("../../docs/ball-design/examples/showcase/amber-sundial.json"),
+            include_str!("../../docs/ball-design/examples/showcase/violet-moonbridge.json"),
+        ] {
+            parse_design_response(&response(example)).unwrap();
+        }
+    }
+
     fn response(content: &str) -> Vec<u8> {
         json!({"choices": [{"message": {"content": content}}]})
             .to_string()
             .into_bytes()
     }
 
-    #[test]
-    fn accepts_complete_palette_and_normalizes_colors() {
-        let content = "```json\n{\"paper\":\"#f8f5eb\",\"ink\":\"#252a25\",\"button\":\"#765424\",\"buttonText\":\"#ffffff\"}\n```";
-        let palette = parse_palette(&response(content)).unwrap();
-        assert_eq!(palette.paper, "#F8F5EB");
-        assert_eq!(palette.button_text, "#FFFFFF");
+    fn test_palette() -> Value {
+        json!({"name": "雨港青瓷", "colors": {
+            "paper": "#edf2f4", "ink": "#173344", "button": "#255b72", "buttonText": "#ffffff",
+            "surface": "#e0e9ed", "muted": "#426176", "accent": "#2c5670", "border": "#aabcd0",
+            "control": "#f8fafc", "controlBorder": "#63798e", "hover": "#d4e4ec",
+            "selected": "#cadee8", "focus": "#285f80", "checked": "#326c65", "checkedText": "#f6fcfa",
+            "success": "#235d45", "warning": "#805117", "danger": "#923b4a"
+        }})
     }
 
     #[test]
-    fn rejects_missing_colors_invalid_hex_and_extra_fields() {
-        for content in [
-            r##"{"paper":"#FFFFFZ","ink":"#252A25","button":"#765424","buttonText":"#FFFFFF"}"##,
-            r##"{"paper":"#F8F5EB","ink":"#252A25","button":"#765424"}"##,
-            r##"{"paper":"#F8F5EB","ink":"#252A25","button":"#765424","buttonText":"#FFFFFF","css":"other"}"##,
-        ] {
-            assert!(parse_palette(&response(content)).is_err());
+    fn accepts_complete_palette_and_normalizes_colors() {
+        let mut model = test_palette();
+        model["name"] = json!(" 雨港青瓷 ");
+        let content = format!("```json\n{model}\n```");
+        let serialized = serde_json::to_value(parse_palette(&response(&content)).unwrap()).unwrap();
+        assert_eq!(serialized["name"], "雨港青瓷");
+        let colors = serialized["colors"].as_object().unwrap();
+        assert_eq!(colors.len(), THEME_COLOR_COUNT);
+        for (role, color) in colors {
+            assert_eq!(color, &json!(model["colors"][role].as_str().unwrap().to_ascii_uppercase()));
         }
+    }
+
+    #[test]
+    fn rejects_missing_colors_invalid_hex_unknown_roles_and_invalid_names() {
+        let good = test_palette();
+        let parse = |value: &Value| parse_palette(&response(&value.to_string()));
+        for bad_color in [json!("rgb(255,255,255)"), json!("#fffffz"), json!(null), json!(12)] {
+            let mut bad = good.clone();
+            bad["colors"]["controlBorder"] = bad_color;
+            assert!(parse(&bad).is_err());
+        }
+        let mut bad = good.clone();
+        let colors = bad["colors"].as_object_mut().unwrap();
+        colors.remove("hover");
+        assert!(parse(&bad).is_err());
+        bad["colors"]["unsupported"] = json!("#FFFFFF");
+        assert!(parse(&bad).is_err());
+        for bad_name in [" ".into(), "雨港\n青瓷".into(), "雨港\u{2028}青瓷".into(), "雨".repeat(25)] {
+            let mut bad = good.clone();
+            bad["name"] = json!(bad_name);
+            assert!(parse(&bad).is_err());
+        }
+        let mut bad = good;
+        bad["css"] = json!("body {}");
+        assert!(parse(&bad).is_err());
     }
 
     #[test]
     fn suggestion_does_not_repeat_the_previous_text() {
         let content = r#"{"description":"浅燕麦纸面、深墨文字和沉静的湖绿。"}"#;
-        assert!(parse_suggestion(&response(content), "浅燕麦纸面，深墨文字和沉静的湖绿").is_err());
-        assert!(parse_suggestion(&response(content), "保留石板色").is_ok());
+        assert!(parse_suggestion(&response(content), "浅燕麦纸面，深墨文字和沉静的湖绿", &[], None).is_err());
+        let ball = parse_suggestion(&response(content), "保留石板色", &[], None).unwrap();
+        assert!(serde_json::to_value(ball).unwrap().get("directionId").is_none());
+    }
+
+    #[test]
+    fn full_theme_description_has_its_own_input_and_suggestion_bounds() {
+        let detailed = "画布与正文、侧栏和卡片、控件和焦点。".repeat(20);
+        assert!(generation_description(&detailed, PALETTE_DESCRIPTION_LIMIT).is_ok());
+        assert!(generation_description(&detailed, BALL_DESCRIPTION_LIMIT).is_err());
+        let body = response(&json!({"description": detailed}).to_string());
+        assert!(parse_suggestion(&body, "", &[], Some(&PALETTE_BRIEFS[0])).is_ok());
+        assert!(parse_suggestion(&body, "", &[], None).is_err());
+        let over_limit = "配".repeat(PALETTE_DESCRIPTION_LIMIT + 1);
+        let oversized = response(&json!({"description": over_limit}).to_string());
+        assert!(generation_description(&over_limit, PALETTE_DESCRIPTION_LIMIT).is_err());
+        assert!(parse_suggestion(&oversized, "", &[], Some(&PALETTE_BRIEFS[0])).is_err());
+    }
+
+    #[test]
+    fn theme_suggestion_briefs_vary_and_exclude_recent_directions() {
+        let history: Vec<_> = PALETTE_BRIEFS.iter().take(PALETTE_RECENT_LIMIT).enumerate()
+            .map(|(index, brief)| RecentSuggestion {
+                description: format!("历史示例{index}"),
+                direction_id: Some(brief.id.to_owned()),
+            }).collect();
+        let mut fresh = HashSet::new();
+        let mut with_history = HashSet::new();
+        for seed in 0..200 {
+            let variation = format!("variation_{seed:04}");
+            fresh.insert(choose_palette_brief(&variation, &[]).id);
+            let brief = choose_palette_brief(&variation, &history);
+            assert!(history.iter().all(|item| item.direction_id.as_deref() != Some(brief.id)));
+            with_history.insert(brief.id);
+        }
+        assert!(fresh.len() >= 12);
+        assert!(with_history.len() >= 5);
+        let input = palette_suggestion_input("保留深色桌面", &PALETTE_BRIEFS[0], "历史示例0", &history);
+        assert!(input.contains("保留深色桌面") && input.contains("日晒灰泥"));
+        assert_eq!(input.matches("历史示例0").count(), 1);
+        assert!(input.contains("历史示例2") && !input.contains("历史示例3"));
+    }
+
+    #[test]
+    fn theme_suggestions_require_detail_and_reject_near_copies_across_history() {
+        let setup = Some(&PALETTE_BRIEFS[8]);
+        let archive = "将窗口和侧栏涂成骨白与暖灰，卡片保留纸质纹理，正文用深褐文字，日期和说明偏烟灰。主按钮取标本标签的深橄榄绿配浅字，次按钮和链接采用铜绿。输入框和下拉带灰褐轮廓，开关和复选选中后改成深橄榄，滑杆以同色表示进度。悬停比常态略深，焦点用细青线标出。完成、临期、逾期分别用草绿、赭黄、暗红，保持正文与控件的清晰对比。";
+        let poster = "以深蓝夜航站的导视屏为参考，主窗口用沉静靛色，标题栏与侧栏稍深，卡片上浮到偏灰的蓝。正文是雾白，说明和占位用黛蓝灰。主按钮用亮琥珀配墨黑字，小链接和图标选青蓝。搜索、下拉和空复选都加细蓝边，选中开关与滑动轨道用明亮荧青。悬停呈云蓝晕，选中项加亮一阶，禁用态向灰取色，键盘焦点用明黄描边。完成、临期与逾期分用亮绿、杏黄和洋红，有辨识度的描线与字色保证操作清晰。";
+        let history = [RecentSuggestion { description: archive.to_owned(), direction_id: Some("herbarium".into()) }];
+        let parse = |description: &str| parse_suggestion(&response(&json!({ "description": description }).to_string()),
+            "最近一次用了清透湖蓝和金属冷灰。", &history, setup);
+        assert_eq!(parse("深色纸面配银字，按钮浅蓝。").unwrap_err(), PALETTE_SUGGESTION_SHORT);
+        assert_eq!(parse(archive).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
+        let edited = archive.replace("骨白与暖灰", "淡米白与暖石灰").replace("草绿、赭黄、暗红", "青绿、蜜黄、砖红");
+        assert_eq!(parse(&edited).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
+        let delivered = serde_json::to_value(parse(poster).unwrap()).unwrap();
+        assert_eq!(delivered["directionId"], "herbarium");
+        assert_eq!(delivered["description"], poster);
     }
 
     #[test]
@@ -739,10 +1236,8 @@ mod tests {
 
     #[test]
     fn fake_transport_validates_payload_bounds_and_keeps_provider_errors_private() {
-        let content =
-            r##"{"paper":"#F8F5EB","ink":"#252A25","button":"#765424","buttonText":"#FFFFFF"}"##;
-        let body = fake_exchange("200 OK", response(content)).unwrap();
-        assert!(parse_palette(&body).is_ok());
+        let body = fake_exchange("200 OK", response(&test_palette().to_string())).unwrap();
+        assert_eq!(parse_palette(&body).unwrap().name, "雨港青瓷");
         assert_eq!(
             fake_exchange("200 OK", vec![b' '; RESPONSE_LIMIT + 1]).unwrap_err(),
             PALETTE_FORMAT_ERROR

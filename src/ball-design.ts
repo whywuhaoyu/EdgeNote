@@ -71,6 +71,8 @@ export type ActiveBallDesign = { id?: string; design: BallDesign };
 export type BallDesignAction =
   | { type: 'saveBallDesign'; id: string; design: BallDesign }
   | { type: 'applyBallDesign'; id?: string; design?: BallDesign }
+  | { type: 'applyBuiltinBallDesign'; shape: FloatingIslandShape; style: FloatingIslandStyle }
+  | { type: 'restoreDefaultBallDesign' }
   | { type: 'deleteBallDesign'; id: string };
 
 export const validateBallDesign = (json: string) => invoke<BallDesign>('validate_ball_design', { json });

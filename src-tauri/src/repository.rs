@@ -4,9 +4,10 @@ use crate::{
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
         create_unique, parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
-        CaptureReference, ChecklistItem, CompletionRecord, Draft, EntryTemplate, IslandContent, Item,
+        CaptureReference, ChecklistItem, CompletionRecord, Draft, EntryTemplate, FloatingIslandShape,
+        FloatingIslandStyle, IslandContent, Item,
         OccurrenceOverride, PriorityLevel, SavedView, SavedViewFields, Schedule, SchedulePeriod,
-        Settings, TemplateFields, TextStyleSpan, FLOATING_ISLAND_SIZE_RANGE,
+        Settings, TemplateFields, TextStyleSpan, DEFAULT_FLOATING_ISLAND_SIZE, FLOATING_ISLAND_SIZE_RANGE,
     },
 };
 use chrono::{DateTime, Local};
@@ -457,6 +458,11 @@ pub enum Operation {
         #[serde(default)]
         design: Option<ball_design::BallDesign>,
     },
+    ApplyBuiltinBallDesign {
+        shape: FloatingIslandShape,
+        style: FloatingIslandStyle,
+    },
+    RestoreDefaultBallDesign,
     DeleteBallDesign {
         id: String,
     },
@@ -677,6 +683,7 @@ impl Repository {
         let save_atomically = matches!(operation,
             Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
             | Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
+            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
         );
         let now = Local::now();
         let result = change(&mut next, operation, now).and_then(|changed| {
@@ -1196,6 +1203,15 @@ fn saved_view_index(views: &[SavedView], id: &str, expected_revision: u64) -> Re
         .ok_or_else(|| "视图已变更或被删除，请刷新后再操作。".into())
 }
 
+fn apply_builtin_ball_design(settings: &mut Settings, shape: FloatingIslandShape, style: FloatingIslandStyle) -> bool {
+    let removed_design = settings.active_ball_design.take().is_some();
+    let removed_legacy = settings.floating_ball_appearance.take().is_some();
+    let changed = settings.floating_island_shape != shape || settings.floating_island_style != style;
+    settings.floating_island_shape = shape;
+    settings.floating_island_style = style;
+    removed_design || removed_legacy || changed
+}
+
 fn change(
     snapshot: &mut Snapshot,
     operation: Operation,
@@ -1687,6 +1703,23 @@ fn change(
         }
         Operation::ApplyBallDesign { id, design } => {
             return ball_design::apply_to_settings(&mut snapshot.data.settings, id, design);
+        }
+        Operation::ApplyBuiltinBallDesign { shape, style } => {
+            return Ok(apply_builtin_ball_design(&mut snapshot.data.settings, shape, style));
+        }
+        Operation::RestoreDefaultBallDesign => {
+            let settings = &mut snapshot.data.settings;
+            let appearance_changed = apply_builtin_ball_design(
+                settings, FloatingIslandShape::default(), FloatingIslandStyle::default(),
+            );
+            let size_changed = settings.floating_island_size != DEFAULT_FLOATING_ISLAND_SIZE;
+            let auto_shape_changed = settings.floating_island_auto_shape;
+            let material_changed = settings.floating_island_surface.take().is_some();
+            let opacity_changed = settings.surface_opacities.ball.take().is_some();
+            let display_changed = settings.floating_island_display.take().is_some();
+            settings.floating_island_size = DEFAULT_FLOATING_ISLAND_SIZE;
+            settings.floating_island_auto_shape = false;
+            return Ok(appearance_changed || size_changed || auto_shape_changed || material_changed || opacity_changed || display_changed);
         }
         Operation::DeleteBallDesign { id } => {
             return ball_design::delete_from_library(&mut snapshot.data.settings, &id);
@@ -2219,6 +2252,84 @@ mod tests {
     }
 
     #[test]
+    fn ball_design_builtin_selection_and_default_reset_keep_saved_presets() {
+        use crate::storage::{BallOrnament, BallStandbyMotion, FloatingBallAppearance, FloatingBallPreset,
+            FloatingIslandDisplay, IslandTheme, SurfaceMaterial};
+
+        let directory = c2_test_directory("builtin-ball-design");
+        let store = Repository::new(directory.clone());
+        let initial = store.load_snapshot().unwrap();
+        let generation = initial.generation;
+        let apply = |operation| {
+            let mutation = store.apply(generation, operation).unwrap();
+            assert!(mutation.applied && mutation.error.is_none());
+            mutation.snapshot
+        };
+        let appearance = FloatingBallAppearance {
+            motion: BallStandbyMotion::Breathe, ornament: BallOrnament::DoubleRing, accent: None, intensity: 42,
+        };
+        let mut settings = initial.data.settings;
+        settings.dock = "float".into();
+        settings.island_theme = IslandTheme::Mist;
+        settings.island_compact_opacity = 87;
+        settings.quick_panel_surface = Some(SurfaceMaterial::Clear);
+        settings.surface_opacities.quick_panel = Some(79);
+        settings.floating_ball_appearance = Some(appearance.clone());
+        settings.floating_ball_presets.push(FloatingBallPreset {
+            id: "legacy".into(), name: "旧球面".into(), style: FloatingIslandStyle::Glow, appearance,
+        });
+        apply(Operation::SetSettings { settings });
+
+        let mut custom: serde_json::Value = serde_json::from_slice(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
+        custom["base"]["autoShape"] = true.into();
+        custom["base"]["display"] = "title".into();
+        let design = serde_json::from_value(custom).unwrap();
+        apply(Operation::SaveBallDesign { id: "jade".into(), design });
+        let choose_custom = || Operation::ApplyBallDesign { id: Some("jade".into()), design: None };
+        apply(choose_custom());
+
+        let choose_builtin = serde_json::from_value(serde_json::json!({
+            "type": "applyBuiltinBallDesign", "shape": "rounded", "style": "outline"
+        })).unwrap();
+        let selected = apply(choose_builtin).data.settings;
+        assert!(selected.active_ball_design.is_none() && selected.floating_ball_appearance.is_none());
+        assert_eq!(selected.floating_island_shape, FloatingIslandShape::Rounded);
+        assert_eq!(selected.floating_island_style, FloatingIslandStyle::Outline);
+        assert_eq!(selected.floating_island_size, 72);
+        assert_eq!(selected.floating_island_surface, Some(SurfaceMaterial::Frosted));
+        assert_eq!(selected.surface_opacities.ball, Some(92));
+        assert_eq!(selected.floating_island_display, Some(FloatingIslandDisplay::Title));
+        assert!(selected.floating_island_auto_shape);
+        apply(choose_custom());
+
+        let restore = serde_json::from_value(serde_json::json!({ "type": "restoreDefaultBallDesign" })).unwrap();
+        let restored = apply(restore);
+        let revision = restored.revision;
+        let settings = restored.data.settings;
+        assert!(settings.active_ball_design.is_none() && settings.floating_ball_appearance.is_none());
+        assert_eq!(settings.floating_island_shape, FloatingIslandShape::Circle);
+        assert_eq!(settings.floating_island_style, FloatingIslandStyle::Paper);
+        assert_eq!(settings.floating_island_size, DEFAULT_FLOATING_ISLAND_SIZE);
+        assert_eq!(settings.floating_island_surface, None);
+        assert_eq!(settings.surface_opacities.ball, None);
+        assert_eq!(settings.floating_island_display, None);
+        assert!(!settings.floating_island_auto_shape);
+        assert_eq!(settings.island_theme, IslandTheme::Mist);
+        assert_eq!(settings.island_compact_opacity, 87);
+        assert_eq!(settings.quick_panel_surface, Some(SurfaceMaterial::Clear));
+        assert_eq!(settings.surface_opacities.quick_panel, Some(79));
+        assert_eq!(settings.dock, "float");
+        assert_eq!(settings.ball_designs[0].id, "jade");
+        assert_eq!(settings.floating_ball_presets[0].id, "legacy");
+        assert_eq!(apply(Operation::RestoreDefaultBallDesign).revision, revision);
+
+        let expected = serde_json::to_value(settings).unwrap();
+        drop(store);
+        let reopened = Repository::new(directory).load_snapshot().unwrap().data.settings;
+        assert_eq!(serde_json::to_value(reopened).unwrap(), expected);
+    }
+
+    #[test]
     fn ball_design_writes_keep_active_snapshot_and_revision_on_disk_failure() {
         let store = Repository::new(c2_test_directory("ball-design-write-failure"));
         let generation = store.load_snapshot().unwrap().generation;
@@ -2240,7 +2351,10 @@ mod tests {
         fs::create_dir(&bak).unwrap();
         let mut new_design = dusk.clone();
         new_design.name = "新方案".into();
-        for operation in [select("dusk"), remove("jade"), save("new", &new_design)] {
+        for operation in [select("dusk"), remove("jade"), save("new", &new_design),
+            Operation::ApplyBuiltinBallDesign { shape: FloatingIslandShape::Capsule, style: FloatingIslandStyle::Glow },
+            Operation::RestoreDefaultBallDesign,
+        ] {
             let rejected = apply(operation);
             assert!(!rejected.applied && rejected.error.is_some());
             assert_eq!(rejected.snapshot.revision, before.revision);

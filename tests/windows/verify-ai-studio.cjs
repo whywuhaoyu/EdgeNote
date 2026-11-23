@@ -56,7 +56,22 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert(await bench.evaluate(secret => !Object.values(localStorage).some(value => value.includes(secret)), testKey));
     pass('五个云服务、模型预设和手动模型可使用，隔离 Windows 凭据真实写入，重载后模型与密钥状态保留，资料和 Web 存储无密钥');
 
-    const color = { paper: '#F1ECE1', ink: '#202C26', button: '#224C41', buttonText: '#FFFFFF' };
+    const legacyColors = { paper: '#F1ECE1', ink: '#202C26', button: '#224C41', buttonText: '#FFFFFF' };
+    const legacyTheme = { id: 'legacy-theme', name: '旧纸四颜色', colors: legacyColors };
+    const original = await state();
+    const oldTheme = await invoke(bench, 'apply_operation', { generation: original.generation, operation: {
+      type: 'setSettings', settings: { ...original.data.settings, namedPalettes: [legacyTheme] },
+    } });
+    assert.ok(oldTheme.applied, '四字段旧配色可继续保存');
+    const color = { ...legacyColors, surface: '#FBF7EF', muted: '#4A5952', accent: '#35546D', border: '#A7B6BA',
+      control: '#FFFEFA', controlBorder: '#526660', hover: '#E2EBE7', selected: '#D2E2DF', focus: '#54275F',
+      checked: '#492E67', checkedText: '#FFFFFF', success: '#245241', warning: '#714219', danger: '#7B3137' };
+    const suggestions = [
+      '以旧纸和松针为灵感，背景用暖白，侧栏和卡片稍浅，正文用深松墨，辅助文字用灰绿。主按钮用深绿和白字，次按钮及链接用稳重蓝绿。输入框、下拉与关闭的开关保留浅色底和清楚边线，开启、复选勾与滑杆进度沿用松绿。悬停略加浅绿，选中加深，焦点用清晰描边。完成、临期和逾期采用可区分的绿、赭、红，弱化大面积高饱和度。',
+      '以雨后松林为灵感，窗口用柔和灰白，侧栏、卡片和弹窗提高一层明度。正文与标题是深松墨，次要文字是冷灰绿，主按钮深绿配浅字，链接和次按钮采用灰蓝。边线简洁，搜索、下拉和开关关闭态用浅底，开启、复选和滑杆使用紫灰作为区分。悬停和选中分两级浅绿，焦点描边加深，禁用态降饱和。完成、临期、逾期保留稳定的绿、琥珀和朱砂，兼顾文字对比。',
+      '用森林营地的夜色作深色主题，整窗取近黑蓝，侧栏、菜单、卡片和弹窗采用分层暖岩灰。标题和正文以浅杏色照亮，日期与占位使用偏米灰，主按钮是温暖铜橙配深色文字，次按钮和链接以淡松绿强调。输入与下拉用细铜灰线，开关未启用用深灰，开启和已勾复选框、滑杆用暖红铜。悬停提亮，选中再加半级暖色，焦点用杏白描边，禁用保留可读。完成用青绿，临期用明金，逾期与错误用低饱和朱砂。',
+    ];
+    const directions = ['old-paper', 'rain-pines', 'copper-camp'];
     const selectedBall = {
       format: 'edgenote.ball-design', version: 1, name: 'AI 细环', base: { style: 'outline' },
       layers: [{ id: 'ring', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 42, ry: 42 },
@@ -64,7 +79,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       states: { idle: { tracks: [{ layerId: 'ring', property: 'opacity', durationMs: 2600, repeat: true,
         easing: 'ease-in-out', keyframes: [{ offset: 0, value: .45 }, { offset: .5, value: .9 }, { offset: 1, value: .45 }] }] } },
     };
-    await bench.evaluate(({ color, selectedBall }) => {
+    await bench.evaluate(({ color, selectedBall, suggestions, directions }) => {
       const nativeFetch = window.fetch.bind(window);
       const calls = [];
       const commands = ['suggest_ai_description', 'generate_theme_palette', 'generate_ball_design'];
@@ -84,11 +99,11 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         }
         if (command === 'suggest_ai_description') {
           const count = calls.filter(item => item.command === command).length;
-          return reply({ description: count === 1 ? '旧纸与松针绿，保留温暖光线。' : '雨后森林的清亮绿与浅暖白。' }, 'ok');
+          return reply({ description: suggestions[count - 1], directionId: directions[count - 1] }, 'ok');
         }
-        return reply(command === 'generate_theme_palette' ? color : selectedBall, 'ok');
+        return reply(command === 'generate_theme_palette' ? { name: '雨后松林', colors: color } : selectedBall, 'ok');
       };
-    }, { color, selectedBall });
+    }, { color, selectedBall, suggestions, directions });
 
     await visibleTab(bench, '外观').click();
     assert(await bench.locator('.named-palette-library').evaluate(node => Boolean(
@@ -100,21 +115,29 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await prompt.fill('偏暖，用森林色');
     await button(themeGenerator, 'AI 帮我写描述').click();
     const suggestion = themeGenerator.getByRole('group', { name: 'AI 建议描述' });
-    await suggestion.getByText('旧纸与松针绿，保留温暖光线。').waitFor();
+    await suggestion.getByText(suggestions[0]).waitFor();
     await button(themeGenerator, '换一条描述').click();
-    await suggestion.getByText('雨后森林的清亮绿与浅暖白。').waitFor();
+    await suggestion.getByText(suggestions[1]).waitFor();
     await shot(bench, 'ai-palette-suggestion');
     await prompt.press('Tab');
-    assert.equal(await prompt.inputValue(), '雨后森林的清亮绿与浅暖白。');
+    assert.equal(await prompt.inputValue(), suggestions[1]);
+    assert.equal(await prompt.getAttribute('maxlength'), '420');
     assert.equal(await suggestion.count(), 0);
     await prompt.press('Tab');
     assert(await prompt.evaluate(element => document.activeElement !== element), '采纳后 Tab 恢复正常导航');
     const calls = await bench.evaluate(() => window.__edgenoteAiTest.calls);
     assert.equal(calls.length, 2);
     assert.equal(calls[0].description, '偏暖，用森林色');
-    assert.equal(calls[1].previous, '旧纸与松针绿，保留温暖光线。');
+    assert.equal(calls[1].previous, suggestions[0]);
     assert.notEqual(calls[0].variation, calls[1].variation);
     assert(calls.every(call => call.provider === provider && call.model === models[1].id && !('apiKey' in call)));
+    await button(themeGenerator, 'AI 帮我写描述').click();
+    await suggestion.getByText(suggestions[2]).waitFor();
+    const third = await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1));
+    assert.equal(third.description, '偏暖，用森林色', '采纳后继续写描述仍遵循用户原始偏好');
+    assert.deepEqual(third.recent, [1, 0].map(index => ({ description: suggestions[index], directionId: directions[index] })));
+    await prompt.press('Tab');
+    assert.equal(await prompt.inputValue(), suggestions[2]);
     await bench.evaluate(() => { window.__edgenoteAiTest.failNext = true; });
     await button(themeGenerator, '生成预览').click();
     await themeGenerator.getByText('模拟服务暂时不可用。', { exact: true }).waitFor();
@@ -122,22 +145,131 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const preview = themeGenerator.getByRole('group', { name: '配色预览' });
     await preview.waitFor();
     assert.equal((await state()).data.settings.activeNamedPalette, undefined);
-    await preview.getByRole('textbox', { name: '方案名称' }).fill('雨后松林');
+    assert.equal(await preview.getByRole('textbox', { name: '方案名称' }).inputValue(), '雨后松林', 'AI 名称自动回填');
+    await preview.getByRole('img', { name: /主题效果示意/ }).waitFor();
+    await preview.scrollIntoViewIfNeeded();
     await shot(bench, 'ai-palette-review');
     await button(preview, '保存并应用').click();
     const saved = await wait(async () => {
       const data = (await state()).data.settings;
       return data.namedPalettes?.find(item => item.id === data.activeNamedPalette && item.name === '雨后松林');
     }, '命名配色保存到资料库');
-    assert.deepEqual(saved.colors, color);
+    assert.deepEqual(Object.keys(saved.colors).sort(), Object.keys(color).sort());
+    assert.equal(saved.colors.paper, color.paper);
     await wait(() => bench.locator('.workbench').evaluate(node =>
       getComputedStyle(node).getPropertyValue('--island-paper').includes('#F1ECE1')), '命名配色实时渲染');
+    await button(themeGenerator, '生成预览').click();
+    await wait(async () => await preview.getByRole('textbox', { name: '方案名称' }).inputValue() === '雨后松林 2', 'AI 同名主题自动顺延');
     await button(bench, '重命名配色 雨后松林').click();
     await bench.getByRole('textbox', { name: '新的配色名称' }).fill('松林晨雾');
     await button(bench, '保存名称').click();
     await button(bench, '应用配色 松林晨雾').waitFor();
     await shot(bench, 'ai-palette-library');
-    pass('两次描述建议不同，可带引导，Tab 采纳一次且恢复导航；模拟请求失败可重试，配色先预览再命名、应用和重命名');
+    pass('详细描述可 Tab 采纳；主题生成失败可重试，同一回包自动命名，重名顺延，预览后保存全部色值');
+
+    const paletteLibrary = bench.getByRole('region', { name: '我的配色', exact: true });
+    const palettePages = paletteLibrary.getByRole('navigation', { name: '配色分页' });
+    const paletteRows = paletteLibrary.locator('.named-palette-list > li');
+    const { namedPalettes: originalThemes, activeNamedPalette: originalActiveTheme, islandTheme: originalTheme } = (await state()).data.settings;
+    const updatePaletteFixture = async patch => {
+      const current = await state();
+      const result = await invoke(bench, 'apply_operation', { generation: current.generation, operation: {
+        type: 'setSettings', settings: { ...current.data.settings, ...patch },
+      } });
+      assert.ok(result.applied, '隔离资料库的分页配色写入成功');
+    };
+    assert.equal(await palettePages.count(), 0, '配色未满一页时没有分页控件');
+    const pagingThemes = Array.from({ length: 6 - originalThemes.length }, (_, index) => {
+      const number = originalThemes.length + index + 1;
+      return { id: 'native-palette-page-' + number, name: '分页配色 ' + number, colors: legacyColors };
+    });
+    const lastTheme = pagingThemes.at(-1);
+    try {
+      await updatePaletteFixture({ namedPalettes: [...originalThemes, ...pagingThemes] });
+      await palettePages.waitFor();
+      assert.equal(await paletteRows.count(), 5);
+      assert.equal(await button(palettePages, '上一页').isDisabled(), true);
+      assert.equal(await button(palettePages, '第 1 页').getAttribute('aria-current'), 'page');
+      const editableRow = paletteRows.filter({ has: button(bench, '应用配色 ' + legacyTheme.name) });
+      const colors = await editableRow.locator('button').evaluateAll(buttons => buttons.map(node => getComputedStyle(node).backgroundColor));
+      assert.equal(new Set(colors).size, 3, '应用、重命名和移除采用不同底色');
+      assert.equal(await button(paletteLibrary, '应用配色 ' + lastTheme.name).count(), 0, '次页配色未插入首页');
+      await palettePages.scrollIntoViewIfNeeded();
+      await shot(bench, 'ai-palette-pagination-first');
+      await button(palettePages, '下一页').click();
+      assert.equal(await paletteRows.count(), 1);
+      assert.equal(await button(palettePages, '下一页').isDisabled(), true);
+      await button(palettePages, '上一页').click();
+      assert.equal(await paletteRows.count(), 5);
+      await button(palettePages, '第 2 页').click();
+      assert.equal(await button(palettePages, '第 2 页').getAttribute('aria-current'), 'page');
+      const applyLast = button(paletteLibrary, '应用配色 ' + lastTheme.name);
+      assert.equal(await applyLast.getAttribute('aria-pressed'), 'false');
+      await applyLast.click();
+      await wait(async () => (await state()).data.settings.activeNamedPalette === lastTheme.id &&
+        await applyLast.isDisabled() && await applyLast.getAttribute('aria-pressed') === 'true', '次页配色真正应用并标记为使用中');
+      await shot(bench, 'ai-palette-pagination-active');
+      await button(paletteLibrary, '移除配色 ' + lastTheme.name).click();
+      const removal = bench.getByRole('dialog', { name: '移除配色「' + lastTheme.name + '」？', exact: true });
+      await button(removal, '移除配色').click();
+      await wait(async () => {
+        const settings = (await state()).data.settings;
+        return settings.activeNamedPalette === undefined && !settings.namedPalettes.some(item => item.id === lastTheme.id) &&
+          await paletteRows.count() === 5 && await palettePages.count() === 0;
+      }, '移除末页唯一配色后回到首页');
+    } finally {
+      await updatePaletteFixture({ namedPalettes: originalThemes, activeNamedPalette: originalActiveTheme, islandTheme: originalTheme });
+    }
+    await button(paletteLibrary, '应用配色 松林晨雾').waitFor();
+    pass('原生配色库每页五套，三种操作分色，次页应用状态写盘，确认移除末页最后一项后回到首页');
+
+    const usesRole = (item, property, token) => item.evaluate((node, [property, token]) => {
+      const candidate = document.createElement('i');
+      node.parentElement.append(candidate);
+      candidate.style.color = `var(${token})`;
+      const expected = getComputedStyle(candidate).color;
+      candidate.remove();
+      return Boolean(getComputedStyle(node).getPropertyValue(token).trim()) && getComputedStyle(node)[property] === expected;
+    }, [property, token]);
+    await bench.getByText('面板、控件与状态配色', { exact: true }).click();
+    assert.equal(await bench.locator('.theme-color-details input[type=color]').count(), 14);
+    await visibleTab(bench, '通用').click();
+    const enabledSwitch = bench.getByRole('switch', { name: '画布网格吸附', exact: true });
+    const disabledSwitch = bench.getByRole('switch', { name: '减少动效', exact: true });
+    if (!(await enabledSwitch.isChecked())) await enabledSwitch.click();
+    if (await disabledSwitch.isChecked()) await disabledSwitch.click();
+    await wait(async () => await enabledSwitch.isChecked() && !(await disabledSwitch.isChecked()) &&
+      await usesRole(enabledSwitch, 'backgroundColor', '--palette-checked') &&
+      await usesRole(disabledSwitch, 'backgroundColor', '--palette-control'), '真实开关开启与关闭态套用不同主题色');
+    await shot(bench, 'ai-theme-real-switches');
+    await button(bench, '返回纸笺中心').click();
+    const workbenchSurface = bench.locator('.workbench-main');
+    await workbenchSurface.waitFor();
+    await button(bench, '纸笺看板').click();
+    assert(await usesRole(workbenchSurface, 'backgroundColor', '--palette-surface'));
+    assert(await usesRole(bench.locator('.workbench-create'), 'backgroundColor', '--island-button'));
+    const search = bench.locator('.workbench-search');
+    assert(await usesRole(search, 'backgroundColor', '--palette-control'));
+    await search.locator('input').focus();
+    await wait(() => usesRole(search, 'borderTopColor', '--palette-focus'), '真实搜索框焦点描边套用主题');
+    const snapshot = await state();
+    const fixture = await invoke(bench, 'apply_operation', { generation: snapshot.generation, operation: {
+      type: 'saveEntry', id: 'theme-control-fixture', expectedRevision: null, kind: 'task',
+      text: '确认本周纸笺\n核对正文字色和控件状态', priority: 'important', categoryId: snapshot.data.defaultCategories.task, schedule: null,
+    } });
+    assert.ok(fixture.applied);
+    const card = bench.locator('.workbench-entry[data-entry-id="theme-control-fixture"]');
+    await card.waitFor();
+    assert(await usesRole(card, 'backgroundColor', '--island-paper'));
+    assert(await usesRole(card.locator('.entry-priority'), 'color', '--palette-warning'));
+    await card.getByRole('checkbox').click();
+    await card.locator('.entry-completed-status').waitFor();
+    await wait(() => usesRole(card.getByRole('checkbox'), 'backgroundColor', '--palette-checked'), '完成勾选套用主题');
+    assert(await usesRole(card.locator('.entry-completed-status'), 'color', '--palette-success'));
+    await shot(bench, 'ai-theme-real-workbench');
+    await invoke(main, 'open_workbench', { section: 'settings' });
+    await visibleTab(bench, '外观').click();
+    pass('写盘主题的真实开关、搜索焦点、主要按钮和窗口表面采用对应色值，额外色值可在主题设置编辑');
 
     await button(bench, '悬笺球').click();
     const ballStudio = bench.locator('.ball-preset-settings');
@@ -237,6 +369,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await rail.selectOption('saved:' + saved.id);
     await wait(async () => (await invoke(fresh, 'load_snapshot')).data.settings.activeNamedPalette === saved.id, '从主题入口重选命名方案');
     const reopened = (await invoke(fresh, 'load_snapshot')).data.settings;
+    assert.deepEqual(reopened.namedPalettes.find(item => item.id === legacyTheme.id), legacyTheme);
+    assert.deepEqual(reopened.namedPalettes.find(item => item.id === saved.id).colors, saved.colors);
     assert.equal(reopened.activeBallDesign.id, ballPreset.id);
     assert.deepEqual(reopened.ballDesigns[0].design, ballPreset.design);
     pass('进程重启后保留主题和球面方案，侧栏可与内置主题来回切换，并保持四行底栏');
@@ -254,8 +388,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(credentialPage, '悬笺球').click();
     const freshStudio = credentialPage.locator('.ball-preset-settings');
     await freshStudio.locator('summary').click();
-    await button(freshStudio, '恢复内置球面').click();
-    await freshStudio.getByText('已恢复内置球面。', { exact: true }).waitFor();
+    await button(freshStudio, '恢复默认圆球').click();
+    await freshStudio.getByText('已恢复默认圆球。', { exact: true }).waitFor();
     assert.equal((await freshSettings()).activeBallDesign, undefined);
     await button(freshStudio, 'JSON 编辑').click();
     const draftEditor = freshStudio.getByRole('textbox', { name: '方案 JSON' });
@@ -272,6 +406,11 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal((await freshSettings()).activeBallDesign.id, ballPreset.id);
     await credentialPage.locator('.island-ball-preview-settings .ball-design-visual ellipse[stroke="#39594A"]').waitFor();
     assert.equal(await draftEditor.inputValue(), draftText, '直接应用列表方案会显示新效果并保留另一个未验证 JSON');
+    await button(freshStudio, '恢复默认圆球').click();
+    await freshStudio.getByText('已恢复默认圆球。', { exact: true }).waitFor();
+    assert.equal(await draftEditor.inputValue(), draftText, '恢复桌面默认球面保留未验证的编辑草稿');
+    await button(freshStudio, '应用方案 松墨细环').click();
+    await freshStudio.getByText('已应用，切换到桌面悬笺球后可见。', { exact: true }).waitFor();
     await button(freshStudio, '取消预览').click();
     const used = freshStudio.locator('.ball-preset-item').filter({ hasText: '松墨细环' });
     await used.locator('small').waitFor();

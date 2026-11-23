@@ -41,9 +41,6 @@
 .ai-composer [aria-disabled=true] { opacity: .55; cursor: default; }
 .ai-palette-save > small { flex: 1 0 100%; color: var(--muted); }
 .ai-palette-workspace .palette-generator-result { display: grid; }
-.ai-palette-workspace .palette-generator-sample { min-height: 66px; }
-.palette-generator-sample > span:first-child { display: grid; gap: 2px; }
-.palette-generator-sample > span small { color: inherit; opacity: .82; }
 .named-palette-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 5px; }
 .named-palette-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
 .named-palette-list > li[data-active] { border-color: var(--accent); }

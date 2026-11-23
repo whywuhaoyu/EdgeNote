@@ -28,6 +28,7 @@ import AiServiceSettings, { AiServicesProvider } from './AiServiceSettings';
 import MonitorPicker from './MonitorPicker';
 import PaperSelect from './PaperSelect';
 import { activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, preserveOpacityOnMaterialChange } from './island-appearance';
+import { WindowBackground } from './window-background';
 import LibrarySettings from './LibrarySettings';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
@@ -1546,6 +1547,7 @@ function WorkbenchContent() {
   const settingsOpen = view === 'settings';
   const calendarOpen = view === 'calendar';
   const reviewOpen = view === 'review';
+  const workbenchBackground = settingsOpen ? undefined : settings?.backgroundImage;
   const workbenchTheme = settings?.islandTheme ?? 'warm';
   const workbenchNamedPalette = activeNamedPalette(settings);
   const workbenchThemeLabel = workbenchNamedPalette?.name ?? islandThemes[workbenchTheme].label;
@@ -1638,7 +1640,8 @@ function WorkbenchContent() {
           onClick={() => showRequest(pendingLocation.request, pendingLocation.fromReview)}>{pendingLocation.request.entryHandoff ? '继续打开' : '继续定位'}</button>
       </div>
     </div>}
-    <div className="workbench-body">
+    <div className="workbench-body" data-background-image={Boolean(workbenchBackground?.opacity) || undefined}>
+      <WindowBackground image={workbenchBackground} />
       {calendarMounted && <CalendarView model={{ snapshot, dispatch, mutate, error, reload }} inline={{
         active: calendarOpen, query: calendarQuery, setQuery: setCalendarQuery,
         registerDraftFlush: registerCalendarDraftFlush,

@@ -2,7 +2,7 @@
   --settings-table: var(--surface);
   --settings-paper: var(--paper);
   --settings-line: var(--line);
-  --settings-outline: color-mix(in srgb, var(--island-ink) 60%, var(--paper));
+  --settings-outline: var(--palette-control-border, color-mix(in srgb, var(--island-ink) 60%, var(--paper)));
   --settings-muted: var(--muted);
   --settings-ink: var(--island-ink);
   --settings-selection: var(--soft);
@@ -19,7 +19,7 @@
 .workbench[data-view=settings][data-settings-section] .workbench-window-controls > button {
   width: 44px; height: 39px; border-radius: 0; color: var(--settings-muted);
 }
-.workbench[data-settings-section] .workbench-window-controls > button:hover { background: var(--settings-selection); color: var(--settings-ink); }
+.workbench[data-settings-section] .workbench-window-controls > button:hover { background: var(--palette-hover, var(--settings-selection)); color: var(--settings-ink); }
 .workbench[data-settings-section] .workbench-window-controls > .workbench-close-button:hover { background: #ba1a1a; color: #fff; }
 .workbench[data-settings-section] .island-settings-return {
   min-height: 28px; gap: 4px; padding: 4px 10px; color: var(--settings-muted); font: 400 1.4rem/2rem var(--stitch-sans);
@@ -126,7 +126,7 @@
 }
 .workbench[data-settings-section] .settings-dock-label::before { width: 6px; height: 6px; border-color: var(--settings-outline); }
 .workbench[data-settings-section] .settings-dock-option:has(input:checked) .settings-dock-label::before {
-  border-color: var(--settings-primary); background: var(--settings-primary); box-shadow: none;
+  border-color: var(--palette-checked, var(--settings-primary)); background: var(--palette-checked, var(--settings-primary)); box-shadow: none;
 }
 .workbench[data-settings-section] .settings-screen-position {
   width: 52px; height: 30px; margin: 0 0 8px; border: 1px solid var(--settings-outline); border-radius: 3px; background: var(--settings-table);
@@ -153,12 +153,13 @@
 }
 .settings-trigger-options > label:hover { border-color: var(--settings-primary); }
 .settings-trigger-options > label:has(input:checked) { background: var(--settings-selection); border-color: var(--settings-primary); }
-.settings-trigger-options > label:has(input:focus-visible) { outline: var(--focus-width) dashed var(--settings-primary); outline-offset: 2px; }
+.settings-trigger-options > label:has(input:focus-visible) { outline: var(--focus-width) dashed var(--palette-focus, var(--settings-primary)); outline-offset: 2px; }
 .settings-trigger-options > label::before {
   flex: none; width: 16px; height: 16px; border: 1px solid var(--settings-outline); border-radius: 50%; content: '';
 }
 .settings-trigger-options > label:has(input:checked)::before {
-  border: 2px solid var(--settings-primary); background: var(--settings-primary); box-shadow: inset 0 0 0 2px var(--settings-selection);
+  border: 2px solid var(--palette-checked, var(--settings-primary)); background: var(--palette-checked, var(--settings-primary));
+  box-shadow: inset 0 0 0 2px var(--palette-checked-text, var(--settings-selection));
 }
 .settings-trigger-copy { display: grid; gap: 2px; }
 .settings-trigger-copy strong { font: var(--workbench-label-font); }
@@ -232,10 +233,18 @@
 .settings-speed-select:has(select:disabled) { opacity: .65; }
 .workbench[data-settings-section] .settings-speed-select select:disabled { cursor: default; }
 .workbench[data-settings-section] .settings-row input[role=switch] {
-  width: 36px; padding: 0 2px; border: 1px solid #827663; background: #ded3c0;
+  width: 36px; padding: 0 2px;
+  border: 1px solid var(--palette-control-border, #827663); background: var(--palette-control, #ded3c0);
 }
-.workbench[data-settings-section] .settings-row input[role=switch]::before { width: 14px; height: 14px; border: 0; background: var(--settings-paper); }
-.workbench[data-settings-section] .settings-row input[role=switch]:checked { border-color: var(--green); background: var(--green); }
+.workbench[data-settings-section] .settings-row input[role=switch]::before {
+  width: 14px; height: 14px; border: 0; background: var(--palette-control-border, var(--settings-paper));
+}
+.workbench[data-settings-section] .settings-row input[role=switch]:checked {
+  border-color: var(--palette-checked, var(--green)); background: var(--palette-checked, var(--green));
+}
+.workbench[data-settings-section] .settings-row input[role=switch]:checked::before {
+  background: var(--palette-checked-text, var(--settings-paper));
+}
 .workbench[data-settings-section] .settings-storage { margin-top: 4px; }
 .island-settings-segments {
   display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--settings-line); border-radius: 3px;
@@ -246,10 +255,10 @@
   border-radius: 4px; white-space: nowrap; cursor: pointer;
 }
 .island-settings-segments :is(button[aria-selected=true], button[aria-pressed=true], label:has(input:checked) > span) {
-  background: var(--settings-paper); color: var(--settings-ink); font-weight: 600;
+  background: var(--palette-selected, var(--settings-paper)); color: var(--settings-ink); font-weight: 600;
 }
 .island-settings-segments :is(button:focus-visible, label:has(input:focus-visible) > span),
-.island-theme-swatches label:has(input:focus-visible) { outline: var(--focus-width) solid var(--settings-primary); outline-offset: 1px; }
+.island-theme-swatches label:has(input:focus-visible) { outline: var(--focus-width) solid var(--palette-focus, var(--settings-primary)); outline-offset: 1px; }
 .island-appearance-page { padding: 14px 20px 20px; }
 .island-surface-picker {
   display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--settings-line);
@@ -259,7 +268,7 @@
   padding: 3px 14px; border: 1px solid transparent; border-radius: 5px;
   color: var(--settings-muted); font: var(--workbench-label-font);
 }
-.island-surface-picker > button:hover { background: var(--settings-table); color: var(--settings-ink); }
+.island-surface-picker > button:hover { background: var(--palette-hover, var(--settings-table)); color: var(--settings-ink); }
 .island-surface-picker > button[aria-pressed=true] {
   border-color: var(--settings-line); background: var(--settings-selection); color: var(--settings-primary); font-weight: 600;
 }
@@ -332,7 +341,7 @@
   background: var(--settings-selection); color: var(--settings-ink); text-overflow: ellipsis; white-space: nowrap;
 }
 .island-content-target select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.island-content-target:has(select:focus-visible) { outline: var(--field-focus-width) solid var(--settings-primary); outline-offset: -1px; }
+.island-content-target:has(select:focus-visible) { outline: var(--field-focus-width) solid var(--palette-focus, var(--settings-primary)); outline-offset: -1px; }
 .island-dimension-settings h2 { border-bottom: 1px solid var(--settings-line); padding-bottom: 5px; }
 .island-opacity-system-hint { display: none; }
 @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
@@ -359,7 +368,7 @@
 }
 .island-size-input input::-webkit-inner-spin-button, .island-size-input input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .workbench[data-settings-section] .island-size-input > input:focus-visible { outline: none; box-shadow: none; }
-.island-size-input:focus-within { outline: var(--field-focus-width) solid var(--settings-primary); outline-offset: -1px; }
+.island-size-input:focus-within { outline: var(--field-focus-width) solid var(--palette-focus, var(--settings-primary)); outline-offset: -1px; }
 .island-width-actions button:hover { background: var(--settings-selection); color: var(--settings-ink); }
 .island-width-track { display: flex; align-items: center; gap: 7px; color: var(--settings-muted); font: 400 1.1rem/1.6rem var(--stitch-mono); }
 .island-width-track input {
@@ -367,11 +376,11 @@
 }
 .island-width-track input::-webkit-slider-runnable-track {
   height: 6px; border-radius: 999px;
-  background: linear-gradient(to right, var(--settings-primary) var(--island-width-fill), var(--settings-line) var(--island-width-fill));
+  background: linear-gradient(to right, var(--palette-checked, var(--settings-primary)) var(--island-width-fill), var(--palette-control-border, var(--settings-line)) var(--island-width-fill));
 }
 .island-width-track input::-webkit-slider-thumb {
-  appearance: none; width: 14px; height: 14px; margin-top: -4px; border: 1px solid var(--settings-primary); border-radius: 50%;
-  background: radial-gradient(circle, var(--settings-primary) 2px, var(--settings-paper) 2.5px);
+  appearance: none; width: 14px; height: 14px; margin-top: -4px; border: 1px solid var(--palette-checked, var(--settings-primary)); border-radius: 50%;
+  background: radial-gradient(circle, var(--palette-checked, var(--settings-primary)) 2px, var(--palette-checked-text, var(--settings-paper)) 2.5px);
 }
 .island-appearance-row .island-settings-segments label { position: relative; flex: 1; min-width: 0; }
 .island-appearance-row .island-settings-segments label > span { min-height: 26px; padding-inline: 4px; }
@@ -410,12 +419,6 @@
 .palette-generator .plain-button:hover:not(:disabled) { border-color: var(--settings-primary); }
 .palette-generator-actions, .palette-generator-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .palette-generator-actions > p { flex: 1 1 240px; }
-.palette-generator-sample {
-  flex: 1 1 230px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 8px 10px; border: 1px solid var(--settings-line); border-radius: 4px;
-  background: var(--island-paper); color: var(--island-ink); font: var(--workbench-label-font);
-}
-.palette-generator-sample > span:last-child { padding: 4px 9px; border-radius: 3px; background: var(--island-button); color: var(--island-on-accent); }
 .palette-generator-error { margin: 0; color: var(--error); font: var(--workbench-label-font); }
 .island-setting-hint { margin: 0; color: var(--settings-muted); font: var(--workbench-hint-font); }
 .island-theme-color-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -463,7 +466,7 @@
 @media (min-width: 761px) {
   .island-ball-appearance > :is(.island-ball-controls, .island-appearance-aside) { align-self: stretch; }
   .island-ball-appearance > .island-ball-controls { align-content: space-between; }
-  .island-ball-appearance > .island-appearance-aside { grid-template-rows: 1fr auto; }
+  .island-ball-appearance > .island-appearance-aside { grid-template-rows: 1fr; }
 }
 .island-ball-appearance :is(.island-ball-preview-settings, .island-ball-controls) { padding: 14px; border-radius: 7px; }
 .island-ball-preview-settings { align-content: start; }
@@ -499,6 +502,11 @@
 }
 .island-ball-controls { align-content: start; gap: 11px; }
 .island-ball-controls h2 { padding-bottom: 8px; border-bottom: 1px solid var(--settings-line); }
+.island-ball-controls > .appearance-material-card {
+  padding: 10px 0 0; border: 0; border-top: 1px solid var(--settings-line); border-radius: 0; background: transparent;
+}
+.island-ball-controls > .appearance-material-card h2 { padding: 0; border: 0; }
+.island-ball-controls > .appearance-material-card p { margin-top: 0; }
 .island-ball-style-options {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
 }
@@ -511,7 +519,7 @@
 .island-ball-style-choice:has(input:checked) {
   background: var(--settings-selection); color: var(--settings-primary); font-weight: 600;
 }
-.island-ball-style-choice:has(input:focus-visible) { outline: var(--focus-width) dashed var(--settings-primary); outline-offset: 2px; }
+.island-ball-style-choice:has(input:focus-visible) { outline: var(--focus-width) dashed var(--palette-focus, var(--settings-primary)); outline-offset: 2px; }
 .island-ball-shape-options .island-ball-style-choice { gap: 5px; min-height: 62px; }
 .island-ball-shape-sample {
   display: grid; place-items: center; width: 26px; height: 26px;
@@ -613,7 +621,7 @@
   border-radius: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .island-preview-tab-list > span[data-selected=true] {
-  background: color-mix(in srgb, var(--island-brass) 12%, var(--island-field-paper)); color: var(--island-brass); font-weight: 600;
+  background: var(--palette-selected, color-mix(in srgb, var(--island-brass) 12%, var(--island-field-paper))); color: var(--island-brass); font-weight: 600;
 }
 .island-preview-list {
   display: grid; align-content: start; flex: 1; gap: .45em; padding: .65em; min-width: 0; min-height: 0;

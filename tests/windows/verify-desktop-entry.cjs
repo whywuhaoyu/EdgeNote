@@ -129,7 +129,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   const quiet = require('../../docs/ball-design/examples/quiet-jade.json');
   const dusk = require('../../docs/ball-design/examples/dusk-orbit.json');
   const studio = bench.locator('.ball-preset-settings');
-  const listing = studio.locator('summary').filter({ hasText: '悬笺球插件库' });
+  const listing = studio.locator('summary').filter({ hasText: '自定义方案' });
   const studioButton = name => studio.getByRole('button', { name, exact: true });
   const plugin = ball.locator('.ball-design-visual');
   const shownScene = plugin.locator('svg');
@@ -210,9 +210,173 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   if (base.opacity) assert.equal(current.surfaceOpacities.ball, base.opacity);
   await frame(current.floatingIslandShape ?? 'circle', current.floatingIslandSize ?? 56);
   await shot(main, 'ball-design-dusk-runtime');
-  await studioButton('恢复内置球面').click();
-  await wait(async () => !(await state()).data.settings.activeBallDesign, '恢复内置球面');
-  await wait(async () => !(await plugin.count()), '实际球返回内置样式');
+  const showcase = [
+    'frost-gauge', 'persimmon-postage', 'mint-spectrum', 'amber-sundial', 'violet-moonbridge',
+  ].map(key => ({ id: 'qa-showcase-' + key, key, design: require('../../docs/ball-design/examples/showcase/' + key + '.json') }));
+  const showcaseGeneration = (await state()).generation;
+  const register = async ({ id, design }) => {
+    const validated = await invoke(bench, 'validate_ball_design', { json: JSON.stringify(design) });
+    const saved = await invoke(bench, 'apply_operation', { generation: showcaseGeneration, operation: { type: 'saveBallDesign', id, design: validated } });
+    assert.ok(saved.applied && !saved.error && !saved.snapshot.saveError, '通过正式方案接口保存候选');
+  };
+  for (const preset of showcase) await register(preset);
+  const desktopPicker = async () => {
+    await ball.dispatchEvent('contextmenu', { bubbles: true, cancelable: true });
+    const actions = main.getByRole('menu', { name: '悬笺球快捷操作', exact: true });
+    await actions.getByRole('menuitem', { name: '切换球面方案', exact: true }).click();
+    return main.getByRole('menu', { name: '切换球面方案', exact: true });
+  };
+  const chooseFromDesktop = async (preset, previousName) => {
+    const list = await desktopPicker();
+    if (previousName) assert.equal(await list.getByRole('menuitemradio', { name: previousName, exact: true }).getAttribute('aria-checked'), 'true');
+    await list.getByRole('menuitemradio', { name: preset.design.name, exact: true }).click();
+    await wait(async () => await ball.isVisible() && (await state()).data.settings.activeBallDesign?.id === preset.id,
+      '原生悬笺球右键切换 ' + preset.design.name);
+    await frame(preset.design.base.shape, preset.design.base.size);
+  };
+  let lastName = dusk.name;
+  await update({ floatingIslandDisplay: 'title' });
+  for (const preset of showcase) {
+    await chooseFromDesktop(preset, lastName);
+    await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'idle' &&
+      (await readFrames()).length > 0, '示例独立待机动画 ' + preset.design.name);
+    await shot(main, 'ball-showcase-' + preset.key);
+    for (const [label, color] of [['深色桌面', 'dark'], ['浅色桌面', 'light']]) {
+      await bench.getByRole('button', { name: label, exact: true }).click();
+      await previewState.getByRole('button', { name: '临近截止', exact: true }).click();
+      await wait(async () => await preview.getAttribute('data-shape') === preset.design.base.shape &&
+        await preview.getAttribute('data-activity') === 'deadline', '候选形态已在设置中同步');
+      const title = preview.locator('.island-ball-caption');
+      await title.waitFor({ state: 'visible' });
+      const textStyle = await title.evaluate(node => {
+        const style = getComputedStyle(node);
+        return { size: parseFloat(style.fontSize), background: style.backgroundColor };
+      });
+      assert.ok(textStyle.size >= 10 && textStyle.size <= 14, '每套方案的长标题字号都依照球体尺寸');
+      assert.equal(textStyle.background, 'rgba(0, 0, 0, 0)');
+      await shot(bench, 'ball-showcase-' + preset.key + '-deadline-' + color);
+    }
+    lastName = preset.design.name;
+  }
+
+  const smallOrange = { id: 'qa-showcase-compact-light', design: {
+    format: 'edgenote.ball-design', version: 1, name: '小幅橙光验收',
+    base: { shape: 'circle', size: 56, showSurface: false },
+    layers: [{ id: 'disc', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 16, ry: 16 },
+      paint: { type: 'solid', color: '#D87A3E' } }],
+  } };
+  await register(smallOrange);
+  await chooseFromDesktop(smallOrange, lastName);
+  await wait(async () => Number((await shownScene.getAttribute('viewBox'))?.split(' ')[2]) < 70,
+    '已有外部方案的小幅自绘主体按比例铺开');
+  assert.equal(await ball.locator('.island-ball-face > .glyph').evaluate(node => getComputedStyle(node).backgroundImage),
+    'none', '真实球面的图标不再单独绘制底板');
+  assert.match(await ball.locator('.island-ball-face').evaluate(node => getComputedStyle(node, '::after').backgroundImage),
+    /^radial-gradient\(/, '真实球面共用向外淡出的衬底');
+  await shot(main, 'ball-showcase-balanced-small-orange');
+  pass('五套不同球面全部从真实桌面右键切换，运行各自的待机动效，已有小幅自绘轮廓按比例协调显示');
+
+  const hardToRead = { id: 'qa-showcase-readout', design: {
+    format: 'edgenote.ball-design', version: 1, name: '文字可读性验收',
+    base: { shape: 'rounded', size: 48, showSurface: false, display: 'title' },
+    layout: { readout: { x: 50, y: 50, scale: 1.5, color: '#2E465B' },
+      badge: { x: 72, y: 28, scale: .5, color: '#2E465B', background: '#274159' } },
+    layers: [{ id: 'surface', geometry: { kind: 'rect', x: 4, y: 4, width: 92, height: 92, radius: 18 },
+      paint: { type: 'solid', color: '#274159' } }],
+  } };
+  await register(hardToRead);
+  await change(main, { ...byTomorrow, id: 'ball-design-readable', text: '提醒我核对本周排期及全部纸张色样',
+    schedule: { ...byTomorrow.schedule, date: today, time: near.toTimeString().slice(0, 5) } });
+  await chooseFromDesktop(hardToRead, smallOrange.design.name);
+  const readability = container => container.locator('.island-ball-face').evaluate(face => {
+    const caption = face.querySelector('.island-ball-caption');
+    const value = face.querySelector('.island-ball-value');
+    const style = caption && getComputedStyle(caption);
+    if (!caption || !style || !value) return null;
+    const luminance = rgb => rgb.map(part => part / 255).map(value => value <= .04045 ? value / 12.92 :
+      ((value + .055) / 1.055) ** 2.4).reduce((sum, value, index) => sum + [0.2126, .7152, .0722][index] * value, 0);
+    const tones = [luminance(style.color.match(/[\d.]+/g).slice(0, 3).map(Number)), luminance([39, 65, 89])].sort((a, b) => b - a);
+    const box = face.closest('.island-ball-surface').getBoundingClientRect();
+    const title = caption.getBoundingClientRect();
+    const time = value.getBoundingClientRect();
+    return { ratio: (tones[0] + .05) / (tones[1] + .05), captionSize: parseFloat(style.fontSize),
+      timeSize: parseFloat(getComputedStyle(value).fontSize), slab: style.backgroundColor, timerSlab: getComputedStyle(value).backgroundColor,
+      contained: title.top >= box.top && time.bottom <= box.bottom && title.left >= box.left && title.right <= box.right };
+  });
+  for (const size of [48, 96]) {
+    if (size !== 48) { await update({ floatingIslandSize: size }); await frame('rounded', size); }
+    const nativeText = await wait(async () => await readability(ball), '原生自绘球显示长标题和倒计时');
+    assert.ok(nativeText.ratio >= 4.5 && nativeText.contained && nativeText.captionSize >= 10 && nativeText.captionSize <= 14 &&
+      nativeText.timeSize >= 10 && nativeText.timeSize <= 16, '原生球文字对比、字号和占位合格 ' + JSON.stringify(nativeText));
+    assert.equal(nativeText.slab, 'rgba(0, 0, 0, 0)');
+    assert.equal(nativeText.timerSlab, 'rgba(0, 0, 0, 0)');
+    await shot(main, 'ball-showcase-readable-' + size);
+  }
+  await change(main, { type: 'setTrashed', id: 'ball-design-readable', trashed: true });
+  pass('真实窗口复现外部低对比方案，48 与 96 像素下长标题和倒计时合规且无独立字底');
+
+  const activityAt = new Date(Date.now() + 4 * 60_000);
+  const activityDate = [activityAt.getFullYear(), activityAt.getMonth() + 1, activityAt.getDate()]
+    .map(value => String(value).padStart(2, '0')).join('-');
+  const activityTitle = '明天下午3点提醒马大夫帮我准备纸笺和资料';
+  const activityId = 'ball-design-showcase-long-reminder';
+  await change(main, { ...byTomorrow, id: activityId, text: activityTitle,
+    schedule: { ...byTomorrow.schedule, date: activityDate, time: activityAt.toTimeString().slice(0, 5) } });
+  let previousActivityDesign = hardToRead.design.name;
+  for (const preset of showcase) {
+    await chooseFromDesktop(preset, previousActivityDesign);
+    await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'deadline',
+      '原生窗口显示样式的临期情景 ' + preset.key);
+    const face = ball.locator('.island-ball-face[data-design-title-timer]');
+    await face.locator('.island-ball-caption').waitFor();
+    await face.locator('.island-ball-value').waitFor();
+    const text = await face.evaluate(node => {
+      const bounds = node.closest('.island-ball-surface').getBoundingClientRect();
+      const title = node.querySelector('.island-ball-caption');
+      const value = node.querySelector('.island-ball-value');
+      const titleBox = title.getBoundingClientRect();
+      const valueBox = value.getBoundingClientRect();
+      return { title: title.textContent, timer: value.textContent, valueSize: parseFloat(getComputedStyle(value).fontSize),
+        separate: titleBox.bottom <= valueBox.top + 0.5,
+        fits: [titleBox, valueBox].every(rect => rect.left >= bounds.left + 2 && rect.right <= bounds.right - 2 &&
+          rect.top >= bounds.top + 2 && rect.bottom <= bounds.bottom - 2),
+        clean: [title, value].every(element => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)') };
+    });
+    assert.ok(text.title.includes(activityTitle) && text.timer.trim() && text.valueSize >= 10 && text.separate &&
+      text.fits && text.clean, '临期正文与读数保留内边距且彼此分开 ' + preset.key + ' ' + JSON.stringify(text));
+    assert.equal(await face.locator('.island-ball-capsule-badge').count(), 0, '倒计时出现时腾出数量角标位置');
+    await shot(main, 'ball-quality-live-' + preset.key);
+    previousActivityDesign = preset.design.name;
+  }
+  await change(main, { type: 'setTrashed', id: activityId, trashed: true });
+  pass('五套原生球面显示临期长标题和真实倒计时，读数分行、边缘留白，文字无独立贴片且角标不挤占');
+
+  const latestExample = showcase.at(-1);
+  await select('微光');
+  await frame('circle', latestExample.design.base.size);
+  assert.equal((await state()).data.settings.floatingIslandStyle, 'glow');
+  assert.equal((await state()).data.settings.activeBallDesign, undefined);
+  const nativeChoices = await desktopPicker();
+  await nativeChoices.getByRole('menuitemradio', { name: '内置 · 短胶囊', exact: true }).click();
+  await frame('capsule', latestExample.design.base.size);
+  assert.equal((await state()).data.settings.floatingIslandStyle, 'glow');
+  await chooseFromDesktop(latestExample);
+  const beforeRestore = (await state()).data.settings;
+  const resetFromMenu = await desktopPicker();
+  await resetFromMenu.getByRole('menuitem', { name: '恢复默认圆球', exact: true }).click();
+  await frame('circle', 56);
+  const afterRestore = (await state()).data.settings;
+  assert.equal(afterRestore.activeBallDesign, undefined);
+  assert.equal(afterRestore.floatingIslandStyle, 'paper');
+  assert.deepEqual(afterRestore.ballDesigns, beforeRestore.ballDesigns, '恢复不删除已存的方案');
+  assert.equal(afterRestore.dock, beforeRestore.dock);
+  await chooseFromDesktop(latestExample);
+  await studioButton('恢复默认圆球').click();
+  await studio.getByText('已恢复默认圆球。', { exact: true }).waitFor();
+  await frame('circle', 56);
+  await wait(async () => !(await plugin.count()), '恢复默认后实际球返回内置样式');
+  await shot(bench, 'ball-library-builtin-restored');
+  pass('内置样式及形态从方案库和桌面菜单切换，两个入口都能恢复默认圆球且保留自定义方案');
   await update({ floatingIslandSize: originalBall.floatingIslandSize, floatingIslandShape: originalBall.floatingIslandShape,
     floatingIslandSurface: originalBall.floatingIslandSurface, surfaceOpacities: originalBall.surfaceOpacities,
     floatingIslandStyle: originalBall.floatingIslandStyle, floatingIslandDisplay: originalBall.floatingIslandDisplay,

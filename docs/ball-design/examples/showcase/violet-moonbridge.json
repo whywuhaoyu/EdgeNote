@@ -1,0 +1,503 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "紫夜月桥",
+  "base": {
+    "shape": "capsule",
+    "size": 76,
+    "showSurface": false
+  },
+  "layout": {
+    "readout": {
+      "x": 50,
+      "y": 50,
+      "scale": 1.0,
+      "color": "#F1E9FF"
+    },
+    "badge": {
+      "x": 70,
+      "y": 27,
+      "scale": 1,
+      "color": "#F1E9FF",
+      "background": "#504074"
+    },
+    "icon": {
+      "x": 50,
+      "y": 50,
+      "scale": 0.96,
+      "color": "#F1E9FF"
+    },
+    "progress": {
+      "color": "#B6A6FF",
+      "width": 2.1
+    }
+  },
+  "layers": [
+    {
+      "id": "face",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 26,
+            "y": 5
+          },
+          {
+            "op": "L",
+            "x": 74,
+            "y": 5
+          },
+          {
+            "op": "C",
+            "x1": 87,
+            "y1": 5,
+            "x2": 97,
+            "y2": 25,
+            "x": 97,
+            "y": 50
+          },
+          {
+            "op": "C",
+            "x1": 97,
+            "y1": 75,
+            "x2": 87,
+            "y2": 95,
+            "x": 74,
+            "y": 95
+          },
+          {
+            "op": "L",
+            "x": 26,
+            "y": 95
+          },
+          {
+            "op": "C",
+            "x1": 13,
+            "y1": 95,
+            "x2": 3,
+            "y2": 75,
+            "x": 3,
+            "y": 50
+          },
+          {
+            "op": "C",
+            "x1": 3,
+            "y1": 25,
+            "x2": 13,
+            "y2": 5,
+            "x": 26,
+            "y": 5
+          },
+          {
+            "op": "Z"
+          }
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 159,
+        "stops": [
+          {
+            "offset": 0,
+            "color": "#2C315B"
+          },
+          {
+            "offset": 0.48,
+            "color": "#211F3C"
+          },
+          {
+            "offset": 1,
+            "color": "#4A345B"
+          }
+        ]
+      },
+      "stroke": {
+        "color": "#9D87BF",
+        "width": 1.25
+      }
+    },
+    {
+      "id": "ridge",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 16,
+            "y": 80
+          },
+          {
+            "op": "Q",
+            "x1": 26,
+            "y1": 68,
+            "x": 36,
+            "y": 76
+          },
+          {
+            "op": "L",
+            "x": 48,
+            "y": 82
+          },
+          {
+            "op": "Q",
+            "x1": 57,
+            "y1": 83,
+            "x": 66,
+            "y": 76
+          },
+          {
+            "op": "Q",
+            "x1": 76,
+            "y1": 65,
+            "x": 87,
+            "y": 73
+          },
+          {
+            "op": "Q",
+            "x1": 80,
+            "y1": 93,
+            "x": 73,
+            "y": 94
+          },
+          {
+            "op": "L",
+            "x": 28,
+            "y": 94
+          },
+          {
+            "op": "Q",
+            "x1": 21,
+            "y1": 93,
+            "x": 16,
+            "y": 80
+          },
+          {
+            "op": "Z"
+          }
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 70,
+        "stops": [
+          {
+            "offset": 0,
+            "color": "#3D315D"
+          },
+          {
+            "offset": 1,
+            "color": "#625079"
+          }
+        ]
+      },
+      "opacity": 0.4
+    },
+    {
+      "id": "moon",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 10.83,
+            "y": 26.54
+          },
+          {
+            "op": "C",
+            "x1": 6.99,
+            "y1": 29,
+            "x2": 5.07,
+            "y2": 38.02,
+            "x": 5.71,
+            "y": 47.86
+          },
+          {
+            "op": "C",
+            "x1": 6.35,
+            "y1": 56.06,
+            "x2": 9.55,
+            "y2": 60.16,
+            "x": 12.75,
+            "y": 58.52
+          },
+          {
+            "op": "C",
+            "x1": 9.55,
+            "y1": 56.06,
+            "x2": 8.27,
+            "y2": 48.68,
+            "x": 8.27,
+            "y": 41.3
+          },
+          {
+            "op": "C",
+            "x1": 8.27,
+            "y1": 35.56,
+            "x2": 9.55,
+            "y2": 30.64,
+            "x": 10.83,
+            "y": 26.54
+          },
+          {
+            "op": "Z"
+          }
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 110,
+        "stops": [
+          {
+            "offset": 0,
+            "color": "#F9D9E5"
+          },
+          {
+            "offset": 1,
+            "color": "#A99CF2"
+          }
+        ]
+      },
+      "opacity": 0.78
+    },
+    {
+      "id": "near-star",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {
+            "op": "M",
+            "x": 82,
+            "y": 26
+          },
+          {
+            "op": "L",
+            "x": 83,
+            "y": 30
+          },
+          {
+            "op": "L",
+            "x": 85,
+            "y": 32
+          },
+          {
+            "op": "L",
+            "x": 83,
+            "y": 34
+          },
+          {
+            "op": "L",
+            "x": 82,
+            "y": 38
+          },
+          {
+            "op": "L",
+            "x": 81,
+            "y": 34
+          },
+          {
+            "op": "L",
+            "x": 79,
+            "y": 32
+          },
+          {
+            "op": "L",
+            "x": 81,
+            "y": 30
+          },
+          {
+            "op": "Z"
+          }
+        ]
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#E4CFFF"
+      },
+      "opacity": 0.85
+    },
+    {
+      "id": "far-star",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 86,
+        "cy": 24,
+        "rx": 1.1,
+        "ry": 2.3
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#E4CFFF"
+      },
+      "opacity": 0.66
+    },
+    {
+      "id": "dawn",
+      "geometry": {
+        "kind": "ellipse",
+        "cx": 80,
+        "cy": 72,
+        "rx": 1.8,
+        "ry": 3.5
+      },
+      "paint": {
+        "type": "solid",
+        "color": "#FFD5A2"
+      },
+      "glow": {
+        "color": "#F4A3BE",
+        "blur": 2
+      }
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": [
+        "face",
+        "ridge",
+        "moon",
+        "near-star",
+        "far-star"
+      ],
+      "tracks": [
+        {
+          "layerId": "moon",
+          "property": "translateY",
+          "durationMs": 6600,
+          "easing": "ease-in-out",
+          "repeat": true,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 1
+            },
+            {
+              "offset": 0.5,
+              "value": -5
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        },
+        {
+          "layerId": "near-star",
+          "property": "opacity",
+          "durationMs": 5100,
+          "easing": "ease-in-out",
+          "repeat": true,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.48
+            },
+            {
+              "offset": 0.55,
+              "value": 0.94
+            },
+            {
+              "offset": 1,
+              "value": 0.48
+            }
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": [
+        "face",
+        "ridge",
+        "moon",
+        "near-star",
+        "far-star"
+      ],
+      "tracks": [
+        {
+          "layerId": "near-star",
+          "property": "scale",
+          "durationMs": 550,
+          "easing": "ease-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 1
+            },
+            {
+              "offset": 0.42,
+              "value": 1.23
+            },
+            {
+              "offset": 1,
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": [
+        "face",
+        "ridge",
+        "moon",
+        "near-star",
+        "far-star"
+      ],
+      "tracks": [
+        {
+          "layerId": "ridge",
+          "property": "opacity",
+          "durationMs": 460,
+          "easing": "ease-out",
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.46
+            },
+            {
+              "offset": 0.48,
+              "value": 0.75
+            },
+            {
+              "offset": 1,
+              "value": 0.46
+            }
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": [
+        "face",
+        "ridge",
+        "moon",
+        "near-star",
+        "far-star",
+        "dawn"
+      ],
+      "tracks": [
+        {
+          "layerId": "dawn",
+          "property": "opacity",
+          "durationMs": 1600,
+          "easing": "ease-in-out",
+          "repeat": true,
+          "keyframes": [
+            {
+              "offset": 0,
+              "value": 0.38
+            },
+            {
+              "offset": 0.48,
+              "value": 1
+            },
+            {
+              "offset": 1,
+              "value": 0.38
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
