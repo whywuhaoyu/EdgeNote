@@ -12,9 +12,11 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows_sys::Win32::UI::Shell::{SHAppBarMessage, APPBARDATA, ABE_TOP, ABM_GETAUTOHIDEBAREX};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPhysicalCursorPos, GetWindowRect, IsChild, IsWindowVisible,
-    IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, GA_ROOTOWNER, HWND_NOTOPMOST,
-    HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
+    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPhysicalCursorPos,
+    GetWindowLongW, GetWindowRect, IsChild, IsWindowVisible, IsZoomed, SetForegroundWindow,
+    SetWindowLongW, SetWindowPos, ShowWindow, GA_ROOTOWNER, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+    SW_SHOWNOACTIVATE, WS_CAPTION, WS_SYSMENU,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -73,7 +75,7 @@ pub fn monitor_id(monitor: &Monitor) -> String {
         .unwrap_or_else(|| format!("{}:{}", monitor.position().x, monitor.position().y))
 }
 
-fn disable_island_backdrop(hwnd: HWND) {
+fn prepare_island_frame(hwnd: HWND) -> Result<i32, String> {
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
     };
@@ -85,6 +87,18 @@ fn disable_island_backdrop(hwnd: HWND) {
             (&effect as *const i32).cast(),
             size_of::<i32>() as u32,
         );
+        // 无装饰主窗仍可能保留系统标题栏样式，重绘时会在透明轮廓上露出图标和边框。
+        let frame_style = (WS_CAPTION | WS_SYSMENU) as i32;
+        let style = GetWindowLongW(hwnd, GWL_STYLE);
+        if style & frame_style == 0 {
+            return Ok(0);
+        }
+        if SetWindowLongW(hwnd, GWL_STYLE, style & !frame_style) == 0
+            || GetWindowLongW(hwnd, GWL_STYLE) & frame_style != 0
+        {
+            return Err("无法移除纸笺主窗的系统标题栏。".into());
+        }
+        Ok(style & frame_style)
     }
 }
 
@@ -527,20 +541,25 @@ fn arrange_island_on_ui(
     };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
     // DWM 的矩形背景不会遵循 GDI 圆角，窗口透明度只由 WebView 纸面绘制。
-    disable_island_backdrop(hwnd);
-    let place = || {
+    let removed_frame_style = prepare_island_frame(hwnd)?;
+    let place = |frame_flags| {
         // 折叠时缩小真实窗口，避免透明区域遮挡桌面上的其他应用。
-        if unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE) } == 0 {
-            return Err(format!("无法调整窗口：{}", std::io::Error::last_os_error()));
+        if unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | frame_flags) } == 0 {
+            let error = std::io::Error::last_os_error();
+            if frame_flags & SWP_FRAMECHANGED != 0 {
+                // 框架刷新失败时还原刚移除的位，让下一次重排继续完成刷新。
+                unsafe { SetWindowLongW(hwnd, GWL_STYLE, GetWindowLongW(hwnd, GWL_STYLE) | removed_frame_style); }
+            }
+            return Err(format!("无法调整窗口：{error}"));
         }
         Ok(())
     };
     let fits = |rect: RECT| (rect.left, rect.top, rect.right, rect.bottom) == (x, y, x + w, y + h);
-    place()?;
+    place(if removed_frame_style != 0 { SWP_FRAMECHANGED } else { 0 })?;
     // 切到不同缩放的屏幕时，Tao 可能在 WM_DPICHANGED 中覆盖第一次定位。
     // 此时 DPI 已更新，再以目标屏物理像素应用一次，到位后才生成同尺寸的轮廓。
     if !fits(window_rect(window)?) {
-        place()?;
+        place(0)?;
         if !fits(window_rect(window)?) {
             return Err("纸笺岛未能对齐目标显示器。".into());
         }

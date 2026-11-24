@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const systemFrameStyles = 0x00c80000; // WS_CAPTION | WS_SYSMENU
 
 module.exports = async function verifyFloatingIsland({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report }) {
   const context = { main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report };
@@ -69,6 +70,9 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   assert.equal(region.shapeType, 3);
   assert.deepEqual(region.corners, [false, false, false, false]);
   assert(region.center && region.edges.every(Boolean));
+  const { style } = probe('info', before.hwnd);
+  assert(Number.isInteger(style), '主窗口可读取原生样式');
+  assert.equal(style & systemFrameStyles, 0, '首次显示的悬笺球无系统标题栏和系统菜单样式');
   report.floatingIsland = { before, work, region, rim: await verifyRim(before) };
   await shot(bench, 'floating-island-settings');
   await shot(main, 'floating-island-compact');
@@ -151,6 +155,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     const topOther = await aligned('secondary', 42);
     const topOtherRegion = probe('region', topOther.hwnd);
     assert.deepEqual(topOtherRegion.corners, [false, false, false, false]);
+    assert.equal(probe('info', topOther.hwnd).style & systemFrameStyles, 0, '切到副屏顶部停靠后无系统标题栏和系统菜单样式');
     if (topOtherRegion.backdrop !== null) assert.equal(topOtherRegion.backdrop, 1, '高 DPI 顶部胶囊没有系统矩形底材');
     await shot(main, 'top-island-secondary-dpi');
     await pickMonitor();
@@ -170,12 +175,15 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     }, '顶部胶囊回到原生收起尺寸');
     const topRegion = probe('region', topFrame.hwnd);
     assert.deepEqual(topRegion.corners, [false, false, false, false]);
+    assert.equal(probe('info', topFrame.hwnd).style & systemFrameStyles, 0, '切到顶部停靠后无系统标题栏和系统菜单样式');
     if (topRegion.backdrop !== null) assert.equal(topRegion.backdrop, 1, '顶部胶囊没有系统矩形底材');
     report.floatingIsland.topFrame = { frame: topFrame, region: topRegion };
     await shot(main, 'top-island-without-system-backdrop');
     await select('桌面悬笺球');
-    await compact();
   }
+  const returnedBall = await compact();
+  assert.equal(probe('info', returnedBall.hwnd).style & systemFrameStyles, 0, '从顶部切回悬笺球后无系统标题栏和系统菜单样式');
+  pass('首次显示悬笺球、切边停靠及返回悬笺球时，主窗口均无系统标题栏和系统菜单样式');
   const disconnected = 'edgenote-isolated-no-such-display';
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, monitor: disconnected } });
   await wait(async () => /断开|未连接/.test(await choose.textContent()), '目标屏断开时说明回退');
@@ -263,7 +271,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
     const scale = frame.dpi / 96;
     const web = await main.evaluate(() => ({ width: innerWidth, height: innerHeight, scale: devicePixelRatio }));
     return Math.abs(frame.width - Math.round(216 * scale)) <= 1 && Math.abs(frame.height - Math.round(120 * scale)) <= 1 &&
-      Math.abs(web.width * scale - frame.width) <= 1 && Math.abs(web.height * scale - frame.height) <= 1 &&
+      Math.abs(web.width - frame.width / scale) <= 1 && Math.abs(web.height - frame.height / scale) <= 1 &&
       Math.abs(web.scale - scale) < .01 ? frame : null;
   }, '悬笺球快捷菜单显示为独立小窗口');
   const menuAnchor = await compact();
@@ -335,10 +343,12 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await ball().click();
   const clicked = await panel();
   coversBall(clicked, before);
+  assert.equal(probe('info', clicked.hwnd).style & systemFrameStyles, 0, '展开纸笺面板后无系统标题栏和系统菜单样式');
   assert.equal(await shortcuts.count(), 0, '左键面板不渲染右键快捷菜单');
   await shot(main, 'floating-island-expanded');
-  await closePanel();
-  pass('单击悬笺球直接展开事务面板，展开布局覆盖原球位置');
+  const folded = await closePanel();
+  assert.equal(probe('info', folded.hwnd).style & systemFrameStyles, 0, '收起纸笺面板后无系统标题栏和系统菜单样式');
+  pass('单击悬笺球展开面板并覆盖原球位置，展开和收起均无系统标题栏和系统菜单样式');
 
   const box = await ball().boundingBox();
   assert(box);
@@ -673,6 +683,7 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, invoke
   await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, dock: 'right', islandExpandTrigger: 'click' } });
   await wait(async () => (await main.getByTestId('app').getAttribute('class')).includes('dock-right'), '切换为右侧停靠');
   const sideAnchor = await mode('compact');
+  assert.equal(probe('info', sideAnchor.hwnd).style & systemFrameStyles, 0, '右侧停靠无系统标题栏和系统菜单样式');
   await capsule.click();
   const sidePanel = await mode('peek');
   assert.equal(await button('移动纸笺面板').count(), 0);
