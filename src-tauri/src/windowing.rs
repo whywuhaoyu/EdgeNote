@@ -3,20 +3,23 @@ use crate::storage::FloatingIslandShape;
 use std::mem::size_of;
 use std::ptr::null_mut;
 use tauri::{Manager, Monitor, WebviewWindow};
-use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     CombineRgn, CreateEllipticRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
     GetWindowRgn, MonitorFromPoint, MonitorFromWindow, PtInRegion, SetWindowRgn, MONITORINFO,
     MONITOR_DEFAULTTONEAREST, RGN_OR,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
-use windows_sys::Win32::UI::Shell::{SHAppBarMessage, APPBARDATA, ABE_TOP, ABM_GETAUTOHIDEBAREX};
+use windows_sys::Win32::UI::Shell::{
+    DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, SHAppBarMessage, APPBARDATA,
+    ABE_TOP, ABM_GETAUTOHIDEBAREX,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPhysicalCursorPos,
     GetWindowLongW, GetWindowRect, IsChild, IsWindowVisible, IsZoomed, SetForegroundWindow,
     SetWindowLongW, SetWindowPos, ShowWindow, GA_ROOTOWNER, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
-    SW_SHOWNOACTIVATE, WS_CAPTION, WS_SYSMENU,
+    SW_SHOWNOACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WS_CAPTION, WS_SYSMENU,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -75,12 +78,31 @@ pub fn monitor_id(monitor: &Monitor) -> String {
         .unwrap_or_else(|| format!("{}:{}", monitor.position().x, monitor.position().y))
 }
 
+unsafe extern "system" fn island_frame_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    subclass_id: usize,
+    _reference: usize,
+) -> LRESULT {
+    if message == WM_NCDESTROY {
+        RemoveWindowSubclass(hwnd, Some(island_frame_proc), subclass_id);
+    }
+    // 继续向 Tao 传递激活状态和焦点，仅禁止 Windows 在透明球面上重画原生标题。
+    DefSubclassProc(hwnd, message, wparam, if message == WM_NCACTIVATE { -1 } else { lparam })
+}
+
 fn prepare_island_frame(hwnd: HWND) -> Result<i32, String> {
     use windows_sys::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMSBT_NONE, DWMWA_SYSTEMBACKDROP_TYPE,
     };
     let effect = DWMSBT_NONE;
     unsafe {
+        // 排布在主窗 UI 线程执行，同一回调与标识重复注册只更新已有子类。
+        if SetWindowSubclass(hwnd, Some(island_frame_proc), 0x4544_4E46, 0) == 0 {
+            return Err("无法保护纸笺主窗的无边框显示。".into());
+        }
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE as u32,
