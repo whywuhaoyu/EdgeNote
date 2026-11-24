@@ -63,8 +63,8 @@ export default function PaletteGenerator({ palettes, onApply, onSave, onOpenServ
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [preview, setPreview] = useState<PaletteColors>();
+  const [result, setResult] = useState<{ name: string; colors: PaletteColors }>();
+  const name = result?.name ?? '';
   const atLimit = palettes.length >= namedPaletteLimit;
   const duplicate = Boolean(name.trim() && !paletteNameAvailable(name, palettes));
 
@@ -75,27 +75,29 @@ export default function PaletteGenerator({ palettes, onApply, onSave, onOpenServ
         {open ? '收起' : <><Icon name="spark" size={15} />生成配色</>}
       </button>
     </div>
-    {open && <div id={id + '-form'} className="ai-palette-workspace">
-      <AiComposer target="palette" placeholder="例如：暖白像旧书纸，正文用深墨色，主按钮用松绿，边框和输入框压低饱和度，选中项用浅绿"
-        generate={generateThemePalette} onOpenServices={onOpenServices} onGenerated={({ name, colors }) => {
-          setPreview(readablePalette(colors));
-          setName(availableThemeName(name, palettes));
-        }} />
-      {preview && <div className="palette-generator-result" aria-label="配色预览" role="group">
-        <ThemePalettePreview colors={preview} />
-        <div className="ai-palette-save">
-          <label>方案名称<input value={name} maxLength={paletteNameLimit * 2} placeholder="例如：雨后的松林"
-            aria-invalid={duplicate || undefined} onChange={event => setName(event.target.value)} /></label>
-          <button type="button" className="plain-button" onClick={() => onApply(preview)}>仅应用</button>
-          <button type="button" className="primary-button" disabled={atLimit || !name.trim() || duplicate}
-            onClick={() => {
-              onSave({ id: crypto.randomUUID(), name: name.trim(), colors: preview });
-              setPreview(undefined);
-            }}>保存并应用</button>
-          {atLimit && <small>已保存 24 套方案，可在「我的配色」移除旧方案。</small>}
-          {duplicate && <small>请使用 24 字以内、未使用过的名称。</small>}
-        </div>
-      </div>}
-    </div>}
+    <div id={id + '-form'} hidden={!open}>
+      <div className="ai-palette-workspace">
+        <AiComposer target="palette" disabled={!open}
+          placeholder="例如：暖白像旧书纸，正文用深墨色，主按钮用松绿，边框和输入框压低饱和度，选中项用浅绿"
+          generate={generateThemePalette} onOpenServices={onOpenServices} onPromptInvalidated={() => setResult(undefined)}
+          onGenerated={({ name, colors }) => setResult({ name: availableThemeName(name, palettes), colors: readablePalette(colors) })} />
+        {result && <div className="palette-generator-result" aria-label="配色预览" role="group">
+          <strong className="ai-result-title">配色预览</strong>
+          <ThemePalettePreview colors={result.colors} />
+          <div className="ai-palette-save">
+            <label>方案名称<input value={name} maxLength={paletteNameLimit * 2} placeholder="例如：雨后的松林"
+              aria-invalid={duplicate || undefined} onChange={event => setResult({ ...result, name: event.target.value })} /></label>
+            <button type="button" className="plain-button" onClick={() => onApply(result.colors)}>仅应用</button>
+            <button type="button" className="primary-button" disabled={atLimit || !name.trim() || duplicate}
+              onClick={() => {
+                onSave({ id: crypto.randomUUID(), name: name.trim(), colors: result.colors });
+                setResult(undefined);
+              }}>保存并应用</button>
+            {atLimit && <small>已保存 24 套方案，可在「我的配色」移除旧方案。</small>}
+            {duplicate && <small>请使用 24 字以内、未使用过的名称。</small>}
+          </div>
+        </div>}
+      </div>
+    </div>
   </section>;
 }

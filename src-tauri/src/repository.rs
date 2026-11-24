@@ -453,6 +453,9 @@ pub enum Operation {
     SetSettings {
         settings: Settings,
     },
+    ResetAppearance {
+        settings: Settings,
+    },
     SaveBallDesign {
         id: String,
         design: ball_design::BallDesign,
@@ -688,7 +691,7 @@ impl Repository {
         let save_atomically = matches!(operation,
             Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
             | Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
-            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
+            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
         );
         let now = Local::now();
         let result = change(&mut next, operation, now).and_then(|changed| {
@@ -1720,6 +1723,12 @@ fn change(
             settings.active_ball_design = snapshot.data.settings.active_ball_design.take();
             snapshot.data.settings = settings;
         }
+        Operation::ResetAppearance { mut settings } => {
+            // 全局恢复一次保存外观和方案停用，方案库沿用本次事务的最新内容。
+            settings.ball_designs = std::mem::take(&mut snapshot.data.settings.ball_designs);
+            settings.active_ball_design = None;
+            snapshot.data.settings = settings;
+        }
         Operation::SaveBallDesign { id, design } => {
             return ball_design::save_to_library(&mut snapshot.data.settings, id, design);
         }
@@ -1736,8 +1745,10 @@ fn change(
             );
             let size_changed = settings.floating_island_size != DEFAULT_FLOATING_ISLAND_SIZE;
             let auto_shape_changed = settings.floating_island_auto_shape;
-            let material_changed = settings.floating_island_surface.take().is_some();
-            let opacity_changed = settings.surface_opacities.ball.take().is_some();
+            // 避免恢复圆球后继承纸笺岛的材质和旧透明度。
+            let material = crate::storage::SurfaceMaterial::Paper;
+            let material_changed = settings.floating_island_surface.replace(material) != Some(material);
+            let opacity_changed = settings.surface_opacities.ball.replace(100) != Some(100);
             let display_changed = settings.floating_island_display.take().is_some();
             settings.floating_island_size = DEFAULT_FLOATING_ISLAND_SIZE;
             settings.floating_island_auto_shape = false;
@@ -2294,6 +2305,7 @@ mod tests {
         let mut settings = initial.data.settings;
         settings.dock = "float".into();
         settings.island_theme = IslandTheme::Mist;
+        settings.island_surface = SurfaceMaterial::Frosted;
         settings.island_compact_opacity = 87;
         settings.quick_panel_surface = Some(SurfaceMaterial::Clear);
         settings.surface_opacities.quick_panel = Some(79);
@@ -2333,11 +2345,12 @@ mod tests {
         assert_eq!(settings.floating_island_shape, FloatingIslandShape::Circle);
         assert_eq!(settings.floating_island_style, FloatingIslandStyle::Paper);
         assert_eq!(settings.floating_island_size, DEFAULT_FLOATING_ISLAND_SIZE);
-        assert_eq!(settings.floating_island_surface, None);
-        assert_eq!(settings.surface_opacities.ball, None);
+        assert_eq!(settings.floating_island_surface, Some(SurfaceMaterial::Paper));
+        assert_eq!(settings.surface_opacities.ball, Some(100));
         assert_eq!(settings.floating_island_display, None);
         assert!(!settings.floating_island_auto_shape);
         assert_eq!(settings.island_theme, IslandTheme::Mist);
+        assert_eq!(settings.island_surface, SurfaceMaterial::Frosted);
         assert_eq!(settings.island_compact_opacity, 87);
         assert_eq!(settings.quick_panel_surface, Some(SurfaceMaterial::Clear));
         assert_eq!(settings.surface_opacities.quick_panel, Some(79));
@@ -2346,7 +2359,12 @@ mod tests {
         assert_eq!(settings.floating_ball_presets[0].id, "legacy");
         assert_eq!(apply(Operation::RestoreDefaultBallDesign).revision, revision);
 
+        let mut reset_settings = settings.clone();
+        reset_settings.ball_designs.clear();
         let expected = serde_json::to_value(settings).unwrap();
+        apply(choose_custom());
+        let reset = apply(Operation::ResetAppearance { settings: reset_settings });
+        assert_eq!(serde_json::to_value(reset.data.settings).unwrap(), expected);
         drop(store);
         let reopened = Repository::new(directory).load_snapshot().unwrap().data.settings;
         assert_eq!(serde_json::to_value(reopened).unwrap(), expected);
@@ -2374,9 +2392,13 @@ mod tests {
         fs::create_dir(&bak).unwrap();
         let mut new_design = dusk.clone();
         new_design.name = "新方案".into();
+        let mut reset_settings = before.data.settings.clone();
+        reset_settings.floating_island_surface = Some(crate::storage::SurfaceMaterial::Paper);
+        reset_settings.surface_opacities.ball = Some(100);
         for operation in [select("dusk"), remove("jade"), save("new", &new_design),
             Operation::ApplyBuiltinBallDesign { shape: FloatingIslandShape::Capsule, style: FloatingIslandStyle::Glow },
             Operation::RestoreDefaultBallDesign,
+            Operation::ResetAppearance { settings: reset_settings },
         ] {
             let rejected = apply(operation);
             assert!(!rejected.applied && rejected.error.is_some());

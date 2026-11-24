@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { aiError, suggestAiDescription } from './ai-client';
 import type { AiRequest, AiSuggestion, AiTarget } from './ai-client';
@@ -17,12 +17,17 @@ const directions: Record<AiTarget, [string, string][]> = {
   ball: [['轻柔动效', '优先克制的待机动效，强度不超过 40'], ['静态球面', '只设计静态球面，待机动效设为 none']],
 };
 
-export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOpenServices }: {
+export function AiComposer<T>({
+  target, placeholder, generate, onGenerated, onPromptInvalidated, onOpenServices, disabled = false, requestEpoch,
+}: {
   target: AiTarget;
   placeholder: string;
   generate: (request: AiRequest) => Promise<T>;
   onGenerated: (result: T) => void;
+  onPromptInvalidated: () => void;
   onOpenServices: () => void;
+  disabled?: boolean;
+  requestEpoch?: number;
 }) {
   const { current, connection, loading } = useAiServices();
   const [description, setDescription] = useState('');
@@ -30,6 +35,7 @@ export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOp
   const [direction, setDirection] = useState('');
   const [busy, setBusy] = useState<'suggest' | 'generate'>();
   const [error, setError] = useState('');
+  const activeRequest = useRef<symbol>();
   const recent = useRef<AiSuggestion[]>([]);
   // An accepted AI suggestion is the next generation prompt, not a new preference for rewriting it.
   const authoredPaletteDirection = useRef('');
@@ -42,10 +48,38 @@ export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOp
   const withPreference = (text: string) => [...text.trim()].slice(0, descriptionLimit - [...preference].length).join('') + preference;
   const requestDescription = withPreference(description);
 
-  function applySuggestion() {
-    if (!suggestion) return;
-    setDescription(suggestion);
+  useLayoutEffect(() => {
+    setBusy(undefined);
+    return () => { activeRequest.current = undefined; };
+  }, [disabled, requestEpoch]);
+
+  function invalidatePrompt() {
+    activeRequest.current = undefined;
+    setBusy(undefined);
+    setError('');
     setSuggestion('');
+    onPromptInvalidated();
+  }
+
+  function beginRequest(kind: 'suggest' | 'generate') {
+    const request = Symbol();
+    activeRequest.current = request;
+    setBusy(kind);
+    setError('');
+    setSuggestion('');
+    return request;
+  }
+
+  function finishRequest(request: symbol) {
+    if (request !== activeRequest.current) return;
+    activeRequest.current = undefined;
+    setBusy(undefined);
+  }
+
+  function applySuggestion() {
+    if (disabled || !suggestion) return;
+    invalidatePrompt();
+    setDescription(suggestion);
     input.current?.focus({ preventScroll: true });
   }
 
@@ -61,9 +95,8 @@ export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOp
   }
 
   async function suggest(trigger: HTMLButtonElement) {
-    if (!connection || !available || busy) return;
-    setBusy('suggest');
-    setError('');
+    if (!connection || !available || disabled || activeRequest.current) return;
+    const request = beginRequest('suggest');
     try {
       const hasSeen = (text: string) => !text || text === description.trim() || recent.current.some(item => item.description === text);
       const history = target === 'palette' ? [...recent.current].reverse() : undefined;
@@ -74,8 +107,10 @@ export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOp
         try {
           const response = await suggestAiDescription({ ...connection, description: direction, target,
             variation: crypto.randomUUID(), previous, recent: history });
+          if (request !== activeRequest.current) return;
           received = { ...response, description: response.description.trim() };
         } catch (cause) {
+          if (request !== activeRequest.current) return;
           if (attempt === 0 && typeof cause === 'string' && (cause.startsWith('模型重复了上一条描述') ||
             (target === 'palette' && (recoverablePaletteSuggestions.has(cause) ||
               cause.startsWith('模型返回的主题描述格式不正确'))))) continue;
@@ -86,26 +121,26 @@ export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOp
       }
       if (hasSeen(received.description)) throw '模型给出了相同的建议，请换个方向再试。';
       recent.current = [...recent.current.slice(-7), received];
+      onPromptInvalidated();
       setSuggestion(received.description);
       if (document.activeElement === trigger) input.current?.focus({ preventScroll: true });
     } catch (cause) {
-      setError(aiError(cause, '没有生成描述，请重试。'));
+      if (request === activeRequest.current) setError(aiError(cause, '没有生成描述，请重试。'));
     } finally {
-      setBusy(undefined);
+      finishRequest(request);
     }
   }
 
   async function generatePreview() {
-    if (!connection || !available || !description.trim() || busy) return;
-    setBusy('generate');
-    setError('');
-    setSuggestion('');
+    if (!connection || !available || disabled || !description.trim() || activeRequest.current) return;
+    const request = beginRequest('generate');
     try {
-      onGenerated(await generate({ ...connection, description: requestDescription }));
+      const result = await generate({ ...connection, description: requestDescription });
+      if (request === activeRequest.current) onGenerated(result);
     } catch (cause) {
-      setError(aiError(cause, '生成未完成，请稍后再试。'));
+      if (request === activeRequest.current) setError(aiError(cause, '生成未完成，请稍后再试。'));
     } finally {
-      setBusy(undefined);
+      finishRequest(request);
     }
   }
 
@@ -113,33 +148,33 @@ export function AiComposer<T>({ target, placeholder, generate, onGenerated, onOp
     <div className="ai-composer-heading">
       <span>{available ? [current?.label, current?.models.find(item => item.id === connection?.model)?.label ?? connection?.model].join(' · ')
         : loading ? '正在读取服务…' : '配置模型服务后可生成'}</span>
-      <button className="plain-button" type="button" disabled={Boolean(busy)} onClick={onOpenServices}>模型设置</button>
+      <button className="plain-button" type="button" disabled={disabled || Boolean(busy)} onClick={onOpenServices}>模型设置</button>
     </div>
     <label className="ai-direction">生成偏好
-      <PaperSelect value={direction} disabled={Boolean(busy)}
-        onChange={event => { setDirection(event.target.value); setSuggestion(''); }}>
+      <PaperSelect value={direction} disabled={disabled}
+        onChange={event => { invalidatePrompt(); setDirection(event.target.value); }}>
         <option value="">自由发挥</option>
         {directions[target].map(([label, value]) => <option value={value} key={value}>{label}</option>)}
       </PaperSelect>
     </label>
     <label>{descriptionLabel}
-      <textarea rows={target === 'palette' ? 4 : 3} ref={input} value={description} maxLength={descriptionLimit} aria-describedby={id}
-        placeholder={placeholder} readOnly={Boolean(busy)} onKeyDown={handleDescriptionKey} onChange={event => {
+      <textarea rows={4} ref={input} value={description} maxLength={descriptionLimit} aria-describedby={id}
+        placeholder={placeholder} readOnly={disabled} onKeyDown={handleDescriptionKey} onChange={event => {
+          invalidatePrompt();
           if (target === 'palette') authoredPaletteDirection.current = event.target.value;
           setDescription(event.target.value);
-          setSuggestion('');
         }} />
     </label>
     {suggestion && <div className="ai-description-suggestion" role="group" aria-label="AI 建议描述">
       <p role="status">{suggestion}</p>
-      <button type="button" className="plain-button" onClick={applySuggestion}>用这条描述 <kbd>Tab</kbd></button>
+      <button type="button" className="plain-button" disabled={disabled} onClick={applySuggestion}>用这条描述 <kbd>Tab</kbd></button>
     </div>}
     <div className="palette-generator-actions">
       <p id={id} className="island-setting-hint">{target === 'palette' ? '可描述主题灵感和控件配色。在描述框按 Tab 采纳当前建议。'
         : '可填颜色、风格或方向。在描述框按 Tab 采纳当前建议。'}</p>
-      <button type="button" className="plain-button" aria-disabled={!available || Boolean(busy)}
+      <button type="button" className="plain-button" aria-disabled={disabled || !available || Boolean(busy)}
         onClick={event => { void suggest(event.currentTarget); }}>{busy === 'suggest' ? '正在想描述…' : suggestion ? '换一条描述' : 'AI 帮我写描述'}</button>
-      <button type="button" className="primary-button" disabled={!available || !description.trim() || Boolean(busy)}
+      <button type="button" className="primary-button" disabled={disabled || !available || !description.trim() || Boolean(busy)}
         onClick={() => { void generatePreview(); }}>{busy === 'generate' ? '正在生成…' : '生成预览'}</button>
     </div>
     {error && <p className="palette-generator-error" role="alert">{error}</p>}

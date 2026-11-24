@@ -300,6 +300,7 @@ export type V2Operation = BallDesignAction
   | { type: 'moveCategory'; id: string; targetId: string; after: boolean }
   | { type: 'setIslandOrder'; ids: string[]; expectedIds: string[] }
   | { type: 'setSettings'; settings: Settings }
+  | { type: 'resetAppearance'; settings: Settings }
   | { type: 'resizeFloatingIsland'; steps: number }
   | { type: 'setOccurrence'; expectedOccurrenceRevision?: number; id: string; date: string; override: OccurrenceOverride | null }
   | { type: 'setCurrent'; id: string | null }

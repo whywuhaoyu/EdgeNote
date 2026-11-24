@@ -70,8 +70,10 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       '以旧纸和松针为灵感，背景用暖白，侧栏和卡片稍浅，正文用深松墨，辅助文字用灰绿。主按钮用深绿和白字，次按钮及链接用稳重蓝绿。输入框、下拉与关闭的开关保留浅色底和清楚边线，开启、复选勾与滑杆进度沿用松绿。悬停略加浅绿，选中加深，焦点用清晰描边。完成、临期和逾期采用可区分的绿、赭、红，弱化大面积高饱和度。',
       '以雨后松林为灵感，窗口用柔和灰白，侧栏、卡片和弹窗提高一层明度。正文与标题是深松墨，次要文字是冷灰绿，主按钮深绿配浅字，链接和次按钮采用灰蓝。边线简洁，搜索、下拉和开关关闭态用浅底，开启、复选和滑杆使用紫灰作为区分。悬停和选中分两级浅绿，焦点描边加深，禁用态降饱和。完成、临期、逾期保留稳定的绿、琥珀和朱砂，兼顾文字对比。',
       '用森林营地的夜色作深色主题，整窗取近黑蓝，侧栏、菜单、卡片和弹窗采用分层暖岩灰。标题和正文以浅杏色照亮，日期与占位使用偏米灰，主按钮是温暖铜橙配深色文字，次按钮和链接以淡松绿强调。输入与下拉用细铜灰线，开关未启用用深灰，开启和已勾复选框、滑杆用暖红铜。悬停提亮，选中再加半级暖色，焦点用杏白描边，禁用保留可读。完成用青绿，临期用明金，逾期与错误用低饱和朱砂。',
+      '参考浅色瓷器，窗口用偏白的雾青，侧栏、菜单、卡片和弹窗向浅蓝过渡。标题和正文使用深墨蓝，日期与辅助文字用灰绿，主按钮用深青配白字。输入框、下拉、关闭态开关和复选框用浅底和清晰灰线，开启态与滑杆统一用深青。悬停略微偏蓝，选中加深一级，焦点描边用冷蓝，禁用状态留足对比。完成、临期与逾期分别使用青绿、琥珀、暗红。',
     ];
-    const directions = ['old-paper', 'rain-pines', 'copper-camp'];
+    const directions = ['old-paper', 'rain-pines', 'copper-camp', 'porcelain'];
+    const ballSuggestion = '用墨蓝描出连续圆面，中心留给读数，沿轮廓放一枚低速移动的青色光点。';
     const selectedBall = {
       format: 'edgenote.ball-design', version: 1, name: 'AI 细环', base: { style: 'outline' },
       layers: [{ id: 'ring', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 42, ry: 42 },
@@ -79,11 +81,15 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       states: { idle: { tracks: [{ layerId: 'ring', property: 'opacity', durationMs: 2600, repeat: true,
         easing: 'ease-in-out', keyframes: [{ offset: 0, value: .45 }, { offset: .5, value: .9 }, { offset: 1, value: .45 }] }] } },
     };
-    await bench.evaluate(({ color, selectedBall, suggestions, directions }) => {
+    await bench.evaluate(({ color, selectedBall, suggestions, directions, ballSuggestion }) => {
       const nativeFetch = window.fetch.bind(window);
       const calls = [];
       const commands = ['suggest_ai_description', 'generate_theme_palette', 'generate_ball_design'];
-      window.__edgenoteAiTest = { calls, failNext: false, suggestionErrors: [], suggestionsReturned: 0 };
+      const mock = {
+        calls, failNext: false, suggestionErrors: [], suggestionsReturned: 0,
+        holdNextPalette: false, holdNextSuggestion: false, holdNextBall: false,
+      };
+      window.__edgenoteAiTest = mock;
       window.fetch = async (input, options) => {
         const url = new URL(input instanceof Request ? input.url : input, location.href);
         const command = url.pathname.slice(1);
@@ -93,19 +99,34 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         const reply = (payload, status) => new Response(JSON.stringify(payload), { headers: {
           'Content-Type': 'application/json', 'Tauri-Response': status,
         } });
-        if (window.__edgenoteAiTest.failNext) {
-          window.__edgenoteAiTest.failNext = false;
+        if (mock.failNext) {
+          mock.failNext = false;
           return reply('模拟服务暂时不可用。', 'error');
         }
         if (command === 'suggest_ai_description') {
-          const error = window.__edgenoteAiTest.suggestionErrors.shift();
+          const error = mock.suggestionErrors.shift();
           if (error) return reply(error, 'error');
-          const index = window.__edgenoteAiTest.suggestionsReturned++;
+          if (args.request.target === 'ball') return reply({ description: ballSuggestion }, 'ok');
+          const index = mock.suggestionsReturned++;
+          if (mock.holdNextSuggestion) {
+            mock.holdNextSuggestion = false;
+            await new Promise(resolve => { mock.releaseSuggestion = resolve; });
+          }
           return reply({ description: suggestions[index], directionId: directions[index] }, 'ok');
+        }
+        if (command === 'generate_theme_palette' && mock.holdNextPalette) {
+          mock.holdNextPalette = false;
+          await new Promise(resolve => { mock.releasePalette = resolve; });
+          return reply({ name: '过时回包', colors: color }, 'ok');
+        }
+        if (command === 'generate_ball_design' && mock.holdNextBall) {
+          mock.holdNextBall = false;
+          await new Promise(resolve => { mock.releaseBall = resolve; });
+          return reply({ ...selectedBall, name: '恢复前发出的球面' }, 'ok');
         }
         return reply(command === 'generate_theme_palette' ? { name: '雨后松林', colors: color } : selectedBall, 'ok');
       };
-    }, { color, selectedBall, suggestions, directions });
+    }, { color, selectedBall, suggestions, directions, ballSuggestion });
 
     await visibleTab(bench, '外观').click();
     assert(await bench.locator('.named-palette-library').evaluate(node => Boolean(
@@ -152,7 +173,12 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(themeGenerator, 'AI 帮我写描述').click();
     const suggestion = themeGenerator.getByRole('group', { name: 'AI 建议描述' });
     await suggestion.getByText(suggestions[0]).waitFor();
+    await bench.evaluate(() => { window.__edgenoteAiTest.holdNextSuggestion = true; });
     await button(themeGenerator, '换一条描述').click();
+    await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releaseSuggestion === 'function'), '新建议已发出');
+    await suggestion.waitFor({ state: 'detached' });
+    assert.equal(await prompt.inputValue(), '偏暖，用森林色', '等待新建议时收起旧建议并保留原文');
+    await bench.evaluate(() => { window.__edgenoteAiTest.releaseSuggestion(); });
     await suggestion.getByText(suggestions[1]).waitFor();
     await shot(bench, 'ai-palette-suggestion');
     await prompt.press('Tab');
@@ -216,6 +242,41 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(bench, '应用配色 松林晨雾').waitFor();
     await shot(bench, 'ai-palette-library');
     pass('详细描述可 Tab 采纳；主题生成失败可重试，同一回包自动命名，重名顺延，预览后保存全部色值');
+
+    await preview.getByRole('textbox', { name: '方案名称' }).fill('未保存的旧预览名称');
+    await button(themeGenerator, 'AI 帮我写描述').click();
+    await suggestion.getByText(suggestions[3]).waitFor();
+    await preview.waitFor({ state: 'detached' });
+    assert.equal((await state()).data.settings.activeNamedPalette, saved.id, '新建议只清预览，继续使用已保存主题');
+    await prompt.press('Tab');
+    assert.equal(await prompt.inputValue(), suggestions[3]);
+    await bench.evaluate(() => { window.__edgenoteAiTest.holdNextPalette = true; });
+    await button(themeGenerator, '生成预览').click();
+    await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releasePalette === 'function'), '旧生成请求已发出');
+    const replacement = '降低饱和度，使用偏灰的深蓝和浅米色。';
+    await prompt.fill(replacement);
+    await button(themeGenerator, '生成预览').click();
+    await preview.waitFor();
+    const previewName = preview.getByRole('textbox', { name: '方案名称' });
+    const currentResultName = await previewName.inputValue();
+    await bench.evaluate(async () => {
+      window.__edgenoteAiTest.releasePalette();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.equal(await previewName.inputValue(), currentResultName, '旧回包不能覆盖后来描述的结果');
+    await themeGenerator.getByRole('combobox', { name: '生成偏好' }).selectOption({ label: '浅色纸面' });
+    await preview.waitFor({ state: 'detached' });
+    assert.equal(await prompt.inputValue(), replacement, '切换生成偏好只清旧结果并保留描述');
+    const failureDraft = '给纸面增加暖灰和松绿色调。';
+    await prompt.fill(failureDraft);
+    await preview.waitFor({ state: 'detached' });
+    await bench.evaluate(() => { window.__edgenoteAiTest.failNext = true; });
+    await button(themeGenerator, '生成预览').click();
+    await themeGenerator.getByRole('alert').filter({ hasText: '模拟服务暂时不可用。' }).waitFor();
+    assert.equal(await prompt.inputValue(), failureDraft);
+    assert.equal(await preview.count(), 0);
+    assert.equal((await state()).data.settings.activeNamedPalette, saved.id);
+    pass('主题新建议和生成偏好会清除旧预览与名称，手改描述后旧回包失效，失败保留描述和已应用主题');
 
     const paletteLibrary = bench.getByRole('region', { name: '我的配色', exact: true });
     const palettePages = paletteLibrary.getByRole('navigation', { name: '配色分页' });
@@ -375,6 +436,16 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     pass('AI 返回标准球面 JSON，直接在上方大预览绘制，命名保存后可单独应用');
     pass('插件库在 1060 与 700 像素 Windows 窗口内上下等宽，方案行占满可用宽度');
 
+    const ballAiResult = ballStudio.getByRole('group', { name: '方案预览与保存' });
+    await button(ballStudio, 'AI 帮我写描述').click();
+    await ballStudio.getByRole('group', { name: 'AI 建议描述' }).getByText(ballSuggestion).waitFor();
+    await ballAiResult.waitFor({ state: 'detached' });
+    assert.equal((await state()).data.settings.activeBallDesign.id, ballPreset.id);
+    await fullPreview.locator('.ball-design-visual ellipse[stroke="#39594A"]').waitFor();
+    await ballPrompt.press('Tab');
+    assert.equal(await ballPrompt.inputValue(), ballSuggestion);
+    pass('球面新建议同步清除 AI 名称和候选，上方预览回到原来正在使用的方案');
+
     await button(ballStudio, 'JSON 编辑').click();
     const editor = ballStudio.getByRole('textbox', { name: '方案 JSON' });
     await editor.fill('');
@@ -407,6 +478,38 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal((await state()).data.settings.activeBallDesign.id, ballPreset.id);
     await shot(bench, 'ball-design-json-imported');
     pass('JSON 示例通过原生文件框导入，非法字段会被拒绝，导出与回导通过且只创建预览');
+
+    const verifiedJson = await editor.inputValue();
+    await button(ballStudio, 'AI 生成').click();
+    const beforeResetPrompt = '透明球面和低速光点，读数保持高对比。';
+    await ballPrompt.fill(beforeResetPrompt);
+    await bench.evaluate(() => { window.__edgenoteAiTest.holdNextBall = true; });
+    await button(ballStudio, '生成预览').click();
+    await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releaseBall === 'function'), '恢复前的 AI 请求已发出');
+    await button(bench, '恢复默认').click();
+    await wait(async () => {
+      const settings = (await state()).data.settings;
+      return !settings.activeBallDesign && settings.islandTheme === 'warm';
+    }, '全局恢复应用内置默认外观');
+    await fullPreview.locator('.ball-design-visual').waitFor({ state: 'detached' });
+    await ballAiResult.getByText('方案草稿已保留').waitFor();
+    assert.equal(await ballPrompt.inputValue(), beforeResetPrompt);
+    await bench.evaluate(async () => {
+      window.__edgenoteAiTest.releaseBall();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.equal(await fullPreview.locator('.ball-design-visual').count(), 0, '迟到的球面结果不能覆盖默认预览');
+    assert.equal(await ballAiResult.getByRole('textbox', { name: '方案名称' }).inputValue(), '静玉流光');
+    await button(ballStudio, 'JSON 编辑').click();
+    assert.equal(await editor.inputValue(), verifiedJson, '保留已验证的 JSON 候选');
+    assert(await button(ballStudio, '保存方案').isEnabled());
+    await shot(bench, 'ball-reset-retained-verified-json');
+    await button(ballStudio, '应用方案 松墨细环').click();
+    await wait(async () => (await state()).data.settings.activeBallDesign?.id === ballPreset.id, '恢复验收前已应用球面');
+    await button(bench, '主题').click();
+    await button(bench, '应用配色 松林晨雾').click();
+    await wait(async () => (await state()).data.settings.activeNamedPalette === saved.id, '恢复验收前已应用主题');
+    pass('全局恢复清除上方试用预览，使恢复前发出的 AI 回包失效，说明和已验证 JSON 草稿可继续编辑');
 
     const fresh = await restart();
     await invoke(fresh, 'open_workbench', { section: 'all' });

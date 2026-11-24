@@ -26,7 +26,7 @@
 .ai-description-suggestion > p,
 .ai-studio-feedback > p { flex: 1 1 180px; margin: 0; }
 .ai-composer-heading { color: var(--muted); }
-.ai-composer textarea { resize: vertical; }
+.ai-composer textarea { padding: 8px 10px; resize: vertical; }
 .ai-composer .ai-direction { grid-template-columns: max-content minmax(0, 180px); align-items: center; column-gap: 10px; }
 .ai-palette-workspace { padding-top: 10px; }
 .ai-description-suggestion { padding: 10px 12px; background: var(--inset, var(--paper)); border: 1px solid var(--line); border-radius: 5px; }
@@ -40,7 +40,12 @@
 .named-palette-library button { min-height: 31px; }
 .ai-composer [aria-disabled=true] { opacity: .55; cursor: default; }
 .ai-palette-save > small { flex: 1 0 100%; color: var(--muted); }
-.ai-palette-workspace .palette-generator-result { display: grid; }
+.ai-palette-workspace .palette-generator-result {
+  display: grid;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--settings-line);
+}
+.ai-result-title { font: var(--workbench-label-font); font-weight: 650; }
 .named-palette-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 5px; }
 .named-palette-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
 .named-palette-list > li[data-active] { border-color: var(--accent); }

@@ -184,12 +184,13 @@ export function WindowOpacitySettings({ settings, update }: {
 }
 
 export default function IslandAppearanceSettings({ settings, categories, defaultCategories, systemReduced, update,
-  generation, saving, initialPage, onOpenAiSettings, onChangeBallDesign }: {
+  generation, saving, initialPage, appearanceResetKey, onOpenAiSettings, onChangeBallDesign }: {
   settings: Settings; categories: Category[]; defaultCategories?: DefaultCategories;
   systemReduced: boolean;
   update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
   generation: number; saving: boolean;
   initialPage?: 'theme' | 'ball'; onOpenAiSettings: (page: 'theme' | 'ball') => void;
+  appearanceResetKey?: number;
   onChangeBallDesign: (action: BallDesignAction) => Promise<Snapshot>;
 }) {
   const [surface, setSurface] = useState<AppearancePage>(initialPage ?? 'theme');
@@ -221,6 +222,12 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [ballDraft, setBallDraft] = useState<BallDesign>();
   const [ballPlayKey, setBallPlayKey] = useState(0);
   const [playingMorph, setPlayingMorph] = useState(false);
+  useLayoutEffect(() => {
+    setBallDraft(undefined);
+    setBallMode('compact');
+    setBallPreviewState('idle');
+    setPlayingMorph(false);
+  }, [appearanceResetKey]);
   const [previewStageWidth, setPreviewStageWidth] = useState<number>();
   const [quickPanelMode, setQuickPanelMode] = useState<PreviewMode>('peek');
   const [backdrop, setBackdrop] = useState<'light' | 'dark'>('dark');
@@ -715,7 +722,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </div>
         <div className="island-preview-footer">{previewBackdrop}<small>桌面背景示意</small></div>
       </section></div>
-      <BallPresetSettings key={generation} settings={settings} preview={ballDraft}
+      <BallPresetSettings key={generation} settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
         onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
         onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
         onRevealPreview={() => {

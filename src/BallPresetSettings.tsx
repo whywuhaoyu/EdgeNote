@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { AiComposer } from './AiComposer';
 import { generateBallDesign, type AiRequest } from './ai-client';
 import { useAppConfirmation } from './AppConfirmation';
@@ -10,6 +10,7 @@ import type { FloatingBallPreset, Settings, Snapshot } from './types';
 import './ball-presets.css';
 
 const noPresets: BallDesignPreset[] = [];
+const presetsPerPage = 5;
 const designNameLimit = 32;
 const designFileLimit = 64 * 1024;
 const jsonEncoder = new TextEncoder();
@@ -30,9 +31,28 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message || fallback : typeof error === 'string' && error ? error : fallback;
 }
 
-export default function BallPresetSettings({ settings, preview, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied }: {
+function PresetPagination({ label, listId, page, pageCount, onPage }: {
+  label: string; listId: string; page: number; pageCount: number; onPage: (page: number) => void;
+}) {
+  if (pageCount < 2) return null;
+  return <nav className="ball-preset-pagination" aria-label={label}>
+    <span className="sr-only" role="status">第 {page + 1} 页，共 {pageCount} 页</span>
+    <button type="button" className="plain-button" aria-controls={listId} disabled={page === 0}
+      onClick={() => onPage(page - 1)}>上一页</button>
+    {Array.from({ length: pageCount }, (_, index) => <button key={index} type="button" className="plain-button"
+      aria-controls={listId} aria-label={`第 ${index + 1} 页`} aria-current={index === page ? 'page' : undefined}
+      onClick={() => onPage(index)}>{index + 1}</button>)}
+    <button type="button" className="plain-button" aria-controls={listId} disabled={page === pageCount - 1}
+      onClick={() => onPage(page + 1)}>下一页</button>
+  </nav>;
+}
+
+export default function BallPresetSettings({
+  settings, preview, appearanceResetKey, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied,
+}: {
   settings: Settings;
   preview?: BallDesign;
+  appearanceResetKey?: number;
   onPreview: (draft?: BallDesign) => void;
   onOpenAiSettings: () => void;
   onChange: (action: BallDesignAction) => Promise<Snapshot>;
@@ -50,11 +70,35 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
   const [busy, setBusy] = useState<BusyAction>();
   const [feedback, setFeedback] = useState<Feedback>();
   const candidateRevision = useRef(0);
+  const candidateFromAi = useRef(false);
   const pendingAction = useRef(false);
+  useLayoutEffect(() => { candidateRevision.current += 1; }, [appearanceResetKey]);
 
   const presets = settings.ballDesigns ?? noPresets;
   const existing = selected?.legacy ? undefined : presets.find(item => item.id === selected?.id);
   const active = settings.activeBallDesign;
+  const activeIndex = presets.findIndex(item => item.id === active?.id);
+  const [page, setPage] = useState(() => Math.max(0, Math.floor(activeIndex / presetsPerPage)));
+  const pageCount = Math.max(1, Math.ceil(presets.length / presetsPerPage));
+  const visiblePage = Math.min(page, pageCount - 1);
+  const firstIndex = visiblePage * presetsPerPage;
+  const legacy = settings.floatingBallPresets ?? [];
+  const [legacyPage, setLegacyPage] = useState(0);
+  const legacyPageCount = Math.ceil(legacy.length / presetsPerPage);
+  const visibleLegacyPage = Math.max(0, Math.min(legacyPage, legacyPageCount - 1));
+  const firstLegacyIndex = visibleLegacyPage * presetsPerPage;
+  const focusAfterRemoval = useRef(false);
+  const firstVisiblePreset = useRef<HTMLButtonElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    if (page !== visiblePage) setPage(visiblePage);
+    if (!busy && focusAfterRemoval.current) {
+      focusAfterRemoval.current = false;
+      (firstVisiblePreset.current ?? importButton.current)?.focus({ preventScroll: true });
+    }
+  }, [busy, page, visiblePage]);
+
   const builtin = !active && !settings.floatingBallAppearance;
   const builtinShape = builtin ? settings.floatingIslandShape ?? 'circle' : 'circle';
   const builtinStyle = builtin ? settings.floatingIslandStyle ?? 'paper' : 'paper';
@@ -71,19 +115,21 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
   const canSave = canApply && validName && !duplicate && !full;
   const candidateForExport = uncheckedJson ? undefined : candidate ?? active?.design;
 
-  function showCandidate(design: BallDesign, selection?: { id: string; legacy?: boolean }) {
+  function showCandidate(design: BallDesign, selection?: { id: string; legacy?: boolean }, fromAi = false) {
     candidateRevision.current += 1;
+    candidateFromAi.current = fromAi;
     const text = readDesignText(design);
     setSelected(selection);
     setName(design.name);
     setJson(text);
     setValidatedJson(text);
-    setHeldDraft(undefined);
+    setHeldDraft(design);
     onPreview(design);
   }
 
   function cancelPreview() {
     candidateRevision.current += 1;
+    candidateFromAi.current = false;
     setSelected(undefined);
     setJson('');
     setValidatedJson('');
@@ -159,9 +205,11 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
     const design = { ...candidate, name: nameForSave };
     void run('save', '保存未完成，请重试。', async () => {
       const snapshot = await onChange({ type: 'saveBallDesign', id: presetId, design });
-      const saved = snapshot.data.settings.ballDesigns?.find(item => item.id === presetId);
-      if (!saved) throw new Error('方案未保存，请重试。');
-      showCandidate(saved.design, { id: presetId });
+      const saved = snapshot.data.settings.ballDesigns ?? noPresets;
+      const index = saved.findIndex(item => item.id === presetId);
+      if (index < 0) throw new Error('方案未保存，请重试。');
+      setPage(Math.floor(index / presetsPerPage));
+      showCandidate(saved[index].design, { id: presetId }, candidateFromAi.current);
       setFeedback({ text: '方案已保存。' });
     });
   }
@@ -172,6 +220,7 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
       if (!await confirm({ title: '移除悬笺球方案', message: '将移除「' + preset.design.name + '」。' +
         (using ? '桌面上正在使用的效果会保留。' : ''), action: '移除方案' })) return;
       await onChange({ type: 'deleteBallDesign', id: preset.id });
+      focusAfterRemoval.current = true;
       if (selected?.id === preset.id && !selected.legacy) cancelPreview();
       setFeedback({ text: '方案已移除。' });
     });
@@ -203,7 +252,6 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
     });
   }
 
-  const legacy = settings.floatingBallPresets ?? [];
   return <section className="island-appearance-options ball-preset-settings" aria-labelledby={id}>
     <header className="ball-preset-heading">
       <div className="ball-preset-library-name">
@@ -249,7 +297,7 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
             <small>{presets.length} / {ballPresetLimit}</small>
           </div>
           <div className="ball-preset-file-actions">
-            <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={importFile}>
+            <button ref={importButton} type="button" className="plain-button" disabled={Boolean(busy)} onClick={importFile}>
               {busy === 'import' ? '正在导入…' : '导入 JSON'}
             </button>
             <button type="button" className="plain-button" disabled={Boolean(busy) || !candidateForExport} onClick={exportFile}>
@@ -257,11 +305,11 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
             </button>
           </div>
         </div>
-        {presets.length > 0 && <ul>
-          {presets.map(preset => {
+        {presets.length > 0 && <ul id={id + '-presets'} aria-labelledby={id + '-library'}>
+          {presets.slice(firstIndex, firstIndex + presetsPerPage).map((preset, index) => {
             const applied = active?.id === preset.id && sameDesign(active.design, preset.design);
             return <li key={preset.id} data-selected={existing?.id === preset.id || undefined}>
-              <button type="button" className="ball-preset-item" aria-pressed={existing?.id === preset.id}
+              <button ref={index === 0 ? firstVisiblePreset : undefined} type="button" className="ball-preset-item" aria-pressed={existing?.id === preset.id}
                 title={preset.design.name} disabled={Boolean(busy)} onClick={() => selectPreset(preset)}>
                 <span>{preset.design.name}</span>
                 {applied && <small><Icon name="check" size={12} />使用中</small>}
@@ -274,11 +322,12 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
             </li>;
           })}
         </ul>}
+        <PresetPagination label="球面方案分页" listId={id + '-presets'} page={visiblePage} pageCount={pageCount} onPage={setPage} />
 
         {legacy.length > 0 && <div className="ball-preset-legacy">
           <h4 id={id + '-legacy'}>旧版球面方案</h4>
-          <ul aria-labelledby={id + '-legacy'}>
-            {legacy.map(preset => {
+          <ul id={id + '-legacy-presets'} aria-labelledby={id + '-legacy'}>
+            {legacy.slice(firstLegacyIndex, firstLegacyIndex + presetsPerPage).map(preset => {
               const chosen = selected?.legacy && selected.id === preset.id;
               return <li key={preset.id} data-selected={chosen || undefined}>
                 <button className="ball-preset-item" type="button" aria-pressed={Boolean(chosen)}
@@ -286,6 +335,8 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
               </li>;
             })}
           </ul>
+          <PresetPagination label="旧版球面方案分页" listId={id + '-legacy-presets'} page={visibleLegacyPage}
+            pageCount={legacyPageCount} onPage={setLegacyPage} />
         </div>}
 
       </section>
@@ -299,11 +350,13 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
                 onClick={() => { if (source !== value) candidateRevision.current += 1; setSource(value); }}>{label}</button>)}
           </div>
         </div>
-        <div hidden={source !== 'ai'}><AiComposer target="ball"
+        <div hidden={source !== 'ai'}><AiComposer target="ball" disabled={source !== 'ai' || Boolean(busy)} requestEpoch={appearanceResetKey}
           placeholder="例如：松绿色球面，边缘有一颗绕行的小光点，临近截止时换成朱砂色"
-          generate={generate} onOpenServices={onOpenAiSettings} onGenerated={({ design, revision }) => {
+          generate={generate} onOpenServices={onOpenAiSettings}
+          onPromptInvalidated={() => { if (candidateFromAi.current) cancelPreview(); }}
+          onGenerated={({ design, revision }) => {
             if (revision !== candidateRevision.current) return;
-            showCandidate(design);
+            showCandidate(design, undefined, true);
             setFeedback({ text: 'AI 方案已生成。' });
           }} /></div>
         {source === 'json' && <div className="ball-preset-json">
@@ -312,12 +365,14 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
             maxLength={designFileLimit} aria-invalid={Boolean(json.trim()) && !canValidate || undefined}
             placeholder="粘贴方案 JSON，也可以载入示例后修改" onChange={event => {
               candidateRevision.current += 1;
+              candidateFromAi.current = false;
               setJson(event.currentTarget.value);
               setFeedback(undefined);
             }} />
           <div className="ball-preset-file-actions">
             <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={() => {
               candidateRevision.current += 1;
+              candidateFromAi.current = false;
               setSelected(undefined);
               setJson(readDesignText(ballDesignExample));
               setFeedback(undefined);
@@ -331,11 +386,10 @@ export default function BallPresetSettings({ settings, preview, onPreview, onOpe
 
         {(candidate || uncheckedJson) && <div className="ball-preset-result" aria-label="方案预览与保存" role="group">
           <div className="ball-preset-result-heading">
-            <strong>{uncheckedJson ? 'JSON 已修改，等待验证' : preview ? '方案已在上方预览' : '方案草稿已保留'}</strong>
+            <strong className="ai-result-title">{uncheckedJson ? 'JSON 已修改，等待验证' : preview ? '方案已在上方预览' : '方案草稿已保留'}</strong>
             {candidate && !uncheckedJson && onRevealPreview &&
               <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => {
                 if (!preview) {
-                  setHeldDraft(undefined);
                   onPreview(candidate);
                 }
                 onRevealPreview();

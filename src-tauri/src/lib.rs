@@ -232,7 +232,7 @@ async fn apply_operation(
     );
     if source.label() != "workbench" && !switch_ball && matches!(
         &operation, Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
-            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
+            | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
     ) {
         return Err("请从纸笺中心设置管理球面方案。".into());
     }
@@ -242,7 +242,7 @@ async fn apply_operation(
     );
     let apply_window_settings = matches!(
         &operation,
-        Operation::SetSettings { .. } | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }
+        Operation::SetSettings { .. } | Operation::ResetAppearance { .. } | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }
             | Operation::ResizeFloatingIsland { .. } | Operation::ApplyBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
     );

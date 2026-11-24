@@ -40,7 +40,7 @@ import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts } fr
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels, surfaceOpacityRange } from './types';
 import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './workbench-rail.css';
@@ -248,6 +248,7 @@ function WorkbenchContent() {
   useEffect(() => { setTemplateEdit(undefined); }, [snapshot?.generation]);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [settingsWrites, setSettingsWrites] = useState(0);
+  const [appearanceResetKey, setAppearanceResetKey] = useState(0);
   const [settingsFailure, setSettingsFailure] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const [maximized, setMaximized] = useState(false);
@@ -1153,8 +1154,8 @@ function WorkbenchContent() {
     } catch (reason) { announce(reason); }
   };
 
-  const updateSettings = (change: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => {
-    if (!snapshot) return;
+  const updateSettings = (change: Partial<Settings> | ((current: Settings) => Partial<Settings>), resetAppearance = false) => {
+    if (!snapshot) return Promise.resolve();
     const generation = snapshot.generation;
     const trackSave = view === 'settings';
     if (trackSave) {
@@ -1166,14 +1167,17 @@ function WorkbenchContent() {
       const latest = await api.loadSnapshot();
       if (latest.generation !== generation) throw new Error('数据已更换，请重新调整设置。');
       const patch = preserveOpacityOnMaterialChange(latest.data.settings, typeof change === 'function' ? change(latest.data.settings) : change);
-      if (Object.entries(patch).every(([key, value]) => latest.data.settings[key as keyof Settings] === value)) return;
-      await dispatch({ type: 'setSettings', settings: { ...latest.data.settings, ...patch } }, generation);
+      if (!resetAppearance && Object.entries(patch).every(([key, value]) => latest.data.settings[key as keyof Settings] === value)) {
+        return;
+      }
+      await dispatch({ type: resetAppearance ? 'resetAppearance' : 'setSettings', settings: { ...latest.data.settings, ...patch } }, generation);
     }).catch(reason => {
       if (trackSave) setSettingsFailure(reason instanceof Error ? reason.message : String(reason));
       else announce(reason);
     }).finally(() => {
       if (trackSave) setSettingsWrites(count => count - 1);
     });
+    return settingsQueue.current;
   };
   const changeBallDesign = (action: BallDesignAction) => {
     const generation = snapshot?.generation;
@@ -1190,14 +1194,15 @@ function WorkbenchContent() {
   };
   const resetAppearance = async () => {
     try {
-      if (snapshot?.data.settings.activeBallDesign) await changeBallDesign({ type: 'applyBallDesign' });
-      updateSettings({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, appearancePageOrder: undefined,
+      setAppearanceResetKey(key => key + 1);
+      await updateSettings(current => ({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, appearancePageOrder: undefined,
         islandCategoryPlacement: 'left', solidIslandFallback: false,
         islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
         islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
-        islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: undefined, quickPanelSurface: undefined,
+        islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: 'paper', quickPanelSurface: undefined,
+        surfaceOpacities: { ...current.surfaceOpacities, ball: surfaceOpacityRange.default },
         floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
-        floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined });
+        floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined }), true);
     } catch (reason) {
       setSettingsFailure(reason instanceof Error ? reason.message : String(reason));
     }
@@ -1803,6 +1808,7 @@ function WorkbenchContent() {
           </nav>
           <div className="settings-header-actions">
             {islandSettingsSection === 'appearance' && snapshot && <button type="button" className="text-button island-appearance-reset"
+              disabled={settingsSaving}
               onClick={() => { void resetAppearance(); }}>恢复默认</button>}
             {islandSettingsSection !== 'templates' && <span className="settings-save-state" data-state={settingsSaveState} role="status">
               {settingsSaveState === 'error' ? '保存未完成' : settingsSaveState === 'pending' ? '正在保存…' : '自动保存'}
@@ -1858,7 +1864,7 @@ function WorkbenchContent() {
           <IslandAppearanceSettings settings={snapshot.data.settings} categories={categories} defaultCategories={defaultCategories}
              systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation} onChangeBallDesign={changeBallDesign}
              initialPage={aiReturnPage} onOpenAiSettings={page => { setAiReturnPage(page); setIslandSettingsSection('ai'); }}
-             saving={settingsWrites > 0} />}
+             saving={settingsWrites > 0} appearanceResetKey={appearanceResetKey} />}
         {islandSettingsSection === 'ai' && <AiServiceSettings
           returnLabel={aiReturnPage === 'ball' ? '返回悬笺球外观' : aiReturnPage === 'theme' ? '返回主题外观' : undefined}
           onReturn={() => setIslandSettingsSection('appearance')} />}

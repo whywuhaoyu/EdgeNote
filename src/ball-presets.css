@@ -17,11 +17,14 @@
 .ball-preset-builtins {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: 12px 16px;
 }
 
-.ball-preset-builtins .island-ball-style-choice { min-height: 56px; }
+.ball-preset-builtins .island-ball-style-options .island-ball-style-choice {
+  min-height: 62px;
+  text-align: center;
+}
 
 .ball-preset-custom {
   padding-block-start: 10px;
@@ -98,14 +101,33 @@
 .ball-preset-library ul {
   display: grid;
   gap: 3px;
-  max-height: 240px;
   margin: 0;
   padding: 3px;
-  overflow: auto;
-  overscroll-behavior: contain;
   list-style: none;
   border: 1px solid var(--settings-line);
   border-radius: 5px;
+}
+
+.ball-preset-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+}
+.ball-preset-pagination button {
+  min-inline-size: 31px;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--settings-outline);
+  background: var(--palette-control, var(--settings-paper));
+  color: var(--settings-ink);
+}
+.ball-preset-pagination button:not(:disabled):hover { background: var(--palette-hover, var(--settings-selection)); }
+.ball-preset-pagination button[aria-current=page] {
+  border-color: var(--island-brass);
+  background: var(--palette-selected, var(--settings-selection));
+  color: var(--island-brass);
+  font-weight: 650;
 }
 
 .ball-preset-library li {
