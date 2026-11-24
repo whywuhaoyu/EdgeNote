@@ -852,6 +852,43 @@ pub(crate) async fn generate_theme_palette(
     parse_palette(&bytes)
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GeneratedPaperDraft {
+    title: String,
+    body: String,
+}
+
+const PAPER_DRAFT_FORMAT_ERROR: &str = "模型未返回完整的纸笺草稿，请重试。";
+const PAPER_DRAFT_PROMPT: &str = r#"根据用户给出的用途写一份中文纸笺草稿。只输出 JSON {"title":"简短标题","body":"Markdown 正文"}。title 必须单行，不带 Markdown 标记，建议 6–20 字。body 约 150–380 字，使用有意义的二级标题、条目、步骤或适合的表格，按使用场景组织。用于模板时保留可填写的字段，用于纸笺时只写用户已提供的事实。对未知的日期、姓名、进度等保留待填写，别编造。不要在正文顶部重复标题，不要输出 HTML、外部图片或其他字段。"#;
+
+fn parse_paper_draft(bytes: &[u8]) -> Result<GeneratedPaperDraft, String> {
+    let draft: GeneratedPaperDraft = parse_result(bytes, PAPER_DRAFT_FORMAT_ERROR)?;
+    let title = draft.title.trim();
+    let body = draft.body.trim_matches(['\r', '\n']);
+    if !valid_text(title, 1, 48) || title.contains(['\u{2028}', '\u{2029}'])
+        || body.trim().is_empty() || body.chars().count() > 1_800
+        || body.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(PAPER_DRAFT_FORMAT_ERROR.into());
+    }
+    Ok(GeneratedPaperDraft { title: title.into(), body: body.replace("\r\n", "\n") })
+}
+
+#[tauri::command]
+pub(crate) async fn generate_paper_draft(
+    window: tauri::WebviewWindow,
+    request: PaletteRequest,
+) -> Result<GeneratedPaperDraft, String> {
+    check_window(&window)?;
+    let description = generation_description(&request.description, 420)?;
+    let bytes = model_response(
+        &window, request.provider, &request.model, request.api_key.as_deref(),
+        PAPER_DRAFT_PROMPT, description, CompletionFormat::Json, PAPER_DRAFT_FORMAT_ERROR,
+    ).await?;
+    parse_paper_draft(&bytes)
+}
+
 #[tauri::command]
 pub(crate) async fn suggest_ai_description(
     window: tauri::WebviewWindow,
@@ -1241,6 +1278,16 @@ mod tests {
         assert!(parse_suggestion(&response(content), "浅燕麦纸面，深墨文字和沉静的湖绿", &[], None).is_err());
         let ball = parse_suggestion(&response(content), "保留石板色", &[], None).unwrap();
         assert!(serde_json::to_value(ball).unwrap().get("directionId").is_none());
+    }
+
+    #[test]
+    fn paper_ai_requires_a_single_line_title_and_markdown_body() {
+        let text = r###"{"title":"交接安排","body":"## 后续\n- 验收日期：待填写"}"###;
+        assert_eq!(parse_paper_draft(&response(text)).unwrap().body, "## 后续\n- 验收日期：待填写");
+        for bad in [r#"{"title":"标题\n正文","body":"内容"}"#, r#"{"title":"标题","body":" "}"#,
+            r#"{"title":"标题","body":"内容","schedule":"2026-11-24"}"#] {
+            assert_eq!(parse_paper_draft(&response(bad)).err().as_deref(), Some(PAPER_DRAFT_FORMAT_ERROR));
+        }
     }
 
     #[test]

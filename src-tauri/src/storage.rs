@@ -29,6 +29,12 @@ const BACKGROUND_IMAGE_LIMIT: usize = 256 * 1024;
 const BACKGROUND_IMAGE_DIMENSION: u16 = 1920;
 const BACKGROUND_IMAGE_PREFIX: &str = "data:image/jpeg;base64,";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BodyFormat {
+    Markdown,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
@@ -37,6 +43,8 @@ pub struct Item {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_styles: Vec<TextStyleSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_format: Option<BodyFormat>,
     pub done: bool,
     pub archived: bool,
     pub created_at: String,
@@ -456,9 +464,17 @@ pub enum IslandSpeed {
     Slow,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppearancePage {
+    Theme, Wallpaper, Island, Ball, QuickPanel, Workbench, Typography,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub appearance_page_order: Vec<AppearancePage>,
     pub dock: String,
     pub monitor: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -692,6 +708,8 @@ pub struct Draft {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_styles: Vec<TextStyleSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_format: Option<BodyFormat>,
     pub kind: String,
     #[serde(default)]
     pub editing_id: Option<String>,
@@ -740,6 +758,8 @@ pub struct TemplateFields {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub text_styles: Vec<TextStyleSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_format: Option<BodyFormat>,
     pub tags: Vec<String>,
     pub priority_level: PriorityLevel,
     pub checklist: Vec<ChecklistItem>,
@@ -790,22 +810,21 @@ pub struct CompletionRecord {
 }
 
 fn default_templates() -> Vec<EntryTemplate> {
-    [
-        ("meeting-minutes", "会议纪要", "会议纪要\n讨论事项：\n决定：\n跟进人："),
-        ("work-retrospective", "工作复盘", "工作复盘\n今天完成：\n待跟进：\n下一步："),
-        ("idea-note", "灵感随记", "灵感随记\n想法：\n可以先试："),
-    ]
-    .into_iter()
-    .map(|(id, name, text)| EntryTemplate {
+    #[derive(Deserialize)]
+    struct Preset { id: String, name: String, kind: String, title: String, body: String }
+    let presets: Vec<Preset> = serde_json::from_str(include_str!("../../src/template-presets.json"))
+        .expect("模板范本应为有效的 JSON");
+    presets.into_iter().map(|preset| EntryTemplate {
         revision: 1,
         fields: TemplateFields {
-            id: id.into(),
-            name: name.into(),
+            id: preset.id,
+            name: preset.name,
             favorite: false,
-            kind: "note".into(),
+            kind: preset.kind,
             category_id: None,
-            text: text.into(),
+            text: format!("{}\n{}", preset.title, preset.body),
             text_styles: Vec::new(),
+            body_format: Some(BodyFormat::Markdown),
             tags: Vec::new(),
             priority_level: PriorityLevel::Normal,
             checklist: Vec::new(),
@@ -851,6 +870,7 @@ impl Default for AppData {
             default_categories: None,
             drafts: BTreeMap::new(),
             settings: Settings {
+                appearance_page_order: Vec::new(),
                 dock: "top".into(),
                 monitor: None,
                 floating_island_cross_monitor: false,
@@ -900,6 +920,7 @@ impl Default for AppData {
             draft: Draft {
                 text: String::new(),
                 text_styles: Vec::new(),
+                body_format: None,
                 kind: "note".into(),
                 editing_id: None,
                 category_id: None,
@@ -990,6 +1011,10 @@ pub(crate) fn read_legacy(directory: &Path) -> Result<AppData, String> {
 }
 
 pub(crate) fn validate(data: &AppData) -> Result<(), String> {
+    let order = &data.settings.appearance_page_order;
+    if order.len() > 7 || order.iter().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
+        return Err("外观页面顺序无效。".into());
+    }
     if !matches!(data.settings.paper_preset.as_str(), "warm" | "rice") {
         return Err("不支持此纸墨预设。".into());
     }

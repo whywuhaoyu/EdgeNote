@@ -8,6 +8,7 @@
 | Tauri | 2.11.6 | https://github.com/tauri-apps/tauri | MIT / Apache-2.0 |
 | Tauri single-instance | 2.4.5 | https://github.com/tauri-apps/plugins-workspace | MIT / Apache-2.0 |
 | lunar-javascript | 1.7.8 | https://github.com/6tail/lunar-javascript | MIT |
+| react-markdown / remark-gfm | 10.1.0 / 4.0.1 | [react-markdown](https://github.com/remarkjs/react-markdown) / [remark-gfm](https://github.com/remarkjs/remark-gfm) | [许可汇总](markdown-notices.txt) |
 | Chrono | 0.4.45 | https://github.com/chronotope/chrono | MIT / Apache-2.0 |
 | zip | 2.4.2 | https://github.com/zip-rs/zip2 | [MIT](zip-LICENSE.txt) |
 | reqwest | 0.13.5 | https://github.com/seanmonstar/reqwest | [MIT](reqwest-LICENSE-MIT.txt) |

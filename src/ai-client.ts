@@ -16,11 +16,13 @@ export type AiProvider = {
 export type AiConnection = { provider: string; model: string };
 export type AiRequest = AiConnection & { description: string };
 export type AiSuggestion = { description: string; directionId?: string };
+export type AiPaperDraftResult = { title: string; body: string };
 
 export const getAiProviders = () => invoke<AiProvider[]>('get_ai_providers');
 export const saveAiCredential = (provider: string, apiKey: string) => invoke<boolean>('save_ai_credential', { provider, apiKey });
 export const removeAiCredential = (provider: string) => invoke<boolean>('remove_ai_credential', { provider });
 export const generateThemePalette = (request: AiRequest) => invoke<GeneratedPalette>('generate_theme_palette', { request });
+export const generatePaperDraft = (request: AiRequest) => invoke<AiPaperDraftResult>('generate_paper_draft', { request });
 export const generateBallPreset = (request: AiRequest) => invoke<GeneratedBallPreset>('generate_ball_preset', { request });
 export const generateBallDesign = (request: AiRequest) => invoke<BallDesign>('generate_ball_design', { request });
 export const suggestAiDescription = (request: AiRequest & { variation: string; previous?: string; target: AiTarget; recent?: AiSuggestion[] }) =>

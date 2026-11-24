@@ -122,13 +122,15 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
   const priorNote = await record('reader-note');
   const localEdit = priorNote.text + '\n本窗口未提交的写作草稿。';
   const otherEdit = priorNote.text + '\n外部已保存版本。';
-  const draftText = editor.getByRole('textbox', { name: '纸笺内容', exact: true });
-  await draftText.fill(localEdit);
+  const draftText = editor.getByRole('textbox', { name: '纸笺正文', exact: true });
+  const localBody = localEdit.slice(localEdit.indexOf('\n') + 1);
+  assert.equal(await editor.getByRole('textbox', { name: '纸笺标题', exact: true }).inputValue(), noteTitle);
+  await draftText.fill(localBody);
   await change(bench, { type: 'saveEntry', id: priorNote.id, expectedRevision: priorNote.revision ?? 0,
     kind: priorNote.kind, text: otherEdit, categoryId: priorNote.categoryId, schedule: priorNote.schedule ?? null });
   const draftConflict = editor.getByRole('region', { name: '编辑冲突', exact: true });
   await draftConflict.waitFor();
-  assert.equal(await draftText.inputValue(), localEdit);
+  assert.equal(await draftText.inputValue(), localBody);
   assert(await button(editor, '保存').isDisabled());
   await draftConflict.getByText('查看已保存内容', { exact: true }).click();
   await draftConflict.getByText('外部已保存版本。', { exact: false }).waitFor();
@@ -222,7 +224,7 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
 
   await button(bench, '纸笺看板').click();
   await button(row('reader-note'), noteTitle).click();
-  const content = editor.getByRole('textbox', { name: '纸笺内容' });
+  const content = editor.getByRole('textbox', { name: '纸笺正文', exact: true });
   await content.fill('保留这段未保存的正文');
   await expand();
   await islandTrigger.click();

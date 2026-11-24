@@ -458,7 +458,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
                 title={beingEdited ? '正在编辑' : '编辑'} onPointerDown={event => event.stopPropagation()} onClick={() => onEdit(item)}>
                 <Icon name="edit" size={15} />
               </button></header>
-            <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} />
+            <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} bodyFormat={item.bodyFormat} />
             <PaperChecklist rows={item.checklist ?? []} disabled={checklistLocked(item.id)} onChange={rows => onChecklist(item, rows)} />
             {Boolean(item.tags?.length) && <div className="canvas-tags">{item.tags?.map(tag => <span key={tag}>#{tag}</span>)}</div>}
             <button className="canvas-resize" type="button" tabIndex={selectedCard ? 0 : -1}

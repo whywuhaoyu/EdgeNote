@@ -12,6 +12,7 @@ const PACKAGE_FILES: &[(&str, &[u8])] = &[
     ("第三方许可/chrono-LICENSE.txt", include_bytes!("../../docs/third-party/chrono-LICENSE.txt")),
     ("第三方许可/jetbrains-mono-OFL.txt", include_bytes!("../../docs/third-party/jetbrains-mono-OFL.txt")),
     ("第三方许可/lunar-javascript-LICENSE.txt", include_bytes!("../../docs/third-party/lunar-javascript-LICENSE.txt")),
+    ("第三方许可/markdown-notices.txt", include_bytes!("../../docs/third-party/markdown-notices.txt")),
     ("第三方许可/material-symbols-LICENSE.txt", include_bytes!("../../docs/third-party/material-symbols-LICENSE.txt")),
     ("第三方许可/newsreader-OFL.txt", include_bytes!("../../docs/third-party/newsreader-OFL.txt")),
     ("第三方许可/noto-sans-sc-OFL.txt", include_bytes!("../../docs/third-party/noto-sans-sc-OFL.txt")),

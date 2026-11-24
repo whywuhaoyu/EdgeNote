@@ -5,7 +5,7 @@ import { defaultSavedViewFilters, missingSavedViewCategory, type SavedView, type
 import type { Category } from './types';
 import './saved-views.css';
 
-const kindLabels = { all: '不限', note: '纸笺', task: '待办' } as const;
+const kindLabels = { all: '不限', note: '仅记录', task: '可勾选完成' } as const;
 const priorityLabels = { all: '不限', normal: '普通', important: '重要', urgent: '紧急' } as const;
 const statusLabels = { all: '不限', open: '未完成', completed: '已完成' } as const;
 const deadlineLabels = { all: '不限', today: '今天', 'next-seven': '未来七天（含今天）', overdue: '逾期' } as const;
@@ -17,7 +17,7 @@ function conditionLabels(filters: SavedViewFilters, sortMode: SavedViewSort, cat
   return [
     keyword.trim() && `关键词 · ${keyword.trim()}`,
     categoryId && (category ? `分类 · ${category}` : '原分类已删除'),
-    kind !== 'all' && `类型 · ${kindLabels[kind]}`,
+    kind !== 'all' && kindLabels[kind],
     status !== 'all' && statusLabels[status],
     priority !== 'all' && `优先级 · ${priorityLabels[priority]}`,
     deadline !== 'all' && `截止 · ${deadlineLabels[deadline]}`,
@@ -226,7 +226,7 @@ export function SavedViewFilterDialog({ trigger, filters, sortMode, categories, 
           {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
         </PaperSelect>
       </label>
-      <label className="saved-view-field">类型
+      <label className="saved-view-field">完成方式
         <PaperSelect value={form.kind} disabled={locked} onChange={event => edit('kind', event.currentTarget.value as SavedViewFilters['kind'])}>{options(kindLabels)}</PaperSelect>
       </label>
       <div className="saved-view-field-wide saved-view-field">

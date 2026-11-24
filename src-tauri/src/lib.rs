@@ -12,7 +12,7 @@ mod storage;
 mod trial_package;
 mod windowing;
 
-use calendar_window::{CalendarPreferences, CalendarState, WeekStart};
+use calendar_window::{CalendarPreferences, WeekStart};
 use reminders::DueReminder;
 use repository::{BackupPreview, FloatingIslandPosition, HistoryRecord, LibraryInfo, LibraryPreview, Mutation, Operation, Repository, Snapshot};
 use serde::Serialize;
@@ -128,7 +128,6 @@ struct Runtime {
     directory: PathBuf,
     window: Mutex<WindowState>,
     window_changed: Condvar,
-    calendar: CalendarState,
     status: Mutex<RuntimeStatus>,
     window_creation: Mutex<()>,
     workbench_request: Mutex<Option<aux_windows::WorkbenchRequest>>,
@@ -394,133 +393,18 @@ fn get_runtime_status(runtime: State<'_, Runtime>) -> Result<RuntimeStatus, Stri
 }
 
 #[tauri::command]
-async fn open_calendar(app: tauri::AppHandle, show_preferences: Option<bool>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        open_calendar_inner(&app, show_preferences.unwrap_or(false))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-fn open_calendar_inner(app: &tauri::AppHandle, show_preferences: bool) -> Result<(), String> {
-    let runtime = app.state::<Runtime>();
-    let _calendar = runtime
-        .calendar_change
-        .lock()
-        .map_err(|_| "日历设置暂不可用")?;
-    let _creation = runtime.window_creation.lock().map_err(|_| "窗口暂不可用")?;
-    let (window, already_open) = if let Some(window) = app.get_webview_window("calendar") {
-        (window, true)
-    } else {
-        let page = if show_preferences {
-            "index.html?view=calendar&preferences=1"
-        } else {
-            "index.html?view=calendar"
-        };
-        let window = tauri::WebviewWindowBuilder::new(
-            app,
-            "calendar",
-            tauri::WebviewUrl::App(page.into()),
-        )
-        .title("悬笺 · 月历")
-        .inner_size(960.0, 700.0)
-        .min_inner_size(780.0, 620.0)
-        .decorations(false)
-        .shadow(false)
-        .transparent(true)
-        .resizable(true)
-        .center()
-        .focused(false)
-        .visible(false)
-        .build()
-        .map_err(|e| e.to_string())?;
-        windowing::configure_app_frame(&window)?;
-        (window, false)
-    };
-    let preferences = runtime.store.load_snapshot()?.calendar_preferences;
-    // 显式打开时先浮出桌面嵌入窗口，保留数据中原来的嵌入偏好。
-    let actual = runtime.calendar.apply(&window, CalendarPreferences {
-        embedded: false,
-        ..preferences
-    })?;
-    let workbench = app.get_webview_window("workbench").filter(windowing::window_visible);
-    runtime.calendar.present(&window, workbench.as_ref(), actual.topmost)?;
-    window.emit("calendar-presented", ()).map_err(|error| error.to_string())?;
-    if show_preferences && already_open {
-        app.emit_to("calendar", "show-calendar-preferences", ())
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-fn close_calendar(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("calendar") {
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
-        app.state::<Runtime>().calendar.release_front(hwnd);
-        windowing::set_visible(&window, false)?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-async fn calendar_request_edit(
-    id: String,
-    occurrence_date: Option<String>,
-    app: tauri::AppHandle,
-    runtime: State<'_, Runtime>,
-) -> Result<(), String> {
-    if !runtime
-        .store
-        .load_snapshot()?
-        .data
-        .items
-        .iter()
-        .any(|item| item.id == id)
-    {
-        return Err("这张纸笺已不存在，请刷新日历。".into());
-    }
-    aux_windows::open_workbench(app, Some(id), None, occurrence_date, None, None, None).await
-}
-
-#[tauri::command]
-async fn calendar_request_new(date: String, app: tauri::AppHandle) -> Result<(), String> {
-    let parsed =
-        chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|_| "请选择有效日期")?;
-    if parsed.format("%Y-%m-%d").to_string() != date {
-        return Err("日期格式不正确。".into());
-    }
-    aux_windows::open_workbench(app, None, Some(date), None, None, None, None).await
-}
-
-#[tauri::command]
 fn get_calendar_preferences(runtime: State<'_, Runtime>) -> Result<CalendarPreferences, String> {
-    let saved = runtime.store.load_snapshot()?.calendar_preferences;
-    Ok(runtime
-        .calendar
-        .get()?
-        .map_or(saved.clone(), |actual| CalendarPreferences {
-            opacity: saved.opacity,
-            show_lunar: saved.show_lunar,
-            gan_zhi: saved.gan_zhi,
-            week_start: saved.week_start,
-            ..actual
-        }))
+    Ok(runtime.store.load_snapshot()?.calendar_preferences)
 }
 
 #[tauri::command]
 async fn calendar_preferences(
-    opacity: Option<f64>,
-    embedded: Option<bool>,
-    topmost: Option<bool>,
-    window_mode_change: Option<bool>,
     show_lunar: Option<bool>,
     week_start: Option<WeekStart>,
     gan_zhi: Option<bool>,
     generation: Option<u64>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
-    // apply 会串行调整窗口并向主线程获取 HWND，不能让主线程等待同一把锁。
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();
         let _calendar = runtime
@@ -532,31 +416,12 @@ async fn calendar_preferences(
             return Err("数据已恢复，请重新打开日历设置。".into());
         }
         let saved = snapshot.calendar_preferences;
-        let mut preferences = CalendarPreferences {
+        let preferences = CalendarPreferences {
             show_lunar: show_lunar.unwrap_or(saved.show_lunar),
             week_start: week_start.unwrap_or(saved.week_start),
             gan_zhi: gan_zhi.unwrap_or(saved.gan_zhi),
             ..saved
         };
-        match (opacity, embedded, topmost) {
-            (None, None, None) => {}
-            // 透明度由 WebView 绘制，独立月历关闭时也可以保存此项。
-            (Some(opacity), None, None) => preferences.opacity = opacity,
-            (opacity, Some(embedded), Some(topmost)) => {
-                let window = app.get_webview_window("calendar").ok_or("请先打开桌面月历")?;
-                preferences = runtime.calendar.apply(&window, CalendarPreferences {
-                    opacity: opacity.unwrap_or(saved.opacity),
-                    embedded,
-                    topmost,
-                    ..preferences
-                })?;
-                // 浮出的月历调整其他偏好时，仍记住用户选择的桌面模式。
-                if !window_mode_change.unwrap_or(true) {
-                    preferences.embedded = saved.embedded;
-                }
-            }
-            _ => return Err("桌面月历的窗口设置不完整。".into()),
-        }
         calendar_window::validate(&preferences)?;
         publish_mutation(
             &app,
@@ -878,6 +743,19 @@ async fn choose_capture_file(source: tauri::WebviewWindow) -> Result<Option<Stri
 }
 
 #[tauri::command]
+async fn open_markdown_link(source: tauri::WebviewWindow, target: String) -> Result<(), String> {
+    if !matches!(source.label(), "workbench" | "main") && !source.label().starts_with("note-") {
+        return Err("请从纸笺正文打开链接。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        native_io::open_capture_reference(owner, storage::CaptureReference::Url { target })
+    })
+    .await
+    .map_err(|_| "无法打开正文链接。".to_owned())?
+}
+
+#[tauri::command]
 async fn open_entry_reference(
     source: tauri::WebviewWindow,
     app: tauri::AppHandle,
@@ -1094,14 +972,6 @@ fn replace_data(
         window.floating_shape_override = None;
     }
     refresh_window_settings(app, &snapshot, true);
-    if let Some(window) = app.get_webview_window("calendar") {
-        if let Err(message) = runtime
-            .calendar
-            .apply(&window, snapshot.calendar_preferences.clone())
-        {
-            emit_native_error(app, message);
-        }
-    }
     if let Err(message) = aux_windows::restore_notes(app, true) {
         emit_native_error(app, message);
     }
@@ -1181,7 +1051,7 @@ fn register_draft_editor(
     runtime: State<'_, Runtime>,
 ) -> Result<(), String> {
     let label = source.label();
-    if matches!(label, "main" | "workbench" | "calendar") || label.starts_with("note-") {
+    if matches!(label, "main" | "workbench") || label.starts_with("note-") {
         runtime
             .draft_editors
             .lock()
@@ -1596,7 +1466,6 @@ pub fn run() {
         .manage(Runtime {
             store,
             directory,
-            calendar: CalendarState::new(),
             status: Mutex::new(RuntimeStatus::default()),
             window_creation: Mutex::new(()),
             workbench_request: Mutex::new(None),
@@ -1647,6 +1516,7 @@ pub fn run() {
             ai_palette::save_ai_credential,
             ai_palette::remove_ai_credential,
             ai_palette::generate_theme_palette,
+            ai_palette::generate_paper_draft,
             ai_palette::suggest_ai_description,
             ai_palette::generate_ball_preset,
             ai_palette::generate_ball_design,
@@ -1669,6 +1539,7 @@ pub fn run() {
             get_monitors,
             choose_capture_file,
             open_entry_reference,
+            open_markdown_link,
             export_backup,
             export_trial_package,
             preview_backup,
@@ -1678,10 +1549,6 @@ pub fn run() {
             preview_library,
             switch_library,
             exit_app,
-            open_calendar,
-            close_calendar,
-            calendar_request_edit,
-            calendar_request_new,
             get_calendar_preferences,
             calendar_preferences,
             migrate_legacy_lunar,
@@ -1878,11 +1745,6 @@ pub fn run() {
                             }
                         });
                     }
-                }
-            }
-            tauri::WindowEvent::Focused(false) if window.label() == "calendar" => {
-                if let Ok(hwnd) = window.hwnd() {
-                    window.state::<Runtime>().calendar.release_front(hwnd.0);
                 }
             }
             tauri::WindowEvent::Destroyed => {

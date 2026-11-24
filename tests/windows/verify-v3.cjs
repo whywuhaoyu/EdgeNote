@@ -725,15 +725,14 @@ async function verify() {
   await runPart('月历',()=>require('./verify-v3-rules.cjs')(kit));
   if (visual) await runPart('设置和贴边',()=>visualDock(bench));
   if(process.argv.includes('--short') || visual) return;
-  await invoke(main,'open_calendar');
-  const calendar=await getPage('calendar');
+  await bench.getByRole('button', { name:'月历', exact:true }).click();
+  const calendar=bench;
   await calendar.getByTestId('calendar-today').click();
   await calendar.getByRole('searchbox',{name:'搜索日历纸笺'}).fill('准备周五需求评审');
   const calendarRow=calendar.locator('.agenda-card').filter({has:calendar.getByTestId('agenda-entry-pending-'+day())});
   await wait(async()=>(await calendarRow.locator('.agenda-meta').innerText()).includes(hhmm),'月历同一期展示实际延期时间');
   pass('月历、小岛使用同一延后触发时间 '+hhmm);
   if (windowFor('悬笺 · 纸笺中心')) await invoke(bench,'close_aux_window').catch(()=>{});
-  await calendar.getByTestId('calendar-close').click();
   await wait(()=>!windowFor('悬笺 · 提醒'),'等待前提醒保持隐藏');
   log('开始等待实际触发 '+new Date(target).toISOString());
   await wait(async()=> {

@@ -29,13 +29,15 @@ module.exports = async function verifyDailyToday({ main, bench, invoke, state, c
   await button('今日纸笺').click();
   await row('note').waitFor();
   const scope = bench.locator('.entry-scope-group-heading');
-  assert.deepEqual(await visibleIds(), ['pinned', 'task', 'note']);
-  assert.deepEqual(await scope.allTextContents(), ['待办2 项', '普通纸笺1 项']);
-  await shot(bench, 'daily-today-groups-light');
+  const todayIds = await visibleIds();
+  assert.equal(todayIds[0], 'pinned');
+  assert.deepEqual(new Set(todayIds), new Set(['pinned', 'task', 'note']));
+  assert.equal(await scope.count(), 0, '同一清单显示当日纸笺，不按类型分组');
+  await shot(bench, 'daily-today-list-light');
 
   await button('筛选纸笺').click();
   const filter = bench.getByRole('dialog', { name: '筛选纸笺', exact: true });
-  assert.equal(await filter.getByRole('combobox', { name: '类型', exact: true }).inputValue(), 'all');
+  assert.equal(await filter.getByRole('combobox', { name: '完成方式', exact: true }).inputValue(), 'all');
   assert.equal(await filter.getByRole('combobox', { name: '截止范围', exact: true }).inputValue(), 'today');
   await filter.getByRole('button', { name: '应用筛选', exact: true }).click();
   await row('note').waitFor();
@@ -43,27 +45,31 @@ module.exports = async function verifyDailyToday({ main, bench, invoke, state, c
 
   await button('今日与逾期').click();
   await row('overdue').waitFor();
-  assert.deepEqual(await visibleIds(), ['pinned', 'overdue', 'task', 'note'], '逾期不会挤掉置顶待办');
+  const agendaIds = await visibleIds();
+  assert.deepEqual(agendaIds.slice(0, 2), ['pinned', 'overdue'], '逾期不会挤掉置顶纸笺');
+  assert.deepEqual(new Set(agendaIds.slice(2)), new Set(['task', 'note']));
   assert.equal(await row('overdue').locator('.entry-overdue-tag').count(), 1);
   assert.equal(await row('past-note').count(), 0, '过往普通纸笺不算逾期');
   const sort = bench.getByRole('combobox', { name: '排序', exact: true });
   await sort.selectOption('title');
-  await wait(async () => (await visibleIds()).join() === 'pinned,task,overdue,note', '逾期不改变用户所选排序');
+  const byTitle = [['task', 'A 今日核对'], ['overdue', 'C 逾期单次待办'], ['note', '月末沟通小记']]
+    .sort((a, b) => a[1].localeCompare(b[1], 'zh-CN')).map(row => row[0]);
+  await wait(async () => (await visibleIds()).join() === ['pinned', ...byTitle].join(), '去分组后，标题排序对整份清单生效');
   await shot(bench, 'daily-agenda-order-light');
   await sort.selectOption('date');
   await button('筛选逾期待办').click();
   await wait(async () => (await visibleIds()).join() === 'overdue', '逾期待办范围仅显示任务');
   await button('今日纸笺').click();
-  await button('新建待办').click();
+  await button('新建纸笺').click();
   const createDialog = bench.locator('.create-entry-dialog[open]');
   const newText = '在今日纸笺新建的验收待办';
-  await createDialog.getByRole('textbox', { name: '纸笺内容' }).fill(newText);
+  await createDialog.getByRole('textbox', { name: '纸笺标题' }).fill(newText);
   await createDialog.getByRole('button', { name: '创建纸笺', exact: true }).click();
   const saved = await wait(async () => (await state()).data.items.find(item => item.text === newText), '今日预填待办写入');
   assert.equal(saved.kind, 'task');
   assert.equal(saved.schedule.date, today);
   await bench.locator(`article[data-entry-id="${saved.id}"]`).waitFor();
-  pass('今日纸笺分组计数、当天双类型筛选、逾期仅待办、用户排序与新建预填均通过');
+  pass('今日纸笺合并展示，完成方式筛选、逾期范围、用户排序与当天新建预填均通过');
 
   await button('纸笺看板').click();
   await bench.keyboard.press('Control+f');
@@ -120,5 +126,5 @@ module.exports = async function verifyDailyToday({ main, bench, invoke, state, c
   await change(main, { type: 'setSettings', settings: previousSettings });
   probe('resize', frame.hwnd, frame.width, frame.height);
   await button('纸笺看板').click();
-  pass('今日分组在 700×520、120% 字号、石墨色窗口仍能读到两种搜索入口与列表');
+  pass('今日清单在 700×520、120% 字号、石墨色窗口仍能读到两种搜索入口与列表');
 };

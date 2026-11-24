@@ -2,6 +2,14 @@ import { entryPriority } from './types';
 import type { AppData, Draft, Entry, EntryTemplate, TemplateContent } from './types';
 import { islandTextTitle } from './island-text';
 import { textareaDocument, type TextStyleSpan } from './text-styles';
+import presets from './template-presets.json';
+
+export const builtInTemplates: EntryTemplate[] = presets.map(preset => ({
+  id: preset.id, name: preset.name, favorite: false,
+  text: `${preset.title}\n${preset.body}`, bodyFormat: 'markdown',
+  kind: preset.kind === 'task' ? 'task' : 'note', categoryId: null,
+  priorityLevel: 'normal', tags: [], checklist: [], revision: 1,
+}));
 
 function sliceStyles(styles: TextStyleSpan[], start: number, end: number) {
   if (start >= end) return [];
@@ -36,6 +44,7 @@ export function templateContent(entry?: Entry): TemplateContent {
   return {
     text: entry?.text ?? '',
     textStyles: entry?.textStyles,
+    bodyFormat: entry ? entry.bodyFormat : 'markdown',
     kind: entry?.kind ?? 'note',
     categoryId: entry?.categoryId ?? null,
     tags: entry?.tags ?? [],
@@ -59,7 +68,7 @@ export function applyTemplate(template: EntryTemplate, draft: Draft, data: AppDa
   if (!draft.text.trim()) {
     const section = textareaDocument(template.text, template.textStyles ?? [], 0);
     if (section.text.length > limit) throw new Error(`当前入口最多允许 ${limit} 个字符。`);
-    const filled = { ...draft, text: section.text, textStyles: section.styles };
+    const filled = { ...draft, text: section.text, textStyles: section.styles, bodyFormat: template.bodyFormat };
     if (templateInsertsText(draft)) return { draft: filled, cursor: section.text.length };
     const categoryId = category ?? data.categories.find(value => value.id === template.categoryId)?.id
       ?? data.defaultCategories?.[template.kind] ?? null;
@@ -79,13 +88,22 @@ export function applyTemplate(template: EntryTemplate, draft: Draft, data: AppDa
   const endsWithNewline = text.endsWith('\n');
   const inTitle = selected < title.bodyStart || (title.bodyStart === text.length && !endsWithNewline);
   const position = inTitle ? text.length : selected;
-  const gap = inTitle && !endsWithNewline ? '\n' : '';
-  const insertedLength = gap.length + body.length;
-  const next = text.slice(0, position) + gap + body + text.slice(position);
+  const markdown = draft.bodyFormat === 'markdown' || (template.bodyFormat === 'markdown' &&
+    !text.slice(title.bodyStart).trim() && !styles.some(span => span.end > title.bodyStart));
+  const beforeText = text.slice(0, position);
+  const afterText = text.slice(position);
+  const gap = markdown && beforeText.slice(title.bodyStart).trim()
+    ? beforeText.endsWith('\n\n') ? '' : beforeText.endsWith('\n') ? '\n' : '\n\n'
+    : inTitle && !endsWithNewline ? '\n' : '';
+  const tail = markdown && afterText.trim() && !afterText.startsWith('\n\n')
+    ? afterText.startsWith('\n') ? '\n' : '\n\n' : '';
+  const insertedLength = gap.length + body.length + tail.length;
+  const next = beforeText + gap + body + tail + afterText;
   if (next.length > limit) throw new Error(`插入后正文最多可保留 ${limit} 个字符。`);
   const before = styles.filter(span => span.start < position).map(span => ({ ...span, end: Math.min(span.end, position) }));
   const inside = bodyStyles.map(span => ({ ...span, start: span.start + position + gap.length, end: span.end + position + gap.length }));
   const after = styles.filter(span => span.end > position)
     .map(span => ({ ...span, start: Math.max(span.start, position) + insertedLength, end: span.end + insertedLength }));
-  return { draft: { ...draft, text: next, textStyles: [...before, ...inside, ...after] }, cursor: position + insertedLength };
+  return { draft: { ...draft, text: next, bodyFormat: markdown ? 'markdown' : draft.bodyFormat,
+    textStyles: [...before, ...inside, ...after] }, cursor: position + gap.length + body.length };
 }

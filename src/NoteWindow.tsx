@@ -7,7 +7,8 @@ import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import DraftConflict from './DraftConflict';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate } from './templates';
-import { FormattedTextarea, StyledText } from './TextFormatting';
+import { StyledText } from './TextFormatting';
+import { canSavePaperText, PaperBody, PaperBodyEditor, PaperTitleInput, paperTextParts } from './PaperMarkdown';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import { remapTextStyles, sameTextStyles, textareaDocument } from './text-styles';
 import { useAppConfirmation } from './AppConfirmation';
@@ -18,10 +19,8 @@ import './note-edge.css';
 
 const noteTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
-function noteText(title: string, body: string) { return body ? `${title}\n${body}` : title; }
-
 function matchesNoteDraft(saved: Draft, current: Draft) {
-  if (saved.editingId !== current.editingId || saved.baseRevision !== current.baseRevision || saved.text !== current.text ||
+  if (saved.editingId !== current.editingId || saved.baseRevision !== current.baseRevision || saved.text !== current.text || saved.bodyFormat !== current.bodyFormat ||
       !sameTextStyles(saved.textStyles, current.textStyles)) return false;
   const stored = saved.checklist ?? [];
   const checklist = current.checklist ?? [];
@@ -134,6 +133,8 @@ export default function NoteWindow({ id }: { id: string }) {
   const editingDraft = editing ? currentDraft : null;
   const text = editingDraft?.text ?? entry?.text ?? '';
   const textStyles = editingDraft ? editingDraft.textStyles : entry?.textStyles;
+  const bodyFormat = editingDraft ? editingDraft.bodyFormat : entry?.bodyFormat;
+  const { title, body } = paperTextParts(text);
   // 旧独立便签的纯正文草稿会将缺失清单序列化为空数组。
   const draftRows = editingDraft?.checklist?.length ? editingDraft.checklist : undefined;
   const rows = draftRows ?? entry?.checklist ?? [];
@@ -154,10 +155,10 @@ export default function NoteWindow({ id }: { id: string }) {
     await api.releaseEntryEdit(id, generation);
     setEditorGeneration(current => current === generation ? null : current);
   };
-  const change = (value: string, baseRevision?: number, checklist = rows, formatting = remapTextStyles(text, value, textStyles)) => {
+  const change = (value: string, baseRevision?: number, checklist = rows, formatting = remapTextStyles(text, value, textStyles), format = bodyFormat) => {
     if (!entry || !editing) return;
     const next: Draft = { text: value, kind: entry.kind, categoryId: entry.categoryId, schedule: entry.schedule ?? null, editingId: id,
-      baseRevision: baseRevision ?? currentDraft?.baseRevision ?? entry.revision ?? 0, checklist, textStyles: formatting };
+      baseRevision: baseRevision ?? currentDraft?.baseRevision ?? entry.revision ?? 0, checklist, textStyles: formatting, bodyFormat: format };
     setDraft(next); stage(next);
   };
   const updateChecklist = (checklist: PaperRows) => {
@@ -167,13 +168,15 @@ export default function NoteWindow({ id }: { id: string }) {
   };
   const save = async () => {
     const generation = snapshot?.generation;
-    if (generation === undefined || !editing || !entry || !currentDraft || busy || conflict || composing.current || !text.trim()) return;
+    if (generation === undefined || !editing || !entry || !currentDraft || busy || conflict || composing.current ||
+        !canSavePaperText(text, currentDraft.bodyFormat)) return;
     setBusy(true);
     try {
       const stored = await flush();
       if (stored?.saveError) throw new Error(stored.saveError);
       const result = await dispatch({ type: 'saveEntry', id, expectedRevision: currentDraft.baseRevision ?? 0, kind: entry.kind,
-        text, textStyles: currentDraft.textStyles ?? [], categoryId: currentDraft.categoryId, checklist: draftRows, schedule: entry.schedule ?? null, draftId }, generation);
+        text, textStyles: currentDraft.textStyles ?? [], bodyFormat: currentDraft.bodyFormat,
+        categoryId: currentDraft.categoryId, checklist: draftRows, schedule: entry.schedule ?? null, draftId }, generation);
       setDraft(null);
       if (result.saveError) {
         // 事项已更新到内存，写盘成功前继续持有编辑权。
@@ -273,9 +276,6 @@ export default function NoteWindow({ id }: { id: string }) {
     window.addEventListener('keydown', toggle);
     return () => window.removeEventListener('keydown', toggle);
   }, []);
-  const titleBreak = text.indexOf('\n');
-  const title = titleBreak < 0 ? text : text.slice(0, titleBreak);
-  const body = titleBreak < 0 ? '' : text.slice(titleBreak + 1);
   const entryTitle = title.trim() || '未命名纸笺';
   const savedTime = entry?.updatedAt ? new Date(entry.updatedAt) : null;
   const savedStatus = savedTime && Number.isFinite(savedTime.getTime()) ? `${noteTime.format(savedTime)} 已保存` : '已保存';
@@ -317,7 +317,9 @@ export default function NoteWindow({ id }: { id: string }) {
           }
         }}>
         <div className="note-heading">
-          <h1 className="note-heading-title">{title.trim() ? <StyledText text={text} textStyles={textStyles} end={title.length} /> : entryTitle}</h1>
+          {editing ? <PaperTitleInput className="note-heading-title" text={text} textStyles={textStyles} disabled={busy || pendingCommit}
+            onEdit={(value, formatting) => change(value, undefined, rows, formatting)} /> :
+            <h1 className="note-heading-title">{title.trim() ? <StyledText text={text} textStyles={textStyles} end={title.length} /> : entryTitle}</h1>}
           {(category || Boolean(entry.tags?.length)) && <small className="note-category"><i aria-hidden="true" /><span>
             {[category?.name, ...(entry.tags ?? [])].filter(Boolean).join(' / ')}</span></small>}
         </div>
@@ -329,24 +331,30 @@ export default function NoteWindow({ id }: { id: string }) {
         <section className="note-writing" aria-labelledby="note-body-label">
           {editing ? <label id="note-body-label" className="sr-only" htmlFor="note-body">正文</label>
             : <h2 id="note-body-label" className="sr-only">正文</h2>}
-          {editing ? <FormattedTextarea key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" placeholder="写下正文…"
-            value={body} text={text} textStyles={textStyles} start={title.length + 1}
-            maxLength={Math.max(0, 19999 - title.length)} disabled={busy || pendingCommit} writeText={value => noteText(title, value)}
+          {editing ? <PaperBodyEditor key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" aria-label="正文"
+            text={text} textStyles={textStyles} bodyFormat={bodyFormat} disabled={busy || pendingCommit}
+            onEnableMarkdown={() => {
+              if (composing.current) return;
+              change(text, undefined, rows, textStyles, 'markdown');
+              requestAnimationFrame(() => bodyInput.current?.focus({ preventScroll: true }));
+            }}
             toolbarActions={snapshot && <TemplatePicker templates={snapshot.data.templates} categories={snapshot.data.categories}
               defaultCategories={snapshot.data.defaultCategories} disabled={busy || pendingCommit} textOnly shortLabel="模板"
               onApply={template => {
                 if (composing.current) throw new Error('请先结束当前输入。');
-                const active = draftRef.current ?? { text, textStyles, kind: entry.kind, categoryId: entry.categoryId, editingId: id };
-                const { start } = textareaDocument(active.text, active.textStyles ?? [], title.length + 1);
+                const active = draftRef.current ?? { text, textStyles, bodyFormat, kind: entry.kind, categoryId: entry.categoryId, editingId: id };
+                const { text: normalized } = textareaDocument(active.text, active.textStyles ?? [], 0);
+                const start = paperTextParts(normalized).bodyStart;
                 const applied = applyTemplate(template, active, snapshot.data, 20000, start + (bodyInput.current?.selectionEnd ?? body.length));
-                change(applied.draft.text, undefined, rows, applied.draft.textStyles);
+                change(applied.draft.text, undefined, rows, applied.draft.textStyles, applied.draft.bodyFormat);
                 requestAnimationFrame(() => {
+                  const position = applied.cursor - paperTextParts(applied.draft.text).bodyStart;
                   bodyInput.current?.focus();
-                  bodyInput.current?.setSelectionRange(applied.cursor - start, applied.cursor - start);
+                  bodyInput.current?.setSelectionRange(Math.max(0, position), Math.max(0, position));
                 });
               }} />}
             onEdit={(value, formatting) => change(value, undefined, rows, formatting)} />
-            : body.trim() ? <div className="note-body-reader"><StyledText text={text} textStyles={textStyles} start={title.length + 1} /></div>
+            : body.trim() ? <PaperBody text={text} textStyles={textStyles} bodyFormat={bodyFormat} className="note-body-reader" />
             : <button type="button" className="note-body-empty" disabled={busy || workbenchOwns}
               onClick={() => { void startEditing(); }}><Icon name="plus" size={17} />{editAction}</button>}
         </section>
@@ -373,7 +381,8 @@ export default function NoteWindow({ id }: { id: string }) {
           {pendingCommit ? <button type="button" className="primary-button" disabled={busy}
             onClick={() => { void retrySave(); }}>重试保存</button> : editing && <>
             <button type="button" className="plain-button" disabled={busy} onClick={() => { void cancelEdit(); }}>取消编辑</button>
-            <button type="button" className="primary-button" disabled={!currentDraft || busy || conflict || !text.trim()}
+            <button type="button" className="primary-button"
+              disabled={!currentDraft || busy || conflict || !canSavePaperText(text, currentDraft.bodyFormat)}
               onClick={() => { void save(); }}>保存内容</button>
           </>}
         </div>

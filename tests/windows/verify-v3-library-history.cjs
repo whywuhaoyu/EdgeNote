@@ -287,10 +287,10 @@ with zipfile.ZipFile(archive) as package:
   const title = '准备周五需求评审';
   await button(title, card('legacy-review')).click();
   const editor = bench.locator('form.workbench-editor');
-  const body = editor.getByRole('textbox', { name: '纸笺内容', exact: true });
+  const body = editor.getByRole('textbox', { name: '纸笺正文', exact: true });
   const tags = editor.getByRole('textbox', { name: '添加标签' });
   const firstUpdate = title + '\n记录设计组提出的两项补充。';
-  await body.fill(firstUpdate);
+  await body.fill(firstUpdate.slice(title.length + 1));
   await editor.locator('.entry-editor-disclosure > summary').filter({ hasText: '标签、清单与附件' }).click();
   await button('移除标签：讨论', editor).click();
   await tags.fill('待反馈');
@@ -313,7 +313,7 @@ with zipfile.ZipFile(archive) as package:
   await wait(async () => (await entry(review.id)).checklist.find(row => row.id === 'document').done, '列表勾选留下历史');
   await button(title, card(review.id)).click();
   const secondUpdate = title + '\n新增：确认终稿与签收日期。';
-  await body.fill(secondUpdate);
+  await body.fill(secondUpdate.slice(title.length + 1));
   await button('保存', editor).click();
   await editor.waitFor({ state: 'hidden' });
   current = await entry(review.id);
@@ -346,7 +346,7 @@ with zipfile.ZipFile(archive) as package:
   // 继续走产品保存入口，确认落盘到旧库，而不是启动根。
   await button('新建纸笺').click();
   const bookmark = '切换之后新记的一项';
-  await body.fill(bookmark);
+  await editor.getByRole('textbox', { name: '纸笺标题', exact: true }).fill(bookmark);
   await button('创建纸笺', editor).click();
   await editor.waitFor({ state: 'hidden' });
   const added = (await state()).data.items.find(item => item.text === bookmark);

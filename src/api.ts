@@ -29,15 +29,6 @@ export async function onNative<T = unknown>(event: string, callback: (payload: T
   return isDesktop ? listen<T>(event, event => callback(event.payload)) : () => undefined;
 }
 
-export async function openDesktopCalendar(showPreferences = false): Promise<void> {
-  if (isDesktop) await invoke('open_calendar', { showPreferences });
-  else window.open(`${location.origin}${location.pathname}?view=calendar${showPreferences ? '&preferences=1' : ''}`, 'edgenote-calendar', 'width=1000,height=760');
-}
-
-export async function setCalendarOpacity(opacity: number, generation: number): Promise<void> {
-  if (isDesktop) await invoke('calendar_preferences', { opacity, generation });
-}
-
 export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; quickFindShortcutRegistered: boolean; reminderError: string | null; topIslandAutoHideBlocked: boolean }> {
   return isDesktop ? invoke('get_runtime_status') : { shortcutRegistered: true, quickFindShortcutRegistered: true, reminderError: null, topIslandAutoHideBlocked: false };
 }

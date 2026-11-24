@@ -5,6 +5,7 @@ import { dateKey } from './calendar-utils';
 import { isOverdueCalendarTask } from './calendar-display';
 import { Icon } from './icons';
 import { islandTextTitle } from './island-text';
+import { PaperBody } from './PaperMarkdown';
 import { StyledText } from './TextFormatting';
 import type { Entry, Snapshot, V2Operation } from './types';
 import './paper-reader.css';
@@ -39,6 +40,7 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
   const status = entry.archived ? '已归档' : overdue ? '已逾期' : entry.kind === 'task' ? (done ? '已完成' : '待完成') : undefined;
   const hasBody = Boolean(entry.text.slice(title.bodyStart).trim());
   const hasReadOnlyField = hasBody && !readOnlyPreview;
+  const markdownBody = entry.bodyFormat === 'markdown';
   const hasActions = !readOnlyPreview && (onEdit || onAdjustSchedule || onCompletion);
   const blocked = busy || Boolean(feedback?.onRetry);
   return <section className="paper-reader" data-preview={readOnlyPreview || undefined} data-overdue={overdue || undefined} data-done={done || undefined}>
@@ -62,10 +64,11 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
       {status && <span className="paper-reader-state">{status}</span>}
     </div>
     <div className="paper-reader-body" data-field={hasReadOnlyField || undefined}
-      tabIndex={hasReadOnlyField ? 0 : undefined} role={hasReadOnlyField ? 'textbox' : undefined}
-      aria-label={hasReadOnlyField ? '纸笺正文' : undefined} aria-readonly={hasReadOnlyField || undefined}
-      aria-multiline={hasReadOnlyField || undefined}>
-      {hasBody ? <p><StyledText text={entry.text} textStyles={entry.textStyles} start={title.bodyStart} /></p> :
+      tabIndex={hasReadOnlyField ? 0 : undefined} role={hasReadOnlyField ? (markdownBody ? 'region' : 'textbox') : undefined}
+      aria-label={hasReadOnlyField ? '纸笺正文' : undefined} aria-readonly={(hasReadOnlyField && !markdownBody) || undefined}
+      aria-multiline={(hasReadOnlyField && !markdownBody) || undefined}>
+      {hasBody ? markdownBody ? <PaperBody text={entry.text} textStyles={entry.textStyles} bodyFormat={entry.bodyFormat} /> :
+        <p><StyledText text={entry.text} textStyles={entry.textStyles} start={title.bodyStart} /></p> :
         <p className="paper-reader-empty">这张纸笺只有标题。</p>}
     </div>
     {feedback && <div className="paper-reader-feedback" data-tone={feedback.tone} role={feedback.tone === 'error' ? 'alert' : 'status'}>

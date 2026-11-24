@@ -45,6 +45,7 @@ export interface Entry {
   kind: EntryKind;
   text: string;
   textStyles?: TextStyleSpan[];
+  bodyFormat?: BodyFormat;
   done: boolean;
   archived: boolean;
   createdAt: string;
@@ -114,6 +115,9 @@ export const uiFontScaleRange = { min: 90, max: 120, step: 5, default: 100 } as 
 export const surfaceMaterialIds = ['paper', 'frosted', 'clear', 'acrylic', 'gradient'] as const;
 export type SurfaceMaterial = typeof surfaceMaterialIds[number];
 export type AppearanceSurface = 'island' | 'ball' | 'quickPanel' | 'workbench';
+export const appearancePageIds = ['theme', 'wallpaper', 'island', 'ball', 'quickPanel', 'workbench', 'typography'] as const;
+export type AppearancePage = typeof appearancePageIds[number];
+export type BodyFormat = 'markdown';
 export const surfaceOpacityRange = { min: 60, max: 100, default: 100 } as const;
 export const categoryNameLengthRange = { min: 1, max: 32, default: 16 } as const;
 export const islandMotionIds = ['system', 'soft', 'swift', 'spring', 'reveal', 'cascade', 'halo', 'off'] as const;
@@ -125,6 +129,7 @@ export type IslandSpeed = typeof islandSpeedIds[number];
 export interface BackgroundImage { dataUrl: string; opacity: number }
 
 export interface Settings {
+  appearancePageOrder?: AppearancePage[];
   dock: Dock;
   monitor: string | null;
   floatingIslandCrossMonitor?: boolean;
@@ -171,12 +176,13 @@ export interface Settings {
   islandCollapseSpeed?: IslandSpeed;
   categoryNameLimit?: number;
 }
-export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; priorityLevel?: PriorityLevel; occurrenceEdit?: OccurrenceEdit; text: string; textStyles?: TextStyleSpan[]; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; captureDateCleared?: boolean; baseRevision?: number | null; occurrenceDate?: string | null }
+export interface Draft { checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: boolean; priorityLevel?: PriorityLevel; occurrenceEdit?: OccurrenceEdit; text: string; textStyles?: TextStyleSpan[]; bodyFormat?: BodyFormat; kind: EntryKind; editingId?: string | null; categoryId: string | null; schedule?: Schedule | null; captureDateCleared?: boolean; baseRevision?: number | null; occurrenceDate?: string | null }
 
 export const templateNameLimit = 32;
 export const templateTextLimit = 10_000;
 
 export interface TemplateContent {
+  bodyFormat?: BodyFormat;
   kind: EntryKind;
   categoryId: string | null;
   text: string;
@@ -243,6 +249,7 @@ export interface BackupPreview { path: string; version: number; itemCount: numbe
 export interface LibraryInfo { activePath: string; previousPath: string | null; backupPath: string | null; error: string | null }
 export interface LibraryPreview { token: number; currentPath: string; targetPath: string; itemCount: number; categoryCount: number; rollback: boolean }
 export interface EntryHistoryRecord {
+  bodyFormat?: BodyFormat;
   revision: number;
   savedAt: string;
   kind: 'created' | 'edited' | 'restored';
@@ -273,7 +280,7 @@ export interface WorkbenchRequest {
 }
 
 export type V2Operation = BallDesignAction
-  | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: PriorityLevel; id: string; expectedRevision: number | null; kind: EntryKind; text: string; textStyles?: TextStyleSpan[]; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }
+  | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: PriorityLevel; id: string; expectedRevision: number | null; kind: EntryKind; text: string; textStyles?: TextStyleSpan[]; bodyFormat?: BodyFormat; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }
   | { type: 'setDone'; id: string; date?: string | null; done: boolean }
   | { type: 'setArchived'; id: string; archived: boolean }
   | { type: 'setChecklist'; id: string; expectedRevision: number; checklist: ChecklistItem[] }
@@ -445,6 +452,11 @@ export function validateData(value: unknown): AppData {
       data.items.some(item => !validTextStyles(item.text, item.textStyles)) ||
       Object.values(data.drafts ?? {}).some(draft => typeof draft?.text !== 'string' || !validTextStyles(draft.text, draft.textStyles))) {
     throw new Error('正文格式的范围无效，原文件已保留。');
+  }
+  if (data.settings.appearancePageOrder !== undefined && (!Array.isArray(data.settings.appearancePageOrder) ||
+      data.settings.appearancePageOrder.some(page => !appearancePageIds.includes(page)) ||
+      new Set(data.settings.appearancePageOrder).size !== data.settings.appearancePageOrder.length)) {
+    throw new Error('外观页面顺序无效，原文件已保留。');
   }
   data.settings.islandTheme ??= 'warm';
   data.settings.islandCategoryPlacement ??= 'left';

@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import {
   activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone,
   playIslandMotion, readWorkbenchThemeColors, surfaceMaterials, workbenchThemeColorSamples,
 } from './island-appearance';
-import { floatingIslandDisplays, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
-import type { AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
+import { appearancePageIds, floatingIslandDisplays, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
+import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
 import BallPresetSettings from './BallPresetSettings';
 import type { BallDesign, BallDesignAction, BallScenario } from './ball-design';
@@ -17,18 +17,19 @@ import NamedPaletteLibrary from './NamedPaletteLibrary';
 import { namedPaletteLimit } from './types';
 import TypographySettings from './TypographySettings';
 import { backgroundImageOpacity, prepareBackgroundImage, WindowBackground } from './window-background';
+import { OrderGrip, useOrderDrag } from './OrderControls';
+import { moveInOrder, prioritizeOrder } from './order-model';
 import './island-settings.css';
 
 type PreviewMode = 'compact' | 'peek' | 'capture';
 type IslandDock = Exclude<Dock, 'float'>;
-type AppearancePage = AppearanceSurface | 'theme' | 'calendar' | 'typography' | 'wallpaper';
 const locations = { top: '顶部', left: '左侧', right: '右侧' } as const;
 const previewModes = { compact: '收起', peek: '展开', capture: '快记' } as const;
 const ballPreviewStates = [['idle', '日常'], ['hover', '悬停'], ['pressed', '按下'], ['focus', '专注'], ['deadline', '临近截止']] as const;
 const appearanceNames = {
-  theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', calendar: '月历', typography: '字体',
+  theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', typography: '字体',
 } satisfies Record<AppearancePage, string>;
-const appearancePages = Object.keys(appearanceNames) as AppearancePage[];
+const defaultAppearanceOrder = [...appearancePageIds];
 const themeColorFields = [['paper', '纸面颜色'], ['ink', '正文颜色'], ['button', '主按钮背景'], ['buttonText', '主按钮文字']] as const;
 const themeColorGroups = [
   { label: '表面与文字', fields: [['surface', '窗口与侧栏'], ['muted', '次要文字'], ['accent', '链接与次按钮文字'], ['border', '边框与分隔线']] },
@@ -183,15 +184,36 @@ export function WindowOpacitySettings({ settings, update }: {
 }
 
 export default function IslandAppearanceSettings({ settings, categories, defaultCategories, systemReduced, update,
-  generation, calendarOpacity, onSaveCalendarOpacity, initialPage, onOpenAiSettings, onChangeBallDesign }: {
+  generation, saving, initialPage, onOpenAiSettings, onChangeBallDesign }: {
   settings: Settings; categories: Category[]; defaultCategories?: DefaultCategories;
   systemReduced: boolean;
   update: (patch: Partial<Settings> | ((current: Settings) => Partial<Settings>)) => void;
-  generation: number; calendarOpacity: number; onSaveCalendarOpacity: (percent: number) => Promise<void>;
+  generation: number; saving: boolean;
   initialPage?: 'theme' | 'ball'; onOpenAiSettings: (page: 'theme' | 'ball') => void;
   onChangeBallDesign: (action: BallDesignAction) => Promise<Snapshot>;
 }) {
   const [surface, setSurface] = useState<AppearancePage>(initialPage ?? 'theme');
+  const [ordering, setOrdering] = useState(false);
+  const orderPanelId = useId();
+  const orderToggle = useRef<HTMLButtonElement>(null);
+  const appearances = prioritizeOrder(defaultAppearanceOrder, settings.appearancePageOrder ?? [], page => page);
+  const moveAppearance = (id: string, target: string, after: boolean) => {
+    update(current => {
+      const order = prioritizeOrder(defaultAppearanceOrder, current.appearancePageOrder ?? [], page => page);
+      const next = moveInOrder(order, id, target, after);
+      return next ? { appearancePageOrder: prioritizeOrder(defaultAppearanceOrder, next, page => page) } : {};
+    });
+  };
+  const appearanceDrag = useOrderDrag(moveAppearance, saving, '.appearance-order-scroll');
+  const closeOrder = () => {
+    appearanceDrag.end();
+    setOrdering(false);
+    orderToggle.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
+    appearanceDrag.end();
+    setOrdering(false);
+  }, [generation, appearanceDrag.end]);
   const [chosenPreview, setChosenPreview] = useState<IslandDock | null>(null);
   const [islandMode, setIslandMode] = useState<PreviewMode>('peek');
   const [ballMode, setBallMode] = useState<PreviewMode>('compact');
@@ -605,17 +627,45 @@ export default function IslandAppearanceSettings({ settings, categories, default
     </section>
   </div>;
 
+  const objectIcon = (page: AppearancePage) => page === 'theme' ? <OutlineIcon name="layers" size={16} />
+    : page === 'wallpaper' ? <OutlineIcon name="picture" size={16} />
+    : page === 'quickPanel' || page === 'workbench' ? <Icon name={page === 'quickPanel' ? 'list' : 'board'} size={16} />
+    : <span className="appearance-object-mark" aria-hidden="true">{page === 'typography' ? 'Aa' : null}</span>;
+
   return <div className="island-appearance-page" data-surface={surface}>
-    <div className="island-surface-picker" role="group" aria-label="外观对象">
-      {appearancePages.map(page => <button key={page} type="button" data-object={page} aria-pressed={surface === page}
-        onClick={() => { if (page !== 'ball') setBallDraft(undefined); setSurface(page); }}>
-        {page === 'theme' ? <OutlineIcon name="layers" size={16} />
-          : page === 'wallpaper' ? <OutlineIcon name="picture" size={16} />
-          : page === 'quickPanel' || page === 'workbench' || page === 'calendar'
-          ? <Icon name={page === 'quickPanel' ? 'list' : page === 'workbench' ? 'board' : 'calendar'} size={16} />
-          : <span className="appearance-object-mark" aria-hidden="true">{page === 'typography' ? 'Aa' : null}</span>}
-        {appearanceNames[page]}
-      </button>)}
+    <div className="appearance-navigation" onKeyDown={event => {
+      if (ordering && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeOrder();
+      }
+    }}>
+      <div className="island-surface-picker" role="group" aria-label="外观对象">
+        {appearances.map(page => <button key={page} type="button" data-object={page} aria-pressed={surface === page}
+          onClick={() => {
+            appearanceDrag.end();
+            setOrdering(false);
+            if (page !== 'ball') setBallDraft(undefined);
+            setSurface(page);
+          }}>
+          {objectIcon(page)}{appearanceNames[page]}
+        </button>)}
+      </div>
+      <button type="button" className="appearance-order-toggle" ref={orderToggle} aria-expanded={ordering}
+        aria-controls={ordering ? orderPanelId : undefined} onClick={() => ordering ? closeOrder() : setOrdering(true)}>
+        {ordering ? '完成' : '排序'}
+      </button>
+      {ordering && <section className="appearance-order-panel" id={orderPanelId} aria-label="调整外观顺序">
+        <div className="appearance-order-scroll">
+          <ol className="appearance-order-list">
+            {appearances.map((page, index) => <li key={page} data-object={page} {...appearanceDrag.row(page)}>
+              <span>{objectIcon(page)}{appearanceNames[page]}</span>
+              <OrderGrip id={page} name={appearanceNames[page]} before={appearances[index - 1]} after={appearances[index + 1]}
+                saving={saving} drag={appearanceDrag} move={moveAppearance} />
+            </li>)}
+          </ol>
+        </div>
+      </section>}
     </div>
     {isBall ? <div className="island-appearance-pane island-ball-appearance">
       <section className="island-appearance-options island-ball-controls" aria-labelledby="island-ball-title">
@@ -678,7 +728,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
         }} />
     </div> : surface === 'theme' ? themeSettings
       : surface === 'wallpaper' ? <WallpaperSettings key={generation} image={settings.backgroundImage} update={update} />
-      : surface === 'calendar' ? <CalendarOpacitySettings key={generation} value={calendarOpacity} onSave={onSaveCalendarOpacity} />
       : surface === 'typography' ? <TypographySettings settings={settings} update={update} />
       : surface === 'workbench' ? workbenchSettings : isQuickPanel ? quickPanelSettings : islandSettings}
   </div>;
@@ -743,22 +792,4 @@ function WallpaperSettings({ image, update }: {
       </div>
     </>}
   </section>;
-}
-
-function CalendarOpacitySettings({ value, onSave }: { value: number; onSave: (percent: number) => Promise<void> }) {
-  const [draft, setDraft] = useState<number>();
-  const write = useRef(0);
-  const save = (percent: number) => {
-    const version = ++write.current;
-    void onSave(percent).finally(() => { if (write.current === version) setDraft(undefined); });
-  };
-  return <div className="appearance-shared-settings">
-    <section className="island-appearance-options appearance-material-card" aria-labelledby="calendar-opacity-heading">
-      <h2 id="calendar-opacity-heading">桌面月历</h2>
-      <p className="island-setting-hint">影响独立桌面月历的纸面。纸笺中心内的月历沿用中心外观。</p>
-      <IslandSizeSetting id="appearance-calendar-opacity" label="月历不透明度" visibleLabel="不透明度" unit="%"
-        resetLabel="恢复月历默认不透明度" range={{ min: 35, max: 100, default: 100 }} value={draft ?? value}
-        onPreview={setDraft} onSave={save} />
-    </section>
-  </div>;
 }

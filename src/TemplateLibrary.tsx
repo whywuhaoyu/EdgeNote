@@ -4,8 +4,10 @@ import { Icon } from './icons';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import PaperSelect from './PaperSelect';
 import { FormattedTextarea } from './TextFormatting';
+import { MarkdownTextarea } from './PaperMarkdown';
+import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { TemplateRows } from './TemplatePicker';
-import { searchTemplates, templateContent, templateDocument, writeTemplateDocument } from './templates';
+import { builtInTemplates, searchTemplates, templateContent, templateDocument, writeTemplateDocument } from './templates';
 import { remapTextStyles } from './text-styles';
 import { priorityLabels, priorityLevels, templateNameLimit, templateTextLimit } from './types';
 import type { Entry, EntryTemplate, Snapshot, TemplateContent, V2Operation } from './types';
@@ -38,8 +40,10 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   const [working, setWorking] = useState(false);
   const [pendingMessage, setPendingMessage] = useState('');
   const [status, setStatus] = useState('');
-  const kindHelpId = useId();
+  const [showPresets, setShowPresets] = useState(false);
   const shown = searchTemplates(templates, query);
+  const availablePresets = builtInTemplates.filter(item => !templates.some(saved =>
+    saved.id === item.id || saved.name.trim().toLowerCase() === item.name.toLowerCase()));
   const bodyId = useId();
   const activeId = edit && edit.revision !== null ? edit.template.id : selectedId;
   const selected = templates.find(item => item.id === activeId) ?? (activeId === undefined ? searchTemplates(templates, '')[0] : undefined);
@@ -111,6 +115,16 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
             categories={categories} defaultCategories={snapshot.data.defaultCategories} onSelect={item => { void select(item); }} />
           {!shown.length && <p className="template-empty">{query ? '没有匹配的模板。' : '还没有模板。'}</p>}
         </div>
+        {availablePresets.length > 0 && <div className="template-preset-browser">
+          <button type="button" className="plain-button" disabled={locked} aria-expanded={showPresets}
+            onClick={() => setShowPresets(!showPresets)}><Icon name="copy" size={15} />内置模板</button>
+          {showPresets && <TemplateRows templates={availablePresets} disabled={locked} categories={categories}
+            defaultCategories={snapshot.data.defaultCategories} onSelect={async item => {
+              if (locked || !await leave()) return;
+              const { revision, ...template } = item;
+              setSelectedId(undefined); setStatus(''); setEdit({ revision: null, template });
+            }} />}
+        </div>}
       </aside>
       {current && content ? <form className="template-editor" key={current.template.id} onSubmit={event => {
         event.preventDefault();
@@ -124,28 +138,34 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
           <label>模板名称<input value={current.template.name} maxLength={templateNameLimit * 2}
             placeholder="例如：每周项目复盘" disabled={locked} aria-invalid={taken || nameLength > templateNameLimit || undefined}
             onChange={event => change({ name: event.target.value })} /></label>
-          <label>纸笺标题<input value={content.title} maxLength={templateTextLimit}
+          <label>纸笺标题<input value={content.title} maxLength={Math.max(80, content.title.length)}
             placeholder="留空时使用模板名称" disabled={locked} onChange={event => {
               const title = event.target.value;
               changeDocument({ title, titleStyles: remapTextStyles(content.title, title, content.titleStyles) });
             }} /></label>
         </div>
+        {edit?.revision === null && <PaperDraftAssistant target="template" disabled={locked || current.template.bodyFormat !== 'markdown'} onApply={result => {
+          const title = content.title.trim() ? content.title : result.title;
+          const body = content.body.trim() ? `${content.body}\n\n${result.body}` : result.body;
+          if (title.length + 1 + body.length > templateTextLimit) throw new Error('草稿超出模板长度，请先缩短正文。');
+          const nextName = current.template.name.trim() || [...result.title].slice(0, templateNameLimit).join('');
+          setEdit({ ...current, template: { ...current.template, name: nextName }, content: { ...content, title, body } });
+          setStatus('');
+        }} />}
         <div className="template-editor-body">
           <label htmlFor={bodyId}>纸笺正文</label>
-          <FormattedTextarea id={bodyId} value={content.body} text={content.body} textStyles={content.bodyStyles}
+          {current.template.bodyFormat === 'markdown' ? <MarkdownTextarea id={bodyId} value={content.body}
+            maxLength={templateTextLimit} disabled={locked} placeholder="填写可重复使用的内容…"
+            onChange={body => changeDocument({ body, bodyStyles: remapTextStyles(content.body, body, content.bodyStyles) })} />
+          : <FormattedTextarea id={bodyId} value={content.body} text={content.body} textStyles={content.bodyStyles}
             maxLength={templateTextLimit} disabled={locked} showToolbar
-            placeholder="填写可重复使用的内容…" onEdit={(body, bodyStyles) => changeDocument({ body, bodyStyles })} />
+            placeholder="填写可重复使用的内容…" onEdit={(body, bodyStyles) => changeDocument({ body, bodyStyles })} />}
         </div>
         <div className="template-properties">
-          <div className="template-kind"><span>新建时默认</span>
-            <div className="template-kind-controls">
-              <div className="template-kind-buttons" role="group" aria-label="默认类型" aria-describedby={kindHelpId}>
-                {(['note', 'task'] as const).map(kind => <button type="button" key={kind} disabled={locked}
-                  aria-pressed={current.template.kind === kind} onClick={() => change({ kind })}>{kind === 'note' ? '普通纸笺' : '待办'}</button>)}
-              </div>
-              <small className="template-kind-help" id={kindHelpId}>{current.template.kind === 'task' ? '待办可勾选完成' : '普通纸笺用于记录'}</small>
-            </div>
-          </div>
+          <label className="template-kind"><span>支持勾选完成</span>
+            <input type="checkbox" aria-label="支持勾选完成" checked={current.template.kind === 'task'}
+              disabled={locked} onChange={event => change({ kind: event.target.checked ? 'task' : 'note' })} />
+          </label>
           <label>归属分类<PaperSelect value={current.template.categoryId ?? ''} disabled={locked}
             onChange={event => change({ categoryId: event.target.value || null })}>
             <option value="">使用默认分类</option>

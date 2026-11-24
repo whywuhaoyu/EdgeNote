@@ -22,11 +22,9 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   }
   await button(library, '新建模板').click();
   await library.getByRole('textbox', { name: '模板名称' }).fill(name);
-  const typePicker = library.getByRole('group', { name: '默认类型' });
-  assert.equal(await button(typePicker, '普通纸笺').getAttribute('aria-pressed'), 'true');
-  await library.getByText('普通纸笺用于记录', { exact: false }).waitFor();
-  const taskType = button(typePicker, '待办');
-  await taskType.click();
+  const taskType = library.getByRole('checkbox', { name: '支持勾选完成' });
+  assert(!(await taskType.isChecked()));
+  await taskType.check();
   const category = (await state()).data.categories.find(item => item.name === '工作台账');
   assert(category);
   const categoryPicker = library.getByRole('combobox', { name: '归属分类' });
@@ -127,7 +125,8 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   const editor = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
   const noteCategory = (await state()).data.defaultCategories.note;
   const editorCategory = editor.getByRole('combobox', { name: '归属分类' });
-  const editorText = editor.getByRole('textbox', { name: '纸笺内容' });
+  const editorTitle = editor.getByRole('textbox', { name: '纸笺标题' });
+  const editorText = editor.getByRole('textbox', { name: '纸笺正文' });
   const editorToolbar = editor.getByRole('group', { name: '正文工具', exact: true });
   await button(editorToolbar, '插入模板').waitFor();
   await button(editorToolbar, '加粗').waitFor();
@@ -135,15 +134,19 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await editorCategory.selectOption(noteCategory);
   await choose(editor);
   assert.equal(await editorCategory.inputValue(), noteCategory);
-  assert.equal(await editorText.inputValue(), fullText);
-  await editorText.fill('原纸笺\n甲乙');
-  await editorText.evaluate(node => node.setSelectionRange(5, 5));
+  assert.equal(await editorTitle.inputValue(), title);
+  assert.equal(await editorText.inputValue(), body);
+  await editorTitle.fill('原纸笺');
+  await editorText.fill('甲乙');
+  await editorText.evaluate(node => node.setSelectionRange(1, 1));
   await choose(editor, true);
-  assert.equal(await editorText.inputValue(), '原纸笺\n甲' + body + '乙');
+  assert.equal(await editorTitle.inputValue(), '原纸笺');
+  assert.equal(await editorText.inputValue(), '甲\n\n' + body + '\n\n乙');
   await wait(async () => editorText.evaluate((node, offset) => document.activeElement === node
-    && node.selectionStart === offset && node.selectionEnd === offset, body.length + 5), '插入后恢复正文焦点与光标');
+    && node.selectionStart === offset && node.selectionEnd === offset, body.length + 3), '插入后恢复正文焦点与光标');
   await shot(bench, 'template-editor-toolbar');
-  await editorText.fill('独立的纸笺副本');
+  await editorTitle.fill('独立的纸笺副本');
+  await editorText.fill('');
   await button(editor, '创建纸笺').click();
   const created = await wait(async () => (await state()).data.items.find(item => item.text === '独立的纸笺副本'), '纸笺中心创建副本');
   assert.equal(created.kind, 'task');
@@ -186,8 +189,13 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   };
   await dataTab.click();
   await selectBackupFile(button(bench, '导出完整备份'), '保存悬笺备份', true);
-  await wait(() => fs.existsSync(backupFile), '已写出整库备份');
-  const exported = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
+  const exported = await wait(() => {
+    try { return JSON.parse(fs.readFileSync(backupFile, 'utf8')); }
+    catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+      return false;
+    }
+  }, '已写出整库备份');
   assert.deepEqual(exported.data.templates.find(item => item.id === template.id), template);
   await settingsTab.click();
 

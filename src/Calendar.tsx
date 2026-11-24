@@ -1,22 +1,23 @@
 import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Solar } from 'lunar-javascript';
-import { auxWindowControl, isDesktop, onNative, openDesktopCalendar, openWorkbench } from './api';
+import { isDesktop } from './api';
 import { StitchIcon as Icon } from './icons';
 import PaperSelect from './PaperSelect';
 import TemplatePicker from './TemplatePicker';
 import { FormattedTextarea } from './TextFormatting';
-import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
+import { activeIslandPalette, islandThemeTone } from './island-appearance';
 import { applyTemplate, templateInsertsText } from './templates';
-import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
+import { useDraftPersistence } from './draft-persistence';
 import { entryPriority, priorityLabels, priorityLevels, templateTextLimit, type CalendarPreferences as Preferences, type Draft, type Entry, type EntryTemplate, type PriorityLevel, type Snapshot } from './types';
-import { useSnapshot } from './state';
+import type { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
 import { calendarLunarDay, calendarWorkStatus, categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
 import { calendarDayPreview, isOverdueCalendarTask, orderCalendarAgenda } from './calendar-display';
 import './calendar.css';
 
 const initialPreferences: Preferences = { opacity: 1, embedded: false, topmost: false, showLunar: true, weekStart: 'sunday' };
+type ViewPreferences = Pick<Preferences, 'showLunar' | 'ganZhi' | 'weekStart'>;
 const weekdayNames = ['日', '一', '二', '三', '四', '五', '六'];
 const sundayFirst = [0, 1, 2, 3, 4, 5, 6];
 const mondayFirst = [1, 2, 3, 4, 5, 6, 0];
@@ -29,16 +30,9 @@ const calendarModes = [
 const dayFlags = { holiday: { mark: '休', label: '放假' }, makeup: { mark: '班', label: '补班' } } as const;
 
 const blankQuickDraft: Draft = { text: '', kind: 'task', categoryId: null };
+const inlineDraftId = 'calendar-inline';
+const legacyDraftId = 'calendar-window';
 type QuickSave = { id: string; generation: number; category: string; query: string };
-
-function CalendarDraftRegistration({ flush, reload, report }: {
-  flush: () => Promise<unknown>;
-  reload: () => Promise<unknown>;
-  report: (reason: unknown) => void;
-}) {
-  useNativeDraftFlush(flush, reload, report);
-  return null;
-}
 
 function matchesSearch(item: Entry, search: string) {
   return !search || item.text.toLocaleLowerCase().includes(search) ||
@@ -49,11 +43,6 @@ function MonthArrow({ next = false }: { next?: boolean }) {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={next ? 'm10 5 7 7-7 7' : 'm14 5-7 7 7 7'} />
   </svg>;
-}
-
-export default function Calendar() {
-  const model = useSnapshot();
-  return <CalendarView model={model} />;
 }
 
 export const calendarCreateFormId = 'workbench-calendar-create';
@@ -69,26 +58,28 @@ interface InlineCalendar {
 }
 
 export function CalendarView({ model, inline }: {
-  model: Pick<ReturnType<typeof useSnapshot>, 'snapshot' | 'dispatch' | 'mutate' | 'reload' | 'error'>;
-  inline?: InlineCalendar;
+  model: Pick<ReturnType<typeof useSnapshot>, 'snapshot' | 'dispatch' | 'mutate'>;
+  inline: InlineCalendar;
 }) {
   const [now, setNow] = useState(() => new Date());
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1, 12));
   const [selected, setSelected] = useState(() => new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12));
+  const selectedKey = dateKey(selected);
   const todayKey = dateKey(now);
   const localTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const { snapshot, error: storeError, dispatch, mutate, reload } = model;
+  const { snapshot, dispatch, mutate } = model;
   const data = snapshot?.data;
   const theme = data?.settings.islandTheme ?? 'warm';
   const palette = activeIslandPalette(data?.settings, theme);
   const tone = islandThemeTone(theme, palette);
   const [error, setError] = useState('');
-  const [maximized, setMaximized] = useState(false);
+  const [preferenceError, setPreferenceError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [desktopQuery, setDesktopQuery] = useState('');
-  const query = inline?.query ?? desktopQuery;
-  const setQuery = inline?.setQuery ?? setDesktopQuery;
-  const draftId = inline ? 'calendar-inline' : 'calendar-window';
+  const { query, setQuery, active: viewActive, registerDraftFlush } = inline;
+  const [legacyDraftGeneration, setLegacyDraftGeneration] = useState<number>();
+  const restoringLegacyDraft = legacyDraftGeneration !== undefined && legacyDraftGeneration === snapshot?.generation;
+  const draftId = restoringLegacyDraft ? legacyDraftId : inlineDraftId;
+  const hasLegacyDraft = Boolean(data?.drafts?.[legacyDraftId]?.text.trim());
   const [quickDraft, setQuickDraft] = useState<Draft>(blankQuickDraft);
   const quickDraftRef = useRef(quickDraft);
   const [quickGeneration, setQuickGeneration] = useState<number>();
@@ -114,20 +105,18 @@ export function CalendarView({ model, inline }: {
   const quickRef = useRef<HTMLTextAreaElement>(null);
   const quickComposition = useRef(false);
   const gridRef = useRef<HTMLDivElement>(null);
-  const [settingsOpen, setSettingsOpen] = useState(() => !inline && new URLSearchParams(location.search).get('preferences') === '1');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsDialogRef = useRef<HTMLDialogElement>(null);
   const [category, setCategory] = useState('all');
   const selectedCategory = data?.categories.find(value => value.id === category);
   const activeCategory = selectedCategory?.id ?? (category === 'uncategorized' ? category : 'all');
   const [preferences, setPreferences] = useState<Preferences>(initialPreferences);
   const [preferencesGeneration, setPreferencesGeneration] = useState<number>();
-  const [presentation, setPresentation] = useState(0);
   const [preferenceBusy, setPreferenceBusy] = useState(false);
   const preferencesRef = useRef(initialPreferences);
-  const savedPreferences = useRef(initialPreferences);
   const preferenceQueue = useRef(Promise.resolve());
   const preferenceVersion = useRef(0);
-  const opacityTimer = useRef<ReturnType<typeof setTimeout>>();
-  const settingsRef = useRef<HTMLDivElement>(null);
   const generation = useRef(snapshot?.generation);
   generation.current = snapshot?.generation;
   const { stage: stageQuickDraft, flush: flushStagedQuickDraft } = useDraftPersistence(async (operation, expectedGeneration) => {
@@ -140,12 +129,14 @@ export function CalendarView({ model, inline }: {
       throw reason;
     }
   }, draftId, snapshot?.generation);
-  const insideWorkbench = Boolean(inline);
-  const viewActive = inline?.active ?? true;
   const preferencesReady = !isDesktop || (generation.current !== undefined && preferencesGeneration === generation.current);
   const showLunar = preferences.showLunar;
   const ganZhi = showLunar && Boolean(preferences.ganZhi);
   const weekStart = preferences.weekStart ?? 'sunday';
+
+  useLayoutEffect(() => {
+    if (viewActive) gridRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [data?.settings.uiFontScale, selected, viewActive, weekStart]);
 
   useLayoutEffect(() => {
     const stored = snapshot?.data.drafts?.[draftId] ?? blankQuickDraft;
@@ -165,15 +156,36 @@ export function CalendarView({ model, inline }: {
   };
   const flushQuickDraftRef = useRef(flushQuickDraft);
   flushQuickDraftRef.current = flushQuickDraft;
-  const registerDraftFlush = inline?.registerDraftFlush;
   useLayoutEffect(() => {
     registerDraftFlush?.(() => flushQuickDraftRef.current());
     return () => registerDraftFlush?.(null);
   }, [registerDraftFlush]);
 
+  const switchQuickDraft = async () => {
+    const expectedGeneration = snapshot?.generation;
+    if (!canQuickFill || expectedGeneration === undefined || quickComposition.current ||
+      quickSavingRef.current || pendingQuickSave.current) return;
+    const flushed = flushQuickDraft();
+    quickSavingRef.current = true;
+    setQuickSaving(true);
+    try {
+      await flushed;
+      if (generation.current === expectedGeneration) {
+        setLegacyDraftGeneration(restoringLegacyDraft ? undefined : expectedGeneration);
+        setError('');
+        requestAnimationFrame(() => quickRef.current?.focus({ preventScroll: true }));
+      }
+    } catch (reason) {
+      if (generation.current === expectedGeneration) setError(`草稿无法切换：${String(reason)}`);
+    } finally {
+      quickSavingRef.current = false;
+      setQuickSaving(false);
+    }
+  };
+
   useEffect(() => {
     const clock = setInterval(() => setNow(new Date()), 30000);
-    return () => { clearTimeout(opacityTimer.current); clearInterval(clock); };
+    return () => clearInterval(clock);
   }, []);
 
   useEffect(() => {
@@ -181,45 +193,18 @@ export function CalendarView({ model, inline }: {
   }, [activeCategory, category, data]);
 
   useEffect(() => {
-    if (!isDesktop || insideWorkbench) return;
-    let active = true;
-    const cleanups: Array<() => void> = [];
-    const retain = (off: () => void) => { if (active) cleanups.push(off); else off(); };
-    const report = (reason: unknown) => { if (active) setError(String(reason)); };
-    void onNative('show-calendar-preferences', () => { if (active) setSettingsOpen(true); }).then(retain).catch(report);
-    void onNative('calendar-presented', () => { if (active) setPresentation(value => value + 1); }).then(retain).catch(report);
-    void onNative<string>('calendar-preferences-error', report).then(retain).catch(report);
-    return () => { active = false; cleanups.forEach(cleanup => cleanup()); };
-  }, [insideWorkbench]);
-
-  useEffect(() => {
     if (!isDesktop || !snapshot?.calendarPreferences || preferenceBusy) return;
-    let active = true;
-    const version = preferenceVersion.current;
-    const currentGeneration = snapshot.generation;
-    const load = insideWorkbench ? Promise.resolve(snapshot.calendarPreferences) : invoke<Preferences>('get_calendar_preferences');
-    void load.then(value => {
-      if (!active || version !== preferenceVersion.current || opacityTimer.current !== undefined) return;
-      preferencesRef.current = value;
-      savedPreferences.current = value;
-      setPreferences(value);
-      setPreferencesGeneration(currentGeneration);
-    }).catch(reason => { if (active) setError(String(reason)); });
-    return () => { active = false; };
-  }, [snapshot?.calendarPreferences, snapshot?.generation, preferenceBusy, presentation, insideWorkbench]);
+    preferencesRef.current = snapshot.calendarPreferences;
+    setPreferences(snapshot.calendarPreferences);
+    setPreferencesGeneration(snapshot.generation);
+  }, [snapshot?.calendarPreferences, snapshot?.generation, preferenceBusy]);
 
-  const cancelPendingOpacity = () => {
-    clearTimeout(opacityTimer.current);
-    opacityTimer.current = undefined;
-  };
-  useEffect(cancelPendingOpacity, [snapshot?.generation]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!viewActive || !settingsOpen) return;
-    const outside = (event: PointerEvent) => { if (!settingsRef.current?.contains(event.target as Node)) setSettingsOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSettingsOpen(false); };
-    document.addEventListener('pointerdown', outside); document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+    const dialog = settingsDialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
   }, [settingsOpen, viewActive]);
 
   useEffect(() => {
@@ -227,79 +212,44 @@ export function CalendarView({ model, inline }: {
     setSettingsOpen(false);
   }, [viewActive]);
 
-  const applyPreferences = (next: Preferences, update: Partial<Preferences>) => {
+  const setting = (update: Partial<ViewPreferences>) => {
+    const next = { ...preferencesRef.current, ...update };
     const version = ++preferenceVersion.current;
     const expectedGeneration = generation.current;
+    setPreferenceError('');
     preferencesRef.current = next; setPreferences(next); setPreferenceBusy(true);
     preferenceQueue.current = preferenceQueue.current.then(async () => {
       try {
         if (generation.current !== expectedGeneration) return;
-        const windowModeChange = update.embedded !== undefined || update.topmost !== undefined;
-        if (isDesktop) await invoke('calendar_preferences', {
-          ...update, ...(windowModeChange ? { embedded: next.embedded, topmost: next.topmost, windowModeChange } : {}),
-          generation: expectedGeneration,
-        });
-        savedPreferences.current = next;
+        if (isDesktop) await invoke('calendar_preferences', { ...update, generation: expectedGeneration });
       } catch (reason) {
-        let message = `设置更新失败：${String(reason)}`;
+        if (generation.current !== expectedGeneration || version !== preferenceVersion.current) return;
+        setPreferenceError(`视图偏好保存失败：${String(reason)}`);
         try {
           const actual = await invoke<Preferences>('get_calendar_preferences');
-          savedPreferences.current = actual;
-          if (version === preferenceVersion.current) { preferencesRef.current = actual; setPreferences(actual); }
-        } catch (readReason) {
-          message += `；当前状态读取失败：${String(readReason)}`;
-        }
-        setError(message);
+          if (generation.current === expectedGeneration && version === preferenceVersion.current) {
+            preferencesRef.current = actual;
+            setPreferences(actual);
+          }
+        } catch { }
       } finally { if (version === preferenceVersion.current) setPreferenceBusy(false); }
     });
   };
-  const opacity = (value: number) => {
-    const next = { ...preferencesRef.current, opacity: value / 100 };
-    preferencesRef.current = next; setPreferences(next);
-    cancelPendingOpacity();
-    opacityTimer.current = setTimeout(() => {
-      opacityTimer.current = undefined;
-      applyPreferences(next, { opacity: next.opacity });
-    }, 150);
+
+  const closePreferences = () => {
+    setSettingsOpen(false);
+    settingsDialogRef.current?.close();
+    settingsButtonRef.current?.focus({ preventScroll: true });
   };
-  const setting = (update: Partial<Preferences>) => {
-    const pendingOpacity = opacityTimer.current !== undefined ? { opacity: preferencesRef.current.opacity } : {};
-    cancelPendingOpacity();
-    applyPreferences({ ...preferencesRef.current, ...update }, { ...pendingOpacity, ...update });
-  };
-  const close = async () => {
-    try {
-      await flushQuickDraft();
-      cancelPendingOpacity();
-      if (preferencesRef.current.opacity !== savedPreferences.current.opacity) {
-        applyPreferences(preferencesRef.current, { opacity: preferencesRef.current.opacity });
-      }
-      await preferenceQueue.current;
-      if (isDesktop) await invoke('close_calendar');
-      else window.close();
-    } catch (reason) { setError(String(reason)); }
-  };
-  const closeRef = useRef(close);
-  closeRef.current = close;
-  useEffect(() => {
-    if (!isDesktop || insideWorkbench) return;
-    let active = true;
-    const stop = onNative('request-aux-close', () => { if (active) void closeRef.current(); });
-    void stop.catch(reason => { if (active) setError(String(reason)); });
-    return () => { active = false; void stop.then(off => off(), () => {}); };
-  }, [insideWorkbench]);
   const edit = async (event: Occurrence, adjustOccurrence = false) => {
     try {
-      if (inline) await inline.onEdit(event.item, event.originalDate, adjustOccurrence);
-      else await openWorkbench(event.item.id, undefined, adjustOccurrence ? event.originalDate : undefined);
+      await inline.onEdit(event.item, event.originalDate, adjustOccurrence);
     }
     catch (reason) { setError(`打开失败：${String(reason)}`); }
   };
   const add = async (date = selected) => {
     try {
-      if (inline) await inline.onCreate(dateKey(date), selectedCategory?.id);
-      else if (isDesktop) await invoke('open_workbench', { date: dateKey(date), categoryId: selectedCategory?.id });
-      else await openWorkbench(undefined, dateKey(date));
+      await inline.onCreate(dateKey(date), selectedCategory?.id);
     }
     catch (reason) { setError(`打开失败：${String(reason)}`); }
   };
@@ -316,7 +266,6 @@ export function CalendarView({ model, inline }: {
   const days = useMemo(() => monthDays(month, weekStart), [month, weekStart]);
   const monthItems = useMemo(() => new Map(days.map(day => [dateKey(day), orderCalendarAgenda(occurrencesOn(visibleItems, day))])), [days, visibleItems]);
   const lunarDays = useMemo(() => showLunar ? new Map(days.map(day => [dateKey(day), calendarLunarDay(day)])) : null, [days, showLunar]);
-  const selectedKey = dateKey(selected);
   const selectedItems = useMemo(() => monthItems.get(selectedKey) ?? orderCalendarAgenda(occurrencesOn(visibleItems, selected)),
     [monthItems, selectedKey, visibleItems, selected]);
   const selectedLunar = useMemo(() => lunarDays && (lunarDays.get(selectedKey) ?? calendarLunarDay(selected)), [lunarDays, selectedKey, selected]);
@@ -356,11 +305,8 @@ export function CalendarView({ model, inline }: {
     return day.slice(5) + ' ' + clock;
   };
   const categoryName = (item: Occurrence['item']) => data?.categories.find(value => value.id === item.categoryId)?.name || '未分类';
-  const issue = error || (!inline && !quickWriteError && !quickSavePending && (storeError || snapshot?.saveError));
+  const issue = error || (!settingsOpen && preferenceError);
   const toggleDone = (event: Occurrence) => mutate({ type: 'setDone', id: event.item.id, date: event.originalDate, done: !event.done }, snapshot?.generation);
-  const windowAction = (action: 'minimize' | 'toggleMaximize') => {
-    void auxWindowControl(action).then(setMaximized).catch(reason => setError(String(reason)));
-  };
   const changeOccurrence = async (event: Occurrence, action: 'postpone' | 'skip') => {
     if (!snapshot || busy) return;
     const item = snapshot.data.items.find(value => value.id === event.item.id);
@@ -399,8 +345,6 @@ export function CalendarView({ model, inline }: {
       expectedOccurrenceRevision: item.occurrenceRevisions?.[originalDate] ?? 0,
       override: followsSeries ? null : { ...exception, skipped: false } }, snapshot?.generation);
   };
-  const dragRegion = isDesktop && !preferences.embedded ? true : undefined;
-  const openMain = (section: 'today' | 'all' | 'archive') => { void (isDesktop ? invoke('open_workbench', { section }) : openWorkbench()).catch(reason => setError('打开纸笺中心失败：' + String(reason))); };
   const fillFromTemplate = (template: EntryTemplate) => {
     if (!data || !canQuickFill || quickSavingRef.current || pendingQuickSave.current || quickComposition.current) {
       throw new Error('请先结束当前快填操作。');
@@ -418,6 +362,7 @@ export function CalendarView({ model, inline }: {
     if (!saved || generation.current !== attempt.generation) return;
     quickDraftRef.current = blankQuickDraft;
     setQuickDraft(blankQuickDraft);
+    if (restoringLegacyDraft) setLegacyDraftGeneration(undefined);
     setAppliedTemplateName(null);
     setSavePending(null);
     reportQuickWrite('');
@@ -473,10 +418,11 @@ export function CalendarView({ model, inline }: {
       await flushStagedQuickDraft();
       if (generation.current !== expectedGeneration) return;
       const attempt = { id: crypto.randomUUID(), generation: expectedGeneration, category, query };
-      const { kind, text, textStyles, tags, checklist } = current;
-      const categoryId = selectedCategory?.id ?? data?.categories.find(value => value.id === current.categoryId)?.id
-        ?? data?.defaultCategories?.[kind] ?? null;
-      const result = await dispatch({ type: 'saveEntry', id: attempt.id, expectedRevision: null, kind, text, textStyles, tags,
+      const { kind, text, textStyles, bodyFormat, tags, checklist } = current;
+      const draftCategoryId = data?.categories.find(value => value.id === current.categoryId)?.id;
+      const categoryId = (restoringLegacyDraft ? draftCategoryId : selectedCategory?.id ?? draftCategoryId) ??
+        data?.defaultCategories?.[kind] ?? null;
+      const result = await dispatch({ type: 'saveEntry', id: attempt.id, expectedRevision: null, kind, text, textStyles, bodyFormat, tags,
         checklist, priority: entryPriority(current), categoryId, draftId,
         schedule: { date: current.schedule?.date ?? selectedKey, time: null, remind: false, repeat: 'none' } }, expectedGeneration);
       if (generation.current !== attempt.generation) return;
@@ -496,47 +442,11 @@ export function CalendarView({ model, inline }: {
   }, [month]);
   const monthEvents = days.filter(day => day.getMonth() === month.getMonth()).flatMap(day => monthItems.get(dateKey(day)) ?? []);
   const weeks = Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, (week + 1) * 7));
-  const selectedTasks = selectedItems.filter(value => value.item.kind === 'task');
   const currentEntry = selectedItems.find(value => !value.done);
-  const completedCount = selectedTasks.filter(value => value.done).length;
-  const pendingCount = selectedTasks.length - completedCount;
-  const noteCount = selectedItems.length - selectedTasks.length;
 
-  const Surface = inline ? 'section' : 'main';
-  return <Surface className={`calendar-app ${inline ? 'calendar-inline' : preferences.embedded ? 'is-embedded' : ''} ${data?.settings.reducedMotion ? 'motion-reduced' : ''}`}
-    data-testid="calendar-app" data-theme={theme} data-tone={tone} hidden={!viewActive}
-    style={inline ? undefined : { ...islandThemeStyle(theme, palette), opacity: preferences.opacity }}>
-    {!inline && <CalendarDraftRegistration flush={flushQuickDraft} reload={reload} report={reason => setError(String(reason))} />}
-    {inline ? <form id={calendarCreateFormId} onSubmit={event => { event.preventDefault(); void add(); }} /> : <header className="calendar-titlebar">
-      <div className="calendar-brand" data-tauri-drag-region={dragRegion}>
-        <i className="calendar-bookmark" aria-hidden="true" />悬笺<span className="calendar-brand-en">EdgeNote</span><span className="calendar-brand-view">月历</span>
-      </div>
-      <nav className="calendar-views" aria-label="悬笺视图">
-        <button type="button" onClick={() => openMain('today')}>今日纸笺</button>
-        <button type="button" onClick={() => openMain('all')}>纸笺看板</button>
-        <button type="button" onClick={() => openMain('archive')}>归档索引</button>
-      </nav>
-      <div className="calendar-drag" data-tauri-drag-region={dragRegion} />
-      <label className="calendar-search"><Icon name="search" size={15} /><input type="search" aria-label="搜索日历纸笺" placeholder="搜索日历纸笺…"
-        value={query} onChange={event => setQuery(event.target.value)} /></label>
-      {preferencesReady && snapshot?.calendarPreferences.embedded && !preferences.embedded
-        && <button type="button" className="text-button calendar-pin" disabled={preferenceBusy}
-          onClick={() => setting({ embedded: true, topmost: false })}>返回桌面</button>}
-      <button className="text-button calendar-pin" type="button" disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded}
-        aria-label="桌面月历置顶" title={preferences.topmost ? '取消置顶' : '置顶桌面月历'}
-        aria-pressed={preferences.topmost} onClick={() => setting({ topmost: !preferences.topmost })}><Icon name="pin" size={16} />{preferences.topmost ? '已置顶' : '置顶'}</button>
-      <button className="primary-button calendar-create" type="button" aria-label="为选中日期添加纸笺" data-testid="calendar-add"
-        onClick={() => { void add(); }}><Icon name="plus" size={16} />新建纸笺</button>
-      <div className="calendar-window-controls" role="group" aria-label="窗口操作">
-        {dragRegion && <>
-          <button className="icon-button" type="button" aria-label="最小化月历" title="最小化月历" onClick={() => windowAction('minimize')}><Icon name="collapse" size={17} /></button>
-          <button className="icon-button" type="button" aria-label={maximized ? '还原月历' : '最大化月历'} title={maximized ? '还原月历' : '最大化月历'} onClick={() => windowAction('toggleMaximize')}>
-            <span className={`window-maximize-glyph${maximized ? ' restored' : ''}`} aria-hidden="true" />
-          </button>
-        </>}
-        <button className="icon-button calendar-close" type="button" aria-label="隐藏日历" title="隐藏日历" data-testid="calendar-close" onClick={() => { void close(); }}><Icon name="close" size={17} /></button>
-      </div>
-    </header>}
+  return <section className={`calendar-app calendar-inline ${data?.settings.reducedMotion ? 'motion-reduced' : ''}`}
+    data-testid="calendar-app" data-theme={theme} data-tone={tone} hidden={!viewActive}>
+    <form id={calendarCreateFormId} onSubmit={event => { event.preventDefault(); void add(); }} />
     <div className="calendar-toolbar">
       <div className="calendar-month-controls">
         <nav className="calendar-navigation" aria-label="月份切换">
@@ -553,43 +463,10 @@ export function CalendarView({ model, inline }: {
             aria-pressed={showLunar === mode.showLunar && ganZhi === mode.ganZhi}
             disabled={!preferencesReady} onClick={() => setting(mode)}>{label}</button>)}
         </div>
-        <div className="calendar-options" ref={settingsRef}>
-          <button className="text-button calendar-preferences" type="button" aria-label="日历设置" title={activeCategory === 'all' ? '日历设置' : `日历设置（${selectedCategory?.name ?? '未分类'}）`} aria-expanded={settingsOpen}
-            data-testid="calendar-settings" onClick={() => setSettingsOpen(!settingsOpen)}><Icon name="settings" size={16} /><span>视图偏好</span></button>
-          {settingsOpen && <div className="calendar-popover" aria-label="日历设置面板">
-            {!inline && <>
-              <label className="opacity-label" htmlFor="calendar-opacity"><span>月历不透明度</span><span>{Math.round(preferences.opacity * 100)}%</span></label>
-              <input id="calendar-opacity" aria-label="日历不透明度" data-testid="calendar-opacity" type="range" min="35" max="100"
-                disabled={!preferencesReady} value={Math.round(preferences.opacity * 100)} onChange={event => opacity(Number(event.target.value))} />
-            </>}
-            <label className="calendar-option"><span>一周开始于</span><PaperSelect data-testid="calendar-week-start" value={weekStart} disabled={!preferencesReady}
-              onChange={event => setting({ weekStart: event.target.value === 'monday' ? 'monday' : 'sunday' })}>
-              <option value="sunday">周日</option><option value="monday">周一</option>
-            </PaperSelect></label>
-            <label className="calendar-option"><span>日历分类</span><PaperSelect data-testid="calendar-category" value={activeCategory} onChange={event => setCategory(event.target.value)}>
-              <option value="all">全部分类</option><option value="uncategorized">未分类</option>
-              {data?.categories.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}
-            </PaperSelect></label>
-            {inline ? isDesktop && <button className="text-button calendar-option calendar-desktop-launch" type="button"
-              onClick={() => {
-                setSettingsOpen(false);
-                void openDesktopCalendar().catch(reason => setError(`打开桌面月历失败：${String(reason)}`));
-              }}><Icon name="calendar" size={15} /><span>打开桌面月历</span></button> : <>
-              <label className="calendar-option"><span>嵌入桌面</span><input type="checkbox" data-testid="calendar-embedded"
-                checked={snapshot?.calendarPreferences.embedded ?? preferences.embedded}
-                disabled={!isDesktop || !preferencesReady || preferenceBusy} onChange={event => setting({ embedded: event.target.checked, topmost: event.target.checked ? false : preferencesRef.current.topmost })} /></label>
-              <label className="calendar-option"><span>置顶</span><input type="checkbox" data-testid="calendar-topmost" checked={preferences.topmost}
-                disabled={!isDesktop || !preferencesReady || preferenceBusy || preferences.embedded} onChange={event => setting({ topmost: event.target.checked })} /></label>
-            </>}
-            <div className="calendar-legend" role="group" aria-label="日期格标记">
-              {priorityLevels.map(priority => <span key={priority}>
-                <i className="calendar-priority-mark" data-priority={priority} aria-hidden="true" />{priorityLabels[priority]}
-              </span>)}
-              <span><i className="calendar-day-flag" data-work-status="holiday" aria-hidden="true">休</i>放假</span>
-              <span><i className="calendar-day-flag" data-work-status="makeup" aria-hidden="true">班</i>补班</span>
-            </div>
-          </div>}
-        </div>
+        <button ref={settingsButtonRef} className="text-button calendar-preferences" type="button"
+          aria-label="视图偏好（日历设置）" aria-haspopup="dialog" aria-expanded={settingsOpen}
+          title={activeCategory === 'all' ? '视图偏好' : `视图偏好（${selectedCategory?.name ?? '未分类'}）`}
+          data-testid="calendar-settings" onClick={() => setSettingsOpen(true)}><Icon name="settings" size={16} /><span>视图偏好</span></button>
       </div>
       {!hasWorkCalendar(month.getFullYear()) && <span className="calendar-workday-notice"
         title="工作日按周一至周五计算，节假日顺延保留原日期">{month.getFullYear()} 年调休数据未收录</span>}
@@ -626,11 +503,12 @@ export function CalendarView({ model, inline }: {
                 if (target.getFullYear() !== month.getFullYear() || target.getMonth() !== month.getMonth()) {
                   setMonth(new Date(target.getFullYear(), target.getMonth(), 1, 12));
                 }
-                requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-testid="calendar-day-${dateKey(target)}"]`)?.focus());
+                requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-testid="calendar-day-${dateKey(target)}"]`)?.focus({ preventScroll: true }));
               }}>
               <div className="day-heading">
-                <span className="day-number">{date.getDate()}</span>
-                {key === todayKey && <span className="calendar-today-tag">今天</span>}
+                {key === todayKey ? <span className="calendar-today-date">
+                  <span className="day-number">{date.getDate()}</span><span className="calendar-today-tag">今天</span>
+                </span> : <span className="day-number">{date.getDate()}</span>}
                 {flag && <span className="calendar-day-flag" data-work-status={workStatus} title={flag.label}>{flag.mark}</span>}
               </div>
               {lunarLabel && <span className="lunar-date" title={lunarLabel}>{lunarLabel}</span>}
@@ -666,7 +544,7 @@ export function CalendarView({ model, inline }: {
           </div>
           <div className="agenda-summary">
             {selectedLunar && <span>{ganZhi ? `${selectedLunar.ganZhi}日 · ` : ''}农历{selectedLunar.lunarDate}</span>}
-            <span className="agenda-count">{pendingCount} 项待办 · {noteCount} 张纸笺{completedCount > 0 && ` · ${completedCount} 项已完成`}</span>
+            <span className="agenda-count">{selectedItems.length} 张纸笺</span>
           </div>
           {(selectedLunar?.solarTerm || Boolean(selectedLunar?.festivals.length)) && <div className="agenda-calendar-context">
             {selectedLunar?.solarTerm && <span className="agenda-solar-term">{selectedLunar.solarTerm}{selectedLunar.phenology && ` · ${selectedLunar.phenology}`}</span>}
@@ -745,7 +623,7 @@ export function CalendarView({ model, inline }: {
             </div>
             <div className="agenda-quick-controls">
               <div className="agenda-quick-input"><FormattedTextarea ref={quickRef} rows={multilineQuickDraft ? 4 : 1}
-                aria-label="月历快填内容" aria-describedby="calendar-quick-target" placeholder={inline ? '添加纸笺…' : '添加待办或纸笺…'} data-testid="calendar-quick-entry"
+                aria-label="月历快填内容" aria-describedby="calendar-quick-target" placeholder="添加纸笺…" data-testid="calendar-quick-entry"
                 value={quickDraft.text} text={quickDraft.text} textStyles={quickDraft.textStyles} showToolbar={false}
                 disabled={!canQuickFill} readOnly={quickLocked} maxLength={templateTextLimit}
                 onEdit={(text, textStyles) => {
@@ -760,15 +638,6 @@ export function CalendarView({ model, inline }: {
                 {quickSavePending ? '重试保存' : '添加到月历'}
               </button>
             </div>
-            <div className="calendar-quick-kind" role="group" aria-label="快填类型">
-              {(['task', 'note'] as const).map(kind => <button key={kind} type="button"
-                aria-pressed={quickDraft.kind === kind} disabled={quickLocked || !canQuickFill}
-                onClick={() => {
-                  const current = quickDraftRef.current;
-                  if (quickComposition.current || quickSavingRef.current || pendingQuickSave.current || current.kind === kind) return;
-                  updateQuickDraft({ ...current, kind, categoryId: current.categoryId === data?.defaultCategories?.[current.kind] ? null : current.categoryId });
-                }}>{kind === 'task' ? '待办' : '纸笺'}</button>)}
-            </div>
             <div className="calendar-quick-target">
               <span id="calendar-quick-target" aria-live="polite">保存到 <time dateTime={quickTargetKey} title={quickTargetKey}>
                 {quickTargetDate.getFullYear() !== selected.getFullYear() && `${quickTargetDate.getFullYear()}年`}
@@ -779,6 +648,10 @@ export function CalendarView({ model, inline }: {
                   if (!quickComposition.current && !quickSavingRef.current && !pendingQuickSave.current) updateQuickDraft(quickDraftRef.current, selectedKey);
                 }}>改为选中日期</button>}
             </div>
+            {hasLegacyDraft || restoringLegacyDraft ? <button className="text-button calendar-legacy-draft" type="button"
+              disabled={quickLocked || !canQuickFill} onClick={() => { void switchQuickDraft(); }}>
+              {restoringLegacyDraft ? '返回当前草稿' : '恢复旧月历草稿'}
+            </button> : null}
             {quickSavePending ? <p className="calendar-quick-error" role="alert">纸笺尚未写入本机，草稿已保留。</p>
               : quickWriteError && <div className="calendar-quick-error">
                 <span role="alert" title={quickWriteError}>快填草稿尚未写入本机。</span>
@@ -789,12 +662,56 @@ export function CalendarView({ model, inline }: {
       </aside>
     </div>
     <footer className="calendar-status">
-      <span>{inline ? '月历' : preferences.embedded ? '嵌入桌面' : '独立窗口'} · {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
-      <span className="calendar-month-summary">本月 {monthEvents.length} 项安排 · {monthEvents.filter(value => value.done).length} 项已完成</span>
-      {inline?.status || (snapshot && !snapshot.saveError && snapshot.savedRevision < snapshot.revision && <span role="status">正在保存</span>)}
+      <span>月历 · {Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+      <span className="calendar-month-summary">本月 {monthEvents.length} 张纸笺 · {monthEvents.filter(value => value.done).length} 张已完成</span>
+      {inline.status || (snapshot && !snapshot.saveError && snapshot.savedRevision < snapshot.revision && <span role="status">正在保存</span>)}
     </footer>
     {issue && <div className="calendar-error" role="alert"><span>{issue}</span>
-      {error && <button className="icon-button" type="button" aria-label="关闭日历提示" onClick={() => setError('')}><Icon name="close" size={16} /></button>}
+      <button className="icon-button" type="button" aria-label="关闭日历提示" onClick={() => { if (error) setError(''); else setPreferenceError(''); }}>
+        <Icon name="close" size={16} />
+      </button>
     </div>}
-  </Surface>;
+    {viewActive && settingsOpen && <dialog ref={settingsDialogRef} className="calendar-preference-dialog" aria-labelledby="calendar-preference-title"
+      onCancel={event => { event.preventDefault(); event.stopPropagation(); closePreferences(); }}>
+      <header className="calendar-preference-header">
+        <Icon name="settings" size={18} />
+        <h2 id="calendar-preference-title">视图偏好</h2>
+        <button className="icon-button" type="button" aria-label="关闭视图偏好" onClick={closePreferences}><Icon name="close" size={16} /></button>
+      </header>
+      <div className="calendar-preference-body">
+        <div className="calendar-preference-fields">
+          <label className="calendar-option"><span>一周开始于</span>
+            <PaperSelect data-testid="calendar-week-start" value={weekStart} disabled={!preferencesReady}
+              onChange={event => setting({ weekStart: event.target.value === 'monday' ? 'monday' : 'sunday' })}>
+              <option value="sunday">周日</option><option value="monday">周一</option>
+            </PaperSelect>
+          </label>
+          <label className="calendar-option"><span>日历分类</span>
+            <PaperSelect data-testid="calendar-category" value={activeCategory} onChange={event => setCategory(event.target.value)}>
+              <option value="all">全部分类</option><option value="uncategorized">未分类</option>
+              {data?.categories.map(value => <option key={value.id} value={value.id}>{value.name}</option>)}
+            </PaperSelect>
+          </label>
+        </div>
+        {preferenceError && <p className="calendar-preference-error" role="alert">{preferenceError}</p>}
+        <section className="calendar-legend" aria-labelledby="calendar-legend-title">
+          <h3 id="calendar-legend-title">月历图例</h3>
+          <div className="calendar-legend-groups">
+            <div className="calendar-legend-group" role="group" aria-label="纸笺优先级">
+              <span className="calendar-legend-label">纸笺优先级</span>
+              {priorityLevels.map(priority => <span className="calendar-legend-item" key={priority}>
+                <i className="calendar-priority-mark" data-priority={priority} aria-hidden="true" />{priorityLabels[priority]}
+              </span>)}
+            </div>
+            <div className="calendar-legend-group" role="group" aria-label="假期与调休">
+              <span className="calendar-legend-label">假期与调休</span>
+              <span className="calendar-legend-item"><i className="calendar-day-flag" data-work-status="holiday" aria-hidden="true">休</i>放假</span>
+              <span className="calendar-legend-item"><i className="calendar-day-flag" data-work-status="makeup" aria-hidden="true">班</i>补班</span>
+            </div>
+          </div>
+        </section>
+      </div>
+      <footer className="calendar-preference-footer"><button className="primary-button" type="button" onClick={closePreferences}>完成</button></footer>
+    </dialog>}
+  </section>;
 }

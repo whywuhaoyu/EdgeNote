@@ -1,5 +1,6 @@
 import { Fragment } from 'react';
 import { StyledText } from './TextFormatting';
+import { PaperBody } from './PaperMarkdown';
 import type { TextStyleSpan } from './text-styles';
 
 type Line = { text: string; start: number };
@@ -38,8 +39,11 @@ export function canvasBlocks(lines: string[], start = 0): Block[] {
   return blocks;
 }
 
-export function CanvasNoteBody({ blocks, headerCode, text, textStyles }: { blocks: Block[]; headerCode?: Block; text: string; textStyles?: TextStyleSpan[] }) {
+export function CanvasNoteBody({ blocks, headerCode, text, textStyles, bodyFormat }: {
+  blocks: Block[]; headerCode?: Block; text: string; textStyles?: TextStyleSpan[]; bodyFormat?: 'markdown';
+}) {
   if (!blocks.length) return null;
+  if (bodyFormat === 'markdown') return <PaperBody text={text} textStyles={textStyles} bodyFormat={bodyFormat} className="canvas-writing" />;
   const renderLine = (line: Line) => <StyledText text={text} textStyles={textStyles} start={line.start} end={line.start + line.text.length} />;
   const renderLines = (lines: Line[]) => lines.map((line, index) => <Fragment key={line.start}>{index > 0 && '\n'}{renderLine(line)}</Fragment>);
   return <div className="canvas-writing">{blocks.map((block, index) => {

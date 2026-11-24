@@ -35,7 +35,9 @@ import { useAppConfirmation } from './AppConfirmation';
 import DraftConflict from './DraftConflict';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
-import { FormattedTextarea, StyledText } from './TextFormatting';
+import { StyledText } from './TextFormatting';
+import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts } from './PaperMarkdown';
+import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
 import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels } from './types';
@@ -127,7 +129,7 @@ function scheduleValues(schedule?: Schedule | null) {
 }
 
 function sameEditorContent(draft: Draft, saved: Draft | Entry) {
-  return draft.text === saved.text && sameTextStyles(draft.textStyles, saved.textStyles) &&
+  return draft.text === saved.text && draft.bodyFormat === saved.bodyFormat && sameTextStyles(draft.textStyles, saved.textStyles) &&
     draft.categoryId === saved.categoryId && entryPriority(draft) === entryPriority(saved) &&
     JSON.stringify(draft.checklist ?? []) === JSON.stringify(saved.checklist ?? []) &&
     JSON.stringify(draft.tags ?? []) === JSON.stringify(saved.tags ?? []) &&
@@ -137,7 +139,7 @@ function sameEditorContent(draft: Draft, saved: Draft | Entry) {
 
 function editorDraft(item: Entry): Draft {
   return {
-    editingId: item.id, baseRevision: item.revision ?? 0, kind: item.kind, text: item.text, textStyles: item.textStyles,
+    editingId: item.id, baseRevision: item.revision ?? 0, kind: item.kind, text: item.text, textStyles: item.textStyles, bodyFormat: item.bodyFormat,
     categoryId: item.categoryId, tags: item.tags ?? [], priorityLevel: entryPriority(item),
     checklist: item.checklist ?? [], references: item.references ?? [], schedule: item.schedule ?? null,
   };
@@ -252,6 +254,7 @@ function WorkbenchContent() {
   const [topmost, setTopmost] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
   const editorForm = useRef<HTMLFormElement>(null);
   const backupDialog = useRef<HTMLDialogElement>(null);
   const composing = useRef(false);
@@ -495,7 +498,7 @@ function WorkbenchContent() {
       return;
     }
     const next: Draft = item ? { ...editorDraft(item), occurrenceDate: originalDate, occurrenceEdit: rule } : {
-      text: '', kind: options.kind ?? 'note', editingId: null, categoryId: options.categoryId ?? null,
+      text: '', bodyFormat: 'markdown', kind: options.kind ?? 'note', editingId: null, categoryId: options.categoryId ?? null,
       schedule: options.date ? { date: options.date, time: null, repeat: 'none', remind: false } : null,
     };
     const previousFocus = document.activeElement;
@@ -506,7 +509,10 @@ function WorkbenchContent() {
     if (options.focusSchedule) setScheduleFocusTarget(next);
     setNotice('');
     if (!options.focusSchedule) requestAnimationFrame(() => {
-      if (document.activeElement === previousFocus || document.activeElement === document.body) textarea.current?.focus();
+      if (document.activeElement === previousFocus || document.activeElement === document.body) {
+        if (item || options.initialText) textarea.current?.focus();
+        else titleInput.current?.focus();
+      }
     });
     if (previousClaim && previousClaim.id !== item?.id) {
       openingEditor.current = true;
@@ -1047,13 +1053,13 @@ function WorkbenchContent() {
   };
   const saveEditor = async (event: FormEvent) => {
     event.preventDefault();
-    if (!draft || !ownsDraft || composing.current || !draft.text.trim() || busy || openingEditor.current) return;
+    if (!draft || !ownsDraft || composing.current || !canSavePaperText(draft.text, draft.bodyFormat) || busy || openingEditor.current) return;
     setBusy(true); setNotice('');
     try {
       const flushed = await flush();
       if (flushed?.saveError) throw new Error(flushed.saveError);
       const result = await dispatch({ type: 'saveEntry', id: draft.editingId || crypto.randomUUID(), expectedRevision: draft.baseRevision ?? null,
-        kind: draft.kind, text: draft.text, textStyles: draft.textStyles ?? [],
+        kind: draft.kind, text: draft.text, textStyles: draft.textStyles ?? [], bodyFormat: draft.bodyFormat,
         categoryId: draft.categoryId ?? (!draft.editingId ? defaultCategories?.[draft.kind] ?? null : null),
         schedule: draft.schedule ?? null,
         tags: draft.tags, priority: entryPriority(draft), checklist: draft.checklist, references: draft.references,
@@ -1185,7 +1191,8 @@ function WorkbenchContent() {
   const resetAppearance = async () => {
     try {
       if (snapshot?.data.settings.activeBallDesign) await changeBallDesign({ type: 'applyBallDesign' });
-      updateSettings({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, islandCategoryPlacement: 'left', solidIslandFallback: false,
+      updateSettings({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, appearancePageOrder: undefined,
+        islandCategoryPlacement: 'left', solidIslandFallback: false,
         islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
         islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
         islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: undefined, quickPanelSurface: undefined,
@@ -1194,16 +1201,6 @@ function WorkbenchContent() {
     } catch (reason) {
       setSettingsFailure(reason instanceof Error ? reason.message : String(reason));
     }
-  };
-  const saveCalendarOpacity = async (percent: number) => {
-    if (!snapshot || !api.isDesktop) return;
-    const { generation } = snapshot;
-    setSettingsFailure('');
-    setSettingsWrites(count => count + 1);
-    settingsQueue.current = settingsQueue.current.then(() => api.setCalendarOpacity(percent / 100, generation))
-      .catch(reason => setSettingsFailure(reason instanceof Error ? reason.message : String(reason)))
-      .finally(() => setSettingsWrites(count => count - 1));
-    await settingsQueue.current;
   };
   const stepCategoryNameLimit = (step: number) => updateSettings(current => ({
     categoryNameLimit: Math.max(categoryNameLengthRange.min, Math.min(categoryNameLengthRange.max,
@@ -1359,10 +1356,7 @@ function WorkbenchContent() {
   const completedRows = !criteria && filter === 'all' && view === 'list' ? visible.filter(({ item, occurrence }) => occurrence?.done ?? item.done) : [];
   const completedSet = new Set(completedRows);
   const list = completedRows.length ? [...visible.filter(record => !completedSet.has(record)), ...completedRows] : visible;
-  const entryGroups = !criteria && (isToday || filter === 'agenda') ? [
-    { key: 'tasks', title: '待办', rows: list.filter(({ item }) => item.kind === 'task') },
-    { key: 'notes', title: '普通纸笺', rows: list.filter(({ item }) => item.kind === 'note') },
-  ].filter(group => group.rows.length > 0) : [{ key: 'all', title: null, rows: list }];
+  const draftTextReady = Boolean(draft && canSavePaperText(draft.text, draft.bodyFormat));
   const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories]);
 
   const selectedCategory = categories.find(category => category.id === group);
@@ -1478,24 +1472,44 @@ function WorkbenchContent() {
   const editorScheduleStatus = draft?.schedule
     ? `${draft.schedule.date} ${draft.schedule.time ?? '全天'}${draftRepeats ? ' · 重复' : ''}` : '未设置';
   const entryFields = draft && snapshot && <>
-    <FormattedTextarea key={snapshot.generation + ':' + editorKey}
-      ref={textarea} value={draft.text} text={draft.text} textStyles={draft.textStyles}
-      aria-label="纸笺内容" placeholder="记下这一刻…" maxLength={20000} disabled={busy}
+    <PaperTitleInput ref={titleInput} text={draft.text} textStyles={draft.textStyles} disabled={busy}
+      onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+      onEdit={(text, textStyles) => fillDraft({ ...draft, text, textStyles })}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing || composing.current) return;
+        event.preventDefault();
+        textarea.current?.focus();
+      }} />
+    <PaperBodyEditor key={snapshot.generation + ':' + editorKey}
+      ref={textarea} text={draft.text} textStyles={draft.textStyles} bodyFormat={draft.bodyFormat}
+      placeholder="记下这一刻…" maxLength={20000} disabled={busy}
+      onEnableMarkdown={() => fillDraft({ ...draft, bodyFormat: 'markdown' })}
       toolbarActions={<TemplatePicker templates={snapshot.data.templates} categories={categories}
         defaultCategories={defaultCategories} disabled={busy}
         textOnly={templateInsertsText(draft)} onApply={template => {
           const active = draftRef.current;
           if (!active || busy || composing.current) throw new Error('请先结束当前输入。');
-          const applied = applyTemplate(template, active, snapshot.data, 20000, textarea.current?.selectionEnd,
+          const offset = paperTextParts(active.text).bodyStart + (textarea.current?.selectionEnd ?? 0);
+          const applied = applyTemplate(template, active, snapshot.data, 20000, offset,
             active.categoryId ?? undefined);
           fillDraft(applied.draft);
           requestAnimationFrame(() => {
             textarea.current?.focus();
-            textarea.current?.setSelectionRange(applied.cursor, applied.cursor);
+            const caret = Math.max(0, applied.cursor - paperTextParts(applied.draft.text).bodyStart);
+            textarea.current?.setSelectionRange(caret, caret);
           });
         }} />}
       onEdit={(text, textStyles) => fillDraft({ ...draft, text, textStyles })}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+    {!draft.editingId && <PaperDraftAssistant target="entry" disabled={busy || draft.bodyFormat !== 'markdown'} onApply={result => {
+      const active = draftRef.current;
+      if (!active || active.editingId || composing.current) throw new Error('请结束当前输入后再使用草稿。');
+      const { title, body } = paperTextParts(active.text);
+      const newTitle = title.trim() ? title : result.title;
+      const next = body.trim() ? `${newTitle}\n${body}\n\n${result.body}` : `${newTitle}\n${result.body}`;
+      if (next.length > 20000) throw new Error('草稿超出纸笺长度，请先缩短正文。');
+      fillDraft({ ...active, text: next });
+    }} />}
     <div className="workbench-entry-properties">
       <label><span>归属分类</span>
         {editing?.archived ? <output className="entry-archive-category">归档</output> : <PaperSelect disabled={busy} value={draft.categoryId ?? ''}
@@ -1615,7 +1629,7 @@ function WorkbenchContent() {
         if (view === 'settings') navigatePage('list');
         if (filter === 'archive' || filter === 'trash') { clearLocationReturn(); setFilter('all'); }
         createEntry();
-      }}><Icon name="plus" size={14} /><span>{createsToday ? '新建待办' : '新建纸笺'}</span></button>
+      }}><Icon name="plus" size={14} /><span>新建纸笺</span></button>
       <button className="plain-button workbench-pin" disabled={!api.isDesktop} aria-label="纸笺中心置顶" title={topmost ? '取消置顶' : '置顶纸笺中心'} aria-pressed={topmost}
         onClick={() => { void api.auxWindowControl('toggleTopmost').then(setTopmost).catch(announce); }}><Icon name="pin" size={14} /><span>{topmost ? '已置顶' : '置顶'}</span></button>
       {settingsOpen && <button type="button" className="text-button island-settings-return" aria-label="返回纸笺中心"
@@ -1642,7 +1656,7 @@ function WorkbenchContent() {
     </div>}
     <div className="workbench-body" data-background-image={Boolean(workbenchBackground?.opacity) || undefined}>
       <WindowBackground image={workbenchBackground} />
-      {calendarMounted && <CalendarView model={{ snapshot, dispatch, mutate, error, reload }} inline={{
+      {calendarMounted && <CalendarView model={{ snapshot, dispatch, mutate }} inline={{
         active: calendarOpen, query: calendarQuery, setQuery: setCalendarQuery,
         registerDraftFlush: registerCalendarDraftFlush,
         onEdit: (item, occurrenceDate, adjustOccurrence) => openEditor(item, { occurrenceDate, adjustOccurrence, fromCalendar: true }),
@@ -1671,7 +1685,7 @@ function WorkbenchContent() {
               <small className="category-overview">{categories.length} 个分类</small>
               <button type="button" className="category-create" aria-label="新建分类"
                 aria-haspopup="dialog" disabled={!snapshot || busy}
-                onClick={event => openCategoryDialog(event.currentTarget)}><Icon name="plus" size={14} />新建分类</button>
+                onClick={event => openCategoryDialog(event.currentTarget)}><Icon name="plus" size={14} />新建</button>
             </> : <small>{savedViews.length} 个视图</small>}
           </div>
         </header>
@@ -1844,7 +1858,7 @@ function WorkbenchContent() {
           <IslandAppearanceSettings settings={snapshot.data.settings} categories={categories} defaultCategories={defaultCategories}
              systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation} onChangeBallDesign={changeBallDesign}
              initialPage={aiReturnPage} onOpenAiSettings={page => { setAiReturnPage(page); setIslandSettingsSection('ai'); }}
-             calendarOpacity={Math.round(snapshot.calendarPreferences.opacity * 100)} onSaveCalendarOpacity={saveCalendarOpacity} />}
+             saving={settingsWrites > 0} />}
         {islandSettingsSection === 'ai' && <AiServiceSettings
           returnLabel={aiReturnPage === 'ball' ? '返回悬笺球外观' : aiReturnPage === 'theme' ? '返回主题外观' : undefined}
           onReturn={() => setIslandSettingsSection('appearance')} />}
@@ -2016,10 +2030,7 @@ function WorkbenchContent() {
                 : filter === 'all' && group !== 'uncategorized' &&
                   <button type="button" className="primary-button" onClick={createEntry}><Icon name="plus" size={14} />新建纸笺</button>}
             </EmptyState>}
-            {entryGroups.map(group => <Fragment key={group.key}>
-              {group.title && (!isToday || entryGroups.length > 1 || group.key === 'tasks') &&
-                <h2 className="entry-scope-group-heading">{group.title}<span>{group.rows.length} 项</span></h2>}
-              {group.rows.map(record => {
+            {list.map(record => {
               const { item, occurrence, upcoming } = record;
               const featured = record === urgent;
               const done = occurrence?.done ?? item.done;
@@ -2117,7 +2128,9 @@ function WorkbenchContent() {
                   </div>
                 </div>
                 <div className="entry-card-content" data-indented={canOperate || undefined}>
-                {summary && <p className="entry-summary"><StyledText text={item.text} textStyles={item.textStyles} start={summaryStart} end={summaryStart + summary.length} /></p>}
+                {summary && <p className="entry-summary">{item.bodyFormat === 'markdown'
+                  ? summary.split('\n').find(line => line.trim() && !line.startsWith('```'))?.replace(/^\s*(?:#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/, '')
+                  : <StyledText text={item.text} textStyles={item.textStyles} start={summaryStart} end={summaryStart + summary.length} />}</p>}
                 <EntryReferences references={item.references ?? []}
                   entryId={item.trashed ? undefined : item.id} dragging={draggingReferenceEntry === item.id}
                   onOpen={item.trashed ? undefined : (reference, index) => { void api.openEntryReference(item.id, index, reference.target, snapshot.generation).catch(announce); }}
@@ -2134,12 +2147,12 @@ function WorkbenchContent() {
                 </footer>}
                 </div>
               </article></Fragment>;
-              })}
-            </Fragment>)}
+            })}
           </section>}
       </section>)}
 
-      {draft && snapshot && editorModal && <EditorSurface modal={editorModal} initialFocus={textarea} onClose={discardDraft}>
+      {draft && snapshot && editorModal && <EditorSurface modal={editorModal}
+        initialFocus={editorModal === 'create' ? titleInput : textarea} onClose={discardDraft}>
       {editorSavePending ? <section className="workbench-editor" aria-labelledby="workbench-editor-title">
         <header><h2 id="workbench-editor-title">{pendingOccurrenceFinish.current ? '排期待保存' : '纸笺待保存'}</h2></header>
         <div className="editor-scroll">
@@ -2225,7 +2238,7 @@ function WorkbenchContent() {
             <span className="rule-actions-spacer" />
             <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
             <button type="submit" className="primary-button" aria-label={scope === 'series' ? '保存' : '确认应用'}
-              disabled={busy || (scope === 'occurrence' ? occurrenceConflict || !exceptionDate : Boolean(conflict) || !draft.text.trim())}><Icon name="check" size={14} />
+              disabled={busy || (scope === 'occurrence' ? occurrenceConflict || !exceptionDate : Boolean(conflict) || !draftTextReady)}><Icon name="check" size={14} />
               {scope === 'series' ? '保存规则' : '确认应用'}</button>
           </div>
         </> : <>
@@ -2260,7 +2273,7 @@ function WorkbenchContent() {
             {notice && !editorStorageFeedback ? <small className="editor-key-hint" role="status">{notice}</small>
               : editorModal === 'create' && <small className="editor-key-hint">按 <kbd>Esc</kbd> 取消</small>}
             <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
-            <button type="submit" className="primary-button" disabled={busy || !draft.text.trim() || Boolean(conflict)}>{editorModal === 'create' ? '创建纸笺' : '保存'}</button></div>
+            <button type="submit" className="primary-button" disabled={busy || !draftTextReady || Boolean(conflict)}>{editorModal === 'create' ? '创建纸笺' : '保存'}</button></div>
         </>}
         {showOccurrenceEditor && toast && !editorStorageFeedback && <p className="editor-modal-feedback" role="status">{toast}</p>}
       </form>) : <section className="workbench-editor" aria-labelledby="workbench-editor-title">
@@ -2458,7 +2471,7 @@ function EditorDisclosure({ icon, title, status, initiallyOpen, children }: {
 }
 
 function EditorSurface({ children, modal, initialFocus, onClose }: { children: React.ReactNode; modal: 'create' | 'rule' | 'calendar-edit' | 'edit';
-  initialFocus: React.RefObject<HTMLTextAreaElement>; onClose: () => Promise<void> }) {
+  initialFocus: React.RefObject<HTMLElement>; onClose: () => Promise<void> }) {
   const { raiseConfirmation } = useAppConfirmation();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {

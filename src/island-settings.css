@@ -260,12 +260,16 @@
 .island-settings-segments :is(button:focus-visible, label:has(input:focus-visible) > span),
 .island-theme-swatches label:has(input:focus-visible) { outline: var(--focus-width) solid var(--palette-focus, var(--settings-primary)); outline-offset: 1px; }
 .island-appearance-page { padding: 14px 20px 20px; }
+.appearance-navigation {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+  gap: 9px; padding-block-end: 11px; margin-block-end: 14px; border-block-end: 1px solid var(--settings-line);
+}
 .island-surface-picker {
-  display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--settings-line);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 94px), 1fr)); gap: 5px;
 }
 .island-surface-picker > button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px;
-  padding: 3px 14px; border: 1px solid transparent; border-radius: 5px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 34px;
+  padding: 3px 5px; white-space: nowrap; border: 1px solid transparent; border-radius: 5px;
   color: var(--settings-muted); font: var(--workbench-label-font);
 }
 .island-surface-picker > button:hover { background: var(--palette-hover, var(--settings-table)); color: var(--settings-ink); }
@@ -273,19 +277,45 @@
   border-color: var(--settings-line); background: var(--settings-selection); color: var(--settings-primary); font-weight: 600;
 }
 .appearance-object-mark { display: inline-grid; flex: 0 0 16px; place-items: center; width: 16px; height: 16px; position: relative; }
-.island-surface-picker [data-object=island] .appearance-object-mark::before {
+.appearance-navigation [data-object=island] .appearance-object-mark::before {
   width: 100%; height: 9px; border: 1px solid currentColor; border-radius: 5px; content: '';
 }
-.island-surface-picker [data-object=island] .appearance-object-mark::after {
+.appearance-navigation [data-object=island] .appearance-object-mark::after {
   position: absolute; width: 5px; height: 2px; border-radius: 2px; background: currentColor; content: '';
 }
-.island-surface-picker [data-object=ball] .appearance-object-mark::before {
+.appearance-navigation [data-object=ball] .appearance-object-mark::before {
   width: 12px; height: 12px; border: 1px solid currentColor; border-radius: 50%; content: '';
 }
-.island-surface-picker [data-object=ball] .appearance-object-mark::after {
+.appearance-navigation [data-object=ball] .appearance-object-mark::after {
   position: absolute; width: 5px; height: 5px; border-radius: 50%; background: currentColor; content: '';
 }
-.island-surface-picker [data-object=typography] .appearance-object-mark { font: 650 1.3rem/1 var(--stitch-sans); }
+.appearance-navigation [data-object=typography] .appearance-object-mark { font: 650 1.3rem/1 var(--stitch-sans); }
+.appearance-order-toggle {
+  min-height: 34px; padding: 3px 11px; border: 1px solid var(--settings-line); border-radius: 5px;
+  background: var(--settings-paper); color: var(--settings-muted); font: var(--workbench-label-font); white-space: nowrap;
+}
+.appearance-order-toggle:is(:hover, [aria-expanded=true]) {
+  border-color: var(--palette-focus, var(--settings-primary)); color: var(--settings-ink);
+  background: var(--palette-hover, var(--settings-table));
+}
+.appearance-order-panel {
+  position: absolute; z-index: 4; inset: 39px 0 auto auto; width: min(275px, 100%);
+  padding: 5px; border: 1px solid var(--settings-line); border-radius: 6px;
+  background: var(--settings-paper); box-shadow: 0 6px 20px #0002;
+}
+.appearance-order-scroll {
+  max-height: min(281px, 48vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.appearance-order-list { display: grid; gap: 3px; margin: 0; padding: 2px 3px; list-style: none; }
+.appearance-order-list > li {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 33px;
+  padding: 2px 6px 2px 8px; border-radius: 4px; color: var(--settings-ink); font: var(--workbench-label-font);
+  --order-accent: var(--settings-primary); --order-paper: var(--settings-paper);
+  --order-hover: var(--palette-hover, var(--settings-table)); --order-line: var(--settings-line);
+}
+.appearance-order-list > li:hover { background: var(--palette-hover, var(--settings-table)); }
+.appearance-order-list > li > span { display: inline-flex; align-items: center; gap: 7px; }
+.appearance-order-list > li > .row-order-controls { opacity: 1; pointer-events: auto; }
 .settings-panel:has(.island-appearance-page[data-surface=typography]) .island-appearance-reset { display: none; }
 .island-appearance-pane { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .island-appearance-pane.island-settings-layout { grid-template-columns: minmax(0, 1fr); }
@@ -679,7 +709,6 @@
   .workbench[data-settings-section] .settings-header { gap: 9px; padding-inline: 10px; }
   .island-settings-tabs { gap: clamp(5px, 1.5vw, 12px); }
   .island-appearance-page { padding-inline: 12px; }
-  .island-surface-picker > button { padding-inline: 9px; }
   .island-appearance-pane { gap: 14px; }
   .island-theme-color-value code { display: none; }
   .island-motion-settings .island-settings-segments { grid-template-columns: repeat(4, minmax(0, 1fr)); }

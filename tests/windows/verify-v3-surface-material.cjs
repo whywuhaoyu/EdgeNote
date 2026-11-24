@@ -55,7 +55,7 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
 
   await bench.getByRole('tab', { name:'外观', exact:true }).click();
   assert.deepEqual(await controls().getByRole('button').evaluateAll(nodes => nodes.map(node => node.dataset.object)),
-    ['theme','island','ball','quickPanel','workbench','calendar','typography']);
+    ['theme','wallpaper','island','ball','quickPanel','workbench','typography']);
   assert.equal(await controls().getByRole('button').evaluateAll(nodes => nodes.filter(node => node.querySelector('.glyph, .appearance-object-mark')).length), 7,
     '外观选项都有各自图标');
   await go('island');

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
-import { searchTemplates } from './templates';
+import { builtInTemplates, searchTemplates } from './templates';
 import type { Category, DefaultCategories, EntryTemplate } from './types';
 import './templates.css';
 
@@ -18,15 +18,18 @@ export default function TemplatePicker({ templates, categories, defaultCategorie
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+  const [showPresets, setShowPresets] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
-  const shown = searchTemplates(templates, query);
+  const missing = builtInTemplates.filter(preset => !templates.some(item =>
+    item.id === preset.id || item.name.trim().toLowerCase() === preset.name.toLowerCase()));
+  const shown = searchTemplates(showPresets ? missing : templates, query);
 
   const toggle = (value: boolean) => {
     setOpen(value);
-    if (value) { setQuery(''); setError(''); }
+    if (value) { setQuery(''); setError(''); setShowPresets(!templates.length && Boolean(missing.length)); }
   };
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -87,6 +90,10 @@ export default function TemplatePicker({ templates, categories, defaultCategorie
               else first?.focus();
             }
           }} /></label>
+        {missing.length > 0 && <button type="button" className="plain-button template-picker-presets"
+          aria-pressed={showPresets} onClick={() => { setShowPresets(!showPresets); setError(''); }}>
+          {showPresets ? '返回我的模板' : '查看内置模板'}
+        </button>}
         <div ref={results} className="template-options" role="group" aria-label="可用模板" onKeyDown={event => {
           if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();

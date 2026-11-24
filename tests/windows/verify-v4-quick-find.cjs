@@ -236,7 +236,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   pass('键盘勾选含归档保留复选框焦点，鼠标勾选后回到搜索框可直接回车，定位只滚动高亮事项');
 
   await bench.getByRole('button', { name: '新建纸笺' }).click();
-  const editor = bench.getByRole('textbox', { name: '纸笺内容' });
+  const editor = bench.getByRole('textbox', { name: '纸笺标题' });
   await editor.fill('验收保留的未保存草稿');
   await invoke(main, 'open_workbench', { entryId: 'find-second', entryHandoff: {
     generation: (await state()).generation, intent: 'edit',

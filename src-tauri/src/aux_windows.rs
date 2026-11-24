@@ -171,28 +171,12 @@ pub enum AuxWindowAction {
 
 #[tauri::command]
 pub fn aux_window_control(source: WebviewWindow, action: AuxWindowAction) -> Result<bool, String> {
-    let runtime = source.state::<Runtime>();
-    let _calendar_change = match source.label() {
-        "workbench" => None,
-        // 后台修改月历窗口可能正等待原生 UI 线程，按钮只试取此锁。
-        "calendar" => Some(
-            runtime
-                .calendar_change
-                .try_lock()
-                .map_err(|_| "请等待月历设置更新。")?,
-        ),
-        _ => return Err("请从纸笺中心或月历标题栏操作窗口。".into()),
-    };
-    let hwnd = source.hwnd().map_err(|error| error.to_string())?.0;
-    if source.label() == "calendar" && unsafe { crate::calendar_window::has_embedded_parent(hwnd) }
-    {
-        return Err("请先退出桌面嵌入，再调整窗口。".into());
+    if source.label() != "workbench" {
+        return Err("请从纸笺中心标题栏操作窗口。".into());
     }
+    let hwnd = source.hwnd().map_err(|error| error.to_string())?.0;
     let command = match action {
         AuxWindowAction::ToggleTopmost => {
-            if source.label() != "workbench" {
-                return Err("请在纸笺中心中操作置顶。".into());
-            }
             let enable = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST == 0;
             let order = if enable { HWND_TOPMOST } else { HWND_NOTOPMOST };
             if unsafe {
@@ -530,7 +514,7 @@ pub fn hide_aux_window(
             }
             return Ok(());
         }
-        if matches!(label, "calendar" | "reminders") {
+        if label == "reminders" {
             return windowing::set_visible(source, false);
         }
         return Err("此窗口只能收起。".into());

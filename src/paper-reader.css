@@ -94,7 +94,7 @@
   font-size: 1.4rem;
   line-height: 1.75;
 }
-.paper-reader-body p { margin: 0; }
+.paper-reader-body > p { margin: 0; }
 .paper-reader-body[data-field] {
   min-height: min(64px, 17dvh);
   margin: 14px var(--reader-gutter);

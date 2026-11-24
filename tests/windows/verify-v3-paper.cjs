@@ -259,8 +259,8 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
       await shot(bench, 'workbench-tags-checklist-open');
     }
     await editor.getByRole('combobox', { name: '优先级', exact: true }).selectOption('important');
-    const richDraft = editor.getByRole('textbox', { name: '纸笺内容', exact: true });
-    await richDraft.evaluate(input => { input.focus(); const start = input.value.indexOf('\n') + 1; input.setSelectionRange(start, start + 4); });
+    const richDraft = editor.getByRole('textbox', { name: '纸笺正文', exact: true });
+    await richDraft.evaluate(input => { input.focus(); input.setSelectionRange(0, 4); });
     await richDraft.press('Control+b');
     await richDraft.press('Control+i');
     await editor.getByRole('button', { name: '朱红', exact: true }).click();
@@ -269,7 +269,7 @@ module.exports = async function verifyPaper({ bench, invoke, state, change, day,
     await richDraft.press('Control+z');
     await wait(() => richDraft.evaluate(input => !input.parentElement.querySelector('.text-format-ink [data-text-color=red]')),
       '撤销颜色后原位编辑区取消着色');
-    assert.equal(await richDraft.inputValue(), originalText);
+    assert.equal(await richDraft.inputValue(), originalText.slice(originalText.indexOf('\n') + 1));
     await richDraft.press('Control+y');
     await assertInlineFormat(richDraft, richRed, '讨论交付', wait);
     await shot(bench, '08-workbench-inline-format');

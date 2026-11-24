@@ -1,7 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import App from './App';
-import Calendar from './Calendar';
 import ReminderView from './ReminderView';
 import NoteWindow from './NoteWindow';
 import Workbench from './Workbench';
@@ -29,7 +28,7 @@ async function start() {
       }
     } catch (reason) { migrationError = `未能迁移旧农历设置：${String(reason)}`; }
   }
-  const content = view === 'calendar' ? <Calendar /> : view === 'reminders' ? <ReminderView />
+  const content = view === 'reminders' ? <ReminderView />
     : view === 'workbench' ? <Workbench /> : view === 'note' ? <NoteWindow id={query.get('id') ?? ''} /> : <App />;
   root.render(<AppConfirmation>{content}</AppConfirmation>);
   if (migrationError) console.warn(migrationError);

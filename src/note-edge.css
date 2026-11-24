@@ -57,6 +57,7 @@
 }
 .note-heading { flex: none; padding-bottom: 6px; }
 .note-heading-title { margin: 0; overflow-wrap: anywhere; font: 650 1.75rem/2.4rem var(--stitch-sans); }
+.note-heading > input.note-heading-title { padding: 5px 8px; }
 .note-category { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; color: var(--muted); font: 500 1.15rem/1.6rem var(--stitch-sans); }
 .note-category i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .note-category > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

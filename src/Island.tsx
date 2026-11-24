@@ -752,7 +752,7 @@ export default function Island() {
       if (flushed?.saveError) throw new Error(flushed.saveError);
       const result = await dispatch({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null,
         kind: schedule && schedule.repeat !== 'none' ? 'task' : current.kind,
-        text: title, textStyles, categoryId: draftCategory, tags: current.tags, references: current.references,
+        text: title, textStyles, bodyFormat: current.bodyFormat, categoryId: draftCategory, tags: current.tags, references: current.references,
         checklist: current.checklist, priority: entryPriority(current),
         schedule, draftId }, snapshot.generation);
       if (result.saveError) {
@@ -1527,8 +1527,8 @@ export default function Island() {
           onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) { event.preventDefault(); void save(); }
           }} /></div>
-        {(draft.kind === 'task' || draft.checklist?.length || entryPriority(draft) !== 'normal') && <p className="island-capture-summary">
-          {[draft.kind === 'task' ? '待办' : '纸笺', entryPriority(draft) !== 'normal' ? priorityLabels[entryPriority(draft)] : '',
+        {(draft.checklist?.length || entryPriority(draft) !== 'normal') && <p className="island-capture-summary">
+          {[entryPriority(draft) !== 'normal' ? priorityLabels[entryPriority(draft)] : '',
             draft.checklist?.length ? `${draft.checklist.length} 个清单步骤` : ''].filter(Boolean).join(' · ')}
         </p>}
         {references.length > 0 && <div className="island-reference-chips" aria-label="已收录引用">

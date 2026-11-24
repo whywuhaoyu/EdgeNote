@@ -664,7 +664,7 @@ module.exports = async function verifyIslandAppearance({
   await shot(main,'custom-palette-island');
   await setMode('compact');
   await invoke(main,'open_workbench',{entryId:'agenda-four'});
-  const customEditor = bench.getByRole('textbox',{name:'纸笺内容',exact:true});
+  const customEditor = bench.getByRole('textbox',{name:'纸笺正文',exact:true});
   await customEditor.waitFor();
   assert.deepEqual(await customEditor.evaluate(node => {
     const style = getComputedStyle(node);

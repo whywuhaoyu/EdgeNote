@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "悬笺主窗口所需的本地事件能力",
-  "windows": ["main", "workbench", "note-*", "calendar", "reminders", "quick-find"],
+  "windows": ["main", "workbench", "note-*", "reminders", "quick-find"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

@@ -4,7 +4,7 @@ use crate::{
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
         create_unique, parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
-        CaptureReference, ChecklistItem, CompletionRecord, Draft, EntryTemplate, FloatingIslandShape,
+        BodyFormat, CaptureReference, ChecklistItem, CompletionRecord, Draft, EntryTemplate, FloatingIslandShape,
         FloatingIslandStyle, IslandContent, Item,
         OccurrenceOverride, PriorityLevel, SavedView, SavedViewFields, Schedule, SchedulePeriod,
         Settings, TemplateFields, TextStyleSpan, DEFAULT_FLOATING_ISLAND_SIZE, FLOATING_ISLAND_SIZE_RANGE,
@@ -231,6 +231,8 @@ pub struct HistoryRecord {
     text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     text_styles: Vec<TextStyleSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body_format: Option<BodyFormat>,
     tags: Vec<String>,
     checklist: Vec<ChecklistItem>,
 }
@@ -240,13 +242,14 @@ impl HistoryRecord {
         item: &Item,
         text: &str,
         text_styles: &[TextStyleSpan],
+        body_format: Option<BodyFormat>,
         tags: &[String],
         checklist: &[ChecklistItem],
         now: &DateTime<Local>,
         kind: HistoryKind,
     ) -> Option<Self> {
         let mut changed_fields = Vec::new();
-        if item.text != text || item.text_styles != text_styles {
+        if item.text != text || item.text_styles != text_styles || item.body_format != body_format {
             changed_fields.push(HistoryField::Text);
         }
         if item.tags != tags {
@@ -282,6 +285,7 @@ impl HistoryRecord {
             changed_fields,
             text: item.text.clone(),
             text_styles: item.text_styles.clone(),
+            body_format: item.body_format,
             tags: item.tags.clone(),
             checklist: item.checklist.clone(),
         })
@@ -346,6 +350,7 @@ pub enum Operation {
         kind: String,
         text: String,
         text_styles: Option<Vec<TextStyleSpan>>,
+        body_format: Option<BodyFormat>,
         category_id: Option<String>,
         schedule: Option<Schedule>,
         effective_from: Option<String>,
@@ -1224,6 +1229,7 @@ fn change(
             kind,
             text,
             text_styles,
+            body_format,
             category_id,
             schedule,
             effective_from,
@@ -1233,11 +1239,22 @@ fn change(
             checklist,
             references,
         } => {
-            let trimmed = text.trim();
+            let body_format = body_format.or_else(|| snapshot.data.items.iter()
+                .find(|item| item.id == id).and_then(|item| item.body_format));
+            let trimmed = if body_format.is_some() {
+                if text.lines().next().is_none_or(|title| title.trim().is_empty()) {
+                    return Err("请先填写纸笺标题。".into());
+                }
+                text.as_str()
+            } else {
+                text.trim()
+            };
             let text_styles = text_styles.map(|mut styles| {
                 validate_text_styles(&text, &styles)?;
                 // 保持保存前去首尾空白的行为，同时移动格式位置。
-                let from = text[..text.len() - text.trim_start().len()].encode_utf16().count();
+                let from = if body_format.is_some() { 0 } else {
+                    text[..text.len() - text.trim_start().len()].encode_utf16().count()
+                };
                 let to = from + trimmed.encode_utf16().count();
                 styles.retain_mut(|span| {
                     let start = span.start.max(from);
@@ -1280,6 +1297,7 @@ fn change(
                     || item.kind != kind
                     || item.text != text
                     || item.text_styles != text_styles
+                    || item.body_format != body_format
                     || item.category_id != category_id
                     || item.schedule != schedule;
                 if changed && expected_revision != Some(item.revision) {
@@ -1295,6 +1313,7 @@ fn change(
                         item,
                         &text,
                         &text_styles,
+                        body_format,
                         tags.as_deref().unwrap_or(&item.tags),
                         checklist.as_deref().unwrap_or(&item.checklist),
                         &now,
@@ -1321,6 +1340,7 @@ fn change(
                     }
                     item.text = text;
                     item.text_styles = text_styles;
+                    item.body_format = body_format;
                     item.category_id = category_id;
                     touch(item, &now)?;
                     snapshot.remember_entry(id, previous);
@@ -1342,6 +1362,7 @@ fn change(
                     kind,
                     text,
                     text_styles: text_styles.unwrap_or_default(),
+                    body_format,
                     done: false,
                     archived: false,
                     created_at: time.clone(),
@@ -1408,7 +1429,7 @@ fn change(
                 return Err("清单已在另一窗口更改，请核对后重试。".into());
             }
             let previous = HistoryRecord::before_change(
-                item, &item.text, &item.text_styles, &item.tags, &checklist, &now, HistoryKind::Edited,
+                item, &item.text, &item.text_styles, item.body_format, &item.tags, &checklist, &now, HistoryKind::Edited,
             );
             item.checklist = checklist;
             touch(item, &now)?;
@@ -1427,13 +1448,14 @@ fn change(
                 return Err("这张纸笺已在另一个窗口修改，请重新打开修改历史。".into());
             }
             let previous = HistoryRecord::before_change(
-                item, &version.text, &version.text_styles, &version.tags, &version.checklist, &now, HistoryKind::Restored,
+                item, &version.text, &version.text_styles, version.body_format, &version.tags, &version.checklist, &now, HistoryKind::Restored,
             );
             if previous.is_none() {
                 return Ok(false);
             }
             item.text = version.text;
             item.text_styles = version.text_styles;
+            item.body_format = version.body_format;
             item.tags = version.tags;
             item.checklist = version.checklist;
             touch(item, &now)?;
@@ -2138,6 +2160,7 @@ mod tests {
             kind: "note".into(),
             text: text.into(),
             text_styles: None,
+            body_format: None,
             category_id: None,
             schedule: None,
             effective_from: None,
@@ -2558,7 +2581,7 @@ mod tests {
         let store = Repository::new(directory.clone());
         let initial = store.load_snapshot().unwrap();
         assert_eq!(initial.data.templates.iter().map(|template| template.fields.name.as_str()).collect::<Vec<_>>(),
-            ["会议纪要", "工作复盘", "灵感随记"]);
+            ["会议纪要", "工作复盘", "灵感随记", "工作周报", "项目启动", "任务交接", "学习笔记", "问题排查", "决策记录"]);
         for version in [1, 2, 3] {
             let mut old = serde_json::to_value(&initial).unwrap();
             if version == 1 {
@@ -2570,7 +2593,7 @@ mod tests {
             old["version"] = serde_json::Value::from(version);
             let (decoded, source_version) = decode(&serde_json::to_vec(&old).unwrap(), true).unwrap();
             assert_eq!(source_version, version);
-            assert_eq!(decoded.data.templates.len(), 3);
+            assert_eq!(decoded.data.templates.len(), 9);
         }
         for template in initial.data.templates {
             let result = store.apply(initial.generation, Operation::DeleteTemplate {
@@ -2940,6 +2963,35 @@ mod tests {
         assert_eq!(reviewed.text, "评审新稿");
         assert_eq!(serde_json::to_value(&reviewed.text_styles).unwrap(), new_style);
         assert!(reviewed.checklist[0].done);
+    }
+
+    #[test]
+    fn markdown_format_survives_metadata_edits_and_history_restores_legacy() {
+        use serde_json::json;
+        let mut snapshot = from_legacy(AppData::default(), CalendarPreferences::default(), ReminderLedger::default()).unwrap();
+        let now = Local::now();
+        assert!(change(&mut snapshot, create_entry("legacy", "旧纸笺\n# 原样显示", None), now).unwrap());
+        let body = "旧纸笺\n## 新正文\n\n    尾部缩进  ";
+        let edit = |request| serde_json::from_value(request).unwrap();
+        assert!(change(&mut snapshot, edit(json!({
+            "type":"saveEntry", "id":"legacy", "kind":"note", "expectedRevision":1,
+            "text":body, "bodyFormat":"markdown"
+        })), now).unwrap());
+        assert_eq!(snapshot.data.items[0].text, body);
+        assert_eq!(snapshot.data.items[0].body_format, Some(BodyFormat::Markdown));
+        assert!(change(&mut snapshot, edit(json!({
+            "type":"saveEntry", "id":"legacy", "kind":"note", "expectedRevision":2, "text":body, "tags":["新版"]
+        })), now).unwrap());
+        assert_eq!(snapshot.data.items[0].text, body);
+        let bytes = serde_json::to_vec(&snapshot).unwrap();
+        let mut decoded: Snapshot = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(decoded.data.items[0].body_format, Some(BodyFormat::Markdown));
+        assert!(change(&mut decoded, Operation::RestoreEntryHistory {
+            id: "legacy".into(), revision: 1, expected_revision: 3,
+        }, now).unwrap());
+        assert_eq!(decoded.data.items[0].text, "旧纸笺\n# 原样显示");
+        assert_eq!(decoded.data.items[0].body_format, None);
+        assert_eq!(decoded.entry_history["legacy"][0].body_format, Some(BodyFormat::Markdown));
     }
 
     #[test]

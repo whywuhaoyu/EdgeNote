@@ -115,7 +115,8 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   const firstFile = testFile(firstName);
   const secondFile = testFile(secondName);
   const editor = bench.locator('form.workbench-editor');
-  const editorText = editor.getByRole('textbox', { name: '纸笺内容', exact: true });
+  const editorTitle = editor.getByRole('textbox', { name: '纸笺标题', exact: true });
+  const editorText = editor.getByRole('textbox', { name: '纸笺正文', exact: true });
   const attachments = editor.getByRole('region', { name: '引用与附件', exact: true });
   const selectFile = async target => {
     const addAttachment = button('添加附件', attachments);
@@ -140,7 +141,7 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   const itemTitle = '工作台附件验收事项';
   const priorityField = editor.locator('.editor-priority-field select');
   await bench.locator('.workbench-create').click();
-  await editorText.fill(itemTitle);
+  await editorTitle.fill(itemTitle);
   const fieldColor = () => priorityField.evaluate(node => getComputedStyle(node).color);
   const normalColor = await fieldColor();
   await priorityField.selectOption('urgent');
@@ -202,7 +203,7 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   await templatePicker.waitFor({ state: 'hidden' });
   assert(await editDialog.isVisible(), '关闭模板选择器后仍留在编辑纸笺弹窗');
   assert(await focused(templateTrigger), '关闭模板选择器后恢复编辑工具栏焦点');
-  assert.equal(await editorText.inputValue(), itemTitle);
+  assert.equal(await editorTitle.inputValue(), itemTitle);
   assert.equal(await attachments.locator('.editor-references-row').count(), 2, '开关模板选择器保留事项草稿中的附件');
   await attachments.getByRole('button', { name: /移除引用：附件选择验收一/ }).click();
   await button('保存', editor).click();
@@ -225,7 +226,8 @@ module.exports = async function verifyWorkbenchEdit({ bench, state, wait, shot, 
   await shot(bench, 'edit-entry-template-categories');
   await templateRow.click();
   await templatePicker.waitFor({ state: 'hidden' });
-  assert.equal(await editorText.inputValue(), itemTitle + '\n' + template.text.split('\n').slice(1).join('\n'));
+  assert.equal(await editorTitle.inputValue(), itemTitle);
+  assert.equal(await editorText.inputValue(), template.text.split('\n').slice(1).join('\n'));
   await button('保存', editor).click();
   await editor.waitFor({ state: 'hidden' });
   const withTemplate = await wait(async () => (await state()).data.items.find(entry => entry.id === item.id &&

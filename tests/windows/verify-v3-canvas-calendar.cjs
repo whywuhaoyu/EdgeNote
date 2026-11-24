@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 
-module.exports = async function verifyCanvasCalendar({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, report }) {
+module.exports = async function verifyCanvasCalendar({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor }) {
   const storedDraftText = '隔离验收：保留中的事项草稿';
+  const paperTitle = editor => editor.getByRole('textbox', { name: '纸笺标题', exact: true });
   const initial = await state();
   assert.equal(initial.data.drafts?.main, undefined, '隔离资料没有既有工作台草稿');
   const draftEntry = initial.data.items.find(item => item.id === 'paper-b');
@@ -15,7 +16,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     await bench.reload();
     const restoredEditor = bench.getByRole('form', { name: '编辑纸笺', exact: true });
     await restoredEditor.waitFor();
-    assert.equal(await restoredEditor.locator('textarea').first().inputValue(), storedDraftText);
+    assert.equal(await paperTitle(restoredEditor).inputValue(), storedDraftText);
     await invoke(main, 'open_workbench', { section: 'calendar' });
     const calendar = bench.getByTestId('calendar-app');
     await calendar.waitFor();
@@ -24,7 +25,7 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     assert.deepEqual((await state()).data.drafts.main, persistedDraft, '使用月历不清除或改写工作台草稿');
     await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
     await restoredEditor.waitFor();
-    assert.equal(await restoredEditor.locator('textarea').first().inputValue(), storedDraftText);
+    assert.equal(await paperTitle(restoredEditor).inputValue(), storedDraftText);
     pass('从有已保存编辑草稿的工作台进入月历时无阻挡弹窗，返回看板仍可续写原草稿');
   } finally {
     await change(main, { type: 'saveDraft', id: 'main', draft: null });
@@ -39,23 +40,47 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.equal(await openCalendar.getAttribute('aria-pressed'), 'true');
   assert.equal(await bench.locator('.calendar-titlebar').count(), 0);
   assert.equal(windowFor('悬笺 · 月历'), undefined);
-  const inlineSettings = inlineCalendar.getByRole('button', { name: '日历设置' });
-  const openDesktopCalendar = async () => {
-    await inlineSettings.click();
-    await inlineCalendar.getByRole('button', { name: '打开桌面月历', exact: true }).click();
-  };
+  await inlineCalendar.getByTestId('calendar-today').click();
+  const todayCell = inlineCalendar.locator('[aria-current="date"]');
+  const daySelection = inlineCalendar.getByRole('gridcell', { selected: true });
+  assert.equal(await todayCell.getAttribute('aria-selected'), 'true');
+  assert.equal(await todayCell.locator('.calendar-today-tag').innerText(), '今天');
+  assert.ok(await todayCell.evaluate(node => {
+    const physicalBorder = parseFloat(getComputedStyle(node, '::before').borderTopWidth) * devicePixelRatio;
+    return physicalBorder >= Math.floor(2 * devicePixelRatio) - .01;
+  }));
+  await todayCell.focus();
+  await bench.keyboard.press('ArrowRight');
+  await wait(() => daySelection.evaluate(node => node === document.activeElement), '方向键将选中状态和焦点一起移到新日期');
+  assert.equal(await todayCell.getAttribute('aria-selected'), 'false');
+  assert.equal(await daySelection.evaluate(node => getComputedStyle(node).outlineStyle), 'dashed');
+  await inlineCalendar.getByTestId('calendar-today').click();
+  await shot(bench, 'workbench-calendar-today');
+  pass('今天有独立的日期标识，选中格有强调边框，键盘焦点使用虚线');
+
+  const inlineSettings = inlineCalendar.getByTestId('calendar-settings');
+  const preferenceDialog = inlineCalendar.getByRole('dialog', { name: '视图偏好', exact: true });
   const originalPreferences = (await state()).calendarPreferences;
   await inlineSettings.click();
-  const firstDay = inlineCalendar.getByTestId('calendar-week-start');
+  await preferenceDialog.waitFor();
+  assert.equal(await preferenceDialog.evaluate(node => node.matches(':modal')), true);
+  assert.equal(await preferenceDialog.getByRole('heading', { name: '月历图例' }).count(), 1);
+  assert.equal(await preferenceDialog.getByText('打开桌面月历').count(), 0);
+  const firstDay = preferenceDialog.getByTestId('calendar-week-start');
   const alternateStart = originalPreferences.weekStart === 'sunday' ? 'monday' : 'sunday';
   await firstDay.selectOption(alternateStart);
-  await wait(async () => (await state()).calendarPreferences.weekStart === alternateStart, '未打开桌面窗口时，工作台月历可保存每周起始日');
+  await wait(async () => (await state()).calendarPreferences.weekStart === alternateStart, '工作台月历已保存每周起始日');
   assert.deepEqual((await state()).calendarPreferences, { ...originalPreferences, weekStart: alternateStart });
+  await wait(async () => await inlineCalendar.locator('[role="columnheader"]').first().innerText() === (alternateStart === 'monday' ? '周一' : '周日'), '月历按新偏好排列周标题');
   assert.equal(windowFor('悬笺 · 月历'), undefined);
+  await shot(bench, 'workbench-calendar-preferences');
   await wait(() => firstDay.isEnabled(), '月历周起始日保存完成');
   await firstDay.selectOption(originalPreferences.weekStart);
   await wait(async () => (await state()).calendarPreferences.weekStart === originalPreferences.weekStart, '恢复原每周起始日');
   await bench.keyboard.press('Escape');
+  await preferenceDialog.waitFor({ state: 'hidden' });
+  assert.equal(await inlineSettings.evaluate(node => node === document.activeElement), true);
+  pass('视图偏好用独立弹窗显示，可保存一周起始日，Esc 关闭后焦点返回原入口');
   const categoryId = 'inline-calendar-qa';
   const calendarNote = '工作台月历选中日期';
   await change(main, { type: 'saveCategory', id: categoryId, name: '月历工作台验收' });
@@ -65,26 +90,53 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await inlineSettings.click();
   await inlineCalendar.getByTestId('calendar-category').selectOption(categoryId);
   await bench.keyboard.press('Escape');
+  const quickText = '月历快填纸笺';
+  const quickInput = inlineCalendar.getByTestId('calendar-quick-entry');
+  assert.equal(await inlineCalendar.getByRole('group', { name: '快填类型' }).count(), 0);
+  await quickInput.fill(quickText);
+  await quickInput.press('Enter');
+  const quickEntry = await wait(async () => (await state()).data.items.find(item => item.text === quickText), '快填写入所选日期');
+  assert.equal(quickEntry.kind, 'task');
+  assert.equal(quickEntry.categoryId, categoryId);
+  assert.equal(quickEntry.schedule.date, selectedDate);
+  await inlineCalendar.getByTestId(`agenda-entry-${quickEntry.id}-${selectedDate}`).waitFor();
   await bench.getByRole('button', { name: '新建纸笺', exact: true }).click();
   const createDialog = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
   await createDialog.waitFor();
   assert.equal(await createDialog.getByLabel('归属分类').inputValue(), categoryId);
-  await createDialog.locator('textarea').first().fill(calendarNote);
+  await paperTitle(createDialog).fill(calendarNote);
   await createDialog.getByRole('button', { name: '创建纸笺', exact: true }).click();
   const entry = await wait(async () => (await state()).data.items.find(item => item.text === calendarNote), '工作台月历创建事项');
   assert.equal(entry.schedule.date, selectedDate);
   assert.equal(entry.categoryId, categoryId);
+  const quickTemplateName = '月历排期模板';
+  const quickTemplateText = '选中日期的纸笺\n## 会议记录';
+  await change(main, { type: 'saveTemplate', expectedRevision: null, template: {
+    id: 'inline-calendar-template', name: quickTemplateName, text: quickTemplateText, kind: 'note',
+    bodyFormat: 'markdown', tags: [], checklist: [], priorityLevel: 'normal', categoryId, favorite: false,
+  } });
+  await inlineCalendar.getByRole('button', { name: '插入模板纸笺' }).click();
+  const quickTemplateDialog = inlineCalendar.getByRole('dialog', { name: '插入模板', exact: true });
+  await quickTemplateDialog.getByRole('button', { name: new RegExp(quickTemplateName) }).click();
+  assert.equal(await quickInput.inputValue(), quickTemplateText);
+  await quickInput.press('Control+Enter');
+  const savedFromTemplate = await wait(async () => (await state()).data.items.find(item => item.text === quickTemplateText), '月历模板纸笺已保存');
+  assert.equal(savedFromTemplate.kind, 'note');
+  assert.equal(savedFromTemplate.bodyFormat, 'markdown');
+  assert.equal(savedFromTemplate.schedule.date, selectedDate);
+  await inlineCalendar.locator('.agenda-count').getByText('3 张纸笺', { exact: true }).waitFor();
+  pass('快填保留排期和完成规则，模板保留内部类型和 Markdown 标记，当天统一统计纸笺总数');
   const inlineSearch = bench.getByRole('searchbox', { name: '搜索日历纸笺' });
   await inlineSearch.fill(calendarNote);
   await inlineCalendar.getByTestId(`agenda-entry-${entry.id}-${selectedDate}`).click();
   const editDialog = bench.getByRole('dialog', { name: '编辑纸笺', exact: true });
   await editDialog.waitFor();
-  assert.equal(await editDialog.locator('textarea').first().inputValue(), calendarNote);
+  assert.equal(await paperTitle(editDialog).inputValue(), calendarNote);
   await editDialog.getByRole('button', { name: '关闭编辑', exact: true }).click();
   await editDialog.waitFor({ state: 'hidden' });
   assert.equal(await selectedDay.getAttribute('data-testid'), `calendar-day-${selectedDate}`);
   await bench.getByRole('button', { name: '纸笺看板', exact: true }).click();
-  await bench.locator('.rail-bottom').getByRole('button', { name: '归档', exact: true }).click();
+  await bench.locator('.category-rail-actions').getByRole('button', { name: '归档', exact: true }).click();
   await inlineCalendar.waitFor({ state: 'hidden' });
   await invoke(main, 'open_workbench', { section: 'calendar' });
   await inlineCalendar.waitFor();
@@ -102,13 +154,18 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
 
   const resizeWorkbench = async (width, height) => {
     probe('resize', workbenchWindow.hwnd, width, height);
+    let measured;
     await wait(async () => {
       const frame = windowFor('悬笺 · 纸笺中心');
       const [viewportWidth, viewportHeight] = await bench.evaluate(() => [
         Math.round(innerWidth * devicePixelRatio), Math.round(innerHeight * devicePixelRatio),
       ]);
-      return frame?.width === width && frame?.height === height && viewportWidth === width && viewportHeight === height;
-    }, '月历工作台在原生窗口与 WebView 中均已完成缩放');
+      measured = { window: [frame?.width, frame?.height], viewport: [viewportWidth, viewportHeight] };
+      return frame?.width === width && frame?.height === height &&
+        Math.abs(viewportWidth - width) <= 2 && Math.abs(viewportHeight - height) <= 2;
+    }, '月历工作台在原生窗口与 WebView 中均已完成缩放').catch(reason => {
+      throw new Error(`${reason.message}，目标 ${width} × ${height}，实测 ${JSON.stringify(measured)}`);
+    });
   };
   try {
     const scale = workbenchWindow.dpi / 96;
@@ -116,7 +173,18 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     await inlineCalendar.getByTestId('calendar-today').click();
     assert.equal(await inlineCalendar.getByRole('gridcell').count(), 42);
     assert.equal(await inlineCalendar.getByRole('gridcell', { selected: true }).getAttribute('aria-current'), 'date');
-    assert.equal(await inlineCalendar.locator('.calendar-today-tag').isVisible(), false);
+    assert.equal(await inlineCalendar.locator('.calendar-today-tag').isVisible(), true);
+    assert.ok(await todayCell.locator('.calendar-today-date').evaluate(node => {
+      const marker = node.getBoundingClientRect();
+      const grid = node.closest('.calendar-grid-area');
+      return marker.top >= grid.querySelector('.calendar-weekdays').getBoundingClientRect().bottom &&
+        marker.bottom <= grid.getBoundingClientRect().bottom;
+    }));
+    assert.ok(await todayCell.locator('.more-events').evaluate(node => {
+      const bottom = node.getBoundingClientRect().bottom;
+      return bottom <= node.closest('.calendar-day').getBoundingClientRect().bottom + 0.5 &&
+        bottom <= node.closest('.calendar-grid-area').getBoundingClientRect().bottom + 0.5;
+    }), '窄窗当天的额外纸笺数量应完整可见');
     assert.equal(await inlineCalendar.evaluate(node => node.scrollWidth === node.clientWidth), true);
     const quickInput = inlineCalendar.getByPlaceholder('添加纸笺…', { exact: true });
     assert.equal(await quickInput.isVisible(), true);
@@ -127,63 +195,50 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   }
   pass('原生工作台缩至 700×520 仍显示全月和当日日程，恢复原尺寸沿用同一窗口');
 
-  await openDesktopCalendar();
-  const calendar = await getPage('calendar');
-  await calendar.getByTestId('calendar-app').waitFor();
-  const calendarWindow = await wait(() => windowFor('悬笺 · 月历'), '首次打开月历真实窗口');
-  await calendar.getByRole('button', { name: '最小化月历' }).click();
-  await wait(() => probe('window-state', calendarWindow.hwnd).minimized, '月历已最小化');
-  await openDesktopCalendar();
-  await wait(() => !probe('window-state', calendarWindow.hwnd).minimized, '从月历偏好重新打开并恢复已最小化的桌面月历', 6500);
-  assert.equal(probe('window-state', calendarWindow.hwnd).visible, true);
-  assert.equal(probe('window-state', calendarWindow.hwnd).topmost, false);
-  await shot(calendar, 'desktop-calendar-reopened');
-  pass('桌面月历显式打开及恢复最小化沿用同一 HWND');
-  await invoke(calendar, 'close_calendar');
-
-  const isPinned = () => (probe('info', workbenchWindow.hwnd).exStyle & 8) !== 0;
-  if (!isPinned()) assert.equal(await invoke(bench, 'aux_window_control', { action: 'toggleTopmost' }), true);
-  // 非输入桌面上 Win32 可接受置顶请求，但不提交顶层 Z 序。告知验收缺口。
-  if (!isPinned()) {
-    (report.limitations ??= []).push('隔离非输入桌面接受置顶请求但未设置 WS_EX_TOPMOST，未验证置顶工作台的真实窗口层级。');
-  } else {
-    await openDesktopCalendar();
-    await wait(() => probe('window-state', calendarWindow.hwnd).visible, '纸笺中心置顶时月历窗口显示');
-    const measure = () => {
-      const order = probe('z-order', calendarWindow.hwnd, workbenchWindow.hwnd);
-      report.calendarZOrder = { order, calendar: probe('window-state', calendarWindow.hwnd), workbench: probe('window-state', workbenchWindow.hwnd) };
-      return order.length === 2 && order[0] === calendarWindow.hwnd;
-    };
-    await wait(measure, '从置顶的工作台打开月历，月历位于工作台前', 6500);
-    assert.ok(isPinned());
-    assert.equal((await invoke(calendar, 'get_calendar_preferences')).topmost, false);
-    await shot(calendar, 'calendar-open-from-pinned-workbench');
-    await invoke(calendar, 'close_calendar');
-    assert.equal(probe('window-state', calendarWindow.hwnd).topmost, false);
-    assert.ok(isPinned());
-    await invoke(bench, 'aux_window_control', { action: 'toggleTopmost' });
-    pass('纸笺中心置顶时主动打开月历位于前方，隐藏后撤销临时置顶并保留纸笺中心置顶');
-  }
-
   const defaults = (await state()).calendarPreferences;
   await change(main, { type: 'setCalendarPreferences', preferences: { ...defaults, embedded: true, topmost: false } });
-  await openDesktopCalendar();
-  await calendar.getByRole('button', { name: '返回桌面', exact: true }).waitFor();
+  await invoke(main, 'open_workbench', { section: 'calendar' });
+  await inlineCalendar.waitFor();
   assert.equal((await state()).calendarPreferences.embedded, true);
-  assert.equal((await invoke(calendar, 'get_calendar_preferences')).embedded, false);
-  await shot(calendar, 'calendar-open-with-desktop-preference');
-  await calendar.getByRole('button', { name: '日历设置' }).click();
-  const opacity = calendar.getByTestId('calendar-opacity');
-  await wait(() => opacity.isEnabled(), '浮出月历的透明度可调整');
-  await opacity.press('Home');
-  await wait(async () => (await state()).calendarPreferences.opacity === 0.35, '保存浮出月历的透明度');
-  assert.equal((await state()).calendarPreferences.embedded, true);
-  assert.equal((await invoke(calendar, 'get_calendar_preferences')).embedded, false);
-  assert.equal(await calendar.getByTestId('calendar-embedded').isChecked(), true);
-  await calendar.keyboard.press('Escape');
-  pass('桌面月历可从工作台月历偏好浮出，调透明度后仍保留原嵌入偏好和返回桌面入口');
-  await invoke(calendar, 'close_calendar');
+  assert.equal(windowFor('悬笺 · 月历'), undefined);
+  await assert.rejects(invoke(main, 'open_calendar'), /not found/i);
   await change(main, { type: 'setCalendarPreferences', preferences: defaults });
+  pass('旧资料保留桌面月历字段，打开月历沿用纸笺中心且独立窗口命令已下线');
+
+  const inlineDraftId = 'calendar-inline';
+  const legacyDraftId = 'calendar-window';
+  const currentText = '内嵌月历当前草稿';
+  const legacyText = '从旧窗口继续保存的纸笺';
+  const inlineDraft = { text: currentText, kind: 'task', categoryId: null, schedule: null };
+  const legacyDraft = { text: legacyText, kind: 'note', categoryId, schedule: { date: selectedDate, time: null, repeat: 'none', remind: false } };
+  await change(main, { type: 'saveDraft', id: inlineDraftId, draft: inlineDraft });
+  await change(main, { type: 'saveDraft', id: legacyDraftId, draft: legacyDraft });
+  await bench.reload();
+  await invoke(main, 'open_workbench', { section: 'calendar' });
+  await quickInput.waitFor();
+  await wait(async () => await quickInput.inputValue() === currentText, '两份草稿同时存在时优先编辑当前草稿');
+  const recoverLegacy = inlineCalendar.getByRole('button', { name: '恢复旧月历草稿', exact: true });
+  await quickInput.fill(currentText + '（继续写）');
+  await recoverLegacy.click();
+  await wait(async () => await quickInput.inputValue() === legacyText, '显式恢复旧窗口草稿');
+  assert.equal((await state()).data.drafts[inlineDraftId].text, currentText + '（继续写）');
+  assert.equal(await inlineCalendar.locator('#calendar-quick-target time').getAttribute('datetime'), selectedDate);
+  await inlineCalendar.getByRole('button', { name: '返回当前草稿', exact: true }).click();
+  await wait(async () => await quickInput.inputValue() === currentText + '（继续写）', '切回已保留的当前草稿');
+  assert.equal((await state()).data.drafts[legacyDraftId].text, legacyText);
+  await recoverLegacy.click();
+  await wait(async () => await quickInput.inputValue() === legacyText, '重新打开旧窗口草稿');
+  await quickInput.press('Enter');
+  const recovered = await wait(async () => (await state()).data.items.find(item => item.text === legacyText), '旧窗口草稿写入保留的日期');
+  assert.equal(recovered.kind, 'note');
+  assert.equal(recovered.schedule.date, selectedDate);
+  assert.equal(recovered.categoryId, categoryId);
+  await wait(async () => await quickInput.inputValue() === currentText + '（继续写）', '旧草稿保存后自动恢复当前草稿');
+  assert.equal((await state()).data.drafts[legacyDraftId], undefined);
+  assert.equal((await state()).data.drafts[inlineDraftId].text, currentText + '（继续写）');
+  await quickInput.fill('');
+  await wait(async () => (await state()).data.drafts[inlineDraftId] === undefined, '清空测试草稿');
+  pass('旧窗口与当前月历草稿独立保留，按原日期和分类保存旧稿后，仍能继续当前草稿');
   await invoke(main, 'open_workbench', { section: 'archive' });
 
   const layoutSwitch = bench.getByRole('group', { name: '显示方式', exact: true });

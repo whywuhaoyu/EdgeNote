@@ -32,7 +32,32 @@
   content: '';
 }
 .category-rail .category-rail-switch > button[aria-pressed=true]:focus-visible { outline-color: var(--accent); }
-.category-rail .category-caption { min-height: 34px; }
+.category-rail .category-caption {
+  min-height: 40px;
+  padding: 4px 7px 6px;
+  gap: 8px;
+}
+.category-rail .category-caption > small {
+  font: var(--workbench-hint-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.category-rail .category-caption > .category-create {
+  min-width: 62px;
+  height: 28px;
+  gap: 4px;
+  padding-inline: 6px;
+  border-color: transparent;
+  background: transparent;
+  font: 500 1.1rem/1.6rem var(--stitch-sans);
+}
+.category-rail .category-caption > .category-create:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--soft);
+}
+@media (forced-colors: active) {
+  .category-rail .category-caption > .category-create { border-color: ButtonText; }
+}
 .category-rail :is(.category-options, .category-view-options) { padding: 2px 5px 8px 9px; }
 .category-rail .category-view-options:not([hidden]) {
   display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto;
@@ -46,10 +71,16 @@
 .category-rail .category-rail-actions {
   display: grid;
   gap: 2px;
-  padding: 6px 9px;
+  padding: 6px 5px 6px 9px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
-.category-rail .category-rail-actions > .category-choice { min-height: 30px; margin: 0; padding-inline: 7px; }
-.category-rail-actions .category-count { text-align: end; }
+.category-rail .category-rail-actions > .category-choice {
+  min-height: 30px; margin: 0;
+  padding-inline: 7px calc(var(--category-control-column) - 1px);
+}
+.category-rail-actions .category-count { text-align: center; }
 .category-rail .rail-bottom { gap: 3px; padding: 5px 9px 6px; background: var(--surface); }
 .category-rail :is(.rail-primary-actions, .rail-info-links) { display: grid; gap: 6px; }
 .category-rail .rail-info-links { padding-top: 3px; border-top: 1px solid var(--workbench-divider); }
