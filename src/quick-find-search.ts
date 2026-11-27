@@ -40,6 +40,18 @@ interface Match {
 
 const searchable = (raw: string): SearchText => ({ raw, lower: raw.toLowerCase() });
 
+export function parsePaperQuery(value: string) {
+  const raw = value.trim();
+  const tagsOnly = raw.startsWith('#') || raw.startsWith('＃');
+  return { tagsOnly, term: (tagsOnly ? raw.slice(1).trim() : raw).toLowerCase() };
+}
+
+export function matchesPaperQuery(item: Entry, { term, tagsOnly }: ReturnType<typeof parsePaperQuery>) {
+  if (!term) return !tagsOnly;
+  return Boolean(item.tags?.some(tag => tag.toLowerCase().includes(term))) ||
+    (!tagsOnly && item.text.toLowerCase().includes(term));
+}
+
 export function createQuickFindIndex(items: readonly Entry[], categories: readonly Category[]): QuickFindIndex {
   const names = new Map(categories.map(category => [category.id, category.name]));
   return items.filter(item => !item.trashed).map(item => {
@@ -111,9 +123,7 @@ function resultSnippet({ record, rank, text, offset }: Match, term: string) {
 }
 
 export function searchQuickFind(index: QuickFindIndex, query: string, includeArchived = false, limit = defaultResultLimit): QuickFindResult[] {
-  const rawTerm = query.trim();
-  const tagsOnly = rawTerm.startsWith('#') || rawTerm.startsWith('＃');
-  const term = (tagsOnly ? rawTerm.slice(1).trim() : rawTerm).toLowerCase();
+  const { tagsOnly, term } = parsePaperQuery(query);
   if (!term || limit <= 0) return [];
 
   const matches: Match[][] = [[], [], [], [], []];

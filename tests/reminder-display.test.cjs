@@ -27,6 +27,10 @@ assert.equal(+effectiveReminderAt(task, occurrenceFor(task, today), [{ ...todayR
 assert.equal(effectiveReminderAt(task, occurrenceFor(task, today), [{ ...todayReceipt, status: 'dismissed' }]), null);
 const moved = { ...task, overrides: { [today]: { date: today, time: '11:00' } } };
 assert.equal(+reminder([moved], [todayReceipt], '09:02').at, +local(today, '11:00'));
+const rearmed = { ...todayReceipt, status: 'cancelled', occurrence: local(today, '11:00').toISOString(), snoozeUntil: null };
+assert.equal(+effectiveReminderAt(moved, occurrenceFor(moved, today), [rearmed]), +local(today, '11:00'));
+assert.equal(+reminder([moved], [rearmed], '09:02').at, +local(today, '11:00'));
+assert.equal(reminder([moved], [{ ...rearmed, status: 'dismissed' }], '11:02').originalDate, '2026-11-19');
 const doubled = { ...task, overrides: { [yesterday]: { date: today, time: '11:30' } } };
 const undated = Array.from({ length: 897 }, (_, i) => ({ ...task, id: `undated-${i}`, schedule: null }));
 const all = [doubled, ...undated, { ...task, id: 'trashed', trashed: true }];

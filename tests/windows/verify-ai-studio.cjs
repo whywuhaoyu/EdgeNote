@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { isolatedSnapshotPath, withSnapshotSharingFailure } = require('./verify-v3-paper.cjs');
 
 module.exports = async function verifyAiStudio({ main, bench, invoke, state, wait, shot, pass, restart, getPage, run, getPid, probe, windowFor }) {
   const provider = 'glm';
@@ -225,12 +226,49 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await preview.getByRole('img', { name: /主题效果示意/ }).waitFor();
     await preview.scrollIntoViewIfNeeded();
     await shot(bench, 'ai-palette-review');
-    await button(preview, '保存并应用').click();
+    const cloudCallCount = () => bench.evaluate(() => window.__edgenoteAiTest.calls.length);
+    const callsBeforeSave = await cloudCallCount();
+    const themeDescription = await prompt.inputValue();
+    const paletteName = preview.getByRole('textbox', { name: '方案名称' });
+    await paletteName.fill('雨后松林 · 工作');
+    const themeServices = button(themeGenerator, '模型设置');
+    await themeServices.click();
+    await button(bench, '返回主题外观').click();
+    assert.equal(await prompt.inputValue(), themeDescription);
+    assert.equal(await paletteName.inputValue(), '雨后松林 · 工作');
+    await wait(() => themeServices.evaluate(node => node === document.activeElement), '返回后焦点回到模型设置');
+    await preview.scrollIntoViewIfNeeded();
+    await shot(bench, 'ai-theme-return-retained');
+    await paletteName.fill('雨后松林');
+    const paletteFile = isolatedSnapshotPath();
+    const diskSettings = () => JSON.parse(fs.readFileSync(paletteFile, 'utf8')).data.settings;
+    let pendingId;
+    await withSnapshotSharingFailure(paletteFile, wait, async () => {
+      await button(preview, '保存并应用').click();
+      await bench.getByRole('alertdialog', { name: '内容尚未写入磁盘' }).getByRole('button', { name: '知道了' }).click();
+      await button(preview, '重试保存').waitFor();
+      const pending = await state();
+      assert.ok(pending.saveError && pending.savedRevision < pending.revision);
+      pendingId = pending.data.settings.activeNamedPalette;
+      assert.ok(pendingId);
+      assert.equal(await paletteName.inputValue(), '雨后松林');
+      assert.equal(await prompt.inputValue(), themeDescription);
+      assert(!(diskSettings().namedPalettes ?? []).some(item => item.id === pendingId));
+      await button(preview, '重试保存').scrollIntoViewIfNeeded();
+      await shot(bench, 'ai-theme-preserved-after-write-error');
+    });
+    await button(preview, '重试保存').click();
+    await preview.waitFor({ state: 'detached' });
     const saved = await wait(async () => {
       const data = (await state()).data.settings;
       return data.namedPalettes?.find(item => item.id === data.activeNamedPalette && item.name === '雨后松林');
     }, '命名配色保存到资料库');
     assert.deepEqual(Object.keys(saved.colors).sort(), Object.keys(color).sort());
+    assert.equal(saved.id, pendingId);
+    assert.equal(diskSettings().namedPalettes.filter(item => item.name === saved.name).length, 1);
+    assert.equal(diskSettings().activeNamedPalette, saved.id);
+    assert.equal(await cloudCallCount(), callsBeforeSave, '往返与写盘重试不需要再次请求 AI');
+    pass('主题模型设置往返保留描述、预览和手改名称；隔离文件拒绝写入时保留候选，以同一 ID 重试后只落盘一套');
     assert.equal(saved.colors.paper, color.paper);
     await wait(() => bench.locator('.workbench').evaluate(node =>
       getComputedStyle(node).getPropertyValue('--island-paper').includes('#F1ECE1')), '命名配色实时渲染');
@@ -328,6 +366,22 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         return settings.activeNamedPalette === undefined && !settings.namedPalettes.some(item => item.id === lastTheme.id) &&
           await paletteRows.count() === 5 && await palettePages.count() === 0;
       }, '移除末页唯一配色后回到首页');
+      await button(themeGenerator, '生成预览').click();
+      await previewName.fill('第二页验收方案');
+      const beforePageSave = await cloudCallCount();
+      await withSnapshotSharingFailure(paletteFile, wait, async () => {
+        await button(preview, '保存并应用').click();
+        await bench.getByRole('alertdialog', { name: '内容尚未写入磁盘' }).getByRole('button', { name: '知道了' }).click();
+        await button(preview, '重试保存').waitFor();
+      });
+      await button(bench.locator('.settings-feedback'), '重试保存').click();
+      await preview.waitFor({ state: 'detached' });
+      const newlyActive = button(paletteLibrary, '应用配色 第二页验收方案');
+      assert.equal(await newlyActive.getAttribute('aria-pressed'), 'true');
+      assert.equal(await button(palettePages, '第 2 页').getAttribute('aria-current'), 'page');
+      assert.equal(diskSettings().namedPalettes.filter(item => item.name === '第二页验收方案').length, 1);
+      assert.equal(await cloudCallCount(), beforePageSave);
+      pass('也可从设置顶部重试写盘，成功后定位第六套配色的所在页、显示使用中并结束预览');
     } finally {
       await updatePaletteFixture({ namedPalettes: originalThemes, activeNamedPalette: originalActiveTheme, islandTheme: originalTheme });
     }
@@ -399,6 +453,17 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).command), 'generate_ball_design');
     assert.match(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description), /偏好：优先克制/);
     await ballStudio.getByRole('textbox', { name: '方案名称' }).fill('松墨细环');
+    const ballServices = button(ballStudio, '模型设置');
+    const beforeBallReturn = await cloudCallCount();
+    await ballServices.click();
+    await button(bench, '返回悬笺球外观').click();
+    assert.equal(await ballPrompt.inputValue(), '细环，低速涟漪，颜色松绿');
+    assert.equal(await ballStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '松墨细环');
+    await fullPreview.locator('.ball-design-visual ellipse[stroke="#39594A"]').waitFor();
+    assert.equal(await cloudCallCount(), beforeBallReturn);
+    await ballStudio.getByRole('textbox', { name: '方案名称' }).scrollIntoViewIfNeeded();
+    await shot(bench, 'ai-ball-return-retained');
+    pass('悬笺球模型设置往返保留编辑区、球面候选、名称与原始描述');
     await button(ballStudio, '保存方案').click();
     const ballPreset = await wait(async () => (await state()).data.settings.ballDesigns?.find(item =>
       item.design.name === '松墨细环'), '命名球面方案保存');
@@ -486,7 +551,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await bench.evaluate(() => { window.__edgenoteAiTest.holdNextBall = true; });
     await button(ballStudio, '生成预览').click();
     await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releaseBall === 'function'), '恢复前的 AI 请求已发出');
-    await button(bench, '恢复默认').click();
+    await button(bench, '重置外观设置').click();
+    await button(bench.getByRole('dialog'), '重置外观').click();
     await wait(async () => {
       const settings = (await state()).data.settings;
       return !settings.activeBallDesign && settings.islandTheme === 'warm';

@@ -426,6 +426,7 @@ module.exports = async function verifyIslandContent({
     await compactWidth(width);
   }
   for (const [label, key, value] of [['侧边收起条长度数值','islandSideLength',164], ['纸笺面板高度数值','islandPanelHeight',620]]) {
+    if (key === 'islandPanelHeight') await bench.getByRole('group', {name:'外观对象',exact:true}).getByRole('button', {name:'纸笺面板',exact:true}).click();
     const input = bench.getByRole('spinbutton',{name:label,exact:true});
     await input.fill(String(value));
     await input.press('Enter');

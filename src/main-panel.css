@@ -290,6 +290,10 @@
 .category-name-meta small[data-invalid] { color: var(--category-error); }
 .category-save-error { margin: 0; color: var(--category-error); overflow-wrap: anywhere; }
 .workbench-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--workbench-table); }
+.workbench-list-header { display: contents; }
+.workbench[data-view=list] .workbench-list-header {
+  display: flex; flex: none; flex-direction: column; overflow: hidden; scrollbar-gutter: stable;
+}
 .workbench-heading {
   min-height: 60px;
   display: flex;
@@ -336,11 +340,11 @@
   .workbench-search:focus-within { outline: 2px solid Highlight; outline-offset: -1px; }
 }
 .canvas-tools button[aria-pressed=true], .plain-button[aria-pressed=true] { background: var(--soft); font-weight: 650; color: var(--accent-strong); }
-.entry-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px var(--workbench-margin) 24px; }
+.entry-list { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; padding: 16px var(--workbench-margin) 24px; }
 .entry-list[data-empty], .workbench-empty { display: flex; align-items: flex-start; }
 @media (forced-colors: none) {
-  .workbench :is(.entry-list, .editor-scroll) { scrollbar-width: auto; scrollbar-color: auto; }
-  .workbench :is(.entry-list, .editor-scroll)::-webkit-scrollbar { width: 10px; height: 10px; }
+  .workbench :is(.workbench-list-header, .entry-list, .editor-scroll) { scrollbar-width: auto; scrollbar-color: auto; }
+  .workbench :is(.workbench-list-header, .entry-list, .editor-scroll)::-webkit-scrollbar { width: 10px; height: 10px; }
   .workbench :is(.entry-list, .editor-scroll)::-webkit-scrollbar-track,
   .workbench :is(.entry-list, .editor-scroll)::-webkit-scrollbar-corner { background: transparent; }
   .workbench :is(.entry-list, .editor-scroll)::-webkit-scrollbar-thumb {
@@ -385,7 +389,10 @@
 .entry-more summary { list-style: none; font: 600 1.5rem/2rem var(--stitch-sans); cursor: pointer; color: var(--muted); }
 .entry-more summary::-webkit-details-marker { display: none; }
 .entry-more summary:focus-visible { outline: var(--focus-width) solid var(--accent); }
-.entry-menu { position: absolute; top: 100%; right: 0; min-width: 112px; padding: 3px; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px #3d302724; }
+.entry-menu {
+  position: fixed; inset: auto; margin: 0; min-width: 112px; max-height: calc(100dvh - 12px); overflow-y: auto;
+  padding: 3px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px #3d302724;
+}
 .entry-menu button { display: block; width: 100%; text-align: left; min-height: 30px; border-radius: 4px; padding-inline: 9px; white-space: nowrap; font-size: 1.3rem; }
 .entry-menu button:hover, .entry-menu button:focus-visible { background: var(--soft); }
 .paper-tag-editor, .paper-checklist-editor { min-width: 0; display: grid; gap: 6px; }
@@ -809,7 +816,7 @@
   font: 400 1.3rem/2rem var(--stitch-sans);
 }
 .workbench-main:has(> .canvas) { position: relative; }
-.workbench-main:has(> .canvas) > .workbench-heading { position: absolute; z-index: 4; top: 5px; right: 10px; border: 0; min-height: 0; padding: 0; margin: 0; }
+.workbench-main:has(> .canvas) .workbench-heading { position: absolute; z-index: 4; top: 5px; right: 10px; border: 0; min-height: 0; padding: 0; margin: 0; }
 .workbench-main:has(> .canvas) .workbench-heading-title, .workbench-main:has(> .canvas) .workbench-view-switch [aria-pressed=true] { display: none; }
 .workbench-main:has(> .canvas) .workbench-view-switch { background: transparent; border: 0; padding: 0; }
 .workbench-main:has(> .canvas) .workbench-view-tools { gap: 2px; }
@@ -967,7 +974,7 @@
     --workbench-margin: clamp(28px, 3vw, 46px);
     --workbench-content-width: min(1340px, 76vw);
   }
-  .workbench[data-maximized][data-view=list] .workbench-heading {
+  .workbench[data-maximized][data-view=list] :is(.workbench-heading, .saved-view-conditions) {
     align-self: flex-start; margin-inline-start: var(--workbench-margin);
   }
   .workbench[data-maximized][data-view=list] :is(.workbench-entry, .entry-completed-divider) { margin-inline-start: 0; }

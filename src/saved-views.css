@@ -111,9 +111,6 @@
 .saved-view-link:not(:disabled):hover { background: var(--soft); }
 .saved-view-summary-actions .saved-view-link { font: var(--workbench-hint-font); }
 .saved-view-summary-actions > :nth-child(2) { color: var(--muted); }
-@media (min-width: 1500px) {
-  .saved-view-conditions { align-self: flex-start; margin-inline-start: var(--workbench-margin); }
-}
 @media (max-width: 830px) {
   .saved-view-filter-button:not([data-active]) > span { display: none; }
 }

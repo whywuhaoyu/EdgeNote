@@ -1,11 +1,16 @@
-param([switch]$DebugBuild)
+param([switch]$DebugBuild, [switch]$RustTest)
+
+if ($DebugBuild -and $RustTest) { throw '请选择调试构建或 Rust 单元测试。' }
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$localCache = 'F:\10_AI\Cache\PersonalBuilds'
+$lease = $null
 $releaseAssets = $null
+$portableRelease = !$DebugBuild -and !$RustTest
 $previousEnvironment = @{}
 
-function Get-ReleasePathMappings([string]$Target) {
+function Get-ReleasePathMappings([string]$Target, [string]$BuildDirectory, [string]$Cache) {
     $userDirectory = [Environment]::GetFolderPath('UserProfile')
     $cargoDirectory = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $userDirectory '.cargo' }
     $rustupDirectory = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $userDirectory '.rustup' }
@@ -14,8 +19,9 @@ function Get-ReleasePathMappings([string]$Target) {
         cargo = $cargoDirectory
         rustup = $rustupDirectory
         source = $projectRoot
+        cache = $Cache
         target = $Target
-        build = $env:CARGO_BUILD_BUILD_DIR
+        build = $BuildDirectory
     }
     foreach ($entry in $mappings.GetEnumerator()) {
         if (!$entry.Value) { continue }
@@ -45,11 +51,41 @@ function Assert-ShareableRelease([string]$Executable, [object[]]$Mappings) {
 
 Push-Location -LiteralPath $projectRoot
 try {
-    $targetRoot = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $projectRoot 'src-tauri\target' }
-    if ($DebugBuild) {
-        & npm.cmd run build
+    $buildEnvironment = @{}
+    $tauriConfig = if (!$portableRelease -and $env:TAURI_CONFIG) { $env:TAURI_CONFIG | ConvertFrom-Json -AsHashtable } else { @{} }
+    if (Test-Path -LiteralPath $localCache -PathType Container) {
+        . 'F:\10_AI\AppData\PersonalBuildTools\build-guard.ps1'
+        $lease = Enter-PersonalBuildGuard -ProjectName EdgeNote
+        if ($null -eq $lease) { throw '悬笺正在构建或清理缓存，请等当前操作结束。' }
+
+        if ([IO.DriveInfo]::new('F').AvailableFreeSpace -lt 30GB) {
+            throw "F 盘可用空间不足 30 GiB。构建目录位于 $localCache\EdgeNote。"
+        }
+        $buildRoot = Join-Path $localCache 'EdgeNote'
+        $targetRoot = Join-Path $buildRoot 'cargo-target'
+        $nativeRoot = Join-Path $buildRoot 'dist-native'
+        $webDist = Join-Path $buildRoot 'web-dist'
+        if (-not $tauriConfig.build) { $tauriConfig.build = @{} }
+        # Tauri 会先尝试将盘符路径解析为 URL，扩展路径前缀可明确它是本地目录。
+        $tauriConfig.build.frontendDist = '\\?\' + $webDist
+        $buildEnvironment = @{
+            CARGO_TARGET_DIR = $targetRoot
+            CARGO_BUILD_BUILD_DIR = (Join-Path $buildRoot 'cargo-build')
+            EDGENOTE_WEB_DIST = $webDist
+            TAURI_CONFIG = ($tauriConfig | ConvertTo-Json -Depth 50 -Compress)
+        }
     } else {
-        # Tauri 会原样嵌入前端目录。用新建的相对目录隔离发送者路径和历史输出。
+        $targetRoot = if ($env:CARGO_TARGET_DIR) {
+            [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR)
+        } else {
+            Join-Path $projectRoot 'src-tauri\target'
+        }
+        $nativeRoot = Join-Path $projectRoot 'dist-native'
+    }
+
+    if ($portableRelease) {
+        # Tauri embeds frontendDist verbatim. Build into a fresh relative directory
+        # so neither a local path nor files left from another build enter the program.
         $workRoot = Join-Path $projectRoot 'work'
         [void][IO.Directory]::CreateDirectory($workRoot)
         if ((Get-Item -LiteralPath $workRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -58,34 +94,43 @@ try {
         $assetsRelative = 'work/release-assets-' + [guid]::NewGuid().ToString('N')
         $releaseAssets = Join-Path $projectRoot $assetsRelative
         [void][IO.Directory]::CreateDirectory($releaseAssets)
-        $mappings = @(Get-ReleasePathMappings $targetRoot)
+        if (-not $tauriConfig.build) { $tauriConfig.build = @{} }
+        $tauriConfig.build.frontendDist = "../$assetsRelative"
+        $buildEnvironment.EDGENOTE_WEB_DIST = $releaseAssets
+        $buildEnvironment.TAURI_CONFIG = $tauriConfig | ConvertTo-Json -Depth 50 -Compress
+
+        $mappings = @(Get-ReleasePathMappings $targetRoot ($buildEnvironment.CARGO_BUILD_BUILD_DIR ?? $env:CARGO_BUILD_BUILD_DIR) $buildRoot)
         $separator = [char]31
         $flags = if ($env:CARGO_ENCODED_RUSTFLAGS) { $env:CARGO_ENCODED_RUSTFLAGS.Split($separator) } else { $env:RUSTFLAGS -split '\s+' }
         $remaps = @($mappings | ForEach-Object { "--remap-path-prefix=$($_.Prefix)=$($_.Alias)" })
-        $buildEnvironment = @{
-            TAURI_CONFIG = (@{ build = @{ frontendDist = "../$assetsRelative" } } | ConvertTo-Json -Depth 4 -Compress)
-            CARGO_ENCODED_RUSTFLAGS = (@($flags | Where-Object { $_ }) + $remaps) -join $separator
-            EDGENOTE_SHARE_BUILD = '1'
-        }
-        foreach ($name in $buildEnvironment.Keys) {
-            $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-            [Environment]::SetEnvironmentVariable($name, $buildEnvironment[$name], 'Process')
-        }
+        $buildEnvironment.CARGO_ENCODED_RUSTFLAGS = (@($flags | Where-Object { $_ }) + $remaps) -join $separator
+        $buildEnvironment.EDGENOTE_SHARE_BUILD = '1'
+    }
+    foreach ($name in $buildEnvironment.Keys) {
+        $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $buildEnvironment[$name], 'Process')
+    }
+
+    if ($portableRelease) {
         & npm.cmd run build -- --outDir $releaseAssets
+    } else {
+        & npm.cmd run build
     }
     if ($LASTEXITCODE -ne 0) { throw '前端构建失败。' }
 
-    $arguments = @('build','--locked','--manifest-path',(Join-Path $projectRoot 'src-tauri\Cargo.toml'))
-    if (-not $DebugBuild) { $arguments += '--release' }
+    $action = if ($RustTest) { 'test' } else { 'build' }
+    $arguments = @($action, '--locked', '--manifest-path', (Join-Path $projectRoot 'src-tauri\Cargo.toml'))
+    if (-not $DebugBuild -and -not $RustTest) { $arguments += '--release' }
     & cargo @arguments
-    if ($LASTEXITCODE -ne 0) { throw '原生层构建失败。' }
+    if ($LASTEXITCODE -ne 0) { throw "Rust 执行失败。操作 $action，退出码 $LASTEXITCODE。" }
+    if ($RustTest) { return }
+
     $profile = if ($DebugBuild) { 'debug' } else { 'release' }
     $executable = Join-Path $targetRoot "$profile\edgenote.exe"
-    if (-not $DebugBuild) { Assert-ShareableRelease $executable $mappings }
-
+    if ($portableRelease) { Assert-ShareableRelease $executable $mappings }
     $version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
     $buildSuffix = if ($DebugBuild) { '-调试' } else { '' }
-    $outputDirectory = Join-Path $projectRoot ('dist-native\EdgeNote-Windows-' + $version + $buildSuffix)
+    $outputDirectory = Join-Path $nativeRoot "EdgeNote-Windows-$version$buildSuffix"
     [void][IO.Directory]::CreateDirectory($outputDirectory)
     $result = Join-Path $outputDirectory 'EdgeNote.exe'
     Copy-Item -LiteralPath $executable -Destination $result -Force
@@ -105,6 +150,7 @@ try {
             }
         }
     } finally {
+        if ($null -ne $lease) { $lease.Dispose() }
         Pop-Location
     }
 }

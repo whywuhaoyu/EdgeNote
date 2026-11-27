@@ -14,6 +14,7 @@ import type { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
 import { calendarLunarDay, calendarWorkStatus, categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
 import { calendarDayPreview, isOverdueCalendarTask, orderCalendarAgenda } from './calendar-display';
+import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 import './calendar.css';
 
 const initialPreferences: Preferences = { opacity: 1, embedded: false, topmost: false, showLunar: true, weekStart: 'sunday' };
@@ -33,11 +34,6 @@ const blankQuickDraft: Draft = { text: '', kind: 'task', categoryId: null };
 const inlineDraftId = 'calendar-inline';
 const legacyDraftId = 'calendar-window';
 type QuickSave = { id: string; generation: number; category: string; query: string };
-
-function matchesSearch(item: Entry, search: string) {
-  return !search || item.text.toLocaleLowerCase().includes(search) ||
-    item.tags?.some(tag => tag.toLocaleLowerCase().includes(search.replace(/^#/, '')));
-}
 
 function MonthArrow({ next = false }: { next?: boolean }) {
   return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -183,10 +179,12 @@ export function CalendarView({ model, inline }: {
     }
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!viewActive) return;
+    setNow(new Date());
     const clock = setInterval(() => setNow(new Date()), 30000);
     return () => clearInterval(clock);
-  }, []);
+  }, [viewActive]);
 
   useEffect(() => {
     if (data && category !== activeCategory) setCategory(activeCategory);
@@ -258,12 +256,13 @@ export function CalendarView({ model, inline }: {
     setMonth(next); setSelected(next);
   };
   const today = () => { const date = new Date(); setMonth(new Date(date.getFullYear(), date.getMonth(), 1, 12)); setSelected(new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12)); };
+  const monthSource = viewActive ? data?.items : undefined;
   const visibleItems = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase();
-    return (data?.items || []).filter(item =>
-      !item.trashed && (activeCategory === 'all' || (item.categoryId ?? 'uncategorized') === activeCategory) && matchesSearch(item, search));
-  }, [data, activeCategory, query]);
-  const days = useMemo(() => monthDays(month, weekStart), [month, weekStart]);
+    const search = parsePaperQuery(query);
+    return (monthSource ?? []).filter(item =>
+      !item.trashed && (activeCategory === 'all' || (item.categoryId ?? 'uncategorized') === activeCategory) && matchesPaperQuery(item, search));
+  }, [monthSource, activeCategory, query]);
+  const days = useMemo(() => viewActive ? monthDays(month, weekStart) : [], [month, weekStart, viewActive]);
   const monthItems = useMemo(() => new Map(days.map(day => [dateKey(day), orderCalendarAgenda(occurrencesOn(visibleItems, day))])), [days, visibleItems]);
   const lunarDays = useMemo(() => showLunar ? new Map(days.map(day => [dateKey(day), calendarLunarDay(day)])) : null, [days, showLunar]);
   const selectedItems = useMemo(() => monthItems.get(selectedKey) ?? orderCalendarAgenda(occurrencesOn(visibleItems, selected)),
@@ -369,7 +368,7 @@ export function CalendarView({ model, inline }: {
     // 未分类视图中的新事项仍落入实际分类，提交后同步筛选以便看到该事项。
     const savedCategory = saved.categoryId ?? 'uncategorized';
     setCategory(current => current === attempt.category && current !== 'all' ? savedCategory : current);
-    setQuery(current => current === attempt.query && !matchesSearch(saved, current.trim().toLocaleLowerCase()) ? '' : current);
+    setQuery(current => current === attempt.query && !matchesPaperQuery(saved, parsePaperQuery(current)) ? '' : current);
   };
   useEffect(() => {
     if (!snapshot || !quickSavePending) return;
@@ -440,12 +439,14 @@ export function CalendarView({ model, inline }: {
     const lunar = Solar.fromYmd(month.getFullYear(), month.getMonth() + 1, 15).getLunar();
     return lunar.getYearInGanZhi() + lunar.getYearShengXiao() + '年 · ' + lunar.getMonthZhi() + '月';
   }, [month]);
+  // 草稿与退出保存仍在上方监听；离开月历后无需维护隐藏的日期格子。
+  if (!viewActive) return null;
   const monthEvents = days.filter(day => day.getMonth() === month.getMonth()).flatMap(day => monthItems.get(dateKey(day)) ?? []);
   const weeks = Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, (week + 1) * 7));
   const currentEntry = selectedItems.find(value => !value.done);
 
   return <section className={`calendar-app calendar-inline ${data?.settings.reducedMotion ? 'motion-reduced' : ''}`}
-    data-testid="calendar-app" data-theme={theme} data-tone={tone} hidden={!viewActive}>
+    data-testid="calendar-app" data-theme={theme} data-tone={tone}>
     <form id={calendarCreateFormId} onSubmit={event => { event.preventDefault(); void add(); }} />
     <div className="calendar-toolbar">
       <div className="calendar-month-controls">
@@ -562,6 +563,8 @@ export function CalendarView({ model, inline }: {
             const reminderTime = postponedReminderTime(value);
             const priority = entryPriority(value.item);
             const isTask = value.item.kind === 'task';
+            const agendaTime = (isTask || value.time) && <time className="agenda-time"
+              dateTime={`${value.date}${value.time ? `T${value.time}` : ''}`}>{value.time || '全天'}</time>;
             const overdue = isOverdueCalendarTask(value, todayKey, localTime);
             const repeating = Boolean(schedule && schedule.repeat !== 'none');
             const overridden = Boolean(value.item.overrides?.[value.originalDate]);
@@ -577,10 +580,11 @@ export function CalendarView({ model, inline }: {
                   </button>}
                 <div className="agenda-item-content">
                   <button type="button" className="agenda-item" data-testid={`agenda-entry-${value.item.id}-${value.originalDate}`} onClick={() => { void edit(value); }}>
-                    {(isTask || value.time) && <time className="agenda-time" dateTime={`${value.date}${value.time ? `T${value.time}` : ''}`}>{value.time || '全天'}</time>}
+                    {agendaTime}
                     <span className="agenda-item-title">{title}</span>
                   </button>
                   <div className="agenda-meta">
+                    {agendaTime}
                     {overdue && <span className="agenda-overdue">已逾期</span>}
                     {!isTask && value.done && <span>已完成</span>}
                     {reminderTime && <span className="agenda-reminder">提醒改至 {reminderTime}</span>}

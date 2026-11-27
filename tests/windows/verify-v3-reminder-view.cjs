@@ -94,4 +94,57 @@ async function checkLongContent({ main, reminders, card, state, change, shot, pa
   pass('深色主题的紧急提醒长标题正常换行，长正文可滚动，操作区完整');
 }
 
-module.exports = { checkArrival, checkDelayed, checkLongContent };
+async function checkRescheduled({ main, getPage, invoke, state, change, wait, windowFor, shot, pass }) {
+  const id = 'qa-rescheduled-reminder';
+  const localDate = value => [
+    value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0'),
+  ].join('-');
+  const today = localDate(new Date());
+  if (windowFor('悬笺 · 纸笺中心')) await invoke(await getPage('workbench'), 'close_aux_window');
+  for (const reminder of await invoke(main, 'get_due_reminders')) {
+    await change(main, { type: 'reminderAction', key: reminder.key, action: 'dismiss' });
+  }
+  await change(main, {
+    type: 'saveEntry', id, expectedRevision: null, kind: 'task', text: '复查已确认的本期提醒', categoryId: null,
+    schedule: { date: today, time: '00:00', repeat: 'weekly', remind: true },
+  });
+  const reminders = await getPage('reminders');
+  const card = reminders.getByTestId('reminder-' + id);
+  await card.getByRole('button', { name: '知道了', exact: true }).click();
+  const receipt = async () => (await state()).reminders.receipts.find(record => record.itemId === id);
+  await wait(async () => (await receipt())?.status === 'dismissed', '确认原提醒');
+  await wait(() => !windowFor('悬笺 · 提醒'), '隐藏已确认的原提醒');
+
+  await invoke(main, 'open_workbench', { section: 'calendar', date: today });
+  const bench = await getPage('workbench');
+  const row = bench.locator('.agenda-card').filter({ has: bench.getByTestId('agenda-entry-' + id + '-' + today) });
+  await row.getByRole('button', { name: '规则调整', exact: true }).click();
+  const dialog = bench.getByRole('dialog', { name: '设置提醒与周期规则' });
+  await dialog.waitFor();
+  // 预留至少二十秒完成真实窗口操作，全程使用系统当前时间。
+  const target = new Date(Math.ceil((Date.now() + 20000) / 60000) * 60000);
+  const time = target.toTimeString().slice(0, 5);
+  await dialog.getByLabel('日期', { exact: true }).fill(localDate(target));
+  await dialog.getByLabel('时间', { exact: true }).fill(time);
+  await dialog.getByRole('button', { name: '确认应用', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await wait(async () => {
+    const value = await receipt();
+    return value?.status === 'cancelled' && Date.parse(value.occurrence) === +target;
+  }, '改期与提醒回执一并保存');
+  assert(!(await invoke(main, 'get_due_reminders')).some(value => value.item.id === id), '新时刻前不会提前弹出');
+  await invoke(bench, 'close_aux_window');
+  await wait(async () => (await invoke(main, 'get_due_reminders')).some(value => value.item.id === id),
+    '本期改期后再次到点', Math.max(15000, +target - Date.now() + 15000));
+  await wait(async () => windowFor('悬笺 · 提醒') && await card.isVisible(), '实际原生提醒窗再次可见');
+  assert.equal(Date.parse(await card.locator('time').getAttribute('datetime')), +target);
+  assert.equal(await card.locator('time').textContent(), time);
+  assert.equal((await receipt()).occurrenceDate, today);
+  assert.equal((await state()).reminders.receipts.filter(record => record.itemId === id).length, 1);
+  await shot(reminders, 'reminder-rescheduled');
+  await card.getByRole('button', { name: '知道了', exact: true }).click();
+  await wait(async () => (await receipt())?.status === 'dismissed', '确认新的提醒时刻');
+  pass('原生提醒点知道了后在月历仅改本期，真实等待新时刻再次弹窗，同一期只有一条回执');
+}
+
+module.exports = { checkArrival, checkDelayed, checkLongContent, checkRescheduled };

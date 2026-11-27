@@ -210,6 +210,28 @@ async fn load_snapshot(runtime: State<'_, Runtime>) -> Result<Snapshot, String> 
 }
 
 #[tauri::command]
+async fn retry_load_snapshot(source: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Snapshot, String> {
+    if source.label() != "workbench" {
+        return Err("请从纸笺中心重试读取资料。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        let _lifecycle = runtime.lifecycle.try_lock().map_err(|_| "正在退出或恢复数据，请稍后。")?;
+        ensure_not_restoring(&runtime)?;
+        let (mut snapshot, recovered) = runtime.store.retry_load_snapshot()?;
+        if recovered {
+            refresh_window_settings(&app, &snapshot, true);
+            if let Err(message) = aux_windows::restore_notes(&app, true) {
+                emit_native_error(&app, message);
+            }
+            notify_changes(&app);
+        }
+        snapshot.clear_entry_history();
+        Ok(snapshot)
+    }).await.map_err(|_| "无法重新读取资料，请稍后再试。".to_owned())?
+}
+
+#[tauri::command]
 fn entry_history(
     entry_id: String,
     generation: u64,
@@ -1512,6 +1534,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load_state,
+            retry_load_snapshot,
             ai_palette::get_ai_providers,
             ai_palette::save_ai_credential,
             ai_palette::remove_ai_credential,

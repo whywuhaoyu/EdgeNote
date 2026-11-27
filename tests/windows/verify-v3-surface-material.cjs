@@ -71,7 +71,7 @@ module.exports = async ({ main, bench, invoke, state, change, wait, shot, pass, 
   assert.equal(new Set(islandPaints.map(value => JSON.stringify(value))).size, modes.length);
   await saveMaterial('island', 'clear');
   await tab('通用').click();
-  const opacityGroup = bench.getByRole('region', { name:'窗口透明度', exact:true });
+  const opacityGroup = bench.getByRole('region', { name:'窗口不透明度', exact:true });
   assert.deepEqual(await opacityGroup.getByRole('slider').evaluateAll(nodes => nodes.map(input => input.id)),
     ['appearance-ball-opacity', 'appearance-island-opacity', 'appearance-quickPanel-opacity', 'appearance-workbench-opacity']);
   await shot(bench,'surface-settings-general');

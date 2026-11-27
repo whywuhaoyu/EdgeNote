@@ -67,6 +67,18 @@ test('按实际日期在今天或未来七天范围内取首个符合状态的�
   ]);
 });
 
+test('中文输入法的全角井号和半角井号均只搜索标签，单独输入井号时结果为空', () => {
+  const tagged = entry('tagged', { tags: ['进度跟踪'] });
+  const literal = entry('literal', { text: '正文内有 #进度 与 ＃进度' });
+  for (const keyword of ['#进度', '＃进度', '＃ 进度 ']) {
+    assert.deepEqual(ids(query([tagged, literal], { keyword })), ['tagged']);
+  }
+  for (const keyword of ['#', '＃ ']) {
+    assert.deepEqual(ids(query([tagged, literal], { keyword })), []);
+  }
+  assert.deepEqual(new Set(ids(query([tagged, literal], { keyword: '进度' }))), new Set(['tagged', 'literal']));
+});
+
 test('逾期取最早未完成期，跨规则、改期与跳过，定时分界准确，全天到次日才逾期', () => {
   const recurring = entry('series', {
     schedule: schedule('2026-11-22', null, 'daily'), seriesFrom: '2026-11-22',

@@ -24,6 +24,9 @@ pub(crate) struct Receipt {
     pub occurrence_date: String,
     pub status: String,
     pub snooze_until: Option<i64>,
+    // 已确认后又改期，保留确认过的时刻，直到新提醒实际到期。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dismissed_occurrence: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -80,11 +83,39 @@ impl ReminderLedger {
                 || !seen.insert(&receipt.key)
                 || receipt.key != key(&receipt.item_id, &receipt.occurrence_date)
                 || (receipt.status == "snoozed" && receipt.snooze_until.is_none())
+                || receipt.dismissed_occurrence.as_ref().is_some_and(|at|
+                    receipt.status != "cancelled" || DateTime::parse_from_rfc3339(at).is_err())
             {
                 return Err("提醒记录的期次、状态或引用无效。".into());
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn rearm_rescheduled(&mut self, previous: &Item, updated: &Item, now: DateTime<Local>) {
+        for receipt in &mut self.receipts {
+            if receipt.item_id != updated.id || (receipt.status != "dismissed" && receipt.dismissed_occurrence.is_none()) {
+                continue;
+            }
+            let Ok(original) = parse_date(&receipt.occurrence_date) else { continue };
+            let next = due_at(updated, original);
+            if due_at(previous, original) == next {
+                continue;
+            }
+            let dismissed = receipt.dismissed_occurrence.as_deref().unwrap_or(&receipt.occurrence);
+            let Ok(acknowledged) = DateTime::parse_from_rfc3339(dismissed) else { continue };
+            if let Some(at) = next.filter(|at| *at > now && *at != acknowledged) {
+                if receipt.dismissed_occurrence.is_none() {
+                    receipt.dismissed_occurrence = Some(receipt.occurrence.clone());
+                }
+                receipt.occurrence = at.to_rfc3339();
+                receipt.status = "cancelled".into();
+                receipt.snooze_until = None;
+            } else if let Some(dismissed) = receipt.dismissed_occurrence.take() {
+                receipt.occurrence = dismissed;
+                receipt.status = "dismissed".into();
+            }
+        }
     }
 
     pub fn tick(&mut self, data: &AppData, now: DateTime<Local>) -> (bool, bool) {
@@ -126,6 +157,9 @@ impl ReminderLedger {
             };
             if receipt.status != status {
                 receipt.status = status.into();
+                if status == "pending" {
+                    receipt.dismissed_occurrence = None;
+                }
                 changed = true;
             }
             present |= status == "pending" && !was_pending;
@@ -172,6 +206,7 @@ impl ReminderLedger {
                         occurrence_date: original_date,
                         status: "pending".into(),
                         snooze_until: None,
+                        dismissed_occurrence: None,
                     });
                     changed = true;
                     present = true;
@@ -524,6 +559,80 @@ mod tests {
         data.items[0].trashed = true;
         assert_eq!(ledger.tick(&data, at + Duration::minutes(16)), (true, false));
         assert!(ledger.due(&data).is_empty());
+    }
+
+    #[test]
+    fn acknowledged_reminder_rearms_only_for_a_new_future_time() {
+        let original = "2026-11-17";
+        let at = |hour| Local.from_local_datetime(&parse_date(original).unwrap().and_hms_opt(hour, 0, 0).unwrap()).earliest().unwrap();
+        for (repeat, one_occurrence) in [("none", false), ("weekly", true), ("weekly", false)] {
+            let mut data = AppData::default();
+            let previous: Item = serde_json::from_value(serde_json::json!({
+                "id": "report", "kind": "task", "text": "周报", "done": false, "archived": false,
+                "createdAt": "2026-11-17T00:00:00Z", "updatedAt": "2026-11-17T00:00:00Z",
+                "schedule": schedule(original, repeat)
+            })).unwrap();
+            data.items.push(previous.clone());
+            let mut ledger = ReminderLedger::default();
+            assert!(ledger.tick(&data, at(9)).1);
+            assert!(ledger.act(&key("report", original), "dismiss", None).unwrap());
+
+            let updated = &mut data.items[0];
+            updated.text = "补充了正文".into();
+            ledger.rearm_rescheduled(&previous, updated, at(10));
+            assert_eq!(ledger.receipts[0].status, "dismissed");
+            updated.schedule.as_mut().unwrap().time = Some("08:00".into());
+            ledger.rearm_rescheduled(&previous, updated, at(10));
+            assert_eq!(ledger.receipts[0].status, "dismissed");
+            updated.schedule.as_mut().unwrap().time = Some("15:00".into());
+            updated.schedule.as_mut().unwrap().remind = false;
+            ledger.rearm_rescheduled(&previous, updated, at(10));
+            assert_eq!(ledger.receipts[0].status, "dismissed");
+
+            *updated = previous.clone();
+            if one_occurrence {
+                updated.overrides.insert(original.into(), crate::storage::OccurrenceOverride {
+                    date: original.into(), time: Some("15:00".into()), skipped: false, original_remind: Some(true),
+                });
+            } else {
+                updated.schedule.as_mut().unwrap().time = Some("15:00".into());
+            }
+            let mut same_instant = ledger.clone();
+            same_instant.receipts[0].occurrence = at(15).with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            same_instant.rearm_rescheduled(&previous, updated, at(10));
+            assert_eq!(same_instant.receipts[0].status, "dismissed");
+            ledger.rearm_rescheduled(&previous, updated, at(10));
+            let saved = serde_json::to_vec(&ledger).unwrap();
+            // 改到 15:00 后关闭应用，再改回已确认的 09:00 或另一个过去时刻。
+            for new_time in ["09:00", "08:00", "17:00"] {
+                let mut changed = data.clone();
+                let current = &mut changed.items[0];
+                if one_occurrence {
+                    current.overrides.get_mut(original).unwrap().time = Some(new_time.into());
+                } else {
+                    current.schedule.as_mut().unwrap().time = Some(new_time.into());
+                }
+                let mut edited: ReminderLedger = serde_json::from_slice(&saved).unwrap();
+                edited.rearm_rescheduled(&data.items[0], current, at(11));
+                edited.validate(&changed).unwrap();
+                let mut restarted: ReminderLedger = serde_json::from_slice(&serde_json::to_vec(&edited).unwrap()).unwrap();
+                assert_eq!(restarted.tick(&changed, at(15)), (false, false));
+                if new_time == "17:00" {
+                    assert_eq!(restarted.tick(&changed, at(17)), (true, true));
+                    assert!(restarted.receipts[0].dismissed_occurrence.is_none());
+                    assert_eq!(restarted.tick(&changed, at(18)), (false, false));
+                } else {
+                    assert_eq!(restarted.receipts[0].status, "dismissed");
+                }
+            }
+            let mut reopened: ReminderLedger = serde_json::from_slice(&saved).unwrap();
+            assert_eq!(reopened.receipts.len(), 1);
+            assert_eq!(reopened.tick(&data, at(14)), (false, false));
+            assert_eq!(reopened.tick(&data, at(15)), (true, true));
+            assert_eq!(reopened.tick(&data, at(16)), (false, false));
+            assert_eq!(reopened.receipts[0].occurrence_date, original);
+            assert_eq!(reopened.tick(&data, at(16) + Duration::weeks(1)).1, repeat == "weekly");
+        }
     }
 
     #[test]

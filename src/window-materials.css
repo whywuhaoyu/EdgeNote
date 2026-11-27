@@ -128,7 +128,10 @@
 }
 .workbench-material-sample :is(header, .workbench-material-sample-nav) { background: var(--material-paper); }
 .workbench-material-sample header i { width: 3px; height: 11px; border-radius: 1px; background: var(--island-brass); }
-.workbench-material-sample-body { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 94px; }
+.workbench-material-sample-body {
+  position: relative; isolation: isolate; --wallpaper-paper: var(--workbench-table);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 94px;
+}
 .workbench-material-sample-nav {
   display: grid; align-content: start; gap: 7px; padding: 7px;
   border-right: 1px solid color-mix(in srgb, var(--island-ink) 20%, transparent); color: var(--island-muted);

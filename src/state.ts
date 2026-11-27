@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyOperation, getFocus, loadSnapshot, onNative } from './api';
+import { applyOperation, getFocus, loadSnapshot, onNative, retryLoadSnapshot } from './api';
 import { uiFontScaleRange } from './types';
 import type { Snapshot, V2Operation } from './types';
 
@@ -7,6 +7,8 @@ export function useSnapshot(watchFocus = false, observe = true) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
   const current = useRef<Snapshot | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const retryPending = useRef(false);
   const accept = useCallback((next: Snapshot) => {
     const prior = current.current;
     if (prior && (next.generation < prior.generation ||
@@ -32,6 +34,17 @@ export function useSnapshot(watchFocus = false, observe = true) {
       accept(next);
     }
     catch (reason) { if (shouldAccept()) setError(String(reason)); }
+  }, [accept]);
+
+  const retryLoad = useCallback(async () => {
+    if (retryPending.current) return;
+    retryPending.current = true;
+    setRetrying(true);
+    try {
+      accept(await retryLoadSnapshot());
+      setError('');
+    } catch (reason) { setError(String(reason)); }
+    finally { retryPending.current = false; setRetrying(false); }
   }, [accept]);
 
   useEffect(() => {
@@ -85,5 +98,5 @@ export function useSnapshot(watchFocus = false, observe = true) {
     catch { return false; }
   }, [dispatch]);
 
-  return { snapshot, error, dispatch, mutate, reload, clearError: () => setError('') };
+  return { snapshot, error, dispatch, mutate, reload, retryLoad, retrying, clearError: () => setError('') };
 }

@@ -14,15 +14,17 @@ import type { WeeklyReviewPeriod } from './weekly-review';
 import TemplateLibrary, { newTemplateEdit, type TemplateEdit } from './TemplateLibrary';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
-import { defaultSavedViewFilters, missingSavedViewCategory, savedViewRows,
+import { defaultSavedViewFilters, earliestOpenOccurrence, missingSavedViewCategory, savedViewRows,
   type SavedView, type SavedViewFilters, type SavedViewSort } from './saved-views';
 import { SavedViewConditions, SavedViewFilterButton, SavedViewFilterDialog, SavedViewsManager, SavedViewsRail } from './SavedViews';
+import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
 import { CalendarView, calendarCreateFormId } from './Calendar';
-import IslandAppearanceSettings, { WindowOpacitySettings } from './IslandAppearanceSettings';
+import IslandAppearanceSettings, { appearanceNames, WindowOpacitySettings } from './IslandAppearanceSettings';
+import { paletteNameAvailable } from './PaletteGenerator';
 import type { BallDesignAction } from './ball-design';
 import AiServiceSettings, { AiServicesProvider } from './AiServiceSettings';
 import MonitorPicker from './MonitorPicker';
@@ -40,8 +42,8 @@ import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts } fr
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels, surfaceOpacityRange } from './types';
-import type { BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, V2Operation, WorkbenchRequest } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, namedPaletteLimit, priorityLabels, priorityLevels, surfaceOpacityRange } from './types';
+import type { AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './workbench-rail.css';
 import './schedule-editor.css';
@@ -174,7 +176,7 @@ export default function Workbench() {
 }
 
 function WorkbenchContent() {
-  const { snapshot, error, mutate, dispatch, reload, clearError } = useSnapshot(true);
+  const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying, clearError } = useSnapshot(true);
   const { confirm, dismissConfirmation, showAlert } = useAppConfirmation();
   const initialRequest = api.isDesktop ? null : new URLSearchParams(location.search);
   const initialSection = initialRequest?.get('section');
@@ -243,12 +245,77 @@ function WorkbenchContent() {
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
   const [islandSettingsSection, setIslandSettingsSection] = useState<typeof settingsSections[number][0]>('general');
-  const [aiReturnPage, setAiReturnPage] = useState<'theme' | 'ball'>();
+  const settingsScroller = useRef<HTMLElement>(null);
+  const settingsTabs = useRef<HTMLElement>(null);
+  const [appearanceReturn, setAppearanceReturn] = useState<{
+    from: { section: 'ai'; page: 'theme' | 'ball' } | { section: 'general'; page: AppearanceSurface };
+    generation: number; trigger: HTMLElement | null; scrollTop: number;
+  }>();
+  const returnLink = appearanceReturn && appearanceReturn.generation === snapshot?.generation &&
+    appearanceReturn.from.section === islandSettingsSection ? appearanceReturn : undefined;
+  const opacityTarget = returnLink?.from.section === 'general' ? returnLink.from.page : undefined;
+  useEffect(() => {
+    if (view !== 'settings' || !returnLink) setAppearanceReturn(undefined);
+  }, [view, returnLink]);
+  useLayoutEffect(() => {
+    if (view !== 'settings' || !opacityTarget) return;
+    const slider = document.getElementById(`appearance-${opacityTarget}-opacity`);
+    slider?.focus({ preventScroll: true });
+    slider?.scrollIntoView({ block: 'center' });
+  }, [view, opacityTarget]);
+  useLayoutEffect(() => {
+    const scroller = settingsScroller.current;
+    const nav = settingsTabs.current;
+    const bar = nav?.closest<HTMLElement>('.settings-sticky-bar');
+    const selected = nav?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (view !== 'settings' || !scroller || !nav || !bar || !selected) return;
+    const align = () => {
+      scroller.style.scrollPaddingTop = `${bar.offsetHeight + 8}px`;
+      const bounds = nav.getBoundingClientRect();
+      const tab = selected.getBoundingClientRect();
+      if (tab.left < bounds.left) nav.scrollLeft += tab.left - bounds.left;
+      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right;
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(nav);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [view, islandSettingsSection]);
+  const openRelatedSetting = (from: NonNullable<typeof appearanceReturn>['from'], trigger: HTMLElement | null) => {
+    if (!snapshot) return;
+    setAppearanceReturn({ from, generation: snapshot.generation, trigger, scrollTop: settingsScroller.current?.scrollTop ?? 0 });
+    setIslandSettingsSection(from.section);
+  };
+  const returnToAppearance = () => {
+    if (!returnLink) return;
+    setIslandSettingsSection('appearance');
+    requestAnimationFrame(() => {
+      if (!returnLink.trigger?.isConnected || !settingsScroller.current) return;
+      settingsScroller.current.scrollTop = returnLink.scrollTop;
+      returnLink.trigger.focus({ preventScroll: true });
+    });
+  };
+  const selectSettingsSection = (section: typeof islandSettingsSection) => {
+    if (section === islandSettingsSection) return;
+    if (settingsScroller.current) settingsScroller.current.scrollTop = 0;
+    setIslandSettingsSection(section);
+  };
   const [templateEdit, setTemplateEdit] = useState<TemplateEdit>();
   useEffect(() => { setTemplateEdit(undefined); }, [snapshot?.generation]);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [settingsWrites, setSettingsWrites] = useState(0);
   const [appearanceResetKey, setAppearanceResetKey] = useState(0);
+  const pendingAppearanceReset = useRef<{ generation: number; revision: number }>();
+  useEffect(() => {
+    const pending = pendingAppearanceReset.current;
+    if (!pending || !snapshot) return;
+    if (pending.generation !== snapshot.generation) pendingAppearanceReset.current = undefined;
+    else if (!snapshot.saveError && snapshot.savedRevision >= pending.revision) {
+      pendingAppearanceReset.current = undefined;
+      setAppearanceResetKey(key => key + 1);
+    }
+  }, [snapshot]);
   const [settingsFailure, setSettingsFailure] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const [maximized, setMaximized] = useState(false);
@@ -1170,7 +1237,14 @@ function WorkbenchContent() {
       if (!resetAppearance && Object.entries(patch).every(([key, value]) => latest.data.settings[key as keyof Settings] === value)) {
         return;
       }
-      await dispatch({ type: resetAppearance ? 'resetAppearance' : 'setSettings', settings: { ...latest.data.settings, ...patch } }, generation);
+      const saved = await dispatch({ type: resetAppearance ? 'resetAppearance' : 'setSettings', settings: { ...latest.data.settings, ...patch } }, generation);
+      if (resetAppearance) {
+        if (saved.saveError || saved.savedRevision < saved.revision) {
+          pendingAppearanceReset.current = { generation, revision: saved.revision };
+        } else {
+          setAppearanceResetKey(key => key + 1);
+        }
+      }
     }).catch(reason => {
       if (trackSave) setSettingsFailure(reason instanceof Error ? reason.message : String(reason));
       else announce(reason);
@@ -1179,33 +1253,46 @@ function WorkbenchContent() {
     });
     return settingsQueue.current;
   };
-  const changeBallDesign = (action: BallDesignAction) => {
+  const saveAppearance = (write: (generation: number) => Promise<Snapshot>) => {
     const generation = snapshot?.generation;
     if (generation === undefined) return Promise.reject(new Error('请等资料载入后再操作。'));
     setSettingsFailure('');
     setSettingsWrites(count => count + 1);
     const operation = settingsQueue.current.then(async () => {
-      const result = await dispatch(action, generation);
+      const result = await write(generation);
       if (result.saveError) throw new Error(result.saveError);
       return result;
     }).finally(() => setSettingsWrites(count => count - 1));
     settingsQueue.current = operation.then(() => undefined, () => undefined);
     return operation;
   };
-  const resetAppearance = async () => {
-    try {
-      setAppearanceResetKey(key => key + 1);
-      await updateSettings(current => ({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, appearancePageOrder: undefined,
-        islandCategoryPlacement: 'left', solidIslandFallback: false,
-        islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
-        islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
-        islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: 'paper', quickPanelSurface: undefined,
-        surfaceOpacities: { ...current.surfaceOpacities, ball: surfaceOpacityRange.default },
-        floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
-        floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined }), true);
-    } catch (reason) {
-      setSettingsFailure(reason instanceof Error ? reason.message : String(reason));
+  const changeBallDesign = (action: BallDesignAction) => saveAppearance(generation => dispatch(action, generation));
+  const saveNamedPalette = (scheme: NamedPalette) => saveAppearance(async generation => {
+    const latest = await api.loadSnapshot();
+    if (latest.generation !== generation) throw new Error('资料库已切换，请重新打开外观。');
+    const settings = latest.data.settings;
+    const palettes = settings.namedPalettes ?? [];
+    if (palettes.some(item => item.id === scheme.id)) {
+      // 上次已加入内存；写盘重试只保存现有修订。
+      return latest.saveError || latest.savedRevision < latest.revision
+        ? dispatch({ type: 'retrySave' }, generation) : latest;
     }
+    if (palettes.length >= namedPaletteLimit) throw new Error('配色库已满，请先移除一套方案。');
+    if (!paletteNameAvailable(scheme.name, palettes)) throw new Error('已有同名配色，请更换名称。');
+    return dispatch({ type: 'setSettings', settings: { ...settings, namedPalettes: [...palettes, scheme],
+      islandTheme: 'custom', activeNamedPalette: scheme.id } }, generation);
+  });
+  const resetAppearance = async () => {
+    if (!await confirm({ title: '重置外观设置？', action: '重置外观',
+      message: '主题颜色、外观页顺序、纸笺岛、面板和悬笺球的外观将恢复默认。已保存的配色和球面方案仍在库中。' })) return;
+    await updateSettings(current => ({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, appearancePageOrder: undefined,
+      islandCategoryPlacement: 'left', solidIslandFallback: false,
+      islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
+      islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
+      islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: 'paper', quickPanelSurface: undefined,
+      surfaceOpacities: { ...current.surfaceOpacities, ball: surfaceOpacityRange.default },
+      floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
+      floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined }), true);
   };
   const stepCategoryNameLimit = (step: number) => updateSettings(current => ({
     categoryNameLimit: Math.max(categoryNameLengthRange.min, Math.min(categoryNameLengthRange.max,
@@ -1225,8 +1312,12 @@ function WorkbenchContent() {
     if (busy) return;
     setBusy(true);
     setNotice('');
+    setOperationFailure(undefined);
     try { await flush().catch(announce); setPreview(await api.previewBackup()); }
-    catch (reason) { announce(reason); }
+    catch (reason) {
+      if (!snapshot) showAlert({ title: '无法预览备份', message: reason instanceof Error ? reason.message : String(reason) });
+      else announce(reason);
+    }
     finally { setBusy(false); }
   };
   const restore = async () => {
@@ -1239,19 +1330,28 @@ function WorkbenchContent() {
       setNotice('备份已恢复');
       setPreview(null);
       await reload();
-    } catch (reason) { announce(reason); }
+    } catch (reason) {
+      if (!snapshot) showAlert({ title: '无法恢复备份', message: reason instanceof Error ? reason.message : String(reason) });
+      else announce(reason);
+    }
     finally { setBusy(false); }
   };
 
-  const agenda = useMemo(() => {
-    const scheduled = items.filter(item => !item.archived && !item.trashed && (item.schedule || item.previousSchedules?.length));
+  const { agenda, earliestById } = useMemo(() => {
+    const scheduled = items.filter(item => !item.archived && !item.trashed &&
+      (item.schedule || item.previousSchedules?.length || Object.keys(item.overrides ?? {}).length));
     const current = occurrencesOn(scheduled, parseDay(today)!).filter(event => event.item.kind === 'note' || !event.done);
-    const previous = scheduled.flatMap(item => {
-      if (item.kind !== 'task') return [];
-      const event = displayOccurrence(item, today);
-      return event && !event.done && event.date < today ? [event] : [];
-    });
-    return [...previous, ...current];
+    const earliestById = new Map<string, Occurrence>();
+    const previous: Occurrence[] = [];
+    for (const item of scheduled) {
+      if (item.kind !== 'task') continue;
+      const first = earliestOpenOccurrence(item, today);
+      if (!first) continue;
+      earliestById.set(item.id, first);
+      // 今日的原期和改到今日的期次已在 current 中，历史只带入最早漏办的一期。
+      if (first.date < today) previous.push(first);
+    }
+    return { agenda: [...previous, ...current], earliestById };
   }, [items, today]);
   const isToday = filter === 'today';
   const createsToday = view === 'list' && isToday;
@@ -1288,23 +1388,21 @@ function WorkbenchContent() {
   const { visible, scopedTotal, scopedCategoryCounts } = useMemo(() => {
     if (criteria) return { visible: savedViewRows(items, categories, criteria.filters, criteria.sortMode, today, localTime),
       scopedTotal: 0, scopedCategoryCounts: new Map<string, number>() };
-    const query = search.trim().toLocaleLowerCase('zh-CN');
+    const query = parsePaperQuery(search);
     const matchesGroup = (item: Entry) => filter === 'archive' || (group === 'uncategorized' ? !item.categoryId : group === 'all' || group === item.categoryId);
     const filtered = items.filter(item => {
         if (Boolean(item.trashed) !== (filter === 'trash') || (!item.trashed && item.archived !== (filter === 'archive'))) return false;
         if (!countByScope && !matchesGroup(item)) return false;
-        if (query) {
-          const tagQuery = query.startsWith('#') ? query.slice(1) : query;
-          const tagMatch = item.tags?.some(tag => tag.toLocaleLowerCase('zh-CN').includes(tagQuery));
-          if (!tagMatch && (query.startsWith('#') || !item.text.toLocaleLowerCase('zh-CN').includes(query))) return false;
-        }
-        return true;
+        return matchesPaperQuery(item, query);
     });
     const ids = new Set(filtered.map(item => item.id));
     const rows = filter === 'today' || filter === 'agenda'
       ? agenda.filter(value => ids.has(value.item.id) && (filter === 'agenda' || value.date === today))
         .map(occurrence => ({ item: occurrence.item, occurrence, upcoming: occurrence }))
-      : filtered.map(item => ({ item, occurrence: displayOccurrence(item, today), upcoming: upcomingOccurrence(item, today) }));
+      : filtered.map(item => ({
+        item, occurrence: filter === 'overdue' ? earliestById.get(item.id) ?? null : displayOccurrence(item, today),
+        upcoming: filter === 'overdue' ? null : upcomingOccurrence(item, today),
+      }));
     const scopedRows = rows.filter(({ item, occurrence }) => {
       if (filter === 'done') return occurrence?.done ?? item.done;
       if (filter === 'overdue') return isOverdueTask(occurrence, today, localTime);
@@ -1330,7 +1428,7 @@ function WorkbenchContent() {
           || b.item.updatedAt.localeCompare(a.item.updatedAt);
       });
     return { visible, scopedTotal: scopedRows.length, scopedCategoryCounts };
-  }, [items, agenda, group, filter, search, sort, today, localTime, countByScope, criteria, categories]);
+  }, [items, agenda, earliestById, group, filter, search, sort, today, localTime, countByScope, criteria, categories]);
 
   const availableViewTags = useMemo(() => viewFilters
     ? [...new Set(items.flatMap(item => item.trashed || item.archived ? [] : item.tags ?? []))]
@@ -1350,7 +1448,11 @@ function WorkbenchContent() {
     return { activeCount, archiveCount, trashCount, uncategorizedCount, categoryCounts };
   }, [items]);
   const overdue = visible.filter(({ occurrence }) => isOverdueTask(occurrence, today, localTime));
-  const overdueCount = overdue.length;
+  const overdueEntryIds = new Set<string>();
+  for (const { item } of visible) {
+    if (isOverdueTask(earliestById.get(item.id) ?? null, today, localTime)) overdueEntryIds.add(item.id);
+  }
+  const overdueCount = overdueEntryIds.size;
   const urgent = overdue.reduce<(typeof visible)[number] | undefined>((best, row) => {
     if (!best) return row;
     const priorityDifference = priorityLevels.indexOf(entryPriority(row.item)) - priorityLevels.indexOf(entryPriority(best.item));
@@ -1781,15 +1883,16 @@ function WorkbenchContent() {
         <EmptyState icon={<OutlineIcon name={error ? 'alert' : 'note'} size={24} />}
           title={error ? '无法读取纸笺中心' : '正在读取纸笺…'} hint={error || '正在载入本机纸笺与分类。'}>
           {error && <>
-            <button className="plain-button" onClick={() => { void reload(); }}>重试</button>
+            <button className="plain-button" disabled={retrying} onClick={() => { setOperationFailure(undefined); void retryLoad(); }}>{retrying ? '正在读取…' : '重试'}</button>
             <button className="plain-button" disabled={busy} onClick={() => { void importPreview(); }}>从备份恢复</button>
             <button className="plain-button" onClick={() => { setIslandSettingsSection('data'); navigatePage('settings'); }}>数据与备份</button>
           </>}
         </EmptyState>
-      </section> : view === 'settings' ? <section className="workbench-settings" aria-labelledby="settings-title"><div className="settings-panel" data-section={islandSettingsSection}>
+      </section> : view === 'settings' ? <section ref={settingsScroller} className="workbench-settings" aria-labelledby="settings-title"><div className="settings-panel" data-section={islandSettingsSection}>
+        <div className="settings-sticky-bar">
         <header className="settings-header">
           <h1 id="settings-title">全局设置</h1>
-          <nav className="island-settings-tabs" role="tablist" aria-label="偏好设置分类"
+          <nav ref={settingsTabs} className="island-settings-tabs" role="tablist" aria-label="偏好设置分类"
             onKeyDown={event => {
               if (!snapshot || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
@@ -1798,18 +1901,18 @@ function WorkbenchContent() {
               const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? last
                 : (current + (event.key === 'ArrowRight' ? 1 : last)) % settingsSections.length;
               const next = settingsSections[nextIndex][0];
-              setIslandSettingsSection(next);
-              event.currentTarget.querySelector<HTMLButtonElement>(`#island-tab-${next}`)?.focus();
+              selectSettingsSection(next);
+              event.currentTarget.querySelector<HTMLButtonElement>(`#island-tab-${next}`)?.focus({ preventScroll: true });
             }}>
             {settingsSections.map(([section, title, icon]) => <button type="button" id={`island-tab-${section}`} key={section}
               role="tab" aria-selected={islandSettingsSection === section} aria-controls="island-settings-content"
               disabled={!snapshot && section !== 'data'}
-              tabIndex={islandSettingsSection === section ? 0 : -1} onClick={() => setIslandSettingsSection(section)}><OutlineIcon name={icon} size={15} />{title}</button>)}
+              tabIndex={islandSettingsSection === section ? 0 : -1} onClick={() => selectSettingsSection(section)}><OutlineIcon name={icon} size={15} />{title}</button>)}
           </nav>
           <div className="settings-header-actions">
             {islandSettingsSection === 'appearance' && snapshot && <button type="button" className="text-button island-appearance-reset"
               disabled={settingsSaving}
-              onClick={() => { void resetAppearance(); }}>恢复默认</button>}
+              onClick={() => { void resetAppearance(); }}>重置外观设置</button>}
             {islandSettingsSection !== 'templates' && <span className="settings-save-state" data-state={settingsSaveState} role="status">
               {settingsSaveState === 'error' ? '保存未完成' : settingsSaveState === 'pending' ? '正在保存…' : '自动保存'}
             </span>}
@@ -1819,6 +1922,7 @@ function WorkbenchContent() {
           <span role="status" aria-live={failure ? 'off' : undefined}>{failure || notice}</span>
           {storageRecoveryActions}
         </div>}
+        </div>
         <div id="island-settings-content" role="tabpanel" aria-labelledby={`island-tab-${islandSettingsSection}`}>
          {islandSettingsSection === 'general' && snapshot && <section className="settings-section settings-general-page" aria-label="通用设置">
            <section className="island-appearance-options settings-category-names" aria-labelledby="settings-category-heading">
@@ -1858,16 +1962,21 @@ function WorkbenchContent() {
                  checked={settings?.reducedMotion ?? false} onChange={event => updateSettings({ reducedMotion: event.target.checked })} />
              </label>
            </section>
-           <WindowOpacitySettings settings={snapshot.data.settings} update={updateSettings} />
+           <WindowOpacitySettings settings={snapshot.data.settings} update={updateSettings} returnAction={opacityTarget &&
+             <button type="button" className="text-button opacity-return" onClick={returnToAppearance}>返回{appearanceNames[opacityTarget]}外观</button>} />
          </section>}
-        {islandSettingsSection === 'appearance' && snapshot &&
+        {snapshot && (islandSettingsSection === 'appearance' || returnLink) &&
+          <div key={snapshot.generation} hidden={islandSettingsSection !== 'appearance'}>
           <IslandAppearanceSettings settings={snapshot.data.settings} categories={categories} defaultCategories={defaultCategories}
              systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation} onChangeBallDesign={changeBallDesign}
-             initialPage={aiReturnPage} onOpenAiSettings={page => { setAiReturnPage(page); setIslandSettingsSection('ai'); }}
-             saving={settingsWrites > 0} appearanceResetKey={appearanceResetKey} />}
+             onSaveNamedPalette={saveNamedPalette}
+             onOpenAiSettings={page => openRelatedSetting({ section: 'ai', page }, document.activeElement instanceof HTMLElement ? document.activeElement : null)}
+             onOpenOpacity={(page, trigger) => openRelatedSetting({ section: 'general', page }, trigger)}
+             saving={settingsWrites > 0} settingsOnDisk={!snapshot.saveError && snapshot.savedRevision >= snapshot.revision}
+             appearanceResetKey={appearanceResetKey} /></div>}
         {islandSettingsSection === 'ai' && <AiServiceSettings
-          returnLabel={aiReturnPage === 'ball' ? '返回悬笺球外观' : aiReturnPage === 'theme' ? '返回主题外观' : undefined}
-          onReturn={() => setIslandSettingsSection('appearance')} />}
+          returnLabel={returnLink?.from.section === 'ai' ? `返回${appearanceNames[returnLink.from.page]}外观` : undefined}
+          onReturn={returnToAppearance} />}
         {islandSettingsSection === 'dock' && <section className="settings-section settings-dock-page" aria-label="停靠">
           <fieldset className="settings-dock">
             <legend>屏幕停靠位置</legend>
@@ -1989,6 +2098,7 @@ function WorkbenchContent() {
             <Icon name="back" size={16} />{reviewReturn ? '返回周回顾' : '返回原列表'}
           </button>
         </div>}
+        <div className="workbench-list-header">
         <div className="workbench-heading">
           <div className="workbench-heading-title"><h1 title={selectedTitle}>{selectedTitle}</h1>
             {statusScope && <span className="workbench-scope-label">{statusScope}</span>}
@@ -2017,6 +2127,7 @@ function WorkbenchContent() {
         </div>
         {criteria && <SavedViewConditions filters={criteria.filters} sortMode={criteria.sortMode} categories={categories}
           dirty={Boolean(activeView && currentScope?.edits)} onEdit={openViewFilters} onClear={() => openListScope('all')} />}
+        </div>
         {view === 'canvas' ? <Canvas generation={snapshot.generation} items={items} visible={visible.map(record => record.item)} workspace={snapshot.workspace}
           snapGrid={settings?.snapGrid ?? true} onSnapGrid={snapGrid => updateSettings({ snapGrid })}
           checklistLocked={checklistLocked}
@@ -2111,10 +2222,7 @@ function WorkbenchContent() {
                       onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: false }, snapshot.generation); }}>
                       <OutlineIcon name="restore" size={16} />还原
                     </button> :
-                      <details className="entry-more" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false; }}
-                        onKeyDown={event => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}>
-                        <summary className="icon-button small" aria-label={`更多：${title}`} title="更多">···</summary>
-                        <div className="entry-menu" onClick={event => { const owner = event.currentTarget.closest('details'); if (owner) owner.open = false; }}>
+                      <EntryMore title={title}>
                           {canAdjustOccurrence(item, occurrence?.originalDate ?? null) && <button type="button"
                             onClick={() => openEditor(item, { occurrenceDate: occurrence?.originalDate, adjustOccurrence: true })}>调整本次排期</button>}
                           {api.isDesktop && <button type="button" onClick={() => setHistory({ entry: item, generation: snapshot.generation })}>修改历史</button>}
@@ -2130,7 +2238,7 @@ function WorkbenchContent() {
                             <button type="button" onClick={() => { void mutate({ type: 'setCurrent', id: snapshot.workspace.currentEntryId === item.id ? null : item.id }, snapshot.generation); }}>{snapshot.workspace.currentEntryId === item.id ? '取消面板当前纸笺' : '设为面板当前纸笺'}</button></>}
                           <button type="button" aria-label={`${item.archived ? '恢复' : '归档'}：${title}`} onClick={() => { void mutate({ type: 'setArchived', id: item.id, archived: !item.archived }, snapshot.generation); }}>{item.archived ? '移出归档' : '归档'}</button>
                           <button type="button" aria-label={`移入废纸篓：${title}`} onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: true }, snapshot.generation); }}>移入废纸篓</button>
-                        </div></details>}
+                      </EntryMore>}
                   </div>
                 </div>
                 <div className="entry-card-content" data-indented={canOperate || undefined}>
@@ -2370,18 +2478,8 @@ function WorkbenchContent() {
   </main>;
 }
 
-function CategoryRowActions({ category, disabled, deleteReason, onRename, onDelete }: {
-  category: Category;
-  disabled: boolean;
-  deleteReason?: string;
-  onRename: (trigger: HTMLButtonElement) => void;
-  onDelete: () => void;
-}) {
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-
+function useRowPopover(open: boolean, setOpen: (open: boolean) => void, trigger: React.RefObject<HTMLElement>,
+  popup: React.RefObject<HTMLDivElement>, scrollParent: string) {
   useLayoutEffect(() => {
     const anchor = trigger.current;
     const menu = popup.current;
@@ -2389,7 +2487,7 @@ function CategoryRowActions({ category, disabled, deleteReason, onRename, onDele
 
     const place = () => {
       const rect = anchor.getBoundingClientRect();
-      const viewport = anchor.closest('.category-options')?.getBoundingClientRect();
+      const viewport = anchor.closest(scrollParent)?.getBoundingClientRect();
       if (viewport && (rect.bottom <= viewport.top || rect.top >= viewport.bottom)) {
         setOpen(false);
         return;
@@ -2404,7 +2502,7 @@ function CategoryRowActions({ category, disabled, deleteReason, onRename, onDele
     menu.setAttribute('popover', 'manual');
     menu.showPopover();
     place();
-    menu.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true });
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
     const dismissOutside = (event: PointerEvent | FocusEvent) => {
       const target = event.target as Node;
       if (!anchor.contains(target) && !menu.contains(target)) setOpen(false);
@@ -2419,7 +2517,66 @@ function CategoryRowActions({ category, disabled, deleteReason, onRename, onDele
       document.removeEventListener('pointerdown', dismissOutside, true);
       document.removeEventListener('focusin', dismissOutside);
     };
-  }, [open]);
+  }, [open, setOpen, trigger, popup, scrollParent]);
+}
+
+function moveRowMenuFocus(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const actions = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+  const current = actions.indexOf(event.target as HTMLButtonElement);
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? actions.length - 1
+    : (current + (event.key === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length;
+  actions[next]?.focus();
+}
+
+function handleRowTriggerKey(event: React.KeyboardEvent, open: boolean, popup: HTMLDivElement | null,
+  setOpen: (open: boolean) => void) {
+  if (event.key === 'Escape' && open) {
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    if (open) popup?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    else setOpen(true);
+  }
+}
+
+function EntryMore({ title, children }: { title: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  useRowPopover(open, setOpen, trigger, popup, '.entry-list');
+  const close = () => {
+    trigger.current?.focus({ preventScroll: true });
+    setOpen(false);
+  };
+  return <details className="entry-more" open={open}>
+    <summary ref={trigger} className="icon-button small" aria-label={`更多：${title}`} aria-expanded={open} title="更多"
+      onClick={event => { event.preventDefault(); setOpen(!open); }}
+      onKeyDown={event => handleRowTriggerKey(event, open, popup.current, setOpen)}>···</summary>
+    {open && <div ref={popup} className="entry-menu" role="group" aria-label="纸笺操作"
+      onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+        else moveRowMenuFocus(event);
+      }} onClick={event => { if ((event.target as Element).closest('button')) close(); }}>{children}</div>}
+  </details>;
+}
+
+function CategoryRowActions({ category, disabled, deleteReason, onRename, onDelete }: {
+  category: Category;
+  disabled: boolean;
+  deleteReason?: string;
+  onRename: (trigger: HTMLButtonElement) => void;
+  onDelete: () => void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useRowPopover(open, setOpen, trigger, popup, '.category-options');
 
   const selectAction = (action?: (element: HTMLButtonElement) => void) => {
     const anchor = trigger.current;
@@ -2432,25 +2589,14 @@ function CategoryRowActions({ category, disabled, deleteReason, onRename, onDele
     <button ref={trigger} type="button" className="category-row-menu-trigger" aria-label={`分类操作：${category.name}`}
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} disabled={disabled}
       onClick={() => setOpen(!open)}
-      onKeyDown={event => {
-        if (event.key !== 'ArrowDown') return;
-        event.preventDefault();
-        setOpen(true);
-      }}><Icon name="more" size={16} /></button>
+      onKeyDown={event => handleRowTriggerKey(event, open, popup.current, setOpen)}><Icon name="more" size={16} /></button>
     {open && <div ref={popup} id={id} className="category-row-menu" role="menu" aria-label={`${category.name}的分类操作`}
       onKeyDown={event => {
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
           selectAction();
-        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-          event.preventDefault();
-          const actions = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]')];
-          const current = actions.indexOf(event.target as HTMLButtonElement);
-          const next = event.key === 'Home' ? 0 : event.key === 'End' ? actions.length - 1
-            : (current + (event.key === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length;
-          actions[next]?.focus();
-        }
+        } else moveRowMenuFocus(event);
       }}>
       <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="dialog" aria-disabled={disabled || undefined}
         onClick={() => { if (!disabled) selectAction(onRename); }}><OutlineIcon name="pencil" size={15} />重命名</button>

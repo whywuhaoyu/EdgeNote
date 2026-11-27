@@ -9,9 +9,11 @@ import './named-palette-library.css';
 
 const palettesPerPage = 5;
 
-export default function NamedPaletteLibrary({ palettes, selected, onApply, onRename, onRemove }: {
+export default function NamedPaletteLibrary({ palettes, selected, revealId, onRevealed, onApply, onRename, onRemove }: {
   palettes: readonly NamedPalette[];
   selected?: string;
+  revealId?: string;
+  onRevealed: () => void;
   onApply: (id: string) => void;
   onRename: (id: string, name: string) => void;
   onRemove: (id: string) => void;
@@ -29,6 +31,7 @@ export default function NamedPaletteLibrary({ palettes, selected, onApply, onRen
   const visiblePage = Math.min(page, pageCount - 1);
   const firstItem = visiblePage * palettesPerPage;
   const visiblePalettes = palettes.slice(firstItem, firstItem + palettesPerPage);
+  const savedRow = useRef<HTMLLIElement>(null);
 
   useLayoutEffect(() => {
     const selectionChanged = lastSelection.current !== selected;
@@ -36,6 +39,17 @@ export default function NamedPaletteLibrary({ palettes, selected, onApply, onRen
     if (selectionChanged && selectedPage >= 0) setPage(selectedPage);
     else if (page !== visiblePage) setPage(visiblePage);
   }, [page, selected, selectedPage, visiblePage]);
+
+  useLayoutEffect(() => {
+    if (!revealId) return;
+    const index = palettes.findIndex(item => item.id === revealId);
+    const targetPage = Math.floor(index / palettesPerPage);
+    if (index >= 0 && targetPage !== visiblePage) setPage(targetPage);
+    else {
+      savedRow.current?.focus();
+      onRevealed();
+    }
+  }, [palettes, revealId, visiblePage, onRevealed]);
 
   function finishRenaming(id: string) {
     focusRename.current = id;
@@ -47,7 +61,8 @@ export default function NamedPaletteLibrary({ palettes, selected, onApply, onRen
       {palettes.length > 0 && <small>{palettes.length} 套</small>}</div>
     {!palettes.length && <p className="island-setting-hint">保存后的主题会显示在这里，可随时切换。</p>}
     {palettes.length > 0 && <ul id="named-palette-list" className="named-palette-list">
-      {visiblePalettes.map(palette => <li key={palette.id} data-active={selected === palette.id || undefined}>
+      {visiblePalettes.map(palette => <li key={palette.id} tabIndex={-1} ref={revealId === palette.id ? savedRow : undefined}
+        data-active={selected === palette.id || undefined}>
         <div className="named-palette-colors" aria-hidden="true" style={islandThemeStyle('custom', palette.colors)}>
           <i /><i /><i />
         </div>

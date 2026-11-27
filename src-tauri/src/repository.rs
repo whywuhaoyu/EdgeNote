@@ -557,10 +557,14 @@ impl Repository {
         if let Some(error) = &state.load_error {
             return Err(error.clone());
         }
+        self.load_initial(state, false)
+    }
+
+    fn load_initial(&self, state: &mut State, require_existing: bool) -> Result<(), String> {
         let initial = state.library.mount(&self.directory).and_then(|()| {
             Self::read_initial(
                 state.library.active_directory(&self.directory),
-                state.library.has_selection(),
+                require_existing || state.library.has_selection(),
             )
         });
         match initial {
@@ -645,6 +649,17 @@ impl Repository {
         Ok(state.current.as_ref().unwrap().clone())
     }
 
+    pub fn retry_load_snapshot(&self) -> Result<(Snapshot, bool), String> {
+        let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        let recovered = state.current.is_none();
+        if recovered {
+            state.load_error = None;
+            // 主动恢复只接续已有资料，文件被移走时仍提示找回原库。
+            self.load_initial(&mut state, true)?;
+        }
+        Ok((state.current.as_ref().unwrap().clone(), recovered))
+    }
+
     pub fn entry_history(&self, generation: u64, id: &str) -> Result<Vec<HistoryRecord>, String> {
         let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
         self.load(&mut state)?;
@@ -694,8 +709,19 @@ impl Repository {
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
         );
         let now = Local::now();
+        let previous_schedule_item = match &operation {
+            Operation::SaveEntry { id, schedule, .. } => current.data.items.iter()
+                .find(|item| item.id == *id && item.schedule != *schedule),
+            Operation::SetOccurrence { id, .. } => current.data.items.iter().find(|item| item.id == *id),
+            _ => None,
+        };
         let result = change(&mut next, operation, now).and_then(|changed| {
             if changed {
+                if let Some(previous) = previous_schedule_item {
+                    if let Some(updated) = next.data.items.iter().find(|item| item.id == previous.id) {
+                        next.reminders.rearm_rescheduled(previous, updated, now);
+                    }
+                }
                 validate_snapshot(&next)?;
             }
             Ok(changed)
@@ -2163,6 +2189,66 @@ fn change_focus(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_retry_recovers_repaired_library_without_reopening() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../work").join(format!("edgenote-load-retry-{}", Local::now().timestamp_nanos_opt().unwrap()));
+        let original = Repository::new(directory.clone());
+        let snapshot = original.load_snapshot().unwrap();
+        assert!(original.apply(snapshot.generation, create_entry("kept", "恢复后还在的纸笺", None)).unwrap().applied);
+        let file = original.file();
+        let bytes = fs::read(&file).unwrap();
+        drop(original);
+        fs::write(&file, b"invalid library").unwrap();
+        let reopened = Repository::new(directory.clone());
+        assert!(reopened.load_snapshot().is_err());
+        fs::write(&file, &bytes).unwrap();
+        assert!(reopened.load_snapshot().is_err());
+        let (loaded, recovered) = reopened.retry_load_snapshot().unwrap();
+        assert!(recovered);
+        assert_eq!(loaded.data.items[0].text, "恢复后还在的纸笺");
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        assert!(!reopened.retry_load_snapshot().unwrap().1);
+        assert!(reopened.load_snapshot().is_ok());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn explicit_retry_recovers_after_library_lock_is_released() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../work").join(format!("edgenote-load-lock-{}", Local::now().timestamp_nanos_opt().unwrap()));
+        let original = Repository::new(directory.clone());
+        let expected = original.load_snapshot().unwrap();
+        drop(original);
+        let lock = OpenOptions::new().read(true).write(true).share_mode(0)
+            .open(directory.join("edgenote.lock")).unwrap();
+        let repository = Repository::new(directory);
+        assert!(repository.load_snapshot().is_err());
+        drop(lock);
+        assert!(repository.load_snapshot().is_err());
+        let (recovered, did_recover) = repository.retry_load_snapshot().unwrap();
+        assert!(did_recover);
+        assert_eq!(serde_json::to_value(recovered.data).unwrap(), serde_json::to_value(expected.data).unwrap());
+    }
+
+    #[test]
+    fn explicit_retry_keeps_missing_and_damaged_library_protected() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../work").join(format!("edgenote-load-protected-{}", Local::now().timestamp_nanos_opt().unwrap()));
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("edgenote-v3.json");
+        let backup = directory.join("edgenote-v3.json.bak");
+        fs::write(&backup, b"retained damaged backup").unwrap();
+        let repository = Repository::new(directory.clone());
+        assert!(repository.load_snapshot().is_err());
+        assert!(repository.retry_load_snapshot().is_err());
+        assert!(!file.exists());
+        assert_eq!(fs::read(&backup).unwrap(), b"retained damaged backup");
+        // 空目录的主动重试也不能初始化成新资料库。
+        let empty = directory.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert!(Repository::new(empty.clone()).retry_load_snapshot().is_err());
+        assert!(!empty.join("edgenote-v3.json").exists());
+    }
 
     fn create_entry(id: &str, text: &str, expected_revision: Option<u64>) -> Operation {
         Operation::SaveEntry {

@@ -3,11 +3,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
+const { createQaStorage, nativeBuildRoot } = require('./qa-storage.cjs');
 const { chromium } = require(process.env.EDGENOTE_PLAYWRIGHT || 'playwright');
 const run = process.env.EDGENOTE_QA_DIR;
 if (!run || !process.env.EDGENOTE_QA_DESKTOP) throw Error('请通过 isolated-v3.py 运行');
 const islandAppearance = process.argv.includes('--island-appearance');
 const surfaceMaterial = process.argv.includes('--surface-material');
+const wallpaper = process.argv.includes('--wallpaper');
+const settingsPolish = process.argv.includes('--settings-polish');
+const layoutPolish = process.argv.includes('--layout-polish');
 const fontSize = process.argv.includes('--font-size');
 const islandContent = process.argv.includes('--island-content');
 const islandCategoryTags = process.argv.includes('--island-category-tags');
@@ -27,7 +31,9 @@ const dailyFlow = dailyCapture || dailyCalendar || dailyWorkbench;
 const islandTiming = process.argv.includes('--island-timing');
 const quickCapture = process.argv.includes('--quick-capture');
 const caretMotion = process.argv.includes('--caret-motion');
-const libraryHistory = process.argv.includes('--library-history');
+const libraryRecovery = process.argv.includes('--library-recovery');
+const rescheduledReminder = process.argv.includes('--rescheduled-reminder');
+const libraryHistory = process.argv.includes('--library-history') || libraryRecovery || rescheduledReminder || settingsPolish || layoutPolish;
 const workbenchEdit = process.argv.includes('--workbench-edit');
 const paperReading = process.argv.includes('--paper-reading');
 const templates = process.argv.includes('--templates');
@@ -41,15 +47,17 @@ const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
-if ((dailyFlow || desktopEntry || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if ((dailyFlow || desktopEntry || wallpaper || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('纸笺岛内容验收须由 isolated-v3.py 启动');
-const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.resolve(__dirname, '../../dist-native', releaseFolder, 'EdgeNote.exe'));
+const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.join(nativeBuildRoot, releaseFolder, 'EdgeNote.exe'));
+if (!fs.existsSync(exe)) throw Error('找不到验收候选程序，请先构建或通过 EDGENOTE_QA_EXE 指定：' + exe);
 const port = 19000 + process.pid % 10000;
 const endpoint = 'http://127.0.0.1:' + port;
 const dataDir = path.join(run, 'data');
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const report = { exe, sha256: digest(exe), ...(desktopEntry ? {scope:'windows-desktop-entry'} : fontSize ? {scope:'windows-font-size'} : surfaceMaterial ? {scope:'windows-surface-material'} : rules ? {scope:'windows-schedule-rules'} : workbenchEdit ? {scope:'windows-workbench-edit'} : canvasCalendar ? {scope:'windows-canvas-calendar'} : libraryHistory ? {scope:'windows-library-history'} : caretMotion ? {scope:'windows-caret-motion'} : quickCapture ? {scope:'windows-quick-capture'} : islandFloat ? {scope:'windows-island-float'} : islandTiming ? {scope:'windows-island-timing'} : islandCategoryTags ? {scope:'windows-island-category-tags'} : islandContent ? {scope:'windows-island-content'} : islandAppearance ? {scope:'windows-island-appearance'} : visual ? {scope:'windows-stitch-visual'} : {}), checks: [], captures: [], errors: [] };
-let main, child, browser;
+let main, child, browser, qaStorage;
+const hasExited = proc => proc.exitCode !== null || proc.signalCode !== null;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const log = value => fs.appendFileSync(path.join(run, 'progress.log'), new Date().toISOString() + ' ' + value + '\n');
 const pass = check => { report.checks.push(check); log(check); };
@@ -77,7 +85,7 @@ async function shot(page, name) {
   const view = new URL(page.url()).searchParams.get('view');
   const title = {workbench:'悬笺 · 纸笺中心',calendar:'悬笺 · 月历',note:'悬笺 · 正文编辑',reminders:'悬笺 · 提醒','quick-find':'悬笺 · 全局快速定位'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
-  if (dailyFlow || desktopEntry || fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || weeklyReview || libraryHistory || workbenchEdit || paperReading || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
+  if (dailyFlow || desktopEntry || wallpaper || fontSize || surfaceMaterial || islandFloat || islandTiming || islandContent || islandCategoryTags || quickCapture || quickFind || savedViews || weeklyReview || libraryHistory || workbenchEdit || paperReading || canvasCalendar || (pageStitch && view)) await page.evaluate(() => document.fonts.ready.then(() => null));
   if (typography && !view) {
     const expectedHeight = {
       '06-compact':42, '06-expanded':510, '06-expanded-active':510, '06-capture':320, '06-capture-schedule':320,
@@ -99,7 +107,7 @@ async function shot(page, name) {
     }, name + ' 独立便签 HWND 与 WebView 尺寸同步');
   }
   if (!quickFind) await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations:'disabled' });
-  if (dailyFlow || desktopEntry || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
+  if (dailyFlow || desktopEntry || wallpaper || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
   if (native) {
     const nativePath = path.join(run,name+'-hwnd.png');
     const capture = () => {
@@ -440,6 +448,7 @@ async function visualDock(bench) {
 }
 
 async function launch(tested, env, debugEndpoint = endpoint) {
+  qaStorage.checkSpace();
   if (env.EDGENOTE_QA_DESKTOP) {
     // 单实例插件找到同桌面的接收窗口时会向其转发，先在隔离桌面只读确认。
     const check = spawnSync('python', ['-c', [
@@ -456,8 +465,12 @@ async function launch(tested, env, debugEndpoint = endpoint) {
     ].join('\n'),env.EDGENOTE_QA_DESKTOP,require('../../src-tauri/tauri.conf.json').identifier], {encoding:'utf8',windowsHide:true});
     assert.equal(check.status,0,check.stderr || String(check.error || '无法确认测试桌面'));
   }
-  child=spawn(tested,['--data-dir',dataDir],{cwd:run,env,windowsHide:true,stdio:'ignore'});
-  await wait(async()=>{if(child.exitCode!==null) throw Error('启动退出 '+child.exitCode);try{return (await fetch(debugEndpoint+'/json/version')).ok;}catch{return false;}},'WebView2',35000);
+  child = spawn(tested, ['--data-dir', dataDir], { cwd: run, env, windowsHide: true, stdio: 'ignore' });
+  await new Promise((resolve, reject) => {
+    child.once('spawn', resolve);
+    child.once('error', reject);
+  });
+  await wait(async()=>{if(hasExited(child)) throw Error('启动退出 '+(child.exitCode ?? child.signalCode));try{return (await fetch(debugEndpoint+'/json/version')).ok;}catch{return false;}},'WebView2',35000);
   browser=await chromium.connectOverCDP(debugEndpoint);
   main=await wait(()=>browser.contexts()[0].pages().find(p=>p.url().includes('tauri.localhost')&&!p.url().includes('view=')),'主窗口');
   const observe = p=>p.on('pageerror',err=>report.errors.push(String(err)));
@@ -466,24 +479,39 @@ async function launch(tested, env, debugEndpoint = endpoint) {
 }
 
 async function verify() {
+  // 真实热键和托盘验收的安全校验要求候选 EXE 与隔离 data 同轮存放。
+  qaStorage = createQaStorage(run, realCaptureInput);
+  const { scratchDirectory, stagedExecutable: tested } = qaStorage;
+  report.qaStorage = { scratchDirectory, stagedExecutable: tested };
   const original = seed();
-  const env = {...process.env, WEBVIEW2_USER_DATA_FOLDER:path.join(run,'webview'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+port};
-  const tested=path.join(run,'EdgeNote.exe'); fs.copyFileSync(exe,tested); assert.equal(digest(tested),report.sha256);
+  const env = {...process.env, WEBVIEW2_USER_DATA_FOLDER:path.join(scratchDirectory,'webview'),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+port};
+  fs.copyFileSync(exe, tested);
+  assert.equal(digest(tested), report.sha256);
   await launch(tested, env);
   let restartCount = 0;
-  const restart = async () => {
-    await invoke(main,'exit_app').catch(()=>{});
-    await wait(()=>child.exitCode!==null,'保存后正常退出以验证重启');
+  const restart = async (beforeLaunch) => {
+    void invoke(main, 'exit_app').catch(() => {});
+    await wait(()=>hasExited(child),'保存后正常退出以验证重启');
     assert.equal(child.exitCode,0);
     await browser.close().catch(()=>{});
     main = child = browser = null;
+    if (beforeLaunch) await beforeLaunch();
     const restartPort = port + ++restartCount;
     return launch(tested,{
       ...env,
-      WEBVIEW2_USER_DATA_FOLDER:path.join(run,'webview-restart-' + restartCount),
+      WEBVIEW2_USER_DATA_FOLDER:path.join(scratchDirectory,'webview-restart-' + restartCount),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+restartPort,
     },'http://127.0.0.1:'+restartPort);
   };
+  if (settingsPolish || layoutPolish) {
+    report.scope = settingsPolish ? 'windows-settings-polish' : 'windows-layout-polish';
+    await invoke(main, 'open_workbench', { section: settingsPolish ? 'settings' : 'all' });
+    const bench = await getPage('workbench');
+    await require(settingsPolish ? './verify-settings-polish.cjs' : './verify-layout-polish.cjs')({
+      main, bench, invoke, state, change, wait, shot, pass, restart, getPage, day, report, run, dataDir, sleep, probe, windowFor,
+    });
+    return;
+  }
   if (dailyFlow) {
     report.scope = realCaptureInput ? 'windows-real-capture-input' :
       dailyCapture ? 'windows-daily-capture' : dailyCalendar ? 'windows-daily-calendar' : 'windows-daily-workbench';
@@ -492,13 +520,19 @@ async function verify() {
     const verifyDaily = dailyCapture ? require('./verify-daily-capture.cjs') :
       dailyCalendar ? require('./verify-daily-calendar.cjs') : require('./verify-daily-today.cjs');
     await verifyDaily({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, restart,
-      run, dataDir, getPid: () => child.pid, day, exe: tested, report, sleep, realCaptureInput });
+      run, dataDir, getPid: () => child.pid, day, exe: tested, report, sleep, realCaptureInput,
+      secondInstanceProfile: path.join(scratchDirectory, 'webview-second-instance'), checkQaSpace: qaStorage.checkSpace });
     return;
   }
   if (quickFind) {
     report.scope = 'windows-quick-find';
     await require('./verify-v4-quick-find.cjs')({ main, invoke, state, change, wait, shot, pass, probe,
       windowFor, getPage, report, run, dataDir, getPid: () => child.pid });
+    return;
+  }
+  if (wallpaper) {
+    report.scope = 'windows-wallpaper';
+    await require('./verify-wallpaper.cjs')({ main, invoke, state, change, wait, shot, pass, restart, getPage });
     return;
   }
   if (process.argv.includes('--ai-studio')) {
@@ -617,6 +651,14 @@ async function verify() {
       return;
     }
     if (libraryHistory) {
+      if (libraryRecovery || rescheduledReminder) {
+        const kit = { main, bench, invoke, state, change, wait, shot, pass, restart, getPage, run, dataDir,
+          windowFor, getPid: () => child.pid };
+        report.scope = libraryRecovery ? 'windows-library-recovery' : 'windows-rescheduled-reminder';
+        if (libraryRecovery) await require('./verify-library-recovery.cjs')(kit);
+        else await require('./verify-v3-reminder-view.cjs').checkRescheduled(kit);
+        return;
+      }
       const openSettings = async () => {
         await invoke(main, 'open_workbench', { section: 'settings' });
         return getPage('workbench');
@@ -759,16 +801,44 @@ async function verify() {
   pass('在岛上直接推迟15分钟，当前事项、今日清单和真实回执同为 '+time);
 }
 (async()=>{
-  try { await verify(); }
+  let spaceMonitor;
+  try {
+    const spaceLimit = new Promise((_, reject) => {
+      spaceMonitor = setInterval(() => {
+        try { qaStorage?.checkSpace(); } catch (error) { reject(error); }
+      }, 3000);
+    });
+    await Promise.race([verify(), spaceLimit]);
+  }
   catch(e){report.errors.push(String(e.stack||e));log(report.errors.at(-1));}
   finally{
-    if(main && child?.exitCode===null){
-      await invoke(main,'exit_app').catch(()=>{});
-      try {await wait(()=>child.exitCode!==null,'正常退出',10000);assert.equal(child.exitCode,0);pass('验收进程正常退出');}catch(e){report.errors.push(String(e));}
+    clearInterval(spaceMonitor);
+    if(main && child && !hasExited(child)){
+      void invoke(main, 'exit_app').catch(() => {});
+      try {await wait(()=>hasExited(child),'正常退出',10000);assert.equal(child.exitCode,0);pass('验收进程正常退出');}catch(e){report.errors.push(String(e));}
+    }
+    if (child?.pid && !hasExited(child)) {
+      try {
+        child.kill();
+        await wait(() => hasExited(child), '验收候选退出', 5000);
+      } catch (error) {
+        report.errors.push(String(error));
+      }
     }
     if(browser) await browser.close().catch(()=>{});
-    if(child && child.exitCode===null) child.kill();
-    fs.writeFileSync(path.join(run,'results.json'),JSON.stringify(report,null,2));
-    process.exitCode=report.errors.length?1:0;
+    const resultFile = path.join(run, 'results.json');
+    const saveResult = () => fs.writeFileSync(resultFile, JSON.stringify(report, null, 2));
+    saveResult();
+    if (qaStorage) {
+      try {
+        // 先留存验收证据，清理任务才可认定这轮的临时文件可回收。
+        await qaStorage.finish(report.errors.length ? 'failed' : 'passed');
+      } catch (error) {
+        report.errors.push(String(error));
+        log(report.errors.at(-1));
+        saveResult();
+      }
+    }
+    process.exitCode = report.errors.length ? 1 : 0;
   }
 })();

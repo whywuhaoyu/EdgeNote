@@ -82,14 +82,14 @@ function ownsSingleInstanceWindow(pid) {
 }
 
 module.exports = async function verifyDailyCapture({ main, bench, invoke, state, change, wait, shot, pass,
-  windowFor, run, dataDir, getPid, report, realCaptureInput = false, restart }) {
+  windowFor, run, dataDir, getPid, report, exe, secondInstanceProfile, checkQaSpace, realCaptureInput = false, restart }) {
   const app = main.getByTestId('app');
   const field = main.getByRole('textbox', { name: '快记内容', exact: true });
   const button = name => main.getByRole('button', { name, exact: true });
   const realInput = action => {
     const helper = path.join(__dirname, 'verify-real-capture-input.ps1');
     const result = spawnSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-STA', '-File', helper,
-      '-Action', action, '-CandidatePid', String(getPid()), '-CandidateExe', path.join(run, 'EdgeNote.exe'),
+      '-Action', action, '-CandidatePid', String(getPid()), '-CandidateExe', exe,
       '-CandidateDataDir', dataDir], { encoding: 'utf8', windowsHide: true, timeout: 14000 });
     assert.equal(result.status, 0, result.stderr || result.error?.message);
     return JSON.parse(result.stdout.trim());
@@ -101,10 +101,13 @@ module.exports = async function verifyDailyCapture({ main, bench, invoke, state,
   const frameBounds = ({ hwnd, left, top, width, height }) => ({ hwnd, left, top, width, height });
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const startSecondInstance = () => {
-    const localExe = path.join(run, 'EdgeNote.exe');
+    checkQaSpace();
     assert.equal(path.dirname(dataDir), run);
-    assert(fs.existsSync(localExe));
-    const result = spawnSync(localExe, ['--data-dir', dataDir], { cwd: run, windowsHide: true, timeout: 6000, encoding: 'utf8' });
+    assert(fs.existsSync(exe));
+    const result = spawnSync(exe, ['--data-dir', dataDir], {
+      cwd: run, windowsHide: true, timeout: 6000, encoding: 'utf8',
+      env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: secondInstanceProfile },
+    });
     assert.equal(result.status, 0, result.stderr || result.error?.message || '隔离二次启动应交给已运行的候选版');
   };
   const secondInstanceAvailable = ownsSingleInstanceWindow(getPid());

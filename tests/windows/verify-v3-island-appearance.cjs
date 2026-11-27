@@ -259,7 +259,7 @@ module.exports = async function verifyIslandAppearance({
   assert.equal(await ballSize.isVisible(),true,'悬浮球预览旁能直接调尺寸');
   assert.equal(await radio('暖白').isVisible(),false,'悬浮球与长事务岛表单分开显示');
   assert.deepEqual(await getSettings(),firstBallSettings,'仅进入悬浮球外观不更改设置');
-  const styleChoices = await bench.getByRole('group', { name:'球面样式', exact:true })
+  const styleChoices = await bench.getByRole('group', { name:'内置球面', exact:true })
     .getByRole('radio').evaluateAll(radios => radios.map(radio => radio.value));
   assert.deepEqual(styleChoices,['paper','glow','outline']);
   const measureBallLayout = () => ball.evaluate(node => {
@@ -281,7 +281,7 @@ module.exports = async function verifyIslandAppearance({
   }, '新方案入口位于基础设置后方，默认窗口先完整显示主预览和尺寸调节');
   const layoutBefore = await measureBallLayout();
   const ballControls = await bench.locator('.island-ball-controls').boundingBox();
-  assert.ok(ballControls && ballControls.x + ballControls.width <= layoutBefore.x, '球面样式放在预览左侧');
+  assert.ok(ballControls && ballControls.x + ballControls.width <= layoutBefore.x, '球体基本设置放在预览左侧');
   assert.ok(Math.abs(layoutBefore.sphereWidth-firstBallSettings.floatingIslandSize) <= 1,'预览以保存的球面尺寸显示');
   assert.ok(layoutBefore.height <= 380,'悬浮球预览采用紧凑的画板');
   assert.ok(layoutBefore.y >= 0 && layoutBefore.y + layoutBefore.height <= layoutBefore.viewportHeight &&
@@ -295,7 +295,7 @@ module.exports = async function verifyIslandAppearance({
   const styleFills = [];
   for (const [label,style] of [['微光','glow'],['轮廓','outline'],['纸签','paper']]) {
     const option = ballStyle(label);
-    await bench.locator('label').filter({ has:option }).click();
+    await option.evaluate(input => input.click());
     await wait(async () => await ball.getAttribute('data-ball-style') === style &&
       (await getSettings()).floatingIslandStyle === style, label + ' 即时预览并保存');
     assert.equal(await option.isChecked(),true);
@@ -576,7 +576,8 @@ module.exports = async function verifyIslandAppearance({
 
   await tab('外观').click();
   const stableSettings = await getSettings();
-  await button('恢复默认').click();
+  await button('重置外观设置').click();
+  await bench.getByRole('dialog').getByRole('button', {name:'重置外观',exact:true}).click();
   await wait(async () => {
     const settings = await getSettings();
     return settings.islandTheme === 'warm' && settings.islandCompactContent === 'detail'
@@ -674,7 +675,8 @@ module.exports = async function verifyIslandAppearance({
   await shot(bench,'custom-palette-workbench');
   await invoke(main,'open_workbench',{section:'settings'});
   await tab('外观').click();
-  await button('恢复默认').click();
+  await button('重置外观设置').click();
+  await bench.getByRole('dialog').getByRole('button', {name:'重置外观',exact:true}).click();
   await wait(async () => {
     const saved = await getSettings();
     return saved.islandTheme === 'warm' && saved.islandCategoryPlacement === 'left' && !Object.keys(saved.islandPalette ?? {}).length;

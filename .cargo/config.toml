@@ -1,0 +1,1 @@
+include = [{ path = "F:/10_AI/AppData/PersonalBuildTools/EdgeNote-cargo.toml", optional = true }]

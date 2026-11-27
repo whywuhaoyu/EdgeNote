@@ -1,5 +1,6 @@
 import { dateKey, displayOccurrence, occurrenceFor, occurrencesOn, parseDay, upcomingOccurrence, type Occurrence } from './calendar-utils';
 import { entryPriority, type Category, type Entry, type EntryKind, type PriorityLevel } from './types';
+import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 
 export type SavedViewSort = 'date' | 'new' | 'title';
 
@@ -58,7 +59,7 @@ function firstScheduledDay(item: Entry) {
   return dates.sort()[0];
 }
 
-function earliestOpenOccurrence(item: Entry, noLaterThan: string) {
+export function earliestOpenOccurrence(item: Entry, noLaterThan: string) {
   const start = firstScheduledDay(item);
   if (!start || start > noLaterThan) return null;
   const first = upcomingOccurrence(item, start);
@@ -93,9 +94,7 @@ function localDays(today: string, count: number) {
 export function savedViewRows(items: readonly Entry[], categories: readonly Category[], filters: SavedViewFilters,
   sort: SavedViewSort, today: string, localTime: string): SavedViewRow[] {
   if (missingSavedViewCategory(filters, categories)) return [];
-  const query = filters.keyword.trim().toLocaleLowerCase('zh-CN');
-  const tagsOnly = query.startsWith('#');
-  const keyword = tagsOnly ? query.slice(1) : query;
+  const query = parsePaperQuery(filters.keyword);
   const exactTags = filters.tags.map(tag => tag.toLocaleLowerCase('zh-CN'));
   const days = filters.deadline === 'next-seven' ? localDays(today, 7) : localDays(today, 1);
   const rows: SavedViewRow[] = [];
@@ -106,11 +105,10 @@ export function savedViewRows(items: readonly Entry[], categories: readonly Cate
       : filters.categoryId !== null && item.categoryId !== filters.categoryId) continue;
     if (filters.kind !== 'all' && item.kind !== filters.kind) continue;
     if (filters.priority !== 'all' && entryPriority(item) !== filters.priority) continue;
-    if (query || exactTags.length > 0) {
+    if (!matchesPaperQuery(item, query)) continue;
+    if (exactTags.length > 0) {
       const itemTags = (item.tags ?? []).map(tag => tag.toLocaleLowerCase('zh-CN'));
       if (!exactTags.every(tag => itemTags.includes(tag))) continue;
-      if (query && !itemTags.some(tag => tag.includes(keyword)) &&
-        (tagsOnly || !item.text.toLocaleLowerCase('zh-CN').includes(keyword))) continue;
     }
 
     let occurrence: Occurrence | null = null;

@@ -26,4 +26,4 @@ Windows x64 便携版从 [GitHub Releases](https://github.com/whywuhaoyu/EdgeNot
 
 - `src/` 为 React 界面，`src-tauri/` 为 Rust 和 Win32 实现，`scripts/` 为构建入口。
 - `docs/` 收录发布说明和第三方许可。调研、Stitch 原稿和运行取证另行保留在开发工作区。
-- Windows 构建输出位于 `dist-native/`，隔离测试数据位于 `work/`。
+- 执行 Rust 单元测试时给构建脚本加 `-RustTest`。本机的 Rust 缓存和候选输出位于 `F:\10_AI\Cache\PersonalBuilds\EdgeNote`，WebView2 验收临时目录在其中的 `qa` 子目录。分发构建的前端资源在项目 `work/` 下临时生成，构建结束后清理。隔离业务数据和验收记录仍位于项目 `work/`。

@@ -91,6 +91,23 @@ def main():
     if len(dialogs) != 1:
         raise RuntimeError('出现多个同名测试对话框。')
     dialog = dialogs[0]
+    if '--filter-substring' in sys.argv:
+        expected = sys.argv[sys.argv.index('--filter-substring') + 1]
+        labels = []
+
+        @enum_callback
+        def read_filter(hwnd, _):
+            if user.IsWindowVisible(hwnd) and owns_window(hwnd):
+                value = c.create_unicode_buffer(512)
+                result = c.c_size_t()
+                if user.SendMessageTimeoutW(hwnd, 0x000D, len(value), c.addressof(value),
+                                            3, 1000, c.byref(result)):
+                    labels.append(value.value)
+            return True
+
+        user.EnumChildWindows(dialog, read_filter, 0)
+        if not any(expected in text for text in labels):
+            raise RuntimeError('当前文件类型没有显示要求的备份扩展名。')
     command = 2 if target is None else 1
     button = user.GetDlgItem(dialog, command)
     if not button or not owns_window(button):

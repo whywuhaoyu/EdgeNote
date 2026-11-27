@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { generateThemePalette } from './ai-client';
 import { AiComposer } from './AiComposer';
 import { Icon } from './icons';
@@ -55,18 +55,49 @@ function ThemePalettePreview({ colors }: { colors: PaletteColors }) {
   </div>;
 }
 
-export default function PaletteGenerator({ palettes, onApply, onSave, onOpenServices }: {
+export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, onSave, onSaved, onOpenServices }: {
   palettes: readonly NamedPalette[];
+  settingsOnDisk: boolean;
   onApply: (palette: PaletteColors) => void;
-  onSave: (scheme: NamedPalette) => void;
+  onSave: (scheme: NamedPalette) => Promise<unknown>;
+  onSaved: (id: string) => void;
   onOpenServices: () => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [result, setResult] = useState<{ name: string; colors: PaletteColors }>();
+  const [result, setResult] = useState<NamedPalette>();
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const name = result?.name ?? '';
-  const atLimit = palettes.length >= namedPaletteLimit;
-  const duplicate = Boolean(name.trim() && !paletteNameAvailable(name, palettes));
+  const inLibrary = Boolean(result && palettes.some(item => item.id === result.id));
+  const atLimit = !inLibrary && palettes.length >= namedPaletteLimit;
+  const duplicate = Boolean(name.trim() && !paletteNameAvailable(name, palettes, result?.id));
+  // 资料库顶部的“重试保存”也能完成当前这套方案。
+  useEffect(() => {
+    if (error && result && !saving && inLibrary && settingsOnDisk) {
+      setError('');
+      setResult(undefined);
+      onSaved(result.id);
+    }
+  }, [error, result, saving, inLibrary, settingsOnDisk, onSaved]);
+
+  async function save() {
+    if (!result || submitting.current) return;
+    submitting.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      await onSave({ ...result, name: name.trim() });
+      setResult(undefined);
+      onSaved(result.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
+  }
 
   return <section className="island-appearance-options palette-generator" aria-labelledby={id}>
     <div className="island-motion-heading">
@@ -77,22 +108,25 @@ export default function PaletteGenerator({ palettes, onApply, onSave, onOpenServ
     </div>
     <div id={id + '-form'} hidden={!open}>
       <div className="ai-palette-workspace">
-        <AiComposer target="palette" disabled={!open}
+        <AiComposer target="palette" disabled={!open || saving}
           placeholder="例如：暖白像旧书纸，正文用深墨色，主按钮用松绿，边框和输入框压低饱和度，选中项用浅绿"
-          generate={generateThemePalette} onOpenServices={onOpenServices} onPromptInvalidated={() => setResult(undefined)}
-          onGenerated={({ name, colors }) => setResult({ name: availableThemeName(name, palettes), colors: readablePalette(colors) })} />
+          generate={generateThemePalette} onOpenServices={onOpenServices} onPromptInvalidated={() => { setError(''); setResult(undefined); }}
+          onGenerated={({ name, colors }) => {
+            setError('');
+            setResult({ id: crypto.randomUUID(), name: availableThemeName(name, palettes), colors: readablePalette(colors) });
+          }} />
         {result && <div className="palette-generator-result" aria-label="配色预览" role="group">
           <strong className="ai-result-title">配色预览</strong>
           <ThemePalettePreview colors={result.colors} />
           <div className="ai-palette-save">
             <label>方案名称<input value={name} maxLength={paletteNameLimit * 2} placeholder="例如：雨后的松林"
-              aria-invalid={duplicate || undefined} onChange={event => setResult({ ...result, name: event.target.value })} /></label>
-            <button type="button" className="plain-button" onClick={() => onApply(result.colors)}>仅应用</button>
-            <button type="button" className="primary-button" disabled={atLimit || !name.trim() || duplicate}
-              onClick={() => {
-                onSave({ id: crypto.randomUUID(), name: name.trim(), colors: result.colors });
-                setResult(undefined);
-              }}>保存并应用</button>
+              readOnly={saving || inLibrary} aria-invalid={duplicate || undefined} onChange={event => {
+                setError(''); setResult({ ...result, name: event.target.value });
+              }} /></label>
+            <button type="button" className="plain-button" disabled={saving || inLibrary} onClick={() => onApply(result.colors)}>仅应用</button>
+            <button type="button" className="primary-button" disabled={saving || atLimit || !name.trim() || duplicate}
+              onClick={() => { void save(); }}>{saving ? '正在保存…' : inLibrary ? '重试保存' : '保存并应用'}</button>
+            {error && <p role="alert" className="palette-generator-error">{error}</p>}
             {atLimit && <small>已保存 24 套方案，可在「我的配色」移除旧方案。</small>}
             {duplicate && <small>请使用 24 字以内、未使用过的名称。</small>}
           </div>
