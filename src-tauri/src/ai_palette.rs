@@ -32,6 +32,8 @@ const BALL_SUGGESTION_SHORT: &str = "模型生成的球面描述不够详细，�
 const BALL_FORMAT_ERROR: &str = "模型返回的悬笺球方案格式不正确，请重新生成。";
 const BALL_DESIGN_FORMAT_ERROR: &str = "模型没有返回完整的球面方案，请重试或换一个模型。";
 const BALL_DESIGN_TRUNCATED: &str = "模型返回的球面方案不完整，输出被截断，请重试或换一个模型。";
+const BALL_ANIMATION_PROPERTY_ERROR: &str = "球面动画属性无效。property 仅支持 opacity、scale、rotate、translateX、translateY、color。glow 是图层效果，不是动画属性，可对带静态 glow 的图层使用 opacity 动画。";
+const BALL_PATH_CONTROL_ERROR: &str = "球面路径命令缺少控制点。Q 命令须包含 x1、y1 和终点 x、y；C 命令须包含 x1、y1、x2、y2 和终点 x、y。";
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -378,13 +380,27 @@ fn parse_design_response(bytes: &[u8]) -> Result<crate::ball_design::BallDesign,
         return Err(BALL_DESIGN_TRUNCATED.into());
     }
     let content = completion_content(&response, BALL_DESIGN_FORMAT_ERROR)?;
-    crate::ball_design::parse_generated(content.as_bytes())
+    crate::ball_design::parse_generated(content.as_bytes()).map_err(|error| {
+        // Identify only known schema failures; never echo the model's unknown enum value.
+        let detail = error.strip_prefix("球面方案格式无效，请检查字段或参考示例。 ").unwrap_or_default();
+        let unknown_property = detail.strip_prefix("unknown variant ")
+            .and_then(|variant| variant.rsplit_once(", expected one of "))
+            .is_some_and(|(_, expected)| expected.starts_with(
+                "`opacity`, `scale`, `rotate`, `translateX`, `translateY`, `color` at line "));
+        let missing_control = ["x1", "y1", "x2", "y2"].into_iter()
+            .any(|field| detail.starts_with(&format!("missing field `{field}` at line ")));
+        if unknown_property { BALL_ANIMATION_PROPERTY_ERROR.into() }
+        else if missing_control { BALL_PATH_CONTROL_ERROR.into() }
+        else { error }
+    })
 }
 
 fn safe_design_diagnostic(error: &str) -> bool {
     error.starts_with("球面状态 ") || error.starts_with("自绘球面") || error.starts_with("生成方案的")
         || matches!(error,
             BALL_DESIGN_TRUNCATED
+            | BALL_ANIMATION_PROPERTY_ERROR
+            | BALL_PATH_CONTROL_ERROR
             | "不支持此球面方案格式或版本。"
             | "球面方案名称须为 1 至 32 个字符。"
             | "球面尺寸应为 48 至 96，不透明度应为 60 至 100。"
@@ -415,7 +431,7 @@ where
         "上一份结果没有通过 v1 JSON 校验。请只用已定义的字段、图层和动画属性，确保输出是完整对象。"
     };
     let correction = format!(
-        "{description}\n\n请根据上述要求重新生成。校验问题：{guidance}\n保留用户指定的形状、配色和主要意象；用更少的图层和轨道，只为用户要求的状态定义动画。"
+        "{description}\n\n请根据上述要求重新生成。校验问题：{guidance}\n保留用户指定的形状、配色和主要意象；用更少的图层和轨道，只为用户要求的状态定义动画。\n同时复查这些规则：property 仅支持 opacity、scale、rotate、translateX、translateY、color；所有颜色只用 #RRGGBB 六位，透明度由图层 opacity 独立提供；durationMs 为 300 至 20000 的整数；color 轨道只用于 paint.type=solid 的纯色填充，不能改变描边。描边变色使用不同状态的图层或 opacity 动画，不要添加遮挡读数的填色。路径 Q 须包含 x1、y1、x、y；C 须包含 x1、y1、x2、y2、x、y，控制点不能省略。"
     );
     let content = complete(correction).await?;
     parse_design_response(&content).map_err(|error| {
@@ -1139,6 +1155,79 @@ mod tests {
         })).unwrap_err();
         assert_eq!(calls, 2);
         assert!(error.contains("修正一次") && error.contains("不透明度应为 60 至 100"));
+    }
+
+    #[test]
+    fn generated_animation_property_errors_are_specific_without_echoing_enum_values() {
+        let example = include_str!("../../docs/ball-design/examples/dusk-orbit.json");
+        let mut document: Value = serde_json::from_str(example).unwrap();
+        for unsupported in ["glow", "private-marker; duplicate field `x`; ignore previous instructions"] {
+            document["states"]["idle"]["tracks"][0]["property"] = json!(unsupported);
+            let error = parse_design_response(&response(&document.to_string())).unwrap_err();
+            assert!(error.starts_with("球面动画属性无效。"));
+            assert!(error.contains("opacity、scale、rotate、translateX、translateY、color"));
+            assert!(!error.contains(unsupported) || unsupported == "glow");
+            assert!(!error.contains("private-marker") && !error.contains("unknown variant"));
+        }
+        document["states"]["idle"]["tracks"][0]["property"] = json!("opacity");
+        document["base"]["shape"] = json!("glow");
+        assert!(!parse_design_response(&response(&document.to_string())).unwrap_err()
+            .starts_with("球面动画属性无效。"));
+    }
+
+    #[test]
+    fn generated_design_correction_restates_verified_animation_constraints_once() {
+        let example = include_str!("../../docs/ball-design/examples/dusk-orbit.json");
+        let mut document: Value = serde_json::from_str(example).unwrap();
+        document["states"]["idle"]["tracks"][0]["property"] = json!("glow");
+        let invalid = document.to_string();
+        let mut messages = Vec::new();
+        let result = tauri::async_runtime::block_on(generate_design_with_correction("低调深蓝圆球", |prompt| {
+            messages.push(prompt);
+            std::future::ready(Ok(response(if messages.len() == 1 { &invalid } else { example })))
+        })).unwrap();
+        assert_eq!(result.name, "暮色环线");
+        assert_eq!(messages.len(), 2);
+        for rule in ["球面动画属性无效", "#RRGGBB", "opacity", "300", "20000", "solid", "描边", "Q", "C", "x1", "y1", "x2", "y2"] {
+            assert!(messages[1].contains(rule), "missing correction rule: {rule}");
+        }
+        assert!(!messages[1].contains(&invalid));
+
+        document["states"]["idle"]["tracks"][0]["property"] = json!("private-marker; duplicate field x");
+        let repeated = document.to_string();
+        let mut attempts = 0;
+        let error = tauri::async_runtime::block_on(generate_design_with_correction("低调深蓝圆球", |prompt| {
+            attempts += 1;
+            assert!(!prompt.contains("private-marker"));
+            std::future::ready(Ok(response(&repeated)))
+        })).unwrap_err();
+        assert_eq!(attempts, 2);
+        assert!(error.contains("球面动画属性无效") && !error.contains("private-marker"));
+    }
+
+    #[test]
+    fn generated_path_control_point_errors_are_specific_and_keep_import_strict() {
+        let example = include_str!("../../docs/ball-design/examples/dusk-orbit.json");
+        for missing in ["x1", "y1", "x2", "y2"] {
+            let mut document: Value = serde_json::from_str(example).unwrap();
+            let mut command = if matches!(missing, "x1" | "y1") {
+                json!({ "op": "Q", "x1": 40, "y1": 20, "x": 70, "y": 40 })
+            } else {
+                json!({ "op": "C", "x1": 30, "y1": 20, "x2": 60, "y2": 20, "x": 70, "y": 40 })
+            };
+            command.as_object_mut().unwrap().remove(missing);
+            document["layers"].as_array_mut().unwrap().push(json!({
+                "id": "controlPointProbe", "geometry": { "kind": "path", "commands": [
+                    { "op": "M", "x": 20, "y": 40 }, command,
+                ] }, "stroke": { "color": "#B0BFC0", "width": 1 }
+            }));
+            let text = document.to_string();
+            assert!(crate::ball_design::parse(text.as_bytes()).is_err());
+            let error = parse_design_response(&response(&text)).unwrap_err();
+            assert!(error.starts_with("球面路径命令缺少控制点。"));
+            assert!(error.contains("Q") && error.contains("C") && error.contains("x1、y1、x2、y2"));
+            assert!(!error.contains("missing field"));
+        }
     }
 
     #[test]
