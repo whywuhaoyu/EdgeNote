@@ -257,7 +257,13 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const preview = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!ballPreviewOrigin) return;
-    preview.current?.closest('section')?.scrollIntoView({ block: 'start' });
+    const section = preview.current?.closest<HTMLElement>('section');
+    const scroller = preview.current?.closest<HTMLElement>('.workbench-settings');
+    if (section && scroller) {
+      const sticky = scroller.querySelector<HTMLElement>('.settings-sticky-bar');
+      scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top -
+        (sticky?.offsetHeight ?? 0) - 8;
+    }
     preview.current?.querySelector<HTMLElement>('[role="img"]')?.focus({ preventScroll: true });
   }, [ballPreviewOrigin]);
 
@@ -274,7 +280,14 @@ export default function IslandAppearanceSettings({ settings, categories, default
         editor.querySelector<HTMLElement>('.ball-preset-json textarea, .ball-preset-name input:enabled');
       scroller.scrollTop = scrollTop;
       target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: 'nearest' });
+      if (!target) return;
+      const viewport = scroller.getBoundingClientRect();
+      const sticky = scroller.querySelector<HTMLElement>('.settings-sticky-bar');
+      const visibleTop = Math.max(viewport.top, sticky?.getBoundingClientRect().bottom ?? viewport.top) + 8;
+      const visibleBottom = viewport.bottom - 8;
+      const bounds = target.getBoundingClientRect();
+      if (bounds.top < visibleTop) scroller.scrollTop += bounds.top - visibleTop;
+      else if (bounds.bottom > visibleBottom) scroller.scrollTop += bounds.bottom - visibleBottom;
     });
   }
   const previousPreviewMode = useRef(mode);

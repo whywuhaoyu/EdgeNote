@@ -22,6 +22,8 @@
   background: #ebe8de;
 }
 .workbench {
+  /* 窗口外壳不参与滚动，避免聚焦或预览定位将整个工作区推离窗口。 */
+  overflow: clip;
   --workbench-margin: clamp(24px, 5.8vw, 78px);
   --workbench-content-width: 848px;
   --workbench-table: var(--surface);
