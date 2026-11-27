@@ -56,7 +56,7 @@ export default function BallPresetSettings({
   onPreview: (draft?: BallDesign) => void;
   onOpenAiSettings: () => void;
   onChange: (action: BallDesignAction) => Promise<Snapshot>;
-  onRevealPreview?: () => void;
+  onRevealPreview: (trigger: HTMLButtonElement) => void;
   onBuiltinApplied: () => void;
 }) {
   const id = useId();
@@ -351,7 +351,7 @@ export default function BallPresetSettings({
           </div>
         </div>
         <div hidden={source !== 'ai'}><AiComposer target="ball" disabled={source !== 'ai' || Boolean(busy)} requestEpoch={appearanceResetKey}
-          placeholder="例如：松绿色球面，边缘有一颗绕行的小光点，临近截止时换成朱砂色"
+          placeholder="例如：蓝灰色磨砂圆角纸签，细铜边，中央留给白色读数。待机时光点贴着边缘缓慢绕行，按下时轻轻收拢，临近截止时铜边转为琥珀色。"
           generate={generate} onOpenServices={onOpenAiSettings}
           onPromptInvalidated={() => { if (candidateFromAi.current) cancelPreview(); }}
           onGenerated={({ design, revision }) => {
@@ -387,33 +387,35 @@ export default function BallPresetSettings({
         {(candidate || uncheckedJson) && <div className="ball-preset-result" aria-label="方案预览与保存" role="group">
           <div className="ball-preset-result-heading">
             <strong className="ai-result-title">{uncheckedJson ? 'JSON 已修改，等待验证' : preview ? '方案已在上方预览' : '方案草稿已保留'}</strong>
-            {candidate && !uncheckedJson && onRevealPreview &&
-              <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => {
+            {candidate && !uncheckedJson &&
+              <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={event => {
                 if (!preview) {
                   onPreview(candidate);
                 }
-                onRevealPreview();
+                onRevealPreview(event.currentTarget);
               }}>{preview ? '查看预览' : '预览草稿'}</button>}
           </div>
-          <label className="ball-preset-name">方案名称
-            <input value={name} maxLength={designNameLimit * 2} placeholder="例如：松墨环光"
-              disabled={Boolean(busy) || uncheckedJson}
-              aria-invalid={duplicate || (Boolean(nameForSave) && !validName) || undefined} onChange={event => {
-                setName(event.currentTarget.value);
-                setFeedback(undefined);
-              }} />
-          </label>
-          <div className="ball-preset-actions">
-            <button type="button" className="text-button" disabled={Boolean(busy)} onClick={cancelPreview}>取消预览</button>
-            {existing && <button type="button" className="text-button" disabled={!canApply} onClick={() => {
-              setSelected(undefined); setName(''); setFeedback(undefined);
-            }}>另存副本</button>}
-            <button type="button" className="plain-button" disabled={!canSave} onClick={save}>
-              {busy === 'save' ? '正在保存…' : existing ? '更新方案' : selected?.legacy ? '另存为插件' : '保存方案'}
-            </button>
-            <button type="button" className="primary-button" disabled={!canApply} onClick={apply}>
-              {busy === 'apply' ? '正在应用…' : '应用到悬笺球'}
-            </button>
+          <div className="ball-preset-save">
+            <label className="ball-preset-name">方案名称
+              <input value={name} maxLength={designNameLimit * 2} placeholder="例如：松墨环光"
+                disabled={Boolean(busy) || uncheckedJson}
+                aria-invalid={duplicate || (Boolean(nameForSave) && !validName) || undefined} onChange={event => {
+                  setName(event.currentTarget.value);
+                  setFeedback(undefined);
+                }} />
+            </label>
+            <div className="ball-preset-actions">
+              <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={cancelPreview}>取消预览</button>
+              {existing && <button type="button" className="plain-button" disabled={!canApply} onClick={() => {
+                setSelected(undefined); setName(''); setFeedback(undefined);
+              }}>另存副本</button>}
+              <button type="button" className="plain-button" disabled={!canSave} onClick={save}>
+                {busy === 'save' ? '正在保存…' : existing ? '更新方案' : selected?.legacy ? '另存为插件' : '保存方案'}
+              </button>
+              <button type="button" className="primary-button" disabled={!canApply} onClick={apply}>
+                {busy === 'apply' ? '正在应用…' : '应用到悬笺球'}
+              </button>
+            </div>
           </div>
           {(duplicate || full || (nameForSave && !validName)) && <p className="island-setting-hint">
             {duplicate ? '已有同名方案。' : full ? '方案库已满，可先移除一套。' : '请输入 32 字以内的名称。'}

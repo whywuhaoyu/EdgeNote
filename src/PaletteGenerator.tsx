@@ -107,7 +107,7 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
       </button>
     </div>
     <div id={id + '-form'} hidden={!open}>
-      <div className="ai-palette-workspace">
+      <div className="ai-palette-workspace" data-has-result={Boolean(result) || undefined}>
         <AiComposer target="palette" disabled={!open || saving}
           placeholder="例如：暖白像旧书纸，正文用深墨色，主按钮用松绿，边框和输入框压低饱和度，选中项用浅绿"
           generate={generateThemePalette} onOpenServices={onOpenServices} onPromptInvalidated={() => { setError(''); setResult(undefined); }}
@@ -123,9 +123,11 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
               readOnly={saving || inLibrary} aria-invalid={duplicate || undefined} onChange={event => {
                 setError(''); setResult({ ...result, name: event.target.value });
               }} /></label>
-            <button type="button" className="plain-button" disabled={saving || inLibrary} onClick={() => onApply(result.colors)}>仅应用</button>
-            <button type="button" className="primary-button" disabled={saving || atLimit || !name.trim() || duplicate}
-              onClick={() => { void save(); }}>{saving ? '正在保存…' : inLibrary ? '重试保存' : '保存并应用'}</button>
+            <div className="ai-palette-save-actions">
+              <button type="button" className="plain-button" disabled={saving || inLibrary} onClick={() => onApply(result.colors)}>仅应用</button>
+              <button type="button" className="primary-button" disabled={saving || atLimit || !name.trim() || duplicate}
+                onClick={() => { void save(); }}>{saving ? '正在保存…' : inLibrary ? '重试保存' : '保存并应用'}</button>
+            </div>
             {error && <p role="alert" className="palette-generator-error">{error}</p>}
             {atLimit && <small>已保存 24 套方案，可在「我的配色」移除旧方案。</small>}
             {duplicate && <small>请使用 24 字以内、未使用过的名称。</small>}

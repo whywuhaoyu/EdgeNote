@@ -202,9 +202,28 @@
 .ball-preset-name [aria-invalid=true] { border-color: var(--error); }
 
 .ball-preset-result {
+  container: ball-candidate / inline-size;
   padding-block-start: 10px;
   border-block-start: 1px solid var(--settings-line);
 }
 .ball-preset-result-heading strong { font: var(--workbench-label-font); font-weight: 650; }
+.ball-preset-save {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px 12px;
+}
+.ball-preset-save .ball-preset-name { min-width: 0; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+@container ball-candidate (max-width: 64rem) {
+  .ball-preset-save { grid-template-columns: minmax(0, 1fr); }
+  .ball-preset-actions > :first-child { margin-inline-end: auto; }
+}
 .ball-preset-settings :is(.plain-button, .primary-button) { min-height: 30px; }
+.ball-preset-result :is(.plain-button, .primary-button, input) { min-height: max(32px, 2.8rem); }
+.ball-preset-result .plain-button {
+  border: 1px solid var(--settings-line);
+  border-radius: 4px;
+  color: var(--settings-primary);
+}
+.ball-preset-result .plain-button:not(:disabled):hover { border-color: var(--settings-primary); }
 .ball-preset-settings .ai-composer { padding-block-start: 2px; }

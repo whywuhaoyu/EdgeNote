@@ -524,6 +524,11 @@
 .island-ball-preview-settings { align-content: start; }
 .island-ball-preview-settings .island-preview-header, .island-ball-preview-settings .island-preview-footer { margin: 0; }
 .island-ball-preview-settings .island-preview-header { padding-bottom: 8px; border-bottom: 1px solid var(--settings-line); }
+.island-ball-preview-settings .island-preview-header .island-preview-controls { margin-inline-start: auto; justify-content: flex-end; align-items: center; }
+.ball-preview-return {
+  min-height: max(32px, 2.8rem); border: 1px solid var(--settings-line); border-radius: 4px; color: var(--settings-primary);
+}
+.ball-preview-return:not(:disabled):hover { border-color: var(--settings-primary); }
 .island-ball-preview-settings .island-preview-header .island-settings-segments { display: flex; flex-wrap: wrap; }
 .island-ball-preview-settings button[data-activity=deadline][aria-pressed=true] { color: var(--error); }
 .island-ball-preview-settings .island-preview {

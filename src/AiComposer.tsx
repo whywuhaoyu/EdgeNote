@@ -3,15 +3,23 @@ import type { KeyboardEvent } from 'react';
 import { aiError, suggestAiDescription } from './ai-client';
 import type { AiRequest, AiSuggestion, AiTarget } from './ai-client';
 import { useAiServices } from './AiServiceSettings';
+import { Icon } from './icons';
 import PaperSelect from './PaperSelect';
 
-const descriptionLimits = { palette: 420, ball: 240 };
+const descriptionLimits = { palette: 420, ball: 800 };
 const targetNames = { palette: '配色', ball: '悬笺球方案' };
-const recoverablePaletteSuggestions = new Set([
-  '模型生成的主题描述不够详细，请重新生成。',
-  '模型没有返回主题描述，请重试。',
-  '模型返回的主题描述被截断，请重试。',
-]);
+function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
+  if (typeof cause !== 'string') return false;
+  const subject = target === 'palette' ? '主题' : '球面';
+  return [
+    '模型重复了上一条描述',
+    `模型生成的${subject}描述不够详细，请重新生成。`,
+    `模型没有返回${subject}描述，请重试。`,
+    `模型返回的${subject}描述被截断，请重试。`,
+    `模型返回的${subject}描述格式不正确`,
+  ].some(prefix => cause.startsWith(prefix));
+}
+
 const directions: Record<AiTarget, [string, string][]> = {
   palette: [['浅色纸面', '采用浅色纸面和深色正文'], ['深色纸面', '采用深色纸面和浅色正文']],
   ball: [['轻柔动效', '优先克制的待机动效，强度不超过 40'], ['静态球面', '只设计静态球面，待机动效设为 none']],
@@ -37,15 +45,19 @@ export function AiComposer<T>({
   const [error, setError] = useState('');
   const activeRequest = useRef<symbol>();
   const recent = useRef<AiSuggestion[]>([]);
-  // An accepted AI suggestion is the next generation prompt, not a new preference for rewriting it.
-  const authoredPaletteDirection = useRef('');
+  // 再次帮写时保留用户手写的方向，采纳的建议只用于生成预览。
+  const authoredDirection = useRef('');
   const input = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const available = !loading && Boolean(connection && current?.credentialSaved);
   const descriptionLabel = targetNames[target] + '描述';
   const descriptionLimit = descriptionLimits[target];
   const preference = direction ? '。偏好：' + direction : '';
-  const withPreference = (text: string) => [...text.trim()].slice(0, descriptionLimit - [...preference].length).join('') + preference;
+  const withPreference = (text: string) => {
+    const value = text.trim();
+    if (target === 'ball') return value + preference;
+    return [...value].slice(0, descriptionLimit - [...preference].length).join('') + preference;
+  };
   const requestDescription = withPreference(description);
 
   useLayoutEffect(() => {
@@ -99,8 +111,8 @@ export function AiComposer<T>({
     const request = beginRequest('suggest');
     try {
       const hasSeen = (text: string) => !text || text === description.trim() || recent.current.some(item => item.description === text);
-      const history = target === 'palette' ? [...recent.current].reverse() : undefined;
-      const direction = target === 'palette' ? withPreference(authoredPaletteDirection.current) : requestDescription;
+      const history = [...recent.current].reverse();
+      const direction = withPreference(authoredDirection.current);
       let previous = recent.current.at(-1)?.description;
       let received: AiSuggestion = { description: '' };
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -111,9 +123,7 @@ export function AiComposer<T>({
           received = { ...response, description: response.description.trim() };
         } catch (cause) {
           if (request !== activeRequest.current) return;
-          if (attempt === 0 && typeof cause === 'string' && (cause.startsWith('模型重复了上一条描述') ||
-            (target === 'palette' && (recoverablePaletteSuggestions.has(cause) ||
-              cause.startsWith('模型返回的主题描述格式不正确'))))) continue;
+          if (attempt === 0 && canRetrySuggestion(target, cause)) continue;
           throw cause;
         }
         if (!hasSeen(received.description)) break;
@@ -145,38 +155,48 @@ export function AiComposer<T>({
   }
 
   return <div className="ai-composer">
-    <div className="ai-composer-heading">
-      <span>{available ? [current?.label, current?.models.find(item => item.id === connection?.model)?.label ?? connection?.model].join(' · ')
-        : loading ? '正在读取服务…' : '配置模型服务后可生成'}</span>
-      <button className="plain-button" type="button" disabled={disabled || Boolean(busy)} onClick={onOpenServices}>模型设置</button>
+    <div className="ai-composer-toolbar">
+      <div className="ai-composer-heading">
+        <span>模型</span>
+        <span className="ai-model-name">{available ? [current?.label, current?.models.find(item => item.id === connection?.model)?.label ?? connection?.model].join(' · ')
+          : loading ? '正在读取服务…' : '配置模型服务后可生成'}</span>
+        <button className="plain-button" type="button" disabled={disabled || Boolean(busy)} onClick={onOpenServices}>模型设置</button>
+      </div>
+      <label className="ai-direction">生成偏好
+        <PaperSelect value={direction} disabled={disabled}
+          onChange={event => { invalidatePrompt(); setDirection(event.target.value); }}>
+          <option value="">自由发挥</option>
+          {directions[target].map(([label, value]) => <option value={value} key={value}>{label}</option>)}
+        </PaperSelect>
+      </label>
     </div>
-    <label className="ai-direction">生成偏好
-      <PaperSelect value={direction} disabled={disabled}
-        onChange={event => { invalidatePrompt(); setDirection(event.target.value); }}>
-        <option value="">自由发挥</option>
-        {directions[target].map(([label, value]) => <option value={value} key={value}>{label}</option>)}
-      </PaperSelect>
-    </label>
-    <label>{descriptionLabel}
-      <textarea rows={4} ref={input} value={description} maxLength={descriptionLimit} aria-describedby={id}
-        placeholder={placeholder} readOnly={disabled} onKeyDown={handleDescriptionKey} onChange={event => {
-          invalidatePrompt();
-          if (target === 'palette') authoredPaletteDirection.current = event.target.value;
-          setDescription(event.target.value);
-        }} />
-    </label>
-    {suggestion && <div className="ai-description-suggestion" role="group" aria-label="AI 建议描述">
-      <p role="status">{suggestion}</p>
-      <button type="button" className="plain-button" disabled={disabled} onClick={applySuggestion}>用这条描述 <kbd>Tab</kbd></button>
-    </div>}
-    <div className="palette-generator-actions">
-      <p id={id} className="island-setting-hint">{target === 'palette' ? '可描述主题灵感和控件配色。在描述框按 Tab 采纳当前建议。'
-        : '可填颜色、风格或方向。在描述框按 Tab 采纳当前建议。'}</p>
-      <button type="button" className="plain-button" aria-disabled={disabled || !available || Boolean(busy)}
-        onClick={event => { void suggest(event.currentTarget); }}>{busy === 'suggest' ? '正在想描述…' : suggestion ? '换一条描述' : 'AI 帮我写描述'}</button>
-      <button type="button" className="primary-button" disabled={disabled || !available || !description.trim() || Boolean(busy)}
-        onClick={() => { void generatePreview(); }}>{busy === 'generate' ? '正在生成…' : '生成预览'}</button>
+    <div className="ai-composer-editor">
+      <div className="ai-prompt-field">
+        <div className="ai-prompt-heading">
+          <label htmlFor={id}>{descriptionLabel}</label>
+          <button type="button" className="plain-button" aria-disabled={disabled || !available || Boolean(busy)}
+            onClick={event => { void suggest(event.currentTarget); }}>
+            {busy === 'suggest' ? '正在想描述…' : suggestion ? '换一条描述' : 'AI 帮我写描述'}
+          </button>
+        </div>
+        <textarea id={id} rows={4} ref={input} value={description} maxLength={descriptionLimit}
+          aria-describedby={suggestion ? id + '-suggestion-hint' : undefined}
+          placeholder={placeholder} readOnly={disabled} onKeyDown={handleDescriptionKey} onChange={event => {
+            invalidatePrompt();
+            authoredDirection.current = event.target.value;
+            setDescription(event.target.value);
+          }} />
+      </div>
+      {suggestion && <div className="ai-description-suggestion" role="group" aria-label="AI 建议描述">
+        <p role="status">{suggestion}</p>
+        <span id={id + '-suggestion-hint'} className="sr-only">在描述框按 Tab 采纳建议，按 Esc 收起。</span>
+        <button type="button" className="plain-button" disabled={disabled} onClick={applySuggestion}>用这条描述 <kbd>Tab</kbd></button>
+      </div>}
+      <div className="palette-generator-actions">
+        <button type="button" className="primary-button" disabled={disabled || !available || !description.trim() || Boolean(busy)}
+          onClick={() => { void generatePreview(); }}><Icon name="spark" size={14} />{busy === 'generate' ? '正在生成…' : '生成预览'}</button>
+      </div>
+      {error && <p className="palette-generator-error" role="alert">{error}</p>}
     </div>
-    {error && <p className="palette-generator-error" role="alert">{error}</p>}
   </div>;
 }

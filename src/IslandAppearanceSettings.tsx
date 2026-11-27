@@ -224,10 +224,12 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [islandMode, setIslandMode] = useState<PreviewMode>('peek');
   const [ballMode, setBallMode] = useState<PreviewMode>('compact');
   const [ballPreviewState, setBallPreviewState] = useState<BallScenario>('idle');
+  const [ballPreviewOrigin, setBallPreviewOrigin] = useState<{ trigger: HTMLButtonElement; scrollTop: number }>();
   const [ballDraft, setBallDraft] = useState<BallDesign>();
   const [ballPlayKey, setBallPlayKey] = useState(0);
   const [playingMorph, setPlayingMorph] = useState(false);
   useLayoutEffect(() => {
+    setBallPreviewOrigin(undefined);
     setBallDraft(undefined);
     setBallMode('compact');
     setBallPreviewState('idle');
@@ -253,6 +255,28 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [panelHeight, setPanelHeight] = useState<number>(savedPanelHeight);
   const [ballSize, setBallSize] = useState<number>(savedBallSize);
   const preview = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!ballPreviewOrigin) return;
+    preview.current?.closest('section')?.scrollIntoView({ block: 'start' });
+    preview.current?.querySelector<HTMLElement>('[role="img"]')?.focus({ preventScroll: true });
+  }, [ballPreviewOrigin]);
+
+  function returnToBallEditor() {
+    if (!ballPreviewOrigin) return;
+    const { trigger, scrollTop } = ballPreviewOrigin;
+    setBallPreviewOrigin(undefined);
+    requestAnimationFrame(() => {
+      const scroller = preview.current?.closest<HTMLElement>('.workbench-settings');
+      const editor = scroller?.querySelector<HTMLDetailsElement>('.ball-preset-custom');
+      if (!scroller || !editor) return;
+      editor.open = true;
+      const target = trigger.isConnected && !trigger.disabled ? trigger :
+        editor.querySelector<HTMLElement>('.ball-preset-json textarea, .ball-preset-name input:enabled');
+      scroller.scrollTop = scrollTop;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+    });
+  }
   const previousPreviewMode = useRef(mode);
   const previewSpeed = (mode === 'compact' ? settings.islandCollapseSpeed : settings.islandExpandSpeed) ?? 'standard';
   const dock = isBall ? 'float' : chosenPreview ?? (settings.dock === 'float' ? 'top' : settings.dock);
@@ -667,7 +691,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           onClick={() => {
             appearanceDrag.end();
             setOrdering(false);
-            if (page !== 'ball') setBallDraft(undefined);
+            if (page !== 'ball') { setBallDraft(undefined); setBallPreviewOrigin(undefined); }
             setSurface(page);
           }}>
           {objectIcon(page)}{appearanceNames[page]}
@@ -725,6 +749,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
                 aria-pressed={ballMode === 'compact' && ballPreviewState === state}
                 onClick={() => { setBallMode('compact'); setBallPreviewState(state); }}>{label}</button>)}
             </div>
+            {ballPreviewOrigin && <button type="button" className="plain-button ball-preview-return"
+              onClick={returnToBallEditor}><Icon name="back" size={14} />返回编辑方案</button>}
           </div>
         </div>
         {visualPreview}
@@ -743,11 +769,14 @@ export default function IslandAppearanceSettings({ settings, categories, default
       <BallPresetSettings key={generation} settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
         onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
         onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
-        onRevealPreview={() => {
-          preview.current?.scrollIntoView({ block: 'nearest' });
-          preview.current?.querySelector<HTMLElement>('[role="img"]')?.focus({ preventScroll: true });
+        onRevealPreview={trigger => {
+          const scroller = trigger.closest<HTMLElement>('.workbench-settings');
+          if (!scroller) return;
+          setBallMode('compact');
+          setBallPreviewOrigin({ trigger, scrollTop: scroller.scrollTop });
         }}
         onPreview={draft => {
+          setBallPreviewOrigin(undefined);
           if (draft) { setBallMode('compact'); if (!ballDraft) setBallPreviewState('idle'); }
           setBallDraft(draft);
         }} />

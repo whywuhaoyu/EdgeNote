@@ -1,6 +1,39 @@
+.palette-generator { container: ai-palette / inline-size; }
+.ai-palette-workspace { padding-block-start: 10px; align-items: start; }
+.ai-palette-workspace .palette-generator-result {
+  container: ai-palette-result / inline-size;
+  display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px;
+  padding-block-start: 12px; border-block-start: 1px solid var(--settings-line);
+}
+.ai-result-title { font: var(--workbench-label-font); font-weight: 650; }
+.ai-palette-save {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px 8px; align-items: end;
+  padding-block-start: 9px; border-block-start: 1px solid var(--settings-line);
+}
+.palette-generator .ai-palette-save label { grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px; }
+.ai-palette-save-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ai-palette-save > :is(small, .palette-generator-error) { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.ai-palette-save > small { color: var(--settings-muted); }
+@container ai-palette (min-width: 82rem) {
+  .ai-palette-workspace[data-has-result] { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; }
+  .ai-palette-workspace[data-has-result] .ai-composer { display: contents; }
+  .ai-palette-workspace[data-has-result] .ai-composer-toolbar { grid-column: 1 / -1; }
+  .ai-palette-workspace[data-has-result] .ai-composer-editor {
+    grid-column: 1; align-self: stretch; display: flex; flex-direction: column;
+  }
+  .ai-palette-workspace[data-has-result] .ai-prompt-field { flex: 1; grid-template-rows: auto minmax(10.8rem, 1fr); }
+  .ai-palette-workspace[data-has-result] .palette-generator-result {
+    padding: 10px; border: 1px solid var(--settings-line); border-radius: 5px;
+  }
+  .ai-palette-save { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@container ai-palette-result (max-width: 34rem) {
+  .ai-palette-save { grid-template-columns: minmax(0, 1fr); }
+}
+
 .theme-palette-preview {
   display: grid;
-  grid-template-columns: minmax(94px, .25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(11.2rem, .25fr) minmax(0, 1fr);
   flex: 1 1 100%;
   min-width: 0;
   overflow: hidden;

@@ -11,6 +11,132 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
   const visibleTab = (page, name) => page.getByRole('tab', { name, exact: true });
   const button = (page, name) => page.getByRole('button', { name, exact: true });
   const getStatus = async page => (await invoke(page, 'get_ai_providers')).find(item => item.id === provider).credentialSaved;
+  const layouts = {};
+  const viewportSteps = {};
+  async function recordViewport(step) {
+    viewportSteps[step] = await bench.evaluate(() => {
+      const rects = {};
+      for (const selector of ['html', 'body', '#root', '.workbench', '.workbench-titlebar', '.workbench-settings', '.settings-panel',
+        '.settings-sticky-bar']) {
+        const el = document.querySelector(selector);
+        rects[selector] = [el.scrollTop, el.getBoundingClientRect().top, el.clientHeight, el.scrollHeight];
+      }
+      return { scrollY, visualTop: visualViewport.offsetTop, rects };
+    });
+    fs.writeFileSync(path.join(run, 'ai-studio-viewport.json'), JSON.stringify(viewportSteps, null, 2));
+    const checkpoint = viewportSteps[step];
+    for (const selector of ['html', 'body', '#root', '.workbench']) {
+      assert.equal(checkpoint.rects[selector][0], 0, step + ' ' + selector + ' 不随表单滚动');
+    }
+    assert(Math.abs(checkpoint.rects['.workbench-titlebar'][1]) <= 2 && checkpoint.scrollY === 0,
+      step + ' 窗口标题栏保持可见');
+  }
+  const centerInSettings = anchor => anchor.evaluate(node => {
+    const scroll = node.closest('.workbench-settings');
+    const viewport = scroll.getBoundingClientRect();
+    const target = node.getBoundingClientRect();
+    const sticky = scroll.querySelector('.settings-sticky-bar').getBoundingClientRect().bottom;
+    scroll.scrollTop += (target.top + target.bottom - Math.max(viewport.top, sticky) - viewport.bottom) / 2;
+  });
+  async function measureStudio(scope, anchor, scene) {
+    await bench.evaluate(() => document.fonts.ready.then(() => null));
+    const frameBefore = await bench.locator('.workbench').evaluate(node => node.getBoundingClientRect().top);
+    await centerInSettings(anchor);
+    const measured = await scope.evaluate(node => {
+      const edge = node.getBoundingClientRect();
+      const controls = [...node.querySelectorAll('button, textarea, input:not([type=hidden]), select, [role=alert], h2, h3, .ai-result-title, .theme-sample-selected')]
+        .filter(element => element.getBoundingClientRect().width > 0)
+        .map(element => {
+          const rect = element.getBoundingClientRect();
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          const textRects = [];
+          for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+            if (!text.textContent.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            textRects.push(...[...range.getClientRects()].filter(r => r.width > 0));
+          }
+          const centers = textRects.map(r => (r.top + r.bottom) / 2).sort((a, b) => a - b);
+          const lines = centers.filter((center, index) =>
+            index === 0 || center - centers[index - 1] > parseFloat(getComputedStyle(element).fontSize) / 2).length;
+          return { type: element.tagName, sampleNav: element.classList.contains('theme-sample-selected'), label: element.getAttribute('aria-label') ||
+            (element.tagName === 'BUTTON' ? element.textContent.trim() : ''), width: Math.round(rect.width),
+            x: Math.round(rect.left - edge.left), y: Math.round(rect.top - edge.top), height: Math.round(rect.height), lines,
+            clippedText: textRects.some(r => r.left < rect.left - 1 || r.right > rect.right + 1),
+            outside: rect.left < edge.left - 1 || rect.right > edge.right + 1 };
+        });
+      const parts = {};
+      for (const [name, selector] of Object.entries({ toolbar: '.ai-composer-toolbar', model: '.ai-model-name',
+        modelSettings: '.ai-composer-heading button', direction: '.ai-direction', editor: '.ai-composer-editor',
+        palette: '.palette-generator-result', paragraph: '.ai-description-suggestion p', accept: '.ai-description-suggestion button',
+        name: '.ball-preset-save input', actions: '.ball-preset-save .ball-preset-actions' })) {
+        const rect = node.querySelector(selector)?.getBoundingClientRect();
+        if (rect?.width) parts[name] = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      }
+      return { window: [innerWidth, innerHeight], frameTop: document.querySelector('.workbench').getBoundingClientRect().top,
+        tone: document.querySelector('.workbench').dataset.tone,
+        fontScale: getComputedStyle(document.documentElement).getPropertyValue('--ui-font-scale').trim(),
+        formWidth: Math.round(edge.width), overflow: node.scrollWidth - node.clientWidth, parts,
+        pageOverflow: document.documentElement.scrollWidth - innerWidth, controls };
+    });
+    measured.frameTopBeforeCapture = frameBefore;
+    layouts[scene] = measured;
+    fs.writeFileSync(path.join(run, 'ai-studio-layout.json'), JSON.stringify(layouts, null, 2));
+    await shot(bench, 'ai-studio-' + scene);
+    assert(measured.overflow <= 1 && measured.pageOverflow <= 1, scene + ' 编辑区与整页没有横向溢出');
+    assert.deepEqual(measured.controls.filter(control => control.outside), [], scene + ' 编辑控件没有越出边界');
+    const titlesAndButtons = measured.controls.filter(control => control.sampleNav || ['H2', 'H3', 'STRONG', 'BUTTON'].includes(control.type));
+    assert.deepEqual(titlesAndButtons.filter(control => control.lines > 1 || control.clippedText), [],
+      scene + ' 短标题和按钮文字单行完整显示');
+    const { toolbar, model, modelSettings, direction, editor, palette, paragraph, accept, name, actions } = measured.parts;
+    const largeType = Number(measured.fontScale || 1) > 1;
+    if (model) {
+      const gap = modelSettings.left - model.right;
+      assert(gap >= 0 && gap <= 16, scene + ' 模型名旁可直接进入模型设置');
+      const sameRow = direction.top < model.bottom && model.top < direction.bottom;
+      assert(sameRow || (largeType && direction.top >= model.bottom), scene + ' 模型和偏好同排，大字号可分行');
+    }
+    if (palette && measured.window[0] >= 1000 && !largeType) {
+      assert(editor.right < palette.left && Math.abs(editor.top - palette.top) <= 2, scene + ' 宽窗编辑与预览并排、顶边对齐');
+      assert(Math.abs(toolbar.left - editor.left) <= 2 && Math.abs(toolbar.right - palette.right) <= 2,
+        scene + ' 工具栏铺满编辑和预览两列');
+    }
+    if (palette && (measured.window[0] <= 700 || largeType)) {
+      assert(editor.bottom <= palette.top && Math.abs(editor.left - palette.left) <= 2 &&
+        Math.abs(editor.right - palette.right) <= 2, scene + ' 窄窗候选排在编辑器下方并与编辑器等宽');
+    }
+    if (accept) assert(paragraph.bottom <= accept.top + 1, scene + ' 采纳按钮独占建议末行');
+    if (name && actions) {
+      if (measured.window[0] >= 1000) assert(Math.abs(name.bottom - actions.bottom) <= 2 && name.right <= actions.left,
+        scene + ' 宽窗方案名与保存操作底边对齐');
+      else assert(actions.top >= name.bottom && Math.abs(name.right - actions.right) <= 2, scene + ' 窄窗名称满行，操作在下方');
+    }
+  }
+  async function withNativeLayout(runScene, { width = 700, height = 520, tone = 'dark', fontScale = 120 } = {}) {
+    const frame = windowFor('悬笺 · 纸笺中心');
+    assert.ok(frame);
+    const initial = (await state()).data.settings;
+    const applySettings = async settings => {
+      const result = await invoke(bench, 'apply_operation', { generation: (await state()).generation,
+        operation: { type: 'setSettings', settings } });
+      assert(result.applied && !result.snapshot.saveError);
+    };
+    try {
+      probe('resize', frame.hwnd, Math.round(width * frame.dpi / 96), Math.round(height * frame.dpi / 96));
+      await applySettings({ ...initial, islandTheme: tone === 'dark' ? 'graphite' : 'rice', activeNamedPalette: undefined,
+        uiFontScale: fontScale });
+      await wait(() => bench.evaluate(([w, h, tone, scale]) => Math.abs(innerWidth - w) <= 2 && Math.abs(innerHeight - h) <= 2 &&
+        document.querySelector('.workbench')?.dataset.tone === tone &&
+        Number(getComputedStyle(document.documentElement).getPropertyValue('--ui-font-scale').trim() || 1) === scale / 100,
+      [width, height, tone, fontScale]), '应用隔离原生窗口尺寸、明暗主题与字号');
+      await runScene();
+    } finally {
+      await applySettings(initial);
+      probe('resize', frame.hwnd, frame.width, frame.height);
+      await wait(() => bench.evaluate(width => Math.abs(innerWidth - width) <= 2, frame.width * 96 / frame.dpi),
+        '恢复偏好设置窗口尺寸');
+    }
+  }
   const chooseFile = async (studio, name, title, file, save = false) => {
     const pressed = button(studio, name).click();
     pressed.catch(() => {});
@@ -74,7 +200,18 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       '参考浅色瓷器，窗口用偏白的雾青，侧栏、菜单、卡片和弹窗向浅蓝过渡。标题和正文使用深墨蓝，日期与辅助文字用灰绿，主按钮用深青配白字。输入框、下拉、关闭态开关和复选框用浅底和清晰灰线，开启态与滑杆统一用深青。悬停略微偏蓝，选中加深一级，焦点描边用冷蓝，禁用状态留足对比。完成、临期与逾期分别使用青绿、琥珀、暗红。',
     ];
     const directions = ['old-paper', 'rain-pines', 'copper-camp', 'porcelain'];
-    const ballSuggestion = '用墨蓝描出连续圆面，中心留给读数，沿轮廓放一枚低速移动的青色光点。';
+    const ballSuggestions = [
+      '把球面做成一枚磨砂青瓷印章，完整的圆沿占满外框，左上是一条冷白釉光，右下收成较深的青灰。底色从烟蓝过渡到墨绿，只有靠近外缘的细线使用浅青，中心保留一片连续安静的深色，不在数字后面贴矩形底板。数量放在右上角，浅米白的字与底色有明确反差，提醒标题优先单行，太长时在结尾省略。日常状态让一颗小光点沿边缘走完六秒一圈，只改变亮度和位置；悬停时让釉线稍微提亮，按下时内收一瞬便复位。专注时改用固定细环，临近截止才换琥珀边，关闭动效仍能读清所有信息。最小尺寸也要给中心图标、角标和外缘留出空隙，不压住正文。',
+      '以傍晚投进书房的一束光为线索，把外形改成矮而舒展的圆角纸签。上缘保留窄窄的暖金色，主体由深海蓝缓慢过渡到紫黑，纹理只放在两端，文字所在的一段保持平整。标题靠左，倒计时另起一行使用较轻的数字，右侧徽标只占一角；浅杏色文字直接压在深底上，与边线分开，不加黑色描边。平时让短反光从左到右移动，约七秒就回到起点。悬停略微扩大反光，按下时边线收紧；专注时保留静态纸面，五分钟临期再用铜橙色强调倒计时。用户减少动效时停住装饰，调到最小尺寸后仍能看清数字，字和左右两个圆角始终保持间距。',
+    ];
+    // 用可区分的测试建议验证近期记录只发送八条，服务端的相似度由 Rust 测试覆盖。
+    for (const motif of ['银杏叶脉', '银色刻度', '折纸尾翼', '冰湖等高线', '抛光铜钮', '夜航灯标', '细砂石纹', '朱红漆盒']) {
+      ballSuggestions.push('以' + motif + '替换球面的装饰元素。' + ballSuggestions[0]);
+    }
+    const ballDirections = ['ball-porcelain', 'ball-two-ink', 'ball-clay', 'ball-metal', 'ball-geometric',
+      'ball-rain-glass', 'ball-radio', 'ball-night-navigation', 'ball-mineral', 'ball-enamel'];
+    const ballReplies = ballSuggestions.map((description, i) => ({ description, directionId: ballDirections[i] }));
+    assert(ballSuggestions.every(text => [...text].length >= 220 && [...text].length <= 360));
     const selectedBall = {
       format: 'edgenote.ball-design', version: 1, name: 'AI 细环', base: { style: 'outline' },
       layers: [{ id: 'ring', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 42, ry: 42 },
@@ -82,12 +219,12 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       states: { idle: { tracks: [{ layerId: 'ring', property: 'opacity', durationMs: 2600, repeat: true,
         easing: 'ease-in-out', keyframes: [{ offset: 0, value: .45 }, { offset: .5, value: .9 }, { offset: 1, value: .45 }] }] } },
     };
-    await bench.evaluate(({ color, selectedBall, suggestions, directions, ballSuggestion }) => {
+    await bench.evaluate(({ color, selectedBall, suggestions, directions, ballReplies }) => {
       const nativeFetch = window.fetch.bind(window);
       const calls = [];
       const commands = ['suggest_ai_description', 'generate_theme_palette', 'generate_ball_design'];
       const mock = {
-        calls, failNext: false, suggestionErrors: [], suggestionsReturned: 0,
+        calls, failNext: false, suggestionErrors: [], suggestionsReturned: 0, ballSuggestionsReturned: 0, ballDesignError: '',
         holdNextPalette: false, holdNextSuggestion: false, holdNextBall: false,
       };
       window.__edgenoteAiTest = mock;
@@ -107,7 +244,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         if (command === 'suggest_ai_description') {
           const error = mock.suggestionErrors.shift();
           if (error) return reply(error, 'error');
-          if (args.request.target === 'ball') return reply({ description: ballSuggestion }, 'ok');
+          if (args.request.target === 'ball') return reply(ballReplies[mock.ballSuggestionsReturned++], 'ok');
           const index = mock.suggestionsReturned++;
           if (mock.holdNextSuggestion) {
             mock.holdNextSuggestion = false;
@@ -125,9 +262,14 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
           await new Promise(resolve => { mock.releaseBall = resolve; });
           return reply({ ...selectedBall, name: '恢复前发出的球面' }, 'ok');
         }
+        if (command === 'generate_ball_design' && mock.ballDesignError) {
+          const error = mock.ballDesignError;
+          mock.ballDesignError = '';
+          return reply(error, 'error');
+        }
         return reply(command === 'generate_theme_palette' ? { name: '雨后松林', colors: color } : selectedBall, 'ok');
       };
-    }, { color, selectedBall, suggestions, directions, ballSuggestion });
+    }, { color, selectedBall, suggestions, directions, ballReplies });
 
     await visibleTab(bench, '外观').click();
     assert(await bench.locator('.named-palette-library').evaluate(node => Boolean(
@@ -169,20 +311,42 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(bench, '生成配色').click();
     const themeGenerator = bench.getByRole('region', { name: 'AI 配色' });
     const prompt = themeGenerator.getByRole('textbox', { name: '配色描述' });
+    assert.equal(await prompt.getAttribute('aria-describedby'), null, '没有建议时不提示 Tab 采纳');
     await prompt.fill('偏暖，用森林色');
+    await measureStudio(themeGenerator, prompt, 'theme-input');
     await bench.evaluate(() => window.__edgenoteAiTest.suggestionErrors.push('模型没有返回主题描述，请重试。'));
     await button(themeGenerator, 'AI 帮我写描述').click();
     const suggestion = themeGenerator.getByRole('group', { name: 'AI 建议描述' });
     await suggestion.getByText(suggestions[0]).waitFor();
-    await bench.evaluate(() => { window.__edgenoteAiTest.holdNextSuggestion = true; });
-    await button(themeGenerator, '换一条描述').click();
-    await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releaseSuggestion === 'function'), '新建议已发出');
-    await suggestion.waitFor({ state: 'detached' });
-    assert.equal(await prompt.inputValue(), '偏暖，用森林色', '等待新建议时收起旧建议并保留原文');
-    await bench.evaluate(() => { window.__edgenoteAiTest.releaseSuggestion(); });
-    await suggestion.getByText(suggestions[1]).waitFor();
     await shot(bench, 'ai-palette-suggestion');
-    await prompt.press('Tab');
+    await recordViewport('before-resize');
+    await withNativeLayout(async () => {
+      await recordViewport('after-resize');
+      const scroll = bench.locator('.workbench-settings');
+      const position = await scroll.evaluate(node => node.scrollTop);
+      await bench.mouse.move(38, 230);
+      await bench.mouse.wheel(0, -180);
+      await wait(() => scroll.evaluate((node, from) => node.scrollTop < from, position), '用户滚轮滚动偏好设置');
+      await recordViewport('after-wheel');
+      await bench.evaluate(() => { window.__edgenoteAiTest.holdNextSuggestion = true; });
+      await button(themeGenerator, '换一条描述').click();
+      await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releaseSuggestion === 'function'), '新建议已发出');
+      await suggestion.waitFor({ state: 'detached' });
+      assert.equal(await prompt.inputValue(), '偏暖，用森林色', '等待新建议时收起旧建议并保留原文');
+      await recordViewport('after-click');
+      await bench.evaluate(() => { window.__edgenoteAiTest.releaseSuggestion(); });
+      await suggestion.getByText(suggestions[1]).waitFor();
+      assert(await prompt.evaluate(node => document.getElementById(node.getAttribute('aria-describedby'))?.textContent.includes('Tab')));
+      await recordViewport('after-suggestion');
+      await measureStudio(themeGenerator, suggestion, 'theme-suggestion-dark-narrow');
+      await recordViewport('after-scene-position');
+      await prompt.press('Tab');
+      await recordViewport('after-tab');
+      await bench.keyboard.press('Tab');
+      await recordViewport('after-focus-next');
+      await bench.keyboard.press('Shift+Tab');
+      await recordViewport('after-focus-previous');
+    });
     assert.equal(await prompt.inputValue(), suggestions[1]);
     assert.equal(await prompt.getAttribute('maxlength'), '420');
     assert.equal(await suggestion.count(), 0);
@@ -226,6 +390,10 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await preview.getByRole('img', { name: /主题效果示意/ }).waitFor();
     await preview.scrollIntoViewIfNeeded();
     await shot(bench, 'ai-palette-review');
+    await measureStudio(themeGenerator, preview, 'theme-preview');
+    await withNativeLayout(() => measureStudio(themeGenerator, preview, 'theme-preview-dark-narrow'));
+    await withNativeLayout(() => measureStudio(themeGenerator, preview, 'theme-preview-light-narrow'), { tone: 'light', fontScale: 100 });
+    await withNativeLayout(() => measureStudio(themeGenerator, preview, 'theme-preview-dark-wide'), { width: 1060, height: 760 });
     const cloudCallCount = () => bench.evaluate(() => window.__edgenoteAiTest.calls.length);
     const callsBeforeSave = await cloudCallCount();
     const themeDescription = await prompt.inputValue();
@@ -255,6 +423,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       assert.equal(await prompt.inputValue(), themeDescription);
       assert(!(diskSettings().namedPalettes ?? []).some(item => item.id === pendingId));
       await button(preview, '重试保存').scrollIntoViewIfNeeded();
+      await measureStudio(themeGenerator, button(preview, '重试保存'), 'theme-write-error');
       await shot(bench, 'ai-theme-preserved-after-write-error');
     });
     await button(preview, '重试保存').click();
@@ -440,7 +609,10 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const ballStudio = bench.locator('.ball-preset-settings');
     await ballStudio.locator('summary').click();
     const ballPrompt = ballStudio.getByRole('textbox', { name: '悬笺球方案描述' });
-    await ballPrompt.fill('细环，低速涟漪，颜色松绿');
+    const shortBallSeed = '细环，低速涟漪，颜色松绿';
+    assert.equal(await ballPrompt.getAttribute('maxlength'), '800');
+    await ballPrompt.fill(shortBallSeed);
+    await measureStudio(ballStudio.locator('.ball-preset-editor'), ballPrompt, 'ball-input');
     await ballStudio.getByRole('combobox', { name: '生成偏好' }).selectOption({ label: '轻柔动效' });
     await button(ballStudio, '生成预览').click();
     await wait(async () => await ballStudio.getByRole('textbox', { name: '方案名称' }).inputValue() === 'AI 细环', '球面方案回填');
@@ -448,8 +620,28 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await fullPreview.locator('.ball-design-visual ellipse[stroke="#39594A"]').waitFor();
     assert.equal(await ballStudio.locator('.ball-design-visual').count(), 0, '仅使用原有大预览');
     assert.equal((await state()).data.settings.activeBallDesign, undefined);
-    await button(ballStudio, '查看预览').click();
-    await shot(bench, 'ball-design-shared-preview');
+    const reveal = button(ballStudio, '查看预览');
+    const roundTripPreview = async scene => {
+      await centerInSettings(reveal);
+      await recordViewport(scene + '-editor');
+      const scroller = bench.locator('.workbench-settings');
+      const before = await scroller.evaluate(node => node.scrollTop);
+      await reveal.press('Enter');
+      const back = button(fullPreview, '返回编辑方案');
+      await back.waitFor();
+      await recordViewport(scene + '-preview');
+      assert(await back.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        const sticky = document.querySelector('.settings-sticky-bar').getBoundingClientRect();
+        return rect.top >= sticky.bottom - 1 && rect.bottom <= innerHeight;
+      }), '预览返回按钮在吸顶工具栏下方完整可见');
+      await shot(bench, scene);
+      await back.press('Enter');
+      await wait(() => reveal.evaluate(node => document.activeElement === node), '从预览返回原触发按钮');
+      await recordViewport(scene + '-returned');
+      assert(Math.abs(await scroller.evaluate(node => node.scrollTop) - before) <= 2, '返回编辑方案时恢复滚动位置');
+    };
+    await roundTripPreview('ball-design-shared-preview');
     assert.equal(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).command), 'generate_ball_design');
     assert.match(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description), /偏好：优先克制/);
     await ballStudio.getByRole('textbox', { name: '方案名称' }).fill('松墨细环');
@@ -457,12 +649,19 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const beforeBallReturn = await cloudCallCount();
     await ballServices.click();
     await button(bench, '返回悬笺球外观').click();
-    assert.equal(await ballPrompt.inputValue(), '细环，低速涟漪，颜色松绿');
+    assert.equal(await ballPrompt.inputValue(), shortBallSeed);
     assert.equal(await ballStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '松墨细环');
     await fullPreview.locator('.ball-design-visual ellipse[stroke="#39594A"]').waitFor();
     assert.equal(await cloudCallCount(), beforeBallReturn);
     await ballStudio.getByRole('textbox', { name: '方案名称' }).scrollIntoViewIfNeeded();
     await shot(bench, 'ai-ball-return-retained');
+    await measureStudio(ballStudio.locator('.ball-preset-editor'), ballStudio.getByRole('textbox', { name: '方案名称' }),
+      'ball-preview');
+    await withNativeLayout(async () => {
+      await measureStudio(ballStudio.locator('.ball-preset-editor'), ballStudio.getByRole('textbox', { name: '方案名称' }),
+        'ball-preview-dark-narrow');
+      await roundTripPreview('ball-design-shared-preview-narrow');
+    });
     pass('悬笺球模型设置往返保留编辑区、球面候选、名称与原始描述');
     await button(ballStudio, '保存方案').click();
     const ballPreset = await wait(async () => (await state()).data.settings.ballDesigns?.find(item =>
@@ -502,14 +701,88 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     pass('插件库在 1060 与 700 像素 Windows 窗口内上下等宽，方案行占满可用宽度');
 
     const ballAiResult = ballStudio.getByRole('group', { name: '方案预览与保存' });
-    await button(ballStudio, 'AI 帮我写描述').click();
-    await ballStudio.getByRole('group', { name: 'AI 建议描述' }).getByText(ballSuggestion).waitFor();
+    const writeBall = button(ballStudio, 'AI 帮我写描述');
+    const ballSuggestionPanel = ballStudio.getByRole('group', { name: 'AI 建议描述' });
+    const ballName = ballAiResult.getByRole('textbox', { name: '方案名称' });
+    const ballSuggestionCalls = () => bench.evaluate(() => window.__edgenoteAiTest.calls.filter(call =>
+      call.command === 'suggest_ai_description' && call.target === 'ball'));
+    const originalCandidateName = await ballName.inputValue();
+    const expectBallError = message => ballStudio.getByRole('alert').filter({ hasText: message }).waitFor();
+    for (const error of ['模型生成的球面描述不够详细，请重新生成。', '模型返回的球面描述格式不正确，请重试。',
+      '模型返回的球面描述被截断，请重试。']) {
+      const before = (await ballSuggestionCalls()).length;
+      await bench.evaluate(message => window.__edgenoteAiTest.suggestionErrors.push(message, message), error);
+      await writeBall.click();
+      await expectBallError(error);
+      assert.equal((await ballSuggestionCalls()).length, before + 2, '连续同类模型错误只重试一次');
+      assert.equal(await ballPrompt.inputValue(), shortBallSeed);
+      assert.equal(await ballName.inputValue(), originalCandidateName);
+    }
+    const beforeServiceFailure = (await ballSuggestionCalls()).length;
+    await bench.evaluate(() => { window.__edgenoteAiTest.failNext = true; });
+    await writeBall.click();
+    await expectBallError('模拟服务暂时不可用。');
+    assert.equal((await ballSuggestionCalls()).length, beforeServiceFailure + 1, '服务错误不自动重新请求');
+    const truncatedDesign = '模型修正一次后仍无法预览。模型返回的球面方案不完整，输出被截断，请重试或换一个模型。';
+    await bench.evaluate(message => { window.__edgenoteAiTest.ballDesignError = message; }, truncatedDesign);
+    const beforeDesignFailure = await cloudCallCount();
+    await button(ballStudio, '生成预览').click();
+    await expectBallError(truncatedDesign);
+    assert.equal(await cloudCallCount(), beforeDesignFailure + 1);
+    assert.equal(await ballPrompt.inputValue(), shortBallSeed);
+    assert.equal(await ballName.inputValue(), originalCandidateName, '生成中断保留原候选');
+    assert.equal((await state()).data.settings.activeBallDesign.id, ballPreset.id);
+    await bench.evaluate(() => window.__edgenoteAiTest.suggestionErrors.push('模型没有返回球面描述，请重试。'));
+    const beforeEmpty = (await ballSuggestionCalls()).length;
+    await writeBall.click();
+    await ballSuggestionPanel.getByText(ballSuggestions[0]).waitFor();
+    const firstRound = await ballSuggestionCalls();
+    assert.equal(firstRound.length, beforeEmpty + 2, '空建议仅补一次且能继续采纳');
+    pass('球面空短、格式错误或截断最多补一次建议请求，服务错误直接返回，生成截断可读且保留草稿和候选');
+    const seedWithPreference = firstRound.at(-1).description;
+    assert(seedWithPreference.startsWith(shortBallSeed) && seedWithPreference.includes('偏好：优先克制'));
+    await measureStudio(ballStudio.locator('.ball-preset-editor'), ballSuggestionPanel, 'ball-suggestion');
+    await withNativeLayout(() => measureStudio(ballStudio.locator('.ball-preset-editor'), ballSuggestionPanel,
+      'ball-detailed-suggestion-dark-narrow'));
     await ballAiResult.waitFor({ state: 'detached' });
     assert.equal((await state()).data.settings.activeBallDesign.id, ballPreset.id);
     await fullPreview.locator('.ball-design-visual ellipse[stroke="#39594A"]').waitFor();
     await ballPrompt.press('Tab');
-    assert.equal(await ballPrompt.inputValue(), ballSuggestion);
+    assert.equal(await ballPrompt.inputValue(), ballSuggestions[0]);
+    await writeBall.click();
+    await ballSuggestionPanel.getByText(ballSuggestions[1]).waitFor();
+    const secondRound = (await ballSuggestionCalls()).at(-1);
+    assert.equal(secondRound.description, seedWithPreference, '采纳后帮写仍使用亲笔方向与偏好');
+    assert.equal(secondRound.previous, ballSuggestions[0]);
+    assert.deepEqual(secondRound.recent, [ballReplies[0]]);
+    await ballPrompt.press('Tab');
+    assert.equal(await ballPrompt.inputValue(), ballSuggestions[1]);
+    await button(ballStudio, '生成预览').click();
+    await ballName.waitFor();
+    const previewInput = await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description);
+    assert(previewInput.startsWith(ballSuggestions[1]) && previewInput.includes('偏好：优先克制'));
     pass('球面新建议同步清除 AI 名称和候选，上方预览回到原来正在使用的方案');
+
+    const tail = '末尾要求保留紫金色徽标，并让所有状态在减少动效时保持静止。';
+    const longSeed = ballSuggestions.join('').slice(0, 800 - tail.length) + tail;
+    await ballPrompt.fill(longSeed);
+    await button(ballStudio, '生成预览').click();
+    await ballName.waitFor();
+    const longRequest = await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description);
+    assert.equal(await ballPrompt.inputValue(), longSeed);
+    assert(longRequest.startsWith(longSeed) && longRequest.slice(800).includes('偏好：优先克制'));
+    assert([...longRequest].length <= 1000, '完整 800 字原文和生成偏好都在发送上限内');
+    for (let i = 2; i < ballSuggestions.length; i += 1) {
+      await (i === 2 ? writeBall : button(ballStudio, '换一条描述')).click();
+      await ballSuggestionPanel.getByText(ballSuggestions[i]).waitFor();
+      const request = (await ballSuggestionCalls()).at(-1);
+      assert.equal(request.description, longRequest);
+      assert.equal(request.previous, ballSuggestions[i - 1]);
+      assert.deepEqual(request.recent, ballReplies.slice(Math.max(0, i - 8), i).reverse());
+    }
+    await ballPrompt.press('Escape');
+    await ballSuggestionPanel.waitFor({ state: 'detached' });
+    pass('两条详细球面建议均可 Tab 采纳，发送的请求保留手写方向、最近八条建议和 800 字描述的末尾要求');
 
     await button(ballStudio, 'JSON 编辑').click();
     const editor = ballStudio.getByRole('textbox', { name: '方案 JSON' });
@@ -518,11 +791,22 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(ballStudio, '验证并预览').click();
     await ballStudio.getByText('验证通过。', { exact: true }).waitFor();
     const validExample = JSON.parse(await editor.inputValue());
-    await editor.fill(JSON.stringify({ ...validExample, rawSvg: '<script />' }));
+    await reveal.click();
+    const returnFromJson = button(fullPreview, '返回编辑方案');
+    await returnFromJson.waitFor();
+    const invalidDraft = JSON.stringify({ ...validExample, rawSvg: 'x'.repeat(2500) });
+    await editor.fill(invalidDraft);
+    await reveal.waitFor({ state: 'detached' });
+    await returnFromJson.click();
+    await wait(() => editor.evaluate(node => document.activeElement === node), '原预览按钮消失后返回 JSON 编辑框');
+    await recordViewport('ball-json-fallback');
     assert(await button(ballStudio, '应用到悬笺球').isDisabled());
     assert(await button(ballStudio, '保存方案').isDisabled());
     await button(ballStudio, '验证并预览').click();
     await ballStudio.getByRole('alert').waitFor();
+    await withNativeLayout(() => measureStudio(ballStudio.locator('.ball-preset-editor'), editor, 'ball-long-json-dark-narrow'));
+    assert.equal(await editor.inputValue(), invalidDraft, '长行 JSON 和错误提示可读，草稿完整保留');
+    pass('主题和球面编辑页通过宽窗浅色、窄窗深色大字布局检查，覆盖描述、建议、候选、磁盘写入失败与长行 JSON');
     assert.equal((await state()).data.settings.activeBallDesign.id, ballPreset.id, '非法 JSON 保留原运行中的方案');
     await button(ballStudio, '取消预览').click();
 
