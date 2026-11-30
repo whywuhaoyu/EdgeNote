@@ -148,7 +148,7 @@
 @media (max-height: 260px) {
   .note-window[data-editing] { --note-edit-height: 56px; }
   .note-window[data-editing] .note-content { padding-block: 6px; gap: 6px; }
-  .note-window[data-editing] .note-heading { display: none; }
+  .note-window[data-editing] .note-heading:not(:focus-within):not(:has(.paper-title-required)) { display: none; }
   .note-window[data-editing] .note-text { padding: 6px 8px; }
   .note-window[data-editing] .text-format-controls { min-height: 30px; flex-wrap: nowrap; padding: 2px 4px; }
   .note-window[data-editing] .text-format-controls > .plain-button { min-width: 20px; min-height: 22px; padding-inline: 3px; }

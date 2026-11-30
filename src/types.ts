@@ -1,6 +1,6 @@
 import { validTextStyles, type TextStyleSpan } from './text-styles';
 import type { SavedView } from './saved-views';
-import type { ActiveBallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
+import type { ActiveBallDesign, BallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
 export type { TextColor, TextStyleSpan } from './text-styles';
 
 export type EntryKind = 'task' | 'note';
@@ -109,6 +109,8 @@ export const floatingIslandShapes = [['circle', '圆球'], ['rounded', '圆角�
 export type FloatingIslandShape = typeof floatingIslandShapes[number][0];
 export const floatingIslandDisplays = [['smart', '智能摘要'], ['title', '当前纸笺'], ['count', '待办数量']] as const;
 export type FloatingIslandDisplay = typeof floatingIslandDisplays[number][0];
+export const floatingBallEmptyModes = [['next', '显示下一件'], ['idle', '显示空闲球面']] as const;
+export type FloatingBallEmptyMode = typeof floatingBallEmptyModes[number][0];
 export const chineseFonts = [['notoSans', '思源黑体'], ['yahei', '微软雅黑'], ['notoSerif', '思源宋体']] as const;
 export const englishFonts = [['inter', 'Inter'], ['workSans', 'Work Sans'], ['segoe', 'Segoe UI']] as const;
 export const uiFontScaleRange = { min: 90, max: 120, step: 5, default: 100 } as const;
@@ -166,6 +168,7 @@ export interface Settings {
   floatingIslandAutoShape?: boolean;
   topIslandAutoHide?: boolean;
   floatingIslandDisplay?: FloatingIslandDisplay;
+  floatingBallEmptyMode?: FloatingBallEmptyMode;
   chineseFont?: typeof chineseFonts[number][0];
   englishFont?: typeof englishFonts[number][0];
   uiFontScale?: number;
@@ -199,6 +202,39 @@ export interface EntryTemplate extends TemplateContent {
   revision: number;
 }
 
+export interface TemplateEditorDraft {
+  template: Omit<EntryTemplate, 'revision'>;
+  revision: number | null;
+  content?: { title: string; body: string; titleStyles: TextStyleSpan[]; bodyStyles: TextStyleSpan[] };
+  pendingTag?: string;
+  pendingStep?: string;
+}
+export interface AiComposerDraft {
+  description?: string;
+  authoredDirection?: string;
+  direction?: string;
+  suggestion?: string;
+}
+export interface PaletteEditorDraft {
+  composer?: AiComposerDraft;
+  candidate?: NamedPalette;
+}
+export interface BallEditorDraft {
+  composer?: AiComposerDraft;
+  source?: 'ai' | 'json';
+  candidate?: BallDesign;
+  rawJson?: string;
+  name?: string;
+  fromAi?: boolean;
+  selected?: { id: string; legacy?: boolean; baseDesign?: BallDesign };
+  preview?: boolean;
+}
+export interface SettingsDrafts {
+  template?: TemplateEditorDraft;
+  palette?: PaletteEditorDraft;
+  ball?: BallEditorDraft;
+}
+
 export interface AppData {
   version: number;
   items: Entry[];
@@ -220,6 +256,7 @@ export interface CanvasGroup { name: string }
 export interface CanvasViewport { x: number; y: number; zoom: number }
 export interface NoteLayout { x: number; y: number; width: number; height: number; topmost: boolean; visible: boolean; collapsed?: boolean }
 export interface Workspace {
+  settingsDrafts?: SettingsDrafts;
   currentEntryId: string | null;
   nodes: Record<string, CanvasNode>;
   groups: Record<string, CanvasGroup>;
@@ -289,8 +326,9 @@ export type V2Operation = BallDesignAction
   | { type: 'setPriority'; id: string; priority: PriorityLevel | boolean }
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'saveDraft'; id: string; draft: Draft | null }
-  | { type: 'saveTemplate'; template: Omit<EntryTemplate, 'revision'>; expectedRevision: number | null }
-  | { type: 'deleteTemplate'; id: string; expectedRevision: number }
+  | { type: 'setSettingsDraft'; slot: keyof SettingsDrafts; draft: SettingsDrafts[keyof SettingsDrafts] | null }
+  | { type: 'saveTemplate'; template: Omit<EntryTemplate, 'revision'>; expectedRevision: number | null; finishDraft?: boolean }
+  | { type: 'deleteTemplate'; id: string; expectedRevision: number; finishDraft?: boolean }
   | { type: 'setTemplateFavorite'; id: string; favorite: boolean; expectedRevision: number }
   | { type: 'saveView'; view: Omit<SavedView, 'revision'>; expectedRevision: number | null }
   | { type: 'deleteView'; id: string; expectedRevision: number }
@@ -412,6 +450,7 @@ export function validateData(value: unknown): AppData {
     (data.settings.floatingIslandShape !== undefined && !floatingIslandShapes.some(([shape]) => shape === data.settings.floatingIslandShape)) ||
     [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide].some(value => value !== undefined && typeof value !== 'boolean') ||
     (data.settings.floatingIslandDisplay !== undefined && !floatingIslandDisplays.some(([display]) => display === data.settings.floatingIslandDisplay)) ||
+    (data.settings.floatingBallEmptyMode !== undefined && !floatingBallEmptyModes.some(([mode]) => mode === data.settings.floatingBallEmptyMode)) ||
     (data.settings.chineseFont !== undefined && !chineseFonts.some(([font]) => font === data.settings.chineseFont)) ||
     (data.settings.englishFont !== undefined && !englishFonts.some(([font]) => font === data.settings.englishFont)) ||
     (data.settings.uiFontScale !== undefined && (!Number.isInteger(data.settings.uiFontScale) ||

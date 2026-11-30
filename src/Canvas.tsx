@@ -32,6 +32,7 @@ type Props = {
   onChecklist: (item: Entry, rows: PaperRows) => void;
   checklistLocked: (id: string) => boolean;
   onCreate: () => void;
+  onClearSearch?: () => void;
   onEdit: (item: Entry) => void;
   onOpenDesktop: (item: Entry) => void;
   onNodes: (nodes: Record<string, CanvasNode>) => void;
@@ -39,7 +40,7 @@ type Props = {
   onViewport: (viewport: CanvasViewport) => void;
 };
 
-export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, checklistLocked, onChecklist, onCreate, onEdit, onOpenDesktop, onNodes, onGroups, onViewport }: Props) {
+export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, checklistLocked, onChecklist, onCreate, onClearSearch, onEdit, onOpenDesktop, onNodes, onGroups, onViewport }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [groupName, setGroupName] = useState('');
   const [moving, setMoving] = useState<Record<string, CanvasNode>>({});
@@ -403,9 +404,11 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)}
       onLostPointerCapture={event => end(event, true)} onKeyDown={keyboard}>
       {!visible.length && <div className="canvas-empty" onPointerDown={event => event.stopPropagation()}>
-        <EmptyState icon={<OutlineIcon name="note" size={24} />} title="当前范围没有纸笺"
-          hint="调整搜索或分类查看已有卡片，也可以直接新建。">
-          <button type="button" className="primary-button" onClick={onCreate}><Icon name="plus" size={15} />新建纸笺</button>
+        <EmptyState icon={<OutlineIcon name={onClearSearch ? 'search' : 'note'} size={24} />}
+          title={onClearSearch ? '没有匹配的纸笺' : '当前范围没有纸笺'}
+          hint={onClearSearch ? '试试更短的关键词，或清除搜索查看当前范围。' : '在这里新建第一张纸笺，或切换分类。'}>
+          {onClearSearch ? <button type="button" className="plain-button" onClick={onClearSearch}>清除搜索</button>
+            : <button type="button" className="primary-button" onClick={onCreate}><Icon name="plus" size={15} />新建纸笺</button>}
         </EmptyState>
       </div>}
       {offscreen.length > 0 && <div className="canvas-offscreen" onPointerDown={event => event.stopPropagation()}>

@@ -12,6 +12,7 @@ use tauri::Manager;
 const RESPONSE_LIMIT: usize = 32 * 1024;
 const DESIGN_RESPONSE_LIMIT: usize = 160 * 1024;
 const PALETTE_DESCRIPTION_LIMIT: usize = 420;
+const PALETTE_REQUEST_LIMIT: usize = PALETTE_DESCRIPTION_LIMIT + 32;
 const PALETTE_SUGGESTION_MIN: usize = 110;
 const PALETTE_RECENT_LIMIT: usize = 8;
 const BALL_DESCRIPTION_LIMIT: usize = 800;
@@ -904,7 +905,7 @@ pub(crate) async fn generate_theme_palette(
     request: PaletteRequest,
 ) -> Result<GeneratedPalette, String> {
     check_window(&window)?;
-    let description = generation_description(&request.description, PALETTE_DESCRIPTION_LIMIT)?;
+    let description = generation_description(&request.description, PALETTE_REQUEST_LIMIT)?;
     let bytes = model_response(
         &window,
         request.provider,
@@ -967,10 +968,9 @@ pub(crate) async fn suggest_ai_description(
     let variation = request.variation.trim();
     let is_theme = matches!(request.target, SuggestionTarget::Palette);
     let max_chars = if is_theme { PALETTE_DESCRIPTION_LIMIT } else { BALL_DESCRIPTION_LIMIT };
-    let request_limit = if is_theme { PALETTE_DESCRIPTION_LIMIT } else { BALL_REQUEST_LIMIT };
+    let request_limit = if is_theme { PALETTE_REQUEST_LIMIT } else { BALL_REQUEST_LIMIT };
     if direction.chars().count() > request_limit || previous.chars().count() > max_chars {
-        return Err(if is_theme { format!("灵感方向和上一条描述最多各 {max_chars} 字。") }
-            else { format!("灵感方向最多 {request_limit} 字，上一条描述最多 {max_chars} 字。") });
+        return Err(format!("灵感方向最多 {request_limit} 字，上一条描述最多 {max_chars} 字。"));
     }
     if variation.is_empty()
         || variation.len() > 64
@@ -1632,6 +1632,9 @@ mod tests {
         assert!(parse_suggestion(&body, "", &[], Some(&PALETTE_BRIEFS[0])).is_ok());
         assert!(parse_suggestion(&body, "", &[], None).is_ok());
         let over_limit = "配".repeat(PALETTE_DESCRIPTION_LIMIT + 1);
+        let full_theme = format!("{}末尾条件。偏好：采用深色纸面和浅色正文", "色".repeat(PALETTE_DESCRIPTION_LIMIT - 4));
+        assert_eq!(generation_description(&full_theme, PALETTE_REQUEST_LIMIT).unwrap(), full_theme);
+        assert!(generation_description(&"色".repeat(PALETTE_REQUEST_LIMIT + 1), PALETTE_REQUEST_LIMIT).is_err());
         let oversized = response(&json!({"description": over_limit}).to_string());
         assert!(generation_description(&over_limit, PALETTE_DESCRIPTION_LIMIT).is_err());
         assert!(parse_suggestion(&oversized, "", &[], Some(&PALETTE_BRIEFS[0])).is_err());

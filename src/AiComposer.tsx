@@ -5,6 +5,9 @@ import type { AiRequest, AiSuggestion, AiTarget } from './ai-client';
 import { useAiServices } from './AiServiceSettings';
 import { Icon } from './icons';
 import PaperSelect from './PaperSelect';
+import { useSettingsDrafts } from './settings-drafts';
+import type { AiComposerDraft } from './types';
+import { useAppConfirmation } from './AppConfirmation';
 
 const descriptionLimits = { palette: 420, ball: 800 };
 const targetNames = { palette: '配色', ball: '悬笺球方案' };
@@ -26,7 +29,7 @@ const directions: Record<AiTarget, [string, string][]> = {
 };
 
 export function AiComposer<T>({
-  target, placeholder, generate, onGenerated, onPromptInvalidated, onOpenServices, disabled = false, requestEpoch,
+  target, placeholder, generate, onGenerated, onPromptInvalidated, onOpenServices, onDiscard, disabled = false, requestEpoch,
 }: {
   target: AiTarget;
   placeholder: string;
@@ -34,31 +37,30 @@ export function AiComposer<T>({
   onGenerated: (result: T) => void;
   onPromptInvalidated: () => void;
   onOpenServices: () => void;
+  onDiscard?: () => void;
   disabled?: boolean;
   requestEpoch?: number;
 }) {
   const { current, connection, loading } = useAiServices();
-  const [description, setDescription] = useState('');
-  const [suggestion, setSuggestion] = useState('');
-  const [direction, setDirection] = useState('');
+  const { drafts, setDraft } = useSettingsDrafts();
+  const { confirm } = useAppConfirmation();
+  const composer = drafts[target]?.composer;
+  const { description = '', suggestion = '', direction = '', authoredDirection = '' } = composer ?? {};
   const [busy, setBusy] = useState<'suggest' | 'generate'>();
   const [error, setError] = useState('');
   const activeRequest = useRef<symbol>();
   const recent = useRef<AiSuggestion[]>([]);
-  // 再次帮写时保留用户手写的方向，采纳的建议只用于生成预览。
-  const authoredDirection = useRef('');
   const input = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const available = !loading && Boolean(connection && current?.credentialSaved);
   const descriptionLabel = targetNames[target] + '描述';
   const descriptionLimit = descriptionLimits[target];
   const preference = direction ? '。偏好：' + direction : '';
-  const withPreference = (text: string) => {
-    const value = text.trim();
-    if (target === 'ball') return value + preference;
-    return [...value].slice(0, descriptionLimit - [...preference].length).join('') + preference;
-  };
+  const withPreference = (text: string) => text + preference;
   const requestDescription = withPreference(description);
+  function editComposer(patch: Partial<AiComposerDraft>) {
+    setDraft(target, current => ({ ...current, composer: { ...current?.composer, ...patch } }));
+  }
 
   useLayoutEffect(() => {
     setBusy(undefined);
@@ -69,7 +71,6 @@ export function AiComposer<T>({
     activeRequest.current = undefined;
     setBusy(undefined);
     setError('');
-    setSuggestion('');
     onPromptInvalidated();
   }
 
@@ -78,7 +79,7 @@ export function AiComposer<T>({
     activeRequest.current = request;
     setBusy(kind);
     setError('');
-    setSuggestion('');
+    if (suggestion) editComposer({ suggestion: undefined });
     return request;
   }
 
@@ -91,7 +92,7 @@ export function AiComposer<T>({
   function applySuggestion() {
     if (disabled || !suggestion) return;
     invalidatePrompt();
-    setDescription(suggestion);
+    editComposer({ description: suggestion, suggestion: undefined });
     input.current?.focus({ preventScroll: true });
   }
 
@@ -99,7 +100,7 @@ export function AiComposer<T>({
     if (!suggestion || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       event.stopPropagation();
-      setSuggestion('');
+      editComposer({ suggestion: undefined });
     } else if (event.key === 'Tab' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       applySuggestion();
@@ -112,7 +113,7 @@ export function AiComposer<T>({
     try {
       const hasSeen = (text: string) => !text || text === description.trim() || recent.current.some(item => item.description === text);
       const history = [...recent.current].reverse();
-      const direction = withPreference(authoredDirection.current);
+      const direction = withPreference(authoredDirection);
       let previous = recent.current.at(-1)?.description;
       let received: AiSuggestion = { description: '' };
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -132,7 +133,7 @@ export function AiComposer<T>({
       if (hasSeen(received.description)) throw '模型给出了相同的建议，请换个方向再试。';
       recent.current = [...recent.current.slice(-7), received];
       onPromptInvalidated();
-      setSuggestion(received.description);
+      editComposer({ suggestion: received.description });
       if (document.activeElement === trigger) input.current?.focus({ preventScroll: true });
     } catch (cause) {
       if (request === activeRequest.current) setError(aiError(cause, '没有生成描述，请重试。'));
@@ -164,7 +165,7 @@ export function AiComposer<T>({
       </div>
       <label className="ai-direction">生成偏好
         <PaperSelect value={direction} disabled={disabled}
-          onChange={event => { invalidatePrompt(); setDirection(event.target.value); }}>
+          onChange={event => { invalidatePrompt(); editComposer({ direction: event.target.value, suggestion: undefined }); }}>
           <option value="">自由发挥</option>
           {directions[target].map(([label, value]) => <option value={value} key={value}>{label}</option>)}
         </PaperSelect>
@@ -183,8 +184,7 @@ export function AiComposer<T>({
           aria-describedby={suggestion ? id + '-suggestion-hint' : undefined}
           placeholder={placeholder} readOnly={disabled} onKeyDown={handleDescriptionKey} onChange={event => {
             invalidatePrompt();
-            authoredDirection.current = event.target.value;
-            setDescription(event.target.value);
+            editComposer({ description: event.target.value, authoredDirection: event.target.value, suggestion: undefined });
           }} />
       </div>
       {suggestion && <div className="ai-description-suggestion" role="group" aria-label="AI 建议描述">
@@ -193,6 +193,15 @@ export function AiComposer<T>({
         <button type="button" className="plain-button" disabled={disabled} onClick={applySuggestion}>用这条描述 <kbd>Tab</kbd></button>
       </div>}
       <div className="palette-generator-actions">
+        {drafts[target] && <button type="button" className="plain-button" disabled={disabled || Boolean(busy)}
+          onClick={async () => {
+            if (!await confirm({ title: '放弃当前' + targetNames[target] + '草稿？',
+              message: '将清除本页的描述、建议和未保存的预览。已保存的方案仍在库中。', action: '放弃草稿' })) return;
+            setError('');
+            (onDiscard ?? onPromptInvalidated)();
+            recent.current = [];
+            setDraft(target, undefined);
+          }}>放弃草稿</button>}
         <button type="button" className="primary-button" disabled={disabled || !available || !description.trim() || Boolean(busy)}
           onClick={() => { void generatePreview(); }}><Icon name="spark" size={14} />{busy === 'generate' ? '正在生成…' : '生成预览'}</button>
       </div>

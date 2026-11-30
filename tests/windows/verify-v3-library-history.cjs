@@ -56,6 +56,7 @@ module.exports = async function verifyLibraryHistory({
   bench, invoke, state, change, wait, shot, pass, restart, openSettings, run, dataDir, digest, day, getPid,
 }) {
   const privacyMarker = 'EDGENOTE_QA_PRIVATE_TRIAL_' + randomUUID();
+  const draftMarker = 'EDGENOTE_QA_PRIVATE_DRAFT_' + randomUUID();
   const original = await change(bench, {
     type: 'saveEntry', id: 'trial-export-private', expectedRevision: null,
     kind: 'note', text: '隔离资料库部署包检查\n' + privacyMarker, categoryId: null, schedule: null,
@@ -107,6 +108,20 @@ module.exports = async function verifyLibraryHistory({
   };
 
   await showData();
+  async function openPaletteDraft() {
+    await bench.getByRole('tab', { name: '外观', exact: true }).click();
+    await button('主题', bench.getByRole('group', { name: '外观对象' })).click();
+    const generator = bench.locator('.palette-generator');
+    const toggle = generator.getByRole('button', { name: '生成配色', exact: true });
+    if (await toggle.isVisible()) await toggle.click();
+    return generator.getByRole('textbox', { name: '配色描述', exact: true });
+  }
+  await (await openPaletteDraft()).fill(draftMarker);
+  await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
+  const privateBackup = path.join(run, '完整资料含设置草稿.json');
+  await chooseFile('导出完整备份', '保存悬笺备份', privateBackup, true);
+  await wait(() => fs.existsSync(privateBackup), '个人完整备份生成');
+  assert(JSON.stringify(readJson(privateBackup).workspace.settingsDrafts).includes(draftMarker));
   const exportPackage = file => chooseFile('导出一键部署包', '导出一键部署包', file, true);
   const share = bench.getByRole('region', { name: '分享试用' });
   const trialZip = path.join(run, '悬笺 试用包.zip');
@@ -141,7 +156,7 @@ def require(condition, check):
 def normalized(text):
     return re.sub(r"[\\/]+", "/", text).casefold().rstrip("/")
 
-archive, expected_sha, licenses, version, marker, roots_json = sys.argv[1:]
+archive, expected_sha, licenses, version, marker, draft_marker, roots_json = sys.argv[1:]
 private_roots = [(label, normalized(root)) for label, root in json.loads(roots_json)]
 pdb_path = re.compile(r'''(?i)(?:[a-z]:[\\/]+|[\\/]{2,}(?:[\w.-]+[\\/]+|\?[\\/]+))[^\x00-\x1f\x7f<>"|?*:]{1,1024}\.pdb\b''')
 with zipfile.ZipFile(archive) as package:
@@ -159,11 +174,12 @@ with zipfile.ZipFile(archive) as package:
         for encoding, offset in (("utf-8", 0), ("utf-16-le", 0), ("utf-16-le", 1)):
             text = payload[offset:].decode(encoding, "replace")
             require(marker not in text, "包内成员含隔离纸笺标记 · " + name)
+            require(draft_marker not in text, "包内成员含设置草稿标记 · " + name)
             folded = normalized(text)
             for label, root in private_roots:
                 require(root not in folded, "包内成员含发送者路径 · " + label + " · " + name)
             require(not pdb_path.search(text), "包内成员含 PDB 绝对路径 · " + name)
-`, trialZip, digest(candidate), path.join(project, 'docs', 'third-party'), require('../../package.json').version, privacyMarker,
+`, trialZip, digest(candidate), path.join(project, 'docs', 'third-party'), require('../../package.json').version, privacyMarker, draftMarker,
     JSON.stringify(privateDirectories)], {
     encoding: 'utf8', windowsHide: true, timeout: 20000,
   });
@@ -242,6 +258,8 @@ with zipfile.ZipFile(archive) as package:
   await switchDialog().waitFor({ state: 'hidden' });
   await checkDirectory(legacy.directory);
   const switched = await state();
+  assert.equal(await (await openPaletteDraft()).inputValue(), '');
+  await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
   assert(switched.generation > original.generation);
   assert.equal(switched.version, 3);
   assert.equal(switched.data.items.length, 3);
@@ -384,4 +402,6 @@ with zipfile.ZipFile(archive) as package:
   assert.equal(digest(legacy.file), oldHash);
   await shot(bench, 'library-05-reopened-after-rollback');
   pass('回退后的目录选择跨重启生效，原始旧库文件和切入后的新记录均保留');
+  assert.equal(await (await openPaletteDraft()).inputValue(), draftMarker);
+  pass('主题草稿随完整备份保存，部署包内无草稿标记；切库隔离并在回退重开后恢复原稿');
 };

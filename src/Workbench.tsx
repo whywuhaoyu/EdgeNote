@@ -11,7 +11,7 @@ import EmptyState from './EmptyState';
 import WorkbenchInfo from './WorkbenchInfo';
 import WeeklyReview from './WeeklyReview';
 import type { WeeklyReviewPeriod } from './weekly-review';
-import TemplateLibrary, { newTemplateEdit, type TemplateEdit } from './TemplateLibrary';
+import TemplateLibrary, { newTemplateEdit } from './TemplateLibrary';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
 import { defaultSavedViewFilters, earliestOpenOccurrence, missingSavedViewCategory, savedViewRows,
@@ -20,11 +20,12 @@ import { SavedViewConditions, SavedViewFilterButton, SavedViewFilterDialog, Save
 import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
+import { SettingsDraftContext, useSettingsDraftStore } from './settings-drafts';
 import { useEntryEditOwners } from './entry-edit-ownership';
 import Canvas from './Canvas';
 import { CalendarView, calendarCreateFormId } from './Calendar';
 import IslandAppearanceSettings, { appearanceNames, WindowOpacitySettings } from './IslandAppearanceSettings';
-import { paletteNameAvailable } from './PaletteGenerator';
+import { paletteNameAvailable, sameNamedPalette } from './PaletteGenerator';
 import type { BallDesignAction } from './ball-design';
 import AiServiceSettings, { AiServicesProvider } from './AiServiceSettings';
 import MonitorPicker from './MonitorPicker';
@@ -38,12 +39,12 @@ import DraftConflict from './DraftConflict';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
 import { StyledText } from './TextFormatting';
-import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts } from './PaperMarkdown';
+import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts, templateInsertOffset } from './PaperMarkdown';
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
 import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, namedPaletteLimit, priorityLabels, priorityLevels, surfaceOpacityRange } from './types';
-import type { AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, V2Operation, WorkbenchRequest } from './types';
+import type { AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, TemplateEditorDraft, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './workbench-rail.css';
 import './schedule-editor.css';
@@ -177,6 +178,7 @@ export default function Workbench() {
 
 function WorkbenchContent() {
   const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying, clearError } = useSnapshot(true);
+  const settingsDrafts = useSettingsDraftStore(snapshot, dispatch);
   const { confirm, dismissConfirmation, showAlert } = useAppConfirmation();
   const initialRequest = api.isDesktop ? null : new URLSearchParams(location.search);
   const initialSection = initialRequest?.get('section');
@@ -301,8 +303,8 @@ function WorkbenchContent() {
     if (settingsScroller.current) settingsScroller.current.scrollTop = 0;
     setIslandSettingsSection(section);
   };
-  const [templateEdit, setTemplateEdit] = useState<TemplateEdit>();
-  useEffect(() => { setTemplateEdit(undefined); }, [snapshot?.generation]);
+  const templateEdit = settingsDrafts.drafts.template;
+  const setTemplateEdit = (edit: TemplateEditorDraft | undefined) => settingsDrafts.setDraft('template', edit);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [settingsWrites, setSettingsWrites] = useState(0);
   const [appearanceResetKey, setAppearanceResetKey] = useState(0);
@@ -323,6 +325,7 @@ function WorkbenchContent() {
   const searchRef = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
+  const lastTextField = useRef<'title' | 'body'>('title');
   const editorForm = useRef<HTMLFormElement>(null);
   const backupDialog = useRef<HTMLDialogElement>(null);
   const composing = useRef(false);
@@ -463,6 +466,7 @@ function WorkbenchContent() {
     if (composing.current) throw new Error('请先完成当前输入。');
     dismissConfirmation();
     await settingsQueue.current;
+    await settingsDrafts.flush();
     await calendarDraftFlush.current?.();
     const result = await flush();
     const saveError = result ? result.saveError : snapshotRef.current?.saveError;
@@ -474,6 +478,7 @@ function WorkbenchContent() {
     const generation = snapshot?.generation;
     try {
       await settingsQueue.current;
+      await settingsDrafts.flush();
       await calendarDraftFlush.current?.();
       const result = await flush();
       const saveError = result?.saveError || snapshotRef.current?.saveError;
@@ -620,17 +625,17 @@ function WorkbenchContent() {
     } finally { openingEditor.current = false; }
   };
 
-  const clearLocationReturn = () => {
+  const clearLocationReturn = useCallback(() => {
     setListReturn(undefined);
     listScrollRestore.current = undefined;
     setReviewReturn(false);
     setLocated(undefined);
-  };
+  }, []);
 
-  const navigatePage = (page: WorkbenchPage) => {
+  const navigatePage = useCallback((page: WorkbenchPage) => {
     clearLocationReturn();
     setView(page);
-  };
+  }, [clearLocationReturn]);
 
   const resetListScope = (nextFilter: WorkbenchFilter, categoryId?: string | null) => {
     setViewScope(undefined);
@@ -1272,7 +1277,9 @@ function WorkbenchContent() {
     if (latest.generation !== generation) throw new Error('资料库已切换，请重新打开外观。');
     const settings = latest.data.settings;
     const palettes = settings.namedPalettes ?? [];
-    if (palettes.some(item => item.id === scheme.id)) {
+    const saved = palettes.find(item => item.id === scheme.id);
+    if (saved) {
+      if (!sameNamedPalette(saved, scheme)) throw new Error('原配色已更改，请检查草稿后另存。');
       // 上次已加入内存；写盘重试只保存现有修订。
       return latest.saveError || latest.savedRevision < latest.revision
         ? dispatch({ type: 'retrySave' }, generation) : latest;
@@ -1292,7 +1299,7 @@ function WorkbenchContent() {
       islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: 'paper', quickPanelSurface: undefined,
       surfaceOpacities: { ...current.surfaceOpacities, ball: surfaceOpacityRange.default },
       floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
-      floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined }), true);
+      floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined, floatingBallEmptyMode: 'next' }), true);
   };
   const stepCategoryNameLimit = (step: number) => updateSettings(current => ({
     categoryNameLimit: Math.max(categoryNameLengthRange.min, Math.min(categoryNameLengthRange.max,
@@ -1379,6 +1386,10 @@ function WorkbenchContent() {
   const changeSearch = (keyword: string) => {
     if (criteria) changeViewCriteria({ filters: { ...criteria.filters, keyword }, sortMode: criteria.sortMode });
     else setSearch(keyword);
+  };
+  const clearSearch = () => {
+    changeSearch('');
+    searchRef.current?.focus({ preventScroll: true });
   };
   const changeSort = (sortMode: SavedViewSort) => {
     if (criteria) changeViewCriteria({ filters: criteria.filters, sortMode });
@@ -1532,11 +1543,11 @@ function WorkbenchContent() {
     ['下周一', new Date(now.getFullYear(), now.getMonth(), now.getDate() + (8 - now.getDay()) % 7 + (now.getDay() === 1 ? 7 : 0), 9, 30)],
   ] as const : [];
   const activeFocus = snapshot?.focus && snapshot.focus.status !== 'finished';
-  const sharedFailure = snapshot?.saveError || error || (view === 'settings' && settingsFailure);
+  const sharedFailure = snapshot?.saveError || settingsDrafts.error || error || (view === 'settings' && settingsFailure);
   const failure = sharedFailure || operationFailure?.message || '';
-  const failureTitle = snapshot?.saveError ? '内容尚未写入磁盘' : !snapshot ? '无法读取纸笺中心' : '操作未完成';
+  const failureTitle = settingsDrafts.error ? '设置草稿尚未保存' : snapshot?.saveError ? '内容尚未写入磁盘' : !snapshot ? '无法读取纸笺中心' : '操作未完成';
   const failureAttempt = sharedFailure ? undefined : operationFailure;
-  const saveFailed = Boolean(snapshot?.saveError);
+  const saveFailed = Boolean(snapshot?.saveError || settingsDrafts.error);
   useEffect(() => {
     if (sharedFailure && operationFailure?.message === sharedFailure) {
       setOperationFailure(current => current === operationFailure ? undefined : current);
@@ -1544,14 +1555,16 @@ function WorkbenchContent() {
   }, [sharedFailure, operationFailure]);
   useEffect(() => {
     if (!failure || readerItem || document.getElementById('root')?.inert) return;
-    showAlert({ title: failureTitle, message: saveFailed ? `${failure}\n\n关闭提示后，可重试保存或救出内容。` : failure });
-  }, [failure, failureTitle, failureAttempt, saveFailed, showAlert, readerItem]);
-  const storageRecoveryActions = snapshot?.saveError && <>
+    showAlert({ title: failureTitle, message: settingsDrafts.error ? `${settingsDrafts.error}\n\n当前编辑内容仍在，关闭提示后可重试保存。`
+      : saveFailed ? `${failure}\n\n关闭提示后，可重试保存或救出内容。` : failure });
+  }, [failure, failureTitle, failureAttempt, saveFailed, settingsDrafts.error, showAlert, readerItem]);
+  const storageRecoveryActions = saveFailed && <>
     {(!editorSavePending || view === 'settings') && <button type="button" className="plain-button" onClick={() => {
-      if (editorSavePending) void retryEditorSave();
+      if (settingsDrafts.error) void settingsDrafts.flush().catch(announce);
+      else if (editorSavePending) void retryEditorSave();
       else void mutate({ type: 'retrySave' });
     }}>重试保存</button>}
-    <button type="button" className="plain-button" onClick={() => { void backup(true); }}>救出内容</button>
+    {snapshot?.saveError && <button type="button" className="plain-button" onClick={() => { void backup(true); }}>救出内容</button>}
   </>;
   const editorStorageFeedback = editorModal && snapshot?.saveError && <div className="editor-storage-feedback">
     <span>内容尚未写入磁盘</span>{storageRecoveryActions}
@@ -1579,7 +1592,8 @@ function WorkbenchContent() {
   const editorScheduleStatus = draft?.schedule
     ? `${draft.schedule.date} ${draft.schedule.time ?? '全天'}${draftRepeats ? ' · 重复' : ''}` : '未设置';
   const entryFields = draft && snapshot && <>
-    <PaperTitleInput ref={titleInput} text={draft.text} textStyles={draft.textStyles} disabled={busy}
+    <PaperTitleInput ref={titleInput} text={draft.text} textStyles={draft.textStyles} bodyFormat={draft.bodyFormat} disabled={busy}
+      onFocus={() => { lastTextField.current = 'title'; }}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
       onEdit={(text, textStyles) => fillDraft({ ...draft, text, textStyles })}
       onKeyDown={event => {
@@ -1589,6 +1603,7 @@ function WorkbenchContent() {
       }} />
     <PaperBodyEditor key={snapshot.generation + ':' + editorKey}
       ref={textarea} text={draft.text} textStyles={draft.textStyles} bodyFormat={draft.bodyFormat}
+      onFocus={() => { lastTextField.current = 'body'; }}
       placeholder="记下这一刻…" maxLength={20000} disabled={busy}
       onEnableMarkdown={() => fillDraft({ ...draft, bodyFormat: 'markdown' })}
       toolbarActions={<TemplatePicker templates={snapshot.data.templates} categories={categories}
@@ -1596,7 +1611,7 @@ function WorkbenchContent() {
         textOnly={templateInsertsText(draft)} onApply={template => {
           const active = draftRef.current;
           if (!active || busy || composing.current) throw new Error('请先结束当前输入。');
-          const offset = paperTextParts(active.text).bodyStart + (textarea.current?.selectionEnd ?? 0);
+          const offset = templateInsertOffset(active.text, lastTextField.current, textarea.current);
           const applied = applyTemplate(template, active, snapshot.data, 20000, offset,
             active.categoryId ?? undefined);
           fillDraft(applied.draft);
@@ -1668,6 +1683,20 @@ function WorkbenchContent() {
   const settingsOpen = view === 'settings';
   const calendarOpen = view === 'calendar';
   const reviewOpen = view === 'review';
+  useEffect(() => {
+    // 切换视图时原按钮可能卸载，焦点会临时落在 body 上。
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+          event.defaultPrevented || event.isComposing || editorModal || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      if (settingsOpen || reviewOpen) {
+        navigatePage('list');
+        requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
+      } else searchRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', focusSearch);
+    return () => document.removeEventListener('keydown', focusSearch);
+  }, [editorModal, navigatePage, reviewOpen, settingsOpen]);
   const workbenchBackground = settingsOpen ? undefined : settings?.backgroundImage;
   const workbenchTheme = settings?.islandTheme ?? 'warm';
   const workbenchNamedPalette = activeNamedPalette(settings);
@@ -1690,7 +1719,7 @@ function WorkbenchContent() {
   const settingsSaving = settingsWrites > 0 || Boolean(snapshot && snapshot.savedRevision < snapshot.revision);
   const settingsSaveState = sharedFailure ? 'error' : settingsSaving ? 'pending' : 'ready';
 
-  return <main className={`workbench ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-view={view} data-theme={workbenchTheme} data-tone={workbenchTone}
+  return <SettingsDraftContext.Provider value={settingsDrafts}><main className={`workbench ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-view={view} data-theme={workbenchTheme} data-tone={workbenchTone}
     data-settings-section={settingsOpen ? islandSettingsSection : undefined} aria-label="悬笺纸笺中心"
     data-maximized={maximized || undefined} data-surface={workbenchMaterial}
     data-surface-translucent={workbenchOpacity < 100 || undefined} style={{ '--material-alpha': `${workbenchOpacity}%` } as CSSProperties}
@@ -1700,11 +1729,6 @@ function WorkbenchContent() {
         event.preventDefault();
         closeWeeklyReview();
         return;
-      }
-      if (!editorModal && (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
-        event.preventDefault();
-        if (!calendarOpen && view !== 'list') navigatePage('list');
-        requestAnimationFrame(() => searchRef.current?.focus());
       }
     }}>
     <header className="workbench-titlebar">
@@ -2129,6 +2153,7 @@ function WorkbenchContent() {
           dirty={Boolean(activeView && currentScope?.edits)} onEdit={openViewFilters} onClear={() => openListScope('all')} />}
         </div>
         {view === 'canvas' ? <Canvas generation={snapshot.generation} items={items} visible={visible.map(record => record.item)} workspace={snapshot.workspace}
+          onClearSearch={hasSearch ? clearSearch : undefined}
           snapGrid={settings?.snapGrid ?? true} onSnapGrid={snapGrid => updateSettings({ snapGrid })}
           checklistLocked={checklistLocked}
           onChecklist={(item, checklist) => { void mutate({ type: 'setChecklist', id: item.id, checklist, expectedRevision: item.revision ?? 0 }, snapshot.generation); }}
@@ -2142,7 +2167,7 @@ function WorkbenchContent() {
             {!visible.length && <EmptyState className={isToday ? 'workbench-today-empty' : undefined}
               icon={<OutlineIcon name={emptyList.icon} size={24} />} title={emptyList.title} hint={emptyList.hint}>
               {criteria ? <button type="button" className="plain-button" onClick={event => openViewFilters(event.currentTarget)}>编辑筛选条件</button>
-                : hasSearch ? <button type="button" className="plain-button" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>清除搜索</button>
+                : hasSearch ? <button type="button" className="plain-button" onClick={clearSearch}>清除搜索</button>
                 : isToday ? <button type="button" className="plain-button" onClick={() => openListScope('all')}><Icon name="board" size={14} />查看纸笺看板</button>
                 : filter === 'all' && group !== 'uncategorized' &&
                   <button type="button" className="primary-button" onClick={createEntry}><Icon name="plus" size={14} />新建纸笺</button>}
@@ -2475,7 +2500,7 @@ function WorkbenchContent() {
         <div className="editor-buttons"><button type="button" autoFocus className="plain-button" disabled={busy} onClick={() => setPreview(null)}>取消</button>
           <button type="button" className="primary-button" disabled={busy} onClick={() => { void restore(); }}>确认恢复</button></div>
     </dialog>}
-  </main>;
+  </main></SettingsDraftContext.Provider>;
 }
 
 function useRowPopover(open: boolean, setOpen: (open: boolean) => void, trigger: React.RefObject<HTMLElement>,

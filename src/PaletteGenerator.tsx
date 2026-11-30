@@ -5,12 +5,18 @@ import { Icon } from './icons';
 import { islandThemeStyle, readablePalette } from './island-appearance';
 import { namedPaletteLimit, paletteNameLimit } from './types';
 import type { NamedPalette, PaletteColors } from './types';
+import { useSettingsDrafts } from './settings-drafts';
 import './palette-preview.css';
 
 export function paletteNameAvailable(name: string, palettes: readonly NamedPalette[], id?: string) {
   const clean = name.trim();
   return Boolean(clean) && [...clean].length <= paletteNameLimit &&
     !/[\x00-\x1f\x7f-\x9f]/.test(clean) && !palettes.some(item => item.id !== id && item.name.toLowerCase() === clean.toLowerCase());
+}
+
+export function sameNamedPalette(saved: NamedPalette, candidate: NamedPalette): boolean {
+  return saved.name === candidate.name.trim() && Object.keys(saved.colors).length === Object.keys(candidate.colors).length &&
+    Object.entries(saved.colors).every(([role, value]) => candidate.colors[role as keyof PaletteColors] === value);
 }
 
 function availableThemeName(value: string, palettes: readonly NamedPalette[]): string {
@@ -64,23 +70,31 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
   onOpenServices: () => void;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
-  const [result, setResult] = useState<NamedPalette>();
+  const { drafts, setDraft, flush } = useSettingsDrafts();
+  const [open, setOpen] = useState(() => Boolean(drafts.palette));
+  const result = drafts.palette?.candidate;
+  function setResult(candidate?: NamedPalette) {
+    setDraft('palette', current => ({ ...current, candidate }));
+  }
   const submitting = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const name = result?.name ?? '';
-  const inLibrary = Boolean(result && palettes.some(item => item.id === result.id));
+  const saved = result && palettes.find(item => item.id === result.id);
+  const inLibrary = Boolean(saved && result && sameNamedPalette(saved, result));
   const atLimit = !inLibrary && palettes.length >= namedPaletteLimit;
   const duplicate = Boolean(name.trim() && !paletteNameAvailable(name, palettes, result?.id));
   // 资料库顶部的“重试保存”也能完成当前这套方案。
   useEffect(() => {
-    if (error && result && !saving && inLibrary && settingsOnDisk) {
-      setError('');
-      setResult(undefined);
-      onSaved(result.id);
+    if (!result || !saved || saving) return;
+    if (!inLibrary) {
+      setDraft('palette', current => current?.candidate === result
+        ? { ...current, candidate: { ...current.candidate, id: crypto.randomUUID() } } : current);
+    } else if (settingsOnDisk) {
+      setDraft('palette', current => current?.candidate === result ? { ...current, candidate: undefined } : current);
+      if (error) { setError(''); onSaved(result.id); }
     }
-  }, [error, result, saving, inLibrary, settingsOnDisk, onSaved]);
+  }, [saved, error, result, saving, inLibrary, settingsOnDisk, onSaved, setDraft]);
 
   async function save() {
     if (!result || submitting.current) return;
@@ -88,8 +102,9 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
     setSaving(true);
     setError('');
     try {
+      await flush();
       await onSave({ ...result, name: name.trim() });
-      setResult(undefined);
+      setDraft('palette', current => current?.candidate === result ? { ...current, candidate: undefined } : current);
       onSaved(result.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));

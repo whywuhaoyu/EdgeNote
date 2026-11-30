@@ -137,8 +137,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         '恢复偏好设置窗口尺寸');
     }
   }
-  const chooseFile = async (studio, name, title, file, save = false) => {
-    const pressed = button(studio, name).click();
+  const completeOwnedPicker = async (pressed, title, file, save = false) => {
     pressed.catch(() => {});
     await wait(() => {
       const result = spawnSync('python', [path.join(__dirname, 'select-owned-file.py'), String(getPid()), title, file,
@@ -147,8 +146,10 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       assert.equal(result.status, 0, result.error?.message || result.stderr);
       return true;
     }, '隔离原生文件选择器 ' + title, 10000);
-    await pressed;
+    return await pressed;
   };
+  const chooseFile = (studio, name, title, file, save = false) =>
+    completeOwnedPicker(button(studio, name).click(), title, file, save);
   let credentialPage = bench;
   const providers = await invoke(bench, 'get_ai_providers');
   assert.deepEqual(providers.map(item => item.id).sort(), ['deepseek', 'glm', 'moonshot', 'openai', 'siliconflow']);
@@ -399,6 +400,11 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const themeDescription = await prompt.inputValue();
     const paletteName = preview.getByRole('textbox', { name: '方案名称' });
     await paletteName.fill('雨后松林 · 工作');
+    await button(bench, '悬笺球').click();
+    await button(bench, '主题').click();
+    assert.equal(await paletteName.inputValue(), '雨后松林 · 工作');
+    assert.equal(await prompt.inputValue(), themeDescription);
+    assert.equal(await cloudCallCount(), callsBeforeSave);
     const themeServices = button(themeGenerator, '模型设置');
     await themeServices.click();
     await button(bench, '返回主题外观').click();
@@ -411,6 +417,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const paletteFile = isolatedSnapshotPath();
     const diskSettings = () => JSON.parse(fs.readFileSync(paletteFile, 'utf8')).data.settings;
     let pendingId;
+    const themeDraftOnDisk = () => JSON.parse(fs.readFileSync(paletteFile, 'utf8')).workspace.settingsDrafts?.palette?.candidate;
+    await wait(() => themeDraftOnDisk()?.name === '雨后松林', '候选名称先随草稿落盘');
     await withSnapshotSharingFailure(paletteFile, wait, async () => {
       await button(preview, '保存并应用').click();
       await bench.getByRole('alertdialog', { name: '内容尚未写入磁盘' }).getByRole('button', { name: '知道了' }).click();
@@ -538,6 +546,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       await button(themeGenerator, '生成预览').click();
       await previewName.fill('第二页验收方案');
       const beforePageSave = await cloudCallCount();
+      await wait(() => themeDraftOnDisk()?.name === '第二页验收方案', '保存正式方案前待测草稿已经落盘');
       await withSnapshotSharingFailure(paletteFile, wait, async () => {
         await button(preview, '保存并应用').click();
         await bench.getByRole('alertdialog', { name: '内容尚未写入磁盘' }).getByRole('button', { name: '知道了' }).click();
@@ -647,6 +656,11 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await ballStudio.getByRole('textbox', { name: '方案名称' }).fill('松墨细环');
     const ballServices = button(ballStudio, '模型设置');
     const beforeBallReturn = await cloudCallCount();
+    await button(bench, '主题').click();
+    await button(bench, '悬笺球').click();
+    assert.equal(await ballStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '松墨细环');
+    assert.equal(await ballPrompt.inputValue(), shortBallSeed);
+    await fullPreview.locator('.ball-design-visual ellipse[stroke="#39594A"]').waitFor();
     await ballServices.click();
     await button(bench, '返回悬笺球外观').click();
     assert.equal(await ballPrompt.inputValue(), shortBallSeed);
@@ -861,6 +875,57 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await wait(async () => (await state()).data.settings.activeNamedPalette === saved.id, '恢复验收前已应用主题');
     pass('全局恢复清除上方试用预览，使恢复前发出的 AI 回包失效，说明和已验证 JSON 草稿可继续编辑');
 
+    const themeTail = '末尾专属条件是临期标签须保留可辨边框。';
+    const fullTheme = '色'.repeat(420 - themeTail.length) + themeTail;
+    await prompt.fill(fullTheme);
+    await themeGenerator.getByRole('combobox', { name: '生成偏好' }).selectOption({ label: '深色纸面' });
+    await bench.evaluate(() => { window.__edgenoteAiTest.failNext = true; });
+    await button(themeGenerator, 'AI 帮我写描述').click();
+    await themeGenerator.getByRole('alert').filter({ hasText: '模拟服务暂时不可用。' }).waitFor();
+    const expectedThemeRequest = fullTheme + '。偏好：采用深色纸面和浅色正文';
+    assert.equal(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description), expectedThemeRequest);
+    await button(themeGenerator, '生成预览').click();
+    const rebootName = '重开恢复的配色';
+    await paletteName.fill(rebootName);
+    assert.equal(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description), expectedThemeRequest);
+    await button(preview, '仅应用').click();
+    await wait(async () => (await state()).data.settings.islandTheme === 'custom' &&
+      !(await state()).data.settings.activeNamedPalette, '仅应用候选配色');
+    assert.equal(await paletteName.inputValue(), rebootName);
+    assert(!(await state()).data.settings.namedPalettes.some(item => item.name === rebootName));
+    await button(bench, '应用配色 松林晨雾').click();
+    await wait(async () => (await state()).data.settings.activeNamedPalette === saved.id, '还原测试中的正式选中方案');
+    await bench.evaluate(() => { window.__edgenoteAiTest.holdNextPalette = true; delete window.__edgenoteAiTest.releasePalette; });
+    await button(themeGenerator, '生成预览').click();
+    await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releasePalette === 'function'), '旧资料库的生成请求已挂起');
+    const alternateDir = path.join(run, 'AI草稿隔离库');
+    fs.mkdirSync(alternateDir);
+    const alternateFile = path.join(alternateDir, 'edgenote.json');
+    const isolatedData = JSON.parse(fs.readFileSync(paletteFile, 'utf8')).data;
+    fs.writeFileSync(alternateFile, JSON.stringify({ ...isolatedData, items: [], completionRecords: [], drafts: {} }));
+    const alternate = await completeOwnedPicker(invoke(bench, 'preview_library', { rollback: false }), '选择旧库文件', alternateFile);
+    assert((await invoke(bench, 'switch_library', { token: alternate.token })).applied);
+    await invoke(main, 'open_workbench', { section: 'settings' });
+    await visibleTab(bench, '外观').click();
+    await button(bench, '主题').click();
+    await button(themeGenerator, '生成配色').click();
+    assert.equal(await prompt.inputValue(), '');
+    await bench.evaluate(async () => {
+      window.__edgenoteAiTest.releasePalette();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    assert.equal(await preview.count(), 0);
+    assert(!(await state()).workspace.settingsDrafts?.palette);
+    const rollback = await invoke(bench, 'preview_library', { rollback: true });
+    assert((await invoke(bench, 'switch_library', { token: rollback.token })).applied);
+    await invoke(main, 'open_workbench', { section: 'settings' });
+    await visibleTab(bench, '外观').click();
+    await button(bench, '主题').click();
+    assert.equal(await paletteName.inputValue(), rebootName);
+    pass('生成中切到另一测试库，回包未进入新库，切回后原候选名称和内容仍在');
+    await button(bench, '悬笺球').click();
+    const pendingJson = verifiedJson.slice(0, -1) + '未完成的编辑';
+    await editor.fill(pendingJson);
     const fresh = await restart();
     await invoke(fresh, 'open_workbench', { section: 'all' });
     credentialPage = await getPage('workbench');
@@ -886,11 +951,42 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     } });
     assert(seeded.applied);
     const freshSettings = async () => (await invoke(fresh, 'load_snapshot')).data.settings;
+    const beforeEditors = await freshSettings();
+    const recoveredDrafts = (await invoke(fresh, 'load_snapshot')).workspace.settingsDrafts;
+    assert.equal(recoveredDrafts.palette.candidate.name, rebootName);
+    assert.equal(recoveredDrafts.palette.composer.description, fullTheme);
+    assert.equal(Object.keys(recoveredDrafts.palette.candidate.colors).length, 18);
+    assert.equal(recoveredDrafts.ball.rawJson, pendingJson);
+    assert(!JSON.stringify(recoveredDrafts).includes(testKey));
+    await credentialPage.evaluate(() => {
+      const nativeFetch = window.fetch.bind(window);
+      window.__restoreModelCalls = [];
+      window.fetch = (input, options) => {
+        const url = new URL(input instanceof Request ? input.url : input, location.href);
+        if (url.origin === 'http://ipc.localhost' && /^\/(?:suggest_ai_description|generate_theme_palette|generate_ball_design)$/.test(url.pathname)) {
+          window.__restoreModelCalls.push(url.pathname);
+          return Promise.resolve(new Response('"恢复草稿不应请求模型"', { headers: { 'Content-Type': 'application/json', 'Tauri-Response': 'error' } }));
+        }
+        return nativeFetch(input, options);
+      };
+    });
     await invoke(fresh, 'open_workbench', { section: 'settings' });
     await visibleTab(credentialPage, '外观').click();
+    const reopenedPalette = credentialPage.getByRole('region', { name: 'AI 配色' });
+    assert.equal(await reopenedPalette.getByRole('textbox', { name: '配色描述' }).inputValue(), fullTheme);
+    assert.equal(await reopenedPalette.getByRole('textbox', { name: '方案名称' }).inputValue(), rebootName);
     await button(credentialPage, '悬笺球').click();
     const freshStudio = credentialPage.locator('.ball-preset-settings');
-    await freshStudio.locator('summary').click();
+    const restoredEditor = freshStudio.getByRole('textbox', { name: '方案 JSON' });
+    await restoredEditor.waitFor();
+    assert.equal(await restoredEditor.inputValue(), pendingJson);
+    assert(await button(freshStudio, '应用到悬笺球').isDisabled());
+    assert(await button(freshStudio, '保存方案').isDisabled());
+    await button(freshStudio, 'AI 生成').click();
+    assert.equal(await freshStudio.getByRole('textbox', { name: '悬笺球方案描述' }).inputValue(), beforeResetPrompt);
+    assert.deepEqual(await credentialPage.evaluate(() => window.__restoreModelCalls), []);
+    assert.deepEqual(await freshSettings(), beforeEditors);
+    pass('原生重启找回十八项配色与球面未验证 JSON，恢复期间模型请求为零，候选未改变当前主题和桌面球');
     await button(freshStudio, '恢复默认圆球').click();
     await freshStudio.getByText('已恢复默认圆球。', { exact: true }).waitFor();
     assert.equal((await freshSettings()).activeBallDesign, undefined);
@@ -920,11 +1016,23 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.match(await used.locator('small').innerText(), /使用中$/);
     await used.click();
     await freshStudio.getByRole('textbox', { name: '方案名称' }).fill('松墨细环复版');
+    const updateLinkedOriginal = async design => {
+      const result = await invoke(credentialPage, 'apply_operation', { generation: (await invoke(fresh, 'load_snapshot')).generation,
+        operation: { type: 'saveBallDesign', id: ballPreset.id, design } });
+      assert(result.applied);
+    };
+    await updateLinkedOriginal({ ...ballPreset.design, name: '其他窗口已修改原方案' });
+    await freshStudio.getByText('原方案已更改或移除，可将当前草稿另存为新方案。').waitFor();
+    assert.equal(await freshStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '松墨细环复版');
+    assert.equal(await button(freshStudio, '更新方案').count(), 0);
+    assert(await button(freshStudio, '保存方案').isEnabled());
+    await updateLinkedOriginal(ballPreset.design);
     await button(freshStudio, '更新方案').click();
     await freshStudio.getByText('方案已保存。', { exact: true }).waitFor();
     assert.equal((await freshSettings()).activeBallDesign.design.name, '松墨细环');
     await button(freshStudio, '应用方案 松墨细环复版').click();
     await wait(async () => (await freshSettings()).activeBallDesign?.design.name === '松墨细环复版', '更新后可单独应用');
+    await freshStudio.getByRole('textbox', { name: '方案名称' }).fill('原方案已移除后的独立草稿');
     await button(freshStudio, '移除方案 松墨细环复版').click();
     const remove = credentialPage.getByRole('dialog', { name: '移除悬笺球方案' });
     await button(remove, '移除方案').click();
@@ -933,6 +1041,9 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(afterRemove.ballDesigns?.length ?? 0, 0);
     assert.deepEqual(afterRemove.activeBallDesign.design, { ...ballPreset.design, name: '松墨细环复版' });
     assert.equal(afterRemove.activeBallDesign.id, undefined);
+    await freshStudio.getByText('原方案已更改或移除，可将当前草稿另存为新方案。').waitFor();
+    assert.equal(await freshStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '原方案已移除后的独立草稿');
+    assert(await button(freshStudio, '保存方案').isEnabled());
     await button(freshStudio, '旧版柔环').click();
     await button(freshStudio, '应用到悬笺球').click();
     await wait(async () => (await freshSettings()).activeBallDesign?.design.legacyAppearance?.motion === 'ripple', '旧版效果仍可应用');
@@ -942,6 +1053,20 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.deepEqual(afterLegacy.floatingBallPresets, [legacyPreset]);
     assert.deepEqual(afterLegacy.ballDesigns[0].design.legacyAppearance, legacyPreset.appearance);
     pass('库内可直接切换内置与插件，移除正在用的方案保留桌面效果，旧版可应用并另存为插件');
+
+    await button(credentialPage, '主题').click();
+    const discardPalette = button(reopenedPalette, '放弃草稿');
+    await discardPalette.click();
+    const confirmDiscard = credentialPage.getByRole('dialog', { name: '放弃当前配色草稿？' });
+    await button(confirmDiscard, '取消').click();
+    assert.equal(await reopenedPalette.getByRole('textbox', { name: '方案名称' }).inputValue(), rebootName);
+    await discardPalette.click();
+    await button(confirmDiscard, '放弃草稿').click();
+    await wait(async () => !(await invoke(fresh, 'load_snapshot')).workspace.settingsDrafts?.palette, '放弃只清当前配色草稿');
+    assert.equal(await reopenedPalette.getByRole('textbox', { name: '配色描述' }).inputValue(), '');
+    assert.equal((await invoke(fresh, 'load_snapshot')).workspace.settingsDrafts.ball.composer.description, beforeResetPrompt);
+    assert.deepEqual(await freshSettings(), afterLegacy);
+    pass('放弃草稿先确认，取消可继续编辑，确认后保留另一编辑器草稿和所有已存方案');
 
     await invoke(fresh, 'open_workbench', { section: 'settings' });
     await visibleTab(credentialPage, 'AI').click();

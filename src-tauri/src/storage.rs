@@ -544,6 +544,8 @@ pub struct Settings {
     pub top_island_auto_hide: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floating_island_display: Option<FloatingIslandDisplay>,
+    #[serde(default, skip_serializing_if = "FloatingBallEmptyMode::is_next")]
+    pub floating_ball_empty_mode: FloatingBallEmptyMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chinese_font: Option<ChineseFont>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -693,6 +695,18 @@ pub struct FloatingBallPreset {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FloatingIslandDisplay { Smart, Title, Count }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FloatingBallEmptyMode {
+    #[default]
+    Next,
+    Idle,
+}
+
+impl FloatingBallEmptyMode {
+    fn is_next(&self) -> bool { *self == Self::Next }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -907,6 +921,7 @@ impl Default for AppData {
                 floating_island_auto_shape: false,
                 top_island_auto_hide: false,
                 floating_island_display: None,
+                floating_ball_empty_mode: FloatingBallEmptyMode::Next,
                 chinese_font: None,
                 english_font: None,
                 ui_font_scale: default_ui_font_scale(),
@@ -1336,10 +1351,11 @@ mod tests {
         assert_eq!(saved["settings"]["islandExpandTrigger"], "hover");
         assert!(saved["settings"].get("islandMotion").is_none());
         assert_eq!(data.settings.floating_island_shape, FloatingIslandShape::Circle);
+        assert_eq!(data.settings.floating_ball_empty_mode, FloatingBallEmptyMode::Next);
         assert!(!data.settings.floating_island_auto_shape);
         assert!(!data.settings.top_island_auto_hide);
         for key in ["floatingIslandShape", "floatingIslandAutoShape", "topIslandAutoHide",
-            "floatingBallAppearance", "floatingBallPresets"] {
+            "floatingBallAppearance", "floatingBallPresets", "floatingBallEmptyMode"] {
             assert!(saved["settings"].get(key).is_none(), "{key}");
         }
         assert_eq!(data.settings.island_surface, SurfaceMaterial::Paper);
@@ -1355,14 +1371,17 @@ mod tests {
     fn desktop_entry_preferences_round_trip_without_runtime_state() {
         let mut data = AppData::default();
         data.settings.floating_island_shape = FloatingIslandShape::Rounded;
+        data.settings.floating_ball_empty_mode = FloatingBallEmptyMode::Idle;
         data.settings.floating_island_auto_shape = true;
         data.settings.top_island_auto_hide = true;
         let saved = serde_json::to_value(&data).unwrap();
         assert_eq!(saved["settings"]["floatingIslandShape"], "rounded");
+        assert_eq!(saved["settings"]["floatingBallEmptyMode"], "idle");
         assert_eq!(saved["settings"]["floatingIslandAutoShape"], true);
         assert_eq!(saved["settings"]["topIslandAutoHide"], true);
         let restored: AppData = serde_json::from_value(saved).unwrap();
         assert_eq!(restored.settings.floating_island_shape, FloatingIslandShape::Rounded);
+        assert_eq!(restored.settings.floating_ball_empty_mode, FloatingBallEmptyMode::Idle);
         assert!(restored.settings.floating_island_auto_shape);
         assert!(restored.settings.top_island_auto_hide);
     }

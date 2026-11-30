@@ -1,8 +1,10 @@
 import { useId, useRef, useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import type { Entry } from './types';
 import { Icon } from './icons';
 
 export type PaperRows = NonNullable<Entry['checklist']>;
+type AddFieldDraft = { value: string; onChange: Dispatch<SetStateAction<string>> };
 
 type Props = {
   rows: PaperRows;
@@ -12,12 +14,15 @@ type Props = {
   completion?: boolean;
   inputFirst?: boolean;
   hint?: string;
+  addDraft?: AddFieldDraft;
   onChange: (rows: PaperRows) => void | boolean | Promise<boolean>;
 };
 
-export function PaperChecklist({ rows, edit, allowAdd = edit, disabled, completion = true, inputFirst, hint, onChange }: Props) {
+export function PaperChecklist({ rows, edit, allowAdd = edit, disabled, completion = true, inputFirst, hint, addDraft, onChange }: Props) {
   const inputId = useId();
-  const [newText, setNewText] = useState('');
+  const [localText, setLocalText] = useState('');
+  const newText = addDraft?.value ?? localText;
+  const setNewText = addDraft?.onChange ?? setLocalText;
   const input = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const add = async () => {
@@ -58,12 +63,14 @@ export function PaperChecklist({ rows, edit, allowAdd = edit, disabled, completi
   </section>;
 }
 
-export function PaperTags({ tags, disabled, inputFirst, onChange }: {
-  tags: string[]; disabled?: boolean; inputFirst?: boolean; onChange: (tags: string[]) => void;
+export function PaperTags({ tags, disabled, inputFirst, addDraft, onChange }: {
+  tags: string[]; disabled?: boolean; inputFirst?: boolean; addDraft?: AddFieldDraft; onChange: (tags: string[]) => void;
 }) {
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState('');
+  const [localValue, setLocalValue] = useState('');
+  const value = addDraft?.value ?? localValue;
+  const setValue = addDraft?.onChange ?? setLocalValue;
   const parts = value.split(/[,，、\s#]+/u).filter(Boolean);
   const add = () => {
     if (disabled || !parts.length) return;

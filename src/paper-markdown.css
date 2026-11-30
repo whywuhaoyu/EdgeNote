@@ -1,4 +1,5 @@
 .paper-title-input { width: 100%; min-width: 0; }
+.paper-title-required { display: block; color: var(--error); line-height: 1.45; }
 .paper-markdown {
   min-width: 0;
   color: inherit;

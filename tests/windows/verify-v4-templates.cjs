@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { isolatedSnapshotPath, withSnapshotSharingFailure } = require('./verify-v3-paper.cjs');
 
 module.exports = async function verifyTemplates({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor,
   restart, run, getPid }) {
@@ -130,6 +131,17 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   const editorToolbar = editor.getByRole('group', { name: '正文工具', exact: true });
   await button(editorToolbar, '插入模板').waitFor();
   await button(editorToolbar, '加粗').waitFor();
+  const titleHint = editor.getByText('请先填写纸笺标题。', { exact: true });
+  assert.equal(await titleHint.count(), 0);
+  await editorText.fill('先记下正文');
+  await titleHint.waitFor();
+  assert.equal(await editorTitle.getAttribute('aria-invalid'), 'true');
+  assert(await button(editor, '创建纸笺').isDisabled());
+  await editorTitle.fill('补上标题');
+  assert.equal(await titleHint.count(), 0);
+  assert(await button(editor, '创建纸笺').isEnabled());
+  await editorText.fill('');
+  await editorTitle.fill('');
   await editorCategory.selectOption(category.id);
   await editorCategory.selectOption(noteCategory);
   await choose(editor);
@@ -145,6 +157,12 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await wait(async () => editorText.evaluate((node, offset) => document.activeElement === node
     && node.selectionStart === offset && node.selectionEnd === offset, body.length + 3), '插入后恢复正文焦点与光标');
   await shot(bench, 'template-editor-toolbar');
+  await editorText.fill('甲乙');
+  await editorText.evaluate(node => node.setSelectionRange(0, 0));
+  await editorTitle.focus();
+  await choose(editor);
+  assert.equal(await editorText.inputValue(), '甲乙\n\n' + body);
+  pass('纸笺中心缺标题就地提示，编辑标题后套模板追加至文末，正文光标支持中间插入');
   await editorTitle.fill('独立的纸笺副本');
   await editorText.fill('');
   await button(editor, '创建纸笺').click();
@@ -153,6 +171,31 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   assert.equal(created.categoryId, noteCategory);
   assert.equal(created.checklist[0].done, false);
   const card = bench.locator(`article[data-entry-id="${created.id}"]`);
+  await card.press('F4');
+  const note = await wait(() => bench.context().pages().find(page => {
+    const params = new URL(page.url()).searchParams;
+    return params.get('view') === 'note' && params.get('id') === created.id;
+  }), '独立正文编辑窗');
+  const noteText = note.getByRole('textbox', { name: '正文', exact: true });
+  const noteTitle = note.getByRole('textbox', { name: '纸笺标题', exact: true });
+  await noteText.fill('甲乙');
+  await noteTitle.fill('');
+  await note.getByText('请先填写纸笺标题。', { exact: true }).waitFor();
+  assert(await button(note, '保存内容').isDisabled());
+  await noteTitle.fill('独立的纸笺副本');
+  await noteText.focus();
+  await noteText.evaluate(node => node.setSelectionRange(1, 1));
+  await choose(note);
+  assert.equal(await noteText.inputValue(), '甲\n\n' + body + '\n\n乙');
+  await noteText.fill('甲乙');
+  await noteText.evaluate(node => node.setSelectionRange(0, 0));
+  await noteTitle.focus();
+  await choose(note);
+  assert.equal(await noteText.inputValue(), '甲乙\n\n' + body);
+  await button(note, '取消编辑').click();
+  await button(note.getByRole('dialog', { name: '放弃当前草稿', exact: true }), '放弃草稿').click();
+  await wait(() => !windowFor('悬笺 · 正文编辑'), '独立正文编辑窗退出');
+  pass('独立正文编辑窗缺标题时可见原因，标题与正文的模板插入位置正确，取消保留原纸笺');
   await card.getByLabel('更多：独立的纸笺副本').click();
   await button(card, '另存为模板').click();
   await library.getByRole('textbox', { name: '模板名称' }).fill('由纸笺另存');
@@ -173,6 +216,9 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   pass('在正文工具栏套用模板会保留明确选定的分类，非空内容在光标处插入并恢复正文焦点，删除模板保留原纸笺');
 
   const dataTab = bench.getByRole('tab', { name: '数据与备份', exact: true });
+  await button(library, '新建模板').click();
+  const privateDraftName = '测试用私人模板草稿';
+  await library.getByRole('textbox', { name: '模板名称' }).fill(privateDraftName);
   const backupFile = path.join(run, '模板整库备份.json');
   const selectBackupFile = async (control, title, save = false) => {
     const clicked = control.click();
@@ -197,7 +243,15 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
     }
   }, '已写出整库备份');
   assert.deepEqual(exported.data.templates.find(item => item.id === template.id), template);
+  assert.equal(exported.workspace.settingsDrafts.template.template.name, privateDraftName);
+  assert(!exported.data.templates.some(item => item.name === privateDraftName));
   await settingsTab.click();
+  const discardCurrent = async () => {
+    await button(library, '取消').click();
+    await button(bench.getByRole('dialog', { name: '放弃未保存的模板？' }), '放弃修改').click();
+    await wait(async () => !(await state()).workspace.settingsDrafts?.template, '主动放弃模板草稿');
+  };
+  await discardCurrent();
 
   const original = windowFor('悬笺 · 纸笺中心');
   assert(original);
@@ -237,9 +291,77 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   assert((await state()).data.items.some(item => item.id === created.id));
   pass('通过 Windows 文件对话框导出与恢复整库备份，模板字段和既有事项回读一致');
   await settingsTab.click();
+  assert.equal(await library.getByRole('textbox', { name: '模板名称' }).inputValue(), privateDraftName);
+  await discardCurrent();
   await emptyLibrary();
-  await restart();
+  const reopenTemplates = async () => {
+    const nextMain = await restart();
+    await invoke(nextMain, 'open_workbench', { section: 'settings' });
+    const nextBench = await wait(() => nextMain.context().pages().find(page =>
+      new URL(page.url()).searchParams.get('view') === 'workbench'), '重开纸笺中心');
+    await nextBench.getByRole('tab', { name: '纸笺模板', exact: true }).click();
+    return { page: nextBench, library: nextBench.getByRole('region', { name: '纸笺模板' }) };
+  };
+  let reopened = await reopenTemplates();
   assert.deepEqual((await state()).data.templates, [], '删空后重启不补种模板');
   assert((await state()).data.items.some(item => item.id === created.id));
   pass('使用同一个候选程序重启，空模板库和既有事项均保持');
+  const field = label => reopened.library.getByRole('textbox', { name: label, exact: true });
+  const action = name => button(reopened.library, name);
+  const savedDraft = async () => (await state()).workspace.settingsDrafts?.template;
+  const layeredBody = '\n**核对材料**\n\n\n- [ ] 记录结果\n';
+  await action('新建模板').click();
+  await field('模板名称').fill('重开未提交');
+  await field('纸笺正文').fill(layeredBody);
+  await field('添加标签').fill('发布'); await field('添加标签').press('Enter');
+  await field('新清单项').fill('未添加的检查步骤');
+  reopened = await reopenTemplates();
+  assert.equal(await field('模板名称').inputValue(), '重开未提交');
+  assert.equal(await field('纸笺标题').inputValue(), '');
+  assert.equal(await field('纸笺正文').inputValue(), layeredBody);
+  assert.deepEqual((await savedDraft()).template.tags, ['发布']);
+  assert.equal(await field('新清单项').inputValue(), '未添加的检查步骤');
+  assert.deepEqual((await state()).data.templates, []);
+  await field('新清单项').press('Enter');
+  await wait(async () => { const d = await savedDraft(); return d && !d.pendingStep && d.template.checklist.length === 1; }, '清单已加入模板草稿');
+  const snapshotPath = isolatedSnapshotPath();
+  await withSnapshotSharingFailure(snapshotPath, wait, async () => {
+    await action('保存模板').click();
+    await action('重试保存模板').waitFor();
+    assert.equal(await field('纸笺正文').inputValue(), layeredBody);
+    const disk = JSON.parse(fs.readFileSync(snapshotPath, 'utf8'));
+    assert.equal(disk.workspace.settingsDrafts.template.content.body, layeredBody);
+    assert.deepEqual(disk.data.templates, []);
+  });
+  await action('重试保存模板').click();
+  const restoredName = await wait(async () => {
+    const snap = await state();
+    return !snap.workspace.settingsDrafts?.template && snap.data.templates.find(t => t.name === '重开未提交');
+  }, '成功落盘后模板和草稿一次交接');
+  assert.equal(restoredName.text, restoredName.name + '\n' + layeredBody);
+  await field('纸笺正文').fill('仍须保留的本地改动');
+  await wait(async () => (await savedDraft())?.content?.body === '仍须保留的本地改动', '保留有原版本的模板编辑');
+  await change(reopened.page, { type: 'setTemplateFavorite', id: restoredName.id, favorite: true, expectedRevision: restoredName.revision });
+  reopened = await reopenTemplates();
+  await action('另存为新模板').waitFor();
+  assert.equal(await field('纸笺正文').inputValue(), '仍须保留的本地改动');
+  await action('另存为新模板').click();
+  assert.equal(await field('模板名称').inputValue(), '重开未提交（副本）');
+  await action('保存模板').click();
+  await wait(async () => (await state()).data.templates.length === 2 && !(await savedDraft()), '冲突模板另存后清除草稿');
+  const originalTemplate = (await state()).data.templates.find(t => t.id === restoredName.id);
+  assert.equal(originalTemplate.favorite, true);
+  assert.equal(originalTemplate.text, restoredName.text);
+  await reopened.library.locator('.template-option').filter({ has: reopened.page.getByTitle('重开未提交', { exact: true }) }).click();
+  await field('纸笺正文').fill('源模板已删除的草稿');
+  await change(reopened.page, { type: 'deleteTemplate', id: originalTemplate.id, expectedRevision: originalTemplate.revision });
+  await action('另存为新模板').waitFor();
+  assert.equal(await action('查看最新版本').count(), 0);
+  await action('另存为新模板').click();
+  assert.equal(await field('模板名称').inputValue(), '重开未提交（副本2）');
+  await action('保存模板').click();
+  await wait(async () => (await state()).data.templates.length === 2 && !(await savedDraft()), '原模板删除后另存');
+  await reopenTemplates();
+  assert(!(await savedDraft()));
+  pass('模板草稿退出重开保留空标题、多行正文、标签和待加步骤；写入失败原地重试，模板变更或删除均能另存且已保存草稿不会复活');
 };

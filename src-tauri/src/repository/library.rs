@@ -203,7 +203,7 @@ impl Repository {
             note_count: items.iter().filter(|item| item.kind == "note").count(),
             task_count: items.iter().filter(|item| item.kind == "task").count(),
             category_count: candidate.data.categories.len(),
-            draft_count: candidate.data.drafts.len(),
+            draft_count: candidate.data.drafts.len() + candidate.workspace.settings_drafts.len(),
             rollback,
         };
         state.library.pending = Some(PendingLibrary {

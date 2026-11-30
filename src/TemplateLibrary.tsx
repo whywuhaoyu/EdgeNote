@@ -1,5 +1,6 @@
-import { useId, useState } from 'react';
+import { useId, useState, type SetStateAction } from 'react';
 import { useAppConfirmation } from './AppConfirmation';
+import { useSettingsDrafts } from './settings-drafts';
 import { Icon } from './icons';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import PaperSelect from './PaperSelect';
@@ -10,14 +11,12 @@ import { TemplateRows } from './TemplatePicker';
 import { builtInTemplates, searchTemplates, templateContent, templateDocument, writeTemplateDocument } from './templates';
 import { remapTextStyles } from './text-styles';
 import { priorityLabels, priorityLevels, templateNameLimit, templateTextLimit } from './types';
-import type { Entry, EntryTemplate, Snapshot, TemplateContent, V2Operation } from './types';
+import type { Entry, EntryTemplate, Snapshot, TemplateContent, TemplateEditorDraft, V2Operation } from './types';
 import './templates.css';
 
-type TemplateDraft = Omit<EntryTemplate, 'revision'>;
 type TemplateDocument = ReturnType<typeof templateDocument>;
-export type TemplateEdit = { template: TemplateDraft; revision: number | null; content?: TemplateDocument };
 
-export function newTemplateEdit(entry?: Entry): TemplateEdit {
+export function newTemplateEdit(entry?: Entry): TemplateEditorDraft {
   const template = templateContent(entry);
   return {
     revision: null,
@@ -28,17 +27,19 @@ export function newTemplateEdit(entry?: Entry): TemplateEdit {
 
 export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispatch, clearError }: {
   snapshot: Snapshot;
-  edit?: TemplateEdit;
-  onEdit: (value: TemplateEdit | undefined) => void;
+  edit?: TemplateEditorDraft;
+  onEdit: (value: TemplateEditorDraft | undefined) => void;
   dispatch: (operation: V2Operation, generation: number) => Promise<Snapshot>;
   clearError: () => void;
 }) {
   const { confirm } = useAppConfirmation();
+  const { setDraft, flush } = useSettingsDrafts();
   const { templates, categories } = snapshot.data;
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>();
   const [working, setWorking] = useState(false);
   const [pendingMessage, setPendingMessage] = useState('');
+  const [failedTemplate, setFailedTemplate] = useState<string>();
   const [status, setStatus] = useState('');
   const [showPresets, setShowPresets] = useState(false);
   const shown = searchTemplates(templates, query);
@@ -47,13 +48,15 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   const bodyId = useId();
   const activeId = edit && edit.revision !== null ? edit.template.id : selectedId;
   const selected = templates.find(item => item.id === activeId) ?? (activeId === undefined ? searchTemplates(templates, '')[0] : undefined);
-  const current = edit ?? (selected && { template: selected, revision: selected.revision });
+  const current: TemplateEditorDraft | undefined = edit ?? (selected && { template: selected, revision: selected.revision });
   const content = current?.content ?? (current && templateDocument(current.template));
+  const categoryId = categories.find(item => item.id === current?.template.categoryId)?.id ?? null;
   const locked = working || Boolean(snapshot.saveError);
   const dirty = Boolean(edit && (edit.revision !== null || content?.title || content?.body || edit.template.name || edit.template.text || edit.template.tags.length ||
     edit.template.checklist.length || edit.template.categoryId || edit.template.kind !== 'note' ||
-    edit.template.priorityLevel !== 'normal' || edit.template.favorite));
-  const conflict = edit && edit.revision !== null && selected?.revision !== edit.revision;
+    edit.template.priorityLevel !== 'normal' || edit.template.favorite || edit.pendingTag || edit.pendingStep));
+  const original = edit && templates.find(item => item.id === edit.template.id);
+  const conflict = edit && (edit.revision === null ? Boolean(original) : original?.revision !== edit.revision);
   const name = current?.template.name.trim() ?? '';
   const nameLength = [...name].length;
   const taken = templates.some(item => item.id !== current?.template.id && item.name.trim().toLowerCase() === name.toLowerCase());
@@ -65,33 +68,67 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   const change = (patch: Partial<TemplateContent & { name: string; favorite: boolean }>) => {
     if (!current || locked) return;
     setEdit({ ...current, template: { ...current.template, ...patch } });
+    setFailedTemplate(undefined);
     setStatus('');
   };
   const changeDocument = (patch: Partial<TemplateDocument>) => {
     if (!current || !content || locked) return;
     setEdit({ ...current, content: { ...content, ...patch } });
+    setFailedTemplate(undefined);
     setStatus('');
   };
+  const pendingField = (field: 'pendingTag' | 'pendingStep') => ({
+    value: current?.[field] ?? '',
+    onChange: (changeText: SetStateAction<string>) => {
+      if (!current || locked) return;
+      setDraft('template', previous => {
+        if (previous && previous.template.id !== current.template.id) return previous;
+        const value = previous?.[field] ?? '';
+        const next = typeof changeText === 'function' ? changeText(value) : changeText;
+        if (next === value) return previous;
+        return { ...(previous ?? current), [field]: next || undefined };
+      });
+    },
+  });
   const leave = () => !dirty || confirm({
     title: '放弃未保存的模板？', message: '本次修改还未写入纸笺模板。', action: '放弃修改',
   });
   const select = async (item?: EntryTemplate) => {
     if (locked || (item && item.id === selected?.id && !edit) || !await leave()) return;
+    setFailedTemplate(undefined);
     setStatus('');
     setSelectedId(item?.id);
     setEdit(item ? undefined : newTemplateEdit());
+  };
+  const copyConflict = () => {
+    if (!edit) return;
+    const base = name || '模板';
+    let index = 1;
+    let copyName: string;
+    do {
+      const suffix = index === 1 ? '（副本）' : `（副本${index}）`;
+      copyName = [...base].slice(0, templateNameLimit - [...suffix].length).join('') + suffix;
+      index++;
+    } while (templates.some(item => item.name.toLowerCase() === copyName.toLowerCase()));
+    setSelectedId(undefined);
+    setStatus('');
+    setEdit({ ...edit, revision: null, template: { ...edit.template, id: crypto.randomUUID(), name: copyName } });
   };
   const persist = async (operation: V2Operation, message: string, after: () => void) => {
     if (working) return;
     setWorking(true);
     setStatus('');
     try {
+      if (operation.type === 'saveTemplate' || operation.type === 'deleteTemplate') await flush();
       const result = await dispatch(operation, snapshot.generation);
-      if (result.saveError) setPendingMessage(message);
-      else { setPendingMessage(''); setStatus(message); }
+      if (result.saveError) { setPendingMessage(message); return; }
+      setPendingMessage('');
+      setFailedTemplate(undefined);
+      setStatus(message);
       after();
     } catch (reason) {
       clearError();
+      if (operation.type === 'saveTemplate') setFailedTemplate(operation.template.id);
       setStatus(reason instanceof Error ? reason.message : String(reason));
     } finally { setWorking(false); }
   };
@@ -129,9 +166,10 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
       {current && content ? <form className="template-editor" key={current.template.id} onSubmit={event => {
         event.preventDefault();
         if (locked || !edit || conflict || validation || !name || !prepared) return;
-        const template = { ...edit.template, name, text: prepared.text, textStyles: prepared.textStyles };
-        void persist({ type: 'saveTemplate', template, expectedRevision: edit.revision }, '模板已保存。', () => {
-          setSelectedId(template.id); setEdit(undefined);
+        const template = { ...edit.template, name, categoryId, text: prepared.text, textStyles: prepared.textStyles };
+        void persist({ type: 'saveTemplate', template, expectedRevision: edit.revision, finishDraft: true }, '模板已保存。', () => {
+          setSelectedId(template.id);
+          setDraft('template', previous => previous === edit ? undefined : previous);
         });
       }}>
         <div className="template-fields">
@@ -166,16 +204,16 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
             <input type="checkbox" aria-label="支持勾选完成" checked={current.template.kind === 'task'}
               disabled={locked} onChange={event => change({ kind: event.target.checked ? 'task' : 'note' })} />
           </label>
-          <label>归属分类<PaperSelect value={current.template.categoryId ?? ''} disabled={locked}
+          <label>归属分类<PaperSelect value={categoryId ?? ''} disabled={locked}
             onChange={event => change({ categoryId: event.target.value || null })}>
             <option value="">使用默认分类</option>
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </PaperSelect></label>
         </div>
         <div className="template-details">
-          <PaperTags inputFirst tags={current.template.tags} disabled={locked} onChange={tags => change({ tags })} />
+          <PaperTags inputFirst tags={current.template.tags} disabled={locked} addDraft={pendingField('pendingTag')} onChange={tags => change({ tags })} />
           <PaperChecklist edit inputFirst completion={false} rows={current.template.checklist} disabled={locked}
-            onChange={checklist => change({ checklist })} />
+            addDraft={pendingField('pendingStep')} onChange={checklist => change({ checklist })} />
           <label>优先级<PaperSelect value={current.template.priorityLevel} disabled={locked}
             onChange={event => change({ priorityLevel: event.target.value as TemplateContent['priorityLevel'] })}>
             {priorityLevels.map(level => <option key={level} value={level}>{priorityLabels[level]}</option>)}
@@ -187,24 +225,32 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
               favorite ? '已设为常用。' : '已取消常用。', () => {});
           }} />设为常用</label>
         </div>
-        {conflict && <p role="alert" className="template-save-message">这个模板已在另一窗口修改或删除。
-          <button type="button" className="plain-button" onClick={() => setEdit(undefined)}>查看最新版本</button></p>}
+        {conflict && <div role="alert" className="template-save-message">
+          <span>{original ? '原模板已更新。' : '原模板已删除。'}当前草稿已保留。</span>
+          <button type="button" className="plain-button" disabled={locked} onClick={copyConflict}>另存为新模板</button>
+          {original && <button type="button" className="plain-button" disabled={locked} onClick={async () => {
+            if (await leave()) { setSelectedId(original.id); setEdit(undefined); }
+          }}>查看最新版本</button>}
+        </div>}
         {validation && <p role="status" className="template-validation">{validation}</p>}
+        {failedTemplate === current.template.id && status && <p role="alert" className="template-save-message">{status}</p>}
         <footer>
           {selected && current.revision !== null && <button type="button" className="plain-button template-delete" disabled={locked || Boolean(conflict)}
             onClick={async () => {
               if (!await confirm({ title: `删除模板「${selected.name}」？`, message: '已经使用这个模板创建的纸笺仍会保留。', action: '删除模板' })) return;
-              void persist({ type: 'deleteTemplate', id: selected.id, expectedRevision: selected.revision }, '模板已删除。', () => {
-                setSelectedId(undefined); setEdit(undefined);
+              void persist({ type: 'deleteTemplate', id: selected.id, expectedRevision: selected.revision, finishDraft: true }, '模板已删除。', () => {
+                setSelectedId(undefined);
+                setDraft('template', previous => previous === edit ? undefined : previous);
               });
             }}><Icon name="trash" size={15} />删除模板</button>}
           {edit && <button type="button" className="plain-button" disabled={locked} onClick={async () => {
             if (await leave()) { setEdit(undefined); setStatus(''); }
           }}>取消</button>}
-          <button type="submit" className="primary-button" disabled={locked || !edit || !name || Boolean(conflict || validation)}>保存模板</button>
+          <button type="submit" className="primary-button" disabled={locked || !edit || !name || Boolean(conflict || validation)}>
+            {failedTemplate === current.template.id ? '重试保存模板' : '保存模板'}</button>
         </footer>
       </form> : <div className="template-library-empty"><Icon name="copy" size={25} /><p>选择模板，或创建一份新的。</p></div>}
     </div>
-    <p role="status" className="template-status">{status}</p>
+    <p role="status" className="template-status">{failedTemplate && failedTemplate === current?.template.id ? '' : status}</p>
   </section>;
 }

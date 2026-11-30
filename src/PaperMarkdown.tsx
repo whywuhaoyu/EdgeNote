@@ -22,6 +22,13 @@ export function canSavePaperText(text: string, format?: BodyFormat) {
   return Boolean((format === 'markdown' ? paperTextParts(text).title : text).trim());
 }
 
+// 模板使用整篇纸笺的光标，正文输入框提供的是正文内的下标。
+export function templateInsertOffset(text: string, field: 'title' | 'body', bodyInput: HTMLTextAreaElement | null) {
+  if (field === 'title' || !bodyInput) return undefined;
+  const normalized = textareaDocument(text, [], 0).text;
+  return paperTextParts(normalized).bodyStart + bodyInput.selectionEnd;
+}
+
 type PaperTextProps = {
   text: string;
   textStyles?: TextStyleSpan[];
@@ -29,22 +36,26 @@ type PaperTextProps = {
   onEdit: (text: string, styles: TextStyleSpan[]) => void;
 };
 
-type TitleProps = PaperTextProps & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'maxLength' | 'type'>;
+type TitleProps = PaperTextProps & { bodyFormat?: BodyFormat } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'maxLength' | 'type'>;
 
 export const PaperTitleInput = forwardRef<HTMLInputElement, TitleProps>(function PaperTitleInput({
-  text: rawText, textStyles = [], onEdit, maxLength = 20000, className, ...inputProps
+  text: rawText, textStyles = [], bodyFormat, onEdit, maxLength = 20000, className, ...inputProps
 }, ref) {
+  const hintId = useId();
   const { text, styles } = textareaDocument(rawText, textStyles, 0);
-  const { title } = paperTextParts(text);
+  const { title, body } = paperTextParts(text);
+  const missingTitle = bodyFormat === 'markdown' && !title.trim() && Boolean(body.trim());
   const suffix = text.slice(title.length);
   const titleLimit = Math.max(title.length, Math.min(120, maxLength - suffix.length));
-  return <input type="text" aria-label="纸笺标题" placeholder="纸笺标题" {...inputProps}
+  return <><input type="text" aria-label="纸笺标题" placeholder="纸笺标题" {...inputProps}
+    aria-invalid={missingTitle || undefined} aria-describedby={missingTitle ? hintId : undefined}
     className={['paper-title-input', className].filter(Boolean).join(' ')} ref={ref} value={title}
     maxLength={titleLimit} onChange={event => {
       const nextTitle = event.currentTarget.value;
       const next = nextTitle + suffix;
       onEdit(next, remapTextStyles(text, next, styles));
-    }} />;
+    }} />
+    {missingTitle && <small id={hintId} className="paper-title-required" role="status">请先填写纸笺标题。</small>}</>;
 });
 
 function httpLink(url: string) {

@@ -287,6 +287,45 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await bench.getByRole('button', { name: '画布', exact: true }).click();
   assert.equal(await categoryRail.getByRole('button', { name: '画布实验', exact: true }).getAttribute('aria-pressed'), 'true');
   const canvas = bench.getByRole('region', { name: '自由画布' });
+  const search = bench.getByRole('searchbox', { name: '搜索纸笺和标签' });
+  const savedCamera = (await state()).workspace.viewport;
+  await bench.keyboard.press('Control+f');
+  await wait(() => search.evaluate(node => node === document.activeElement), '画布搜索获得焦点');
+  await search.fill('隔离验收不存在的关键词');
+  await canvas.getByRole('heading', { name: '没有匹配的纸笺' }).waitFor();
+  const clearSearch = canvas.getByRole('button', { name: '清除搜索' });
+  const canvasSettings = (await state()).data.settings;
+  const dpiScale = workbenchWindow.dpi / 96;
+  try {
+    for (const [width, height] of [[1060, 760], [700, 520]]) {
+      await resizeWorkbench(Math.round(width * dpiScale), Math.round(height * dpiScale));
+      for (const fontScale of [100, 120]) {
+        const theme = fontScale === 120 ? 'graphite' : 'rice';
+        await change(main, { type: 'setSettings', settings: { ...canvasSettings, islandTheme: theme, uiFontScale: fontScale } });
+        await wait(() => benchMain.getAttribute('data-theme').then(value => value === theme), '画布应用主题');
+        assert(await clearSearch.evaluate(node => {
+          const bounds = node.getBoundingClientRect();
+          const stage = node.closest('.canvas-stage').getBoundingClientRect();
+          return bounds.left >= stage.left && bounds.right <= stage.right && bounds.top >= stage.top &&
+            bounds.bottom <= stage.bottom && node.scrollWidth <= node.clientWidth + 1;
+        }), '空状态按钮完整显示在画布内');
+        await shot(bench, `canvas-search-empty-${width}-${fontScale}`);
+      }
+    }
+  } finally {
+    await resizeWorkbench(workbenchWindow.width, workbenchWindow.height);
+    await change(main, { type: 'setSettings', settings: canvasSettings });
+  }
+  await clearSearch.click();
+  assert.equal(await search.inputValue(), '');
+  assert(await search.evaluate(node => node === document.activeElement));
+  assert.equal(await categoryRail.getByRole('button', { name: '画布实验', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.deepEqual((await state()).workspace.viewport, savedCamera);
+  await search.click();
+  await search.fill(title);
+  await canvas.getByRole('button', { name: title, exact: true }).waitFor({ state: 'attached' });
+  await search.fill('');
+  pass('画布内快捷键与点击搜索一致，清除无匹配关键词后原分类、缩放和位置保留');
   const locate = canvas.getByRole('button', { name: '查看当前纸笺' });
   await locate.waitFor();
   assert.deepEqual(await railStyle(), listStyle);
@@ -380,4 +419,14 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   assert.equal(await calendarApp.getAttribute('data-tone'), 'dark');
   await shot(bench, 'workbench-calendar-theme-custom');
   pass('打开的月历随主题即时切换，极光和自定义纸色均生效');
+
+  const emptyCategory = 'canvas-empty';
+  await change(main, { type: 'saveCategory', id: emptyCategory, name: '空白画布' });
+  await invoke(main, 'open_workbench', { section: 'all', categoryId: emptyCategory });
+  await bench.getByRole('button', { name: '画布', exact: true }).click();
+  await canvas.getByRole('button', { name: '新建纸笺' }).click();
+  const create = bench.getByRole('dialog', { name: '新建纸笺', exact: true });
+  await create.waitFor();
+  assert.equal(await create.getByRole('combobox', { name: '归属分类' }).inputValue(), emptyCategory);
+  pass('无搜索词的空画布可以新建纸笺，归属分类自动沿用');
 };

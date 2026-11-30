@@ -8,9 +8,9 @@ import DraftConflict from './DraftConflict';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate } from './templates';
 import { StyledText } from './TextFormatting';
-import { canSavePaperText, PaperBody, PaperBodyEditor, PaperTitleInput, paperTextParts } from './PaperMarkdown';
+import { canSavePaperText, PaperBody, PaperBodyEditor, PaperTitleInput, paperTextParts, templateInsertOffset } from './PaperMarkdown';
 import { useEntryEditOwners } from './entry-edit-ownership';
-import { remapTextStyles, sameTextStyles, textareaDocument } from './text-styles';
+import { remapTextStyles, sameTextStyles } from './text-styles';
 import { useAppConfirmation } from './AppConfirmation';
 import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
 import type { Draft } from './types';
@@ -40,6 +40,7 @@ export default function NoteWindow({ id }: { id: string }) {
   const [notice, setNotice] = useState('');
   const composing = useRef(false);
   const bodyInput = useRef<HTMLTextAreaElement>(null);
+  const lastTextField = useRef<'title' | 'body'>('body');
   const bodyFocused = useRef(false);
   const sinceGeneration = useRef<number>();
   const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
@@ -317,7 +318,8 @@ export default function NoteWindow({ id }: { id: string }) {
           }
         }}>
         <div className="note-heading">
-          {editing ? <PaperTitleInput className="note-heading-title" text={text} textStyles={textStyles} disabled={busy || pendingCommit}
+          {editing ? <PaperTitleInput className="note-heading-title" text={text} textStyles={textStyles} bodyFormat={bodyFormat} disabled={busy || pendingCommit}
+            onFocus={() => { lastTextField.current = 'title'; }}
             onEdit={(value, formatting) => change(value, undefined, rows, formatting)} /> :
             <h1 className="note-heading-title">{title.trim() ? <StyledText text={text} textStyles={textStyles} end={title.length} /> : entryTitle}</h1>}
           {(category || Boolean(entry.tags?.length)) && <small className="note-category"><i aria-hidden="true" /><span>
@@ -333,6 +335,7 @@ export default function NoteWindow({ id }: { id: string }) {
             : <h2 id="note-body-label" className="sr-only">正文</h2>}
           {editing ? <PaperBodyEditor key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" aria-label="正文"
             text={text} textStyles={textStyles} bodyFormat={bodyFormat} disabled={busy || pendingCommit}
+            onFocus={() => { lastTextField.current = 'body'; }}
             onEnableMarkdown={() => {
               if (composing.current) return;
               change(text, undefined, rows, textStyles, 'markdown');
@@ -343,9 +346,8 @@ export default function NoteWindow({ id }: { id: string }) {
               onApply={template => {
                 if (composing.current) throw new Error('请先结束当前输入。');
                 const active = draftRef.current ?? { text, textStyles, bodyFormat, kind: entry.kind, categoryId: entry.categoryId, editingId: id };
-                const { text: normalized } = textareaDocument(active.text, active.textStyles ?? [], 0);
-                const start = paperTextParts(normalized).bodyStart;
-                const applied = applyTemplate(template, active, snapshot.data, 20000, start + (bodyInput.current?.selectionEnd ?? body.length));
+                const offset = templateInsertOffset(active.text, lastTextField.current, bodyInput.current);
+                const applied = applyTemplate(template, active, snapshot.data, 20000, offset);
                 change(applied.draft.text, undefined, rows, applied.draft.textStyles, applied.draft.bodyFormat);
                 requestAnimationFrame(() => {
                   const position = applied.cursor - paperTextParts(applied.draft.text).bodyStart;

@@ -8,6 +8,8 @@ import BallDesignVisual, { ballLayoutStyle } from './BallDesignVisual';
 import type { BallDesign, BallScenario } from './ball-design';
 import type { FloatingBallAppearance, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle, SurfaceMaterial } from './types';
 
+type BallInteraction = 'hover' | 'pressed' | 'dragging' | 'settled';
+
 export function useBallDevicePixel() {
   const [ratio, setRatio] = useState(() => window.devicePixelRatio || 1);
   useEffect(() => {
@@ -24,15 +26,18 @@ export function useBallDevicePixel() {
   return `${1 / ratio}px`;
 }
 
-export function FloatingBallFace({ value, count, kind, progress = 0, subject, label, display = 'smart',
+type UpcomingReadout = { label: string; title: string; calendar?: { day: string; time: string } };
+
+export function FloatingBallFace({ value, count, kind, progress = 0, subject, label, upcoming, display = 'smart',
   shape = 'circle', feedbackKey, motionEnabled = true, appearance, standby, design, scenario, playKey,
-  decorationPaused = false, surfaceOpacity = 60 }: {
+  decorationPaused = false, surfaceOpacity = 60, interaction }: {
   value: string | number;
   count: number;
   kind?: 'focus' | 'deadline';
   progress?: number;
   subject?: string;
   label?: string;
+  upcoming?: UpcomingReadout;
   display?: FloatingIslandDisplay;
   shape?: FloatingIslandShape;
   feedbackKey?: string | number;
@@ -43,6 +48,7 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
   scenario?: BallScenario;
   playKey?: number;
   decorationPaused?: boolean;
+  interaction?: BallInteraction;
   surfaceOpacity?: number;
 }) {
   const pulse = useRef<HTMLSpanElement>(null);
@@ -71,9 +77,11 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
     V${98 - radius} A${radius} ${radius} 0 0 1 ${bend} 98
     H${left} A${radius} ${radius} 0 0 1 2 ${98 - radius}
     V${left} A${radius} ${radius} 0 0 1 ${left} 2 Z`;
-  const showTitle = Boolean(subject && display !== 'count');
+  const showTitle = !upcoming && Boolean(subject && display !== 'count');
   const capsuleReadout = capsule && showTitle;
-  const showCountBadge = !capsule && !kind && display !== 'count';
+  const hasCount = count > 0;
+  const showCountBadge = hasCount && !upcoming && !capsule && !kind && display !== 'count';
+  const empty = !upcoming && !hasCount && !showTitle && !kind;
   const ring = display === 'count' ? 0 : Math.max(0, Math.min(1, progress)) * 100;
   const visualScenario = scenario ?? kind ?? 'idle';
   const hasArtwork = Boolean(design?.layout || design?.layers.length || design?.base?.showSurface === false);
@@ -82,9 +90,11 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
   const layoutStyle = useMemo(() => hasArtwork ? ballLayoutStyle(design, visualScenario, shape, surfaceOpacity) : undefined,
     [design, hasArtwork, visualScenario, shape, surfaceOpacity]);
   const animateDecoration = motionEnabled && !decorationPaused;
+  const hasInteractionArt = (interaction === 'pressed' || interaction === 'hover') && design?.states?.[interaction];
+  const showInteractionRim = interaction && !hasInteractionArt && design?.base?.showSurface !== false;
   const progressStyle = design?.layout?.progress;
   const progressPaint = progressStyle && { stroke: progressStyle.color, strokeWidth: progressStyle.width };
-  const showIcon = !capsuleReadout && (Boolean(kind) || design?.layout?.icon?.visible !== false);
+  const showIcon = !upcoming && !capsuleReadout && (Boolean(kind) || design?.layout?.icon?.visible !== false);
   return <>
     {design && design.layers.length > 0 && <span className="ball-design-backdrop" aria-hidden="true">
       <BallDesignVisual design={design} scenario={visualScenario} animate={animateDecoration} playKey={playKey} />
@@ -102,28 +112,38 @@ export function FloatingBallFace({ value, count, kind, progress = 0, subject, la
     <BallDecoration key={playKey} appearance={design ? design.legacyAppearance : appearance}
       animate={(standby ?? visualScenario === 'idle') && animateDecoration} />
     <span ref={pulse} className="island-ball-feedback" aria-hidden="true" />
-    <span className="island-ball-face" data-has-title={showTitle || undefined} data-has-badge={showCountBadge || undefined}
-      data-design-readout={hasArtwork || undefined} data-design-title-timer={designTitleTimer || undefined}
+    {showInteractionRim && <svg key={`interaction-${playKey ?? 0}`} className="ball-interaction-rim" data-state={interaction}
+      data-animate={motionEnabled || undefined} viewBox={`0 0 ${width} 100`} preserveAspectRatio="none"
+      style={layoutStyle} aria-hidden="true">
+      <rect x="5" y="5" width={width - 10} height="90" rx={shape === 'rounded' ? 23 : 45} pathLength="100" />
+    </svg>}
+    <span className="island-ball-face" data-has-title={showTitle || undefined} data-has-badge={showCountBadge || undefined} data-empty={empty || undefined}
+      data-interaction={interaction} data-design-readout={hasArtwork || undefined} data-design-title-timer={designTitleTimer || undefined}
       style={layoutStyle} aria-hidden="true">
       {showIcon && <Icon name={kind === 'focus' ? 'hourglass' : kind === 'deadline' ? 'clock' : 'note'} size={kind ? 12 : 20} />}
+      {upcoming && <strong className="island-ball-upcoming">
+        <small>{upcoming.calendar ? <>{upcoming.calendar.day}<span className="island-ball-upcoming-time"> {upcoming.calendar.time}</span></> : upcoming.label}</small>
+        <b>{upcoming.title}</b>
+      </strong>}
       {capsuleReadout && <strong className="island-ball-caption">{subject}</strong>}
-      {(!capsuleReadout || kind) && <span className="island-ball-value" data-wide={valueLength > (showCountBadge ? 1 : 4) || undefined}
+      {!upcoming && (hasCount || kind) && (!capsuleReadout || kind) && <span className="island-ball-value" data-wide={valueLength > (showCountBadge ? 1 : 4) || undefined}
         data-long-timer={(designTitleTimer && valueLength > 5) || undefined}>{value}</span>}
-      {capsuleReadout && !designTitleTimer && <small className="island-ball-capsule-badge">{count > 99 ? '99+' : count}</small>}
+      {capsuleReadout && hasCount && !designTitleTimer && <small className="island-ball-capsule-badge">{count > 99 ? '99+' : count}</small>}
       {!capsule && showTitle && <strong className="island-ball-caption"><small>{label || '纸笺'}</small><b>{subject}</b></strong>}
-      {display === 'count' && <small className="island-ball-count-label">待办</small>}
+      {!upcoming && hasCount && display === 'count' && <small className="island-ball-count-label">待办</small>}
     </span>
   </>;
 }
 
 type Interaction = { hovering: boolean; interacting: boolean };
 
-export default function FloatingIslandButton({ pendingTaskCount, activity, subject, material, skin, display, generation, appearance,
+export default function FloatingIslandButton({ pendingTaskCount, activity, subject, upcoming, material, skin, display, generation, appearance,
   design, scenario = 'idle', surfaceOpacity,
   shape = 'circle', feedbackKey, motionEnabled = true, onInteractionChange, onExpand, onQuickActions, onResize, onError }: {
   pendingTaskCount: number;
   activity?: { kind: 'focus' | 'deadline'; title: string; label: string; compactValue: string; progress?: number; urgent?: boolean };
   subject?: string;
+  upcoming?: UpcomingReadout;
   material: SurfaceMaterial;
   skin: FloatingIslandStyle;
   display: FloatingIslandDisplay;
@@ -148,6 +168,7 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
   const [keyboardHover, setKeyboardHover] = useState(false);
   const [pressed, setPressed] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [settled, setSettled] = useState(false);
   const interactionCallback = useRef(onInteractionChange);
   interactionCallback.current = onInteractionChange;
   const setInteraction = (field: keyof Interaction, value: boolean) => {
@@ -161,7 +182,15 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
     (x, y, commit, nativePointer) => dragFloatingIsland(x, y, commit, generation, nativePointer), onError, active => {
       setInteraction('interacting', active);
       if (!active) setDragging(false);
+      else setSettled(false);
+    }, () => {
+      if (motionEnabled) setSettled(true);
     });
+  useEffect(() => {
+    if (!settled) return;
+    const timer = window.setTimeout(() => setSettled(false), 250);
+    return () => window.clearTimeout(timer);
+  }, [settled]);
   useEffect(() => () => {
     if (interaction.current.hovering || interaction.current.interacting) {
       interaction.current = { hovering: false, interacting: false };
@@ -170,6 +199,7 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
   }, []);
   const shownActivity = display === 'count' ? undefined : activity;
   const interactionScenario = pressed ? 'pressed' : pointerHover || keyboardHover ? 'hover' : undefined;
+  const rimInteraction = dragging ? 'dragging' : settled && motionEnabled ? 'settled' : interactionScenario;
   const useInteractionScene = !dragging && interactionScenario && Boolean(design?.states?.[interactionScenario]);
   const visualScenario = useInteractionScene ? interactionScenario : scenario;
   const decorationPaused = dragging || Boolean(interactionScenario && !useInteractionScene);
@@ -202,9 +232,10 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     style={{ '--ball-device-pixel': devicePixel } as CSSProperties}
     data-shape={shape} data-motion-enabled={motionEnabled || undefined}
-    aria-label={['悬笺球', display === 'count' ? undefined : subject, shownActivity?.title,
-      !shownActivity || (shape === 'capsule' && subject) ? `未完成 ${pendingTaskCount} 项` : undefined, '展开纸笺面板'].filter(Boolean).join('，')}
-    title={display !== 'count' ? subject : undefined}
+    aria-label={['悬笺球', upcoming?.title ?? (display === 'count' ? undefined : subject), upcoming?.label ?? shownActivity?.title,
+      !upcoming && pendingTaskCount > 0 && (!shownActivity || (shape === 'capsule' && subject)) ? `未完成 ${pendingTaskCount} 项` : undefined,
+      !upcoming && !shownActivity && !pendingTaskCount && (!subject || display === 'count') ? '空闲' : undefined, '展开纸笺面板'].filter(Boolean).join('，')}
+    title={upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined}
     aria-haspopup="menu"
     aria-keyshortcuts="Shift+F10 ContextMenu"
     onPointerEnter={event => {
@@ -218,6 +249,12 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
     onFocus={event => setKeyboardHover(event.currentTarget.matches(':focus-visible'))}
     onBlur={() => { setKeyboardHover(false); setPressed(false); }}
     onKeyDown={event => {
+      if (event.key === 'Escape' && drag.cancel()) {
+        event.preventDefault();
+        event.stopPropagation();
+        setPressed(false);
+        return;
+      }
       if (event.key === 'Enter' || event.key === ' ') setPressed(true);
       if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
         event.preventDefault();
@@ -246,11 +283,11 @@ export default function FloatingIslandButton({ pendingTaskCount, activity, subje
     <span className="island-ball-surface" data-shape={shape} data-surface={material} data-ball-style={skin} data-display={display}
       data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}
       data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
-      <FloatingBallFace kind={shownActivity?.kind} count={pendingTaskCount}
+      <FloatingBallFace kind={shownActivity?.kind} count={pendingTaskCount} upcoming={upcoming}
         value={shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label}
         shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} motionEnabled={motionEnabled}
-        appearance={appearance} design={design} scenario={visualScenario} decorationPaused={decorationPaused}
+        appearance={appearance} design={design} scenario={visualScenario} decorationPaused={decorationPaused} interaction={rimInteraction}
         surfaceOpacity={surfaceOpacity} />
     </span>
   </button>;

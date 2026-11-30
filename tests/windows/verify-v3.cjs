@@ -15,7 +15,8 @@ const layoutPolish = process.argv.includes('--layout-polish');
 const fontSize = process.argv.includes('--font-size');
 const islandContent = process.argv.includes('--island-content');
 const islandCategoryTags = process.argv.includes('--island-category-tags');
-const islandFloat = process.argv.includes('--island-float');
+const ballEmptyDay = process.argv.includes('--ball-empty-day');
+const islandFloat = ballEmptyDay || process.argv.includes('--island-float');
 const desktopEntry = process.argv.includes('--desktop-entry');
 const realCaptureInput = process.argv.includes('--daily-capture-input');
 const dailyCapture = realCaptureInput || process.argv.includes('--daily-capture');
@@ -234,7 +235,7 @@ function seed() {
     items.splice(0, items.length, ...require('./verify-saved-views.cjs').fixtures(item, rule, day));
   } else if (paperReading) {
     items.splice(0, items.length, ...require('./verify-paper-reading.cjs').fixtures(item, rule, day));
-  } else if (dailyFlow || desktopEntry || islandContent) {
+  } else if (dailyFlow || desktopEntry || islandContent || ballEmptyDay) {
     items.length = 0;
   } else if (islandAppearance) {
     items.push(item('appearance-reminder','仅用于验收的后续提醒','task',rule(1,'08:30','none',true)));
@@ -244,7 +245,7 @@ function seed() {
   }
   const seed = {version:2,generation:1,revision:1,data:{version:1,items,
     settings:{dock:'top',monitor:null,hideFullscreen:true,...(islandAppearance ? {paperPreset:'rice',reducedMotion:true,solidIslandFallback:true} : quickFind ? {paperPreset:'rice',islandTheme:'rice'} : savedViews ? {paperPreset:'warm',islandTheme:'warm'} : islandContent || quickCapture ? {solidIslandFallback:true} : {})},draft:{text:'',kind:'task',categoryId:null},categories:islandContent ? [] : [{id:'work',name:'工作台账'}, ...(savedViews ? require('./verify-saved-views.cjs').extraCategories : [])]},
-    workspace:{currentEntryId:dailyFlow || desktopEntry || islandContent ? null : quickFind ? 'find-active' : savedViews ? 'c2-single' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
+    workspace:{currentEntryId:dailyFlow || desktopEntry || islandContent || ballEmptyDay ? null : quickFind ? 'find-active' : savedViews ? 'c2-single' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
     calendarPreferences:{opacity:1,embedded:false,topmost:false,showLunar:true,weekStart:'sunday'},reminders:{receipts:[]},focus:null};
   const oldFile = path.join(dataDir,'edgenote-v2.json');
   fs.writeFileSync(oldFile,JSON.stringify(seed));
@@ -637,6 +638,11 @@ async function verify() {
       return;
     }
     if (islandFloat) {
+      if (ballEmptyDay) {
+        report.scope = 'windows-ball-empty-day';
+        await require('./verify-ball-empty-day.cjs')({ main, bench, state, change, wait, shot, pass, restart, day, windowFor, probe, getPage });
+        return;
+      }
       await require('./verify-v3-island-float.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, restart, report });
       return;
     }

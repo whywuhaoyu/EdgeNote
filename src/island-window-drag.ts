@@ -16,7 +16,7 @@ type Gesture = {
 };
 
 export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: number, commit: boolean, nativePointer?: NativeDragPointer) => Promise<void>,
-  onError: (reason: unknown) => void, onActivity?: (active: boolean) => void) {
+  onError: (reason: unknown) => void, onActivity?: (active: boolean) => void, onDrop?: () => void) {
   const gesture = useRef<Gesture>();
   const suppressClick = useRef(false);
   useEffect(() => () => { gesture.current = undefined; }, []);
@@ -34,6 +34,7 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
         const next = active.pending;
         active.pending = undefined;
         await move(next.x, next.y, next.commit, next.nativePointer);
+        if (gesture.current === active && next.commit && next.nativePointer !== 'cancel') onDrop?.();
       }
     } catch (reason) {
       onError(reason);
@@ -66,7 +67,8 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
     },
     cancel: () => {
       const active = gesture.current;
-      if (!active) return false;
+      if (!active || active.ended) return false;
+      suppressClick.current = true;
       finish(active, 0, 0, true);
       if (active.target.hasPointerCapture(active.pointer)) active.target.releasePointerCapture(active.pointer);
       return true;

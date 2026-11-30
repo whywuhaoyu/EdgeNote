@@ -810,8 +810,15 @@ export default function Island() {
   const compactToday = visiblePending.filter(row => row.occurrence?.date === today);
   const compactPending = content === 'today' ? compactToday : visiblePending;
   const todayHasPending = compactToday.length > 0;
+  const floatEmptyDay = dock === 'float' && (mode === 'compact' || mode === 'floatMenu') && !todayHasPending;
+  const floatingFocusRow = floatEmptyDay && isFocused && subject && (!activeCategory || subject.categoryId === activeCategory)
+    ? { item: subject, occurrence: subjectOccurrence } : undefined;
+  const floatingOverdue = floatEmptyDay && compactPending.find(row => row.occurrence && row.occurrence.date < today);
+  const floatFallback = floatEmptyDay && !floatingFocusRow && !floatingOverdue;
+  const showUpcoming = dock === 'float' ? floatFallback && settings?.floatingBallEmptyMode !== 'idle'
+    : content === 'today' && !todayHasPending;
   const compactUpcoming = useMemo(() => {
-    if (dock === 'float' || content !== 'today' || todayHasPending) return null;
+    if (!showUpcoming) return null;
     let closest: Occurrence | null = null;
     for (const item of activeItems) {
       if (activeCategory && item.categoryId !== activeCategory) continue;
@@ -820,11 +827,14 @@ export default function Island() {
           (next.date === closest.date && (next.time ?? '') < (closest.time ?? '')))) closest = next;
     }
     return closest;
-  }, [dock, content, todayHasPending, activeItems, activeCategory, today]);
-  const compactRow = compactUpcoming ? { item: compactUpcoming.item, occurrence: compactUpcoming } : compactPending[0];
+  }, [showUpcoming, activeItems, activeCategory, today]);
+  const nextUnscheduledTask = floatFallback && showUpcoming && !compactUpcoming
+    ? visiblePending.find(row => row.item.kind === 'task' && !row.item.schedule && !row.occurrence) : undefined;
+  const compactRow = floatingFocusRow || floatingOverdue || (compactUpcoming ? { item: compactUpcoming.item, occurrence: compactUpcoming }
+    : floatFallback ? nextUnscheduledTask : compactPending[0]);
   const compactOccurrence = compactRow?.occurrence;
   const compactSubject = compactRow?.item;
-  const compactDueAt = !summaryCompact && compactOccurrence && !compactUpcoming ? occurrenceTime(compactOccurrence) : null;
+  const compactDueAt = compactOccurrence && (floatFallback || (!summaryCompact && !compactUpcoming)) ? occurrenceTime(compactOccurrence) : null;
   const countdownAt = (mode === 'peek' ? peekReminder?.at : mode === 'compact' ? compactDueAt : null)?.getTime();
   useEffect(() => {
     if (countdownAt === undefined) return;
@@ -940,9 +950,9 @@ export default function Island() {
     (compactDueAt ? compactDueAt.getTime() < timerNow : compactOccurrence.date < today);
   const compactCountdown = compactDueAt && !compactOverdue ? countdownLabel(compactDueAt, timerNow) : undefined;
   const peekCountdown = peekReminder ? countdownLabel(peekReminder.at, timerNow) : undefined;
-  const upcomingDate = compactUpcoming && (!summaryCompact || !isFocused)
+  const upcomingDate = compactUpcoming
     ? compactUpcoming.date.slice(compactUpcoming.date.slice(0, 4) === today.slice(0, 4) ? 5 : 0).replaceAll('-', '/') : undefined;
-  const compactDateStatus = upcomingDate ? `${upcomingDate} ${compactUpcoming?.time ?? '全天'}` :
+  const compactDateStatus = upcomingDate && (!summaryCompact || !isFocused) ? `${upcomingDate} ${compactUpcoming?.time ?? '全天'}` :
     !summaryCompact && compactOccurrence && !compactCountdown
     ? compactOverdue ? '已逾期' : `${compactOccurrence.date === today ? '今日' : compactOccurrence.date.slice(5).replace('-', '/')} 全天`
     : undefined;
@@ -954,7 +964,8 @@ export default function Island() {
     title: `距截止还有 ${compactCountdown.value}`, ...compactCountdown }
     : compactDateStatus ? { kind: 'deadline' as const, label: '截止', title: compactDateStatus, value: compactDateStatus,
       compactValue: upcomingDate ?? (compactOverdue ? '逾期' : '全天'), urgent: Boolean(compactOverdue) } : undefined;
-  const glanceActivity: { kind: 'focus' | 'deadline'; label: string; title: string; value: string; compactValue: string; progress?: number; urgent?: boolean } | undefined = deadlineGlance ?? focusGlance;
+  const glanceActivity: { kind: 'focus' | 'deadline'; label: string; title: string; value: string; compactValue: string; progress?: number; urgent?: boolean } | undefined =
+    floatingFocusRow ? focusGlance : deadlineGlance ?? focusGlance;
   const glanceProgress = glanceActivity?.progress ?? 0;
   const capsuleLabel = [compactText, glanceActivity?.title].filter(Boolean).join('，');
   const compactDone = compactOccurrence?.done ?? compactSubject?.done ?? false;
@@ -962,8 +973,18 @@ export default function Island() {
   const floatingShape = settings?.floatingIslandShape ?? 'circle';
   const floatingDisplay = settings?.floatingIslandDisplay ?? 'smart';
   const deadlineRemaining = (compactDueAt?.getTime() ?? timerNow) - timerNow;
-  const ballScenario = floatingDisplay === 'count' ? 'idle' : glanceActivity?.kind === 'focus' ? 'focus'
-    : glanceActivity?.kind === 'deadline' && deadlineRemaining > 0 && deadlineRemaining <= 5 * 60_000 ? 'deadline' : 'idle';
+  const nearDeadline = glanceActivity?.kind === 'deadline' && deadlineRemaining > 0 && deadlineRemaining <= 5 * 60_000;
+  const ballScenario = floatingDisplay === 'count' && !floatFallback ? 'idle' : glanceActivity?.kind === 'focus' ? 'focus'
+    : nearDeadline ? 'deadline' : 'idle';
+  const tomorrow = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const floatingUpcoming = floatFallback && compactSubject && !nearDeadline ? {
+    title: summaryCompact ? '下一项' : islandTextTitle(compactSubject.text).text,
+    label: compactUpcoming
+      ? `${compactUpcoming.date === tomorrow ? '明天' : upcomingDate} ${compactUpcoming.time ?? '全天'}`
+      : '未排期',
+    calendar: compactUpcoming && compactUpcoming.date !== tomorrow
+      ? { day: compactUpcoming.date.slice(5).replace('-', '/'), time: compactUpcoming.time ?? '全天' } : undefined,
+  } : undefined;
   const ballDesign = settings?.activeBallDesign?.design;
   const savedBallDesigns = settings?.ballDesigns ?? [];
   const applyFloatDesign = async (action: Extract<BallDesignAction, { type: 'applyBallDesign' | 'applyBuiltinBallDesign' | 'restoreDefaultBallDesign' }>) => {
@@ -989,7 +1010,7 @@ export default function Island() {
     }
   };
   const floatingCompact = mode === 'compact' && dock === 'float';
-  const floatingPendingCount = floatingCompact
+  const floatingPendingCount = floatingCompact && !floatFallback
     ? new Set(pending.filter(row => row.item.kind === 'task').map(row => row.item.id)).size : 0;
   const motionEnabled = islandMotion !== 'off' && !systemReducedMotion;
   const floatingMotion = useFloatingEntryMotion({
@@ -1356,9 +1377,11 @@ export default function Island() {
         switchMode('compact');
       }
     }}>
-    {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount} activity={glanceActivity}
+    {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount}
+      upcoming={floatingUpcoming} activity={floatFallback && !nearDeadline ? undefined : glanceActivity}
       subject={summaryCompact || !compactSubject ? undefined : compactText}
-      material={paintMaterial} surfaceOpacity={paintOpacity} skin={settings?.floatingIslandStyle ?? 'paper'} display={floatingDisplay} onResize={resizeBall}
+      material={paintMaterial} surfaceOpacity={paintOpacity} skin={settings?.floatingIslandStyle ?? 'paper'}
+      display={floatFallback && nearDeadline ? 'smart' : floatingDisplay} onResize={resizeBall}
       design={ballDesign} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
       shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}
@@ -1447,7 +1470,7 @@ export default function Island() {
         })}
       </> : <>
       <button ref={firstFloatAction} type="button" role="menuitem" tabIndex={-1} onClick={openInlineCapture}><Icon name="plus" size={15} />快记</button>
-      <button type="button" role="menuitem" tabIndex={-1} title={compactSubject && islandTextTitle(compactSubject.text).text}
+      <button type="button" role="menuitem" tabIndex={-1} title={!summaryCompact && compactSubject ? islandTextTitle(compactSubject.text).text : undefined}
         disabled={!canComplete || compactDone} onClick={async () => {
           if (!compactSubject || requestedMode.current !== 'floatMenu') return;
           if (await toggleRowDone(compactSubject, compactOccurrence) && requestedMode.current === 'floatMenu') {

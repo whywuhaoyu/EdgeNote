@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AiComposer } from './AiComposer';
 import { generateBallDesign, type AiRequest } from './ai-client';
 import { useAppConfirmation } from './AppConfirmation';
@@ -6,7 +6,8 @@ import { ballDesignExample, exportBallDesign, importBallDesign, legacyBallDesign
 import type { BallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
 import { StitchIcon as Icon } from './icons';
 import { ballPresetLimit, floatingIslandShapes, floatingIslandStyles } from './types';
-import type { FloatingBallPreset, Settings, Snapshot } from './types';
+import type { BallEditorDraft, FloatingBallPreset, Settings, Snapshot } from './types';
+import { useSettingsDrafts } from './settings-drafts';
 import './ball-presets.css';
 
 const noPresets: BallDesignPreset[] = [];
@@ -24,7 +25,10 @@ function readDesignText(design: BallDesign) {
 }
 
 function sameDesign(left: BallDesign, right: BallDesign) {
-  return JSON.stringify(left) === JSON.stringify(right);
+  // 资料库的字段顺序可能与原始 JSON 不同。
+  const sorted = (_key: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value;
+  return left === right || JSON.stringify(left, sorted) === JSON.stringify(right, sorted);
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -61,21 +65,32 @@ export default function BallPresetSettings({
 }) {
   const id = useId();
   const { confirm } = useAppConfirmation();
-  const [source, setSource] = useState<'ai' | 'json'>('ai');
-  const [selected, setSelected] = useState<{ id: string; legacy?: boolean }>();
-  const [json, setJson] = useState('');
-  const [validatedJson, setValidatedJson] = useState('');
-  const [heldDraft, setHeldDraft] = useState<BallDesign>();
-  const [name, setName] = useState('');
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const { drafts, setDraft, flush } = useSettingsDrafts();
+  const slot = drafts.ball;
+  const reopenEditor = useRef(Boolean(slot));
+  const [savedSelection, setSavedSelection] = useState<BallEditorDraft>();
+  const editor = slot?.candidate || slot?.rawJson !== undefined ? slot : savedSelection;
+  const source = slot?.source ?? 'ai';
+  const setSource = (value: 'ai' | 'json') => setDraft('ball', current => ({ ...current, source: value === 'ai' ? undefined : value }));
+  const { selected, candidate, fromAi } = editor ?? {};
+  const validatedJson = useMemo(() => candidate ? readDesignText(candidate) : '', [candidate]);
+  const json = editor?.rawJson ?? validatedJson;
+  const name = editor?.name ?? candidate?.name ?? '';
   const [busy, setBusy] = useState<BusyAction>();
   const [feedback, setFeedback] = useState<Feedback>();
   const candidateRevision = useRef(0);
-  const candidateFromAi = useRef(false);
   const pendingAction = useRef(false);
   useLayoutEffect(() => { candidateRevision.current += 1; }, [appearanceResetKey]);
 
   const presets = settings.ballDesigns ?? noPresets;
-  const existing = selected?.legacy ? undefined : presets.find(item => item.id === selected?.id);
+  const linked = selected?.legacy ? undefined : presets.find(item => item.id === selected?.id);
+  const existing = linked && selected?.baseDesign && sameDesign(linked.design, selected.baseDesign) ? linked : undefined;
+  const changedOriginal = selected && !selected.legacy && !existing;
   const active = settings.activeBallDesign;
   const activeIndex = presets.findIndex(item => item.id === active?.id);
   const [page, setPage] = useState(() => Math.max(0, Math.floor(activeIndex / presetsPerPage)));
@@ -110,31 +125,30 @@ export default function BallPresetSettings({
   const full = presets.length >= ballPresetLimit && !existing;
   const uncheckedJson = json !== validatedJson;
   const canValidate = Boolean(json.trim()) && jsonEncoder.encode(json).length <= designFileLimit;
-  const candidate = preview ?? heldDraft;
   const canApply = Boolean(candidate && !uncheckedJson && !busy);
   const canSave = canApply && validName && !duplicate && !full;
   const candidateForExport = uncheckedJson ? undefined : candidate ?? active?.design;
 
-  function showCandidate(design: BallDesign, selection?: { id: string; legacy?: boolean }, fromAi = false) {
+  function editCandidate(patch: Partial<BallEditorDraft>) {
+    setDraft('ball', current => ({ ...savedSelection, ...current, ...patch }));
+  }
+
+  function replaceCandidate(value?: BallEditorDraft) {
+    setDraft('ball', current => ({ composer: current?.composer, source: current?.source, ...value }));
+  }
+
+  function showCandidate(design: BallDesign, selection?: BallEditorDraft['selected'], ai = false, saved = false) {
     candidateRevision.current += 1;
-    candidateFromAi.current = fromAi;
-    const text = readDesignText(design);
-    setSelected(selection);
-    setName(design.name);
-    setJson(text);
-    setValidatedJson(text);
-    setHeldDraft(design);
+    const value = { candidate: design, selected: selection, fromAi: ai || undefined, preview: true };
+    setSavedSelection(saved ? value : undefined);
+    replaceCandidate(saved ? undefined : value);
     onPreview(design);
   }
 
   function cancelPreview() {
     candidateRevision.current += 1;
-    candidateFromAi.current = false;
-    setSelected(undefined);
-    setJson('');
-    setValidatedJson('');
-    setHeldDraft(undefined);
-    setName('');
+    setSavedSelection(undefined);
+    replaceCandidate();
     setFeedback(undefined);
     onPreview(undefined);
   }
@@ -157,7 +171,7 @@ export default function BallPresetSettings({
 
   function selectPreset(preset: BallDesignPreset) {
     setFeedback(undefined);
-    showCandidate(preset.design, { id: preset.id });
+    showCandidate(preset.design, { id: preset.id, baseDesign: preset.design }, false, true);
   }
 
   function selectLegacy(preset: FloatingBallPreset) {
@@ -174,8 +188,9 @@ export default function BallPresetSettings({
   function applyDesign(action: Extract<BallDesignAction, { type: 'applyBallDesign' }>, showApplied = false) {
     void run('apply', '应用未完成，请重试。', async () => {
       const { data } = await onChange(action);
+      if (!mounted.current) return;
       if (showApplied) {
-        if (preview) setHeldDraft(preview);
+        if (slot?.preview) setDraft('ball', current => current && ({ ...current, preview: undefined }));
         onPreview(undefined);
       }
       setFeedback({ text: data.settings.dock === 'float' ? '已应用到悬笺球。' : '已应用，切换到桌面悬笺球后可见。' });
@@ -186,7 +201,8 @@ export default function BallPresetSettings({
     const restore = action.type === 'restoreDefaultBallDesign';
     void run(restore ? 'restore' : 'builtin', restore ? '恢复默认未完成，请重试。' : '应用未完成，请重试。', async () => {
       await onChange(action);
-      if (preview) setHeldDraft(preview);
+      if (!mounted.current) return;
+      if (slot?.preview) setDraft('ball', current => current && ({ ...current, preview: undefined }));
       onPreview(undefined);
       onBuiltinApplied();
       if (restore) setFeedback({ text: '已恢复默认圆球。', builtin: true });
@@ -204,12 +220,18 @@ export default function BallPresetSettings({
     const presetId = existing?.id ?? crypto.randomUUID();
     const design = { ...candidate, name: nameForSave };
     void run('save', '保存未完成，请重试。', async () => {
-      const snapshot = await onChange({ type: 'saveBallDesign', id: presetId, design });
+      await flush();
+      const snapshot = await onChange({ type: 'saveBallDesign', id: presetId, design, finishDraft: slot?.candidate ? true : undefined });
       const saved = snapshot.data.settings.ballDesigns ?? noPresets;
       const index = saved.findIndex(item => item.id === presetId);
       if (index < 0) throw new Error('方案未保存，请重试。');
+      if (!mounted.current) {
+        setDraft('ball', current => current?.candidate === slot?.candidate && current?.name === slot?.name &&
+          current?.rawJson === slot?.rawJson ? { composer: current?.composer, source: current?.source } : current);
+        return;
+      }
       setPage(Math.floor(index / presetsPerPage));
-      showCandidate(saved[index].design, { id: presetId }, candidateFromAi.current);
+      showCandidate(saved[index].design, { id: presetId, baseDesign: saved[index].design }, fromAi, true);
       setFeedback({ text: '方案已保存。' });
     });
   }
@@ -220,8 +242,9 @@ export default function BallPresetSettings({
       if (!await confirm({ title: '移除悬笺球方案', message: '将移除「' + preset.design.name + '」。' +
         (using ? '桌面上正在使用的效果会保留。' : ''), action: '移除方案' })) return;
       await onChange({ type: 'deleteBallDesign', id: preset.id });
+      if (!mounted.current) return;
       focusAfterRemoval.current = true;
-      if (selected?.id === preset.id && !selected.legacy) cancelPreview();
+      if (selected?.id === preset.id && !selected.legacy && !slot?.candidate && slot?.rawJson === undefined) cancelPreview();
       setFeedback({ text: '方案已移除。' });
     });
   }
@@ -230,6 +253,7 @@ export default function BallPresetSettings({
     if (!canValidate) return;
     void run('validate', '方案验证失败，请检查 JSON。', async () => {
       const design = await validateBallDesign(json);
+      if (!mounted.current) return;
       showCandidate(design, selected);
       setFeedback({ text: '验证通过。' });
     });
@@ -238,7 +262,7 @@ export default function BallPresetSettings({
   function importFile() {
     void run('import', '导入未完成，请检查方案文件。', async () => {
       const design = await importBallDesign();
-      if (!design) return;
+      if (!design || !mounted.current) return;
       setSource('json');
       showCandidate(design);
       setFeedback({ text: '已导入预览。' });
@@ -287,7 +311,7 @@ export default function BallPresetSettings({
     </div>
     {feedback?.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
       data-error={feedback.error || undefined}>{feedback.text}</p>}
-    <details className="ball-preset-custom">
+    <details className="ball-preset-custom" ref={node => { if (node && reopenEditor.current) { node.open = true; reopenEditor.current = false; } }}>
       <summary id={id + '-custom'} className="ball-preset-toggle">自定义方案<Icon name="down" size={15} /></summary>
       <div className="ball-preset-content" role="region" aria-labelledby={id + '-custom'}>
       <section className="ball-preset-library" aria-labelledby={id + '-library'}>
@@ -353,7 +377,7 @@ export default function BallPresetSettings({
         <div hidden={source !== 'ai'}><AiComposer target="ball" disabled={source !== 'ai' || Boolean(busy)} requestEpoch={appearanceResetKey}
           placeholder="例如：蓝灰色磨砂圆角纸签，细铜边，中央留给白色读数。待机时光点贴着边缘缓慢绕行，按下时轻轻收拢，临近截止时铜边转为琥珀色。"
           generate={generate} onOpenServices={onOpenAiSettings}
-          onPromptInvalidated={() => { if (candidateFromAi.current) cancelPreview(); }}
+          onPromptInvalidated={() => { if (fromAi) cancelPreview(); }} onDiscard={cancelPreview}
           onGenerated={({ design, revision }) => {
             if (revision !== candidateRevision.current) return;
             showCandidate(design, undefined, true);
@@ -365,16 +389,14 @@ export default function BallPresetSettings({
             maxLength={designFileLimit} aria-invalid={Boolean(json.trim()) && !canValidate || undefined}
             placeholder="粘贴方案 JSON，也可以载入示例后修改" onChange={event => {
               candidateRevision.current += 1;
-              candidateFromAi.current = false;
-              setJson(event.currentTarget.value);
+              const text = event.currentTarget.value;
+              editCandidate({ rawJson: text === validatedJson ? undefined : text, fromAi: undefined });
               setFeedback(undefined);
             }} />
           <div className="ball-preset-file-actions">
             <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={() => {
               candidateRevision.current += 1;
-              candidateFromAi.current = false;
-              setSelected(undefined);
-              setJson(readDesignText(ballDesignExample));
+              editCandidate({ selected: undefined, rawJson: readDesignText(ballDesignExample), fromAi: undefined });
               setFeedback(undefined);
             }}>载入示例</button>
             <button type="button" className="plain-button" disabled={Boolean(busy) || !canValidate} onClick={validate}>
@@ -390,6 +412,7 @@ export default function BallPresetSettings({
             {candidate && !uncheckedJson &&
               <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={event => {
                 if (!preview) {
+                  editCandidate({ preview: true });
                   onPreview(candidate);
                 }
                 onRevealPreview(event.currentTarget);
@@ -400,14 +423,14 @@ export default function BallPresetSettings({
               <input value={name} maxLength={designNameLimit * 2} placeholder="例如：松墨环光"
                 disabled={Boolean(busy) || uncheckedJson}
                 aria-invalid={duplicate || (Boolean(nameForSave) && !validName) || undefined} onChange={event => {
-                  setName(event.currentTarget.value);
+                  editCandidate({ name: event.currentTarget.value });
                   setFeedback(undefined);
                 }} />
             </label>
             <div className="ball-preset-actions">
               <button type="button" className="plain-button" disabled={Boolean(busy)} onClick={cancelPreview}>取消预览</button>
               {existing && <button type="button" className="plain-button" disabled={!canApply} onClick={() => {
-                setSelected(undefined); setName(''); setFeedback(undefined);
+                editCandidate({ selected: undefined, name: '' }); setFeedback(undefined);
               }}>另存副本</button>}
               <button type="button" className="plain-button" disabled={!canSave} onClick={save}>
                 {busy === 'save' ? '正在保存…' : existing ? '更新方案' : selected?.legacy ? '另存为插件' : '保存方案'}
@@ -420,6 +443,7 @@ export default function BallPresetSettings({
           {(duplicate || full || (nameForSave && !validName)) && <p className="island-setting-hint">
             {duplicate ? '已有同名方案。' : full ? '方案库已满，可先移除一套。' : '请输入 32 字以内的名称。'}
           </p>}
+          {changedOriginal && <p className="island-setting-hint">原方案已更改或移除，可将当前草稿另存为新方案。</p>}
         </div>}
         {feedback && !feedback.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
           data-error={feedback.error || undefined}>{feedback.text}</p>}

@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 mod library;
+mod settings_drafts;
 pub use library::{LibraryInfo, LibraryPreview};
+use settings_drafts::DraftSlot;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +127,8 @@ impl NoteWindowPatch {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
+    #[serde(default, deserialize_with = "settings_drafts::read_drafts", skip_serializing_if = "BTreeMap::is_empty")]
+    settings_drafts: settings_drafts::Drafts,
     pub current_entry_id: Option<String>,
     pub nodes: BTreeMap<String, CanvasNode>,
     pub groups: BTreeMap<String, CanvasGroup>,
@@ -395,13 +399,21 @@ pub enum Operation {
         id: String,
         draft: Option<Draft>,
     },
+    SetSettingsDraft {
+        slot: DraftSlot,
+        draft: Option<serde_json::Value>,
+    },
     SaveTemplate {
         template: TemplateFields,
         expected_revision: Option<u64>,
+        #[serde(default)]
+        finish_draft: bool,
     },
     DeleteTemplate {
         id: String,
         expected_revision: u64,
+        #[serde(default)]
+        finish_draft: bool,
     },
     SetTemplateFavorite {
         id: String,
@@ -459,6 +471,8 @@ pub enum Operation {
     SaveBallDesign {
         id: String,
         design: ball_design::BallDesign,
+        #[serde(default)]
+        finish_draft: bool,
     },
     ApplyBallDesign {
         #[serde(default)]
@@ -705,6 +719,8 @@ impl Repository {
         let retry = matches!(operation, Operation::RetrySave);
         let save_atomically = matches!(operation,
             Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
+            | Operation::SetSettingsDraft { .. } | Operation::SaveTemplate { finish_draft: true, .. }
+            | Operation::DeleteTemplate { finish_draft: true, .. }
             | Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
         );
@@ -885,7 +901,7 @@ impl Repository {
             version: source_version,
             item_count: snapshot.data.items.len(),
             category_count: snapshot.data.categories.len(),
-            draft_count: snapshot.data.drafts.len(),
+            draft_count: snapshot.data.drafts.len() + snapshot.workspace.settings_drafts.len(),
             note_window_count: snapshot
                 .workspace
                 .windows
@@ -1524,7 +1540,10 @@ fn change(
                 None => return Ok(snapshot.data.drafts.remove(&id).is_some()),
             }
         }
-        Operation::SaveTemplate { mut template, expected_revision } => {
+        Operation::SetSettingsDraft { slot, draft } => {
+            return settings_drafts::set(&mut snapshot.workspace.settings_drafts, slot, draft);
+        }
+        Operation::SaveTemplate { mut template, expected_revision, finish_draft } => {
             template.name = template.name.trim().to_owned();
             let mut tags = HashSet::new();
             template.tags.retain_mut(|tag| {
@@ -1541,11 +1560,14 @@ fn change(
             }) {
                 return Err("已有同名模板。".into());
             }
+            let cleared = finish_draft && settings_drafts::finish_template(
+                &mut snapshot.workspace.settings_drafts, &template.id, expected_revision,
+            );
             if let Some(expected_revision) = expected_revision {
                 let index = template_index(templates, &template.id, expected_revision)?;
                 let saved = &mut templates[index];
                 if saved.fields == template {
-                    return Ok(false);
+                    return Ok(cleared);
                 }
                 saved.revision = next_revision(snapshot.revision.max(saved.revision))?;
                 saved.fields = template;
@@ -1556,10 +1578,13 @@ fn change(
                 templates.push(EntryTemplate { fields: template, revision: next_revision(snapshot.revision)? });
             }
         }
-        Operation::DeleteTemplate { id, expected_revision } => {
+        Operation::DeleteTemplate { id, expected_revision, finish_draft } => {
             let templates = &mut snapshot.data.templates;
             let index = template_index(templates, &id, expected_revision)?;
             templates.remove(index);
+            if finish_draft {
+                settings_drafts::finish_template(&mut snapshot.workspace.settings_drafts, &id, Some(expected_revision));
+            }
         }
         Operation::SetTemplateFavorite { id, favorite, expected_revision } => {
             let templates = &mut snapshot.data.templates;
@@ -1755,8 +1780,13 @@ fn change(
             settings.active_ball_design = None;
             snapshot.data.settings = settings;
         }
-        Operation::SaveBallDesign { id, design } => {
-            return ball_design::save_to_library(&mut snapshot.data.settings, id, design);
+        Operation::SaveBallDesign { id, design, finish_draft } => {
+            if finish_draft {
+                let existing = snapshot.data.settings.ball_designs.iter().find(|preset| preset.id == id);
+                settings_drafts::finish_ball(&mut snapshot.workspace.settings_drafts, &id, &design, existing.map(|preset| &preset.design))?;
+            }
+            let changed = ball_design::save_to_library(&mut snapshot.data.settings, id, design)?;
+            return Ok(changed || finish_draft);
         }
         Operation::ApplyBallDesign { id, design } => {
             return ball_design::apply_to_settings(&mut snapshot.data.settings, id, design);
@@ -1776,9 +1806,10 @@ fn change(
             let material_changed = settings.floating_island_surface.replace(material) != Some(material);
             let opacity_changed = settings.surface_opacities.ball.replace(100) != Some(100);
             let display_changed = settings.floating_island_display.take().is_some();
+            let empty_mode_changed = std::mem::take(&mut settings.floating_ball_empty_mode) != Default::default();
             settings.floating_island_size = DEFAULT_FLOATING_ISLAND_SIZE;
             settings.floating_island_auto_shape = false;
-            return Ok(appearance_changed || size_changed || auto_shape_changed || material_changed || opacity_changed || display_changed);
+            return Ok(appearance_changed || size_changed || auto_shape_changed || material_changed || opacity_changed || display_changed || empty_mode_changed);
         }
         Operation::DeleteBallDesign { id } => {
             return ball_design::delete_from_library(&mut snapshot.data.settings, &id);
@@ -2374,7 +2405,7 @@ mod tests {
     #[test]
     fn ball_design_builtin_selection_and_default_reset_keep_saved_presets() {
         use crate::storage::{BallOrnament, BallStandbyMotion, FloatingBallAppearance, FloatingBallPreset,
-            FloatingIslandDisplay, IslandTheme, SurfaceMaterial};
+            FloatingBallEmptyMode, FloatingIslandDisplay, IslandTheme, SurfaceMaterial};
 
         let directory = c2_test_directory("builtin-ball-design");
         let store = Repository::new(directory.clone());
@@ -2396,6 +2427,7 @@ mod tests {
         settings.quick_panel_surface = Some(SurfaceMaterial::Clear);
         settings.surface_opacities.quick_panel = Some(79);
         settings.floating_ball_appearance = Some(appearance.clone());
+        settings.floating_ball_empty_mode = FloatingBallEmptyMode::Idle;
         settings.floating_ball_presets.push(FloatingBallPreset {
             id: "legacy".into(), name: "旧球面".into(), style: FloatingIslandStyle::Glow, appearance,
         });
@@ -2405,7 +2437,7 @@ mod tests {
         custom["base"]["autoShape"] = true.into();
         custom["base"]["display"] = "title".into();
         let design = serde_json::from_value(custom).unwrap();
-        apply(Operation::SaveBallDesign { id: "jade".into(), design });
+        apply(Operation::SaveBallDesign { id: "jade".into(), design, finish_draft: false });
         let choose_custom = || Operation::ApplyBallDesign { id: Some("jade".into()), design: None };
         apply(choose_custom());
 
@@ -2420,6 +2452,7 @@ mod tests {
         assert_eq!(selected.floating_island_surface, Some(SurfaceMaterial::Frosted));
         assert_eq!(selected.surface_opacities.ball, Some(92));
         assert_eq!(selected.floating_island_display, Some(FloatingIslandDisplay::Title));
+        assert_eq!(selected.floating_ball_empty_mode, FloatingBallEmptyMode::Idle);
         assert!(selected.floating_island_auto_shape);
         apply(choose_custom());
 
@@ -2434,6 +2467,7 @@ mod tests {
         assert_eq!(settings.floating_island_surface, Some(SurfaceMaterial::Paper));
         assert_eq!(settings.surface_opacities.ball, Some(100));
         assert_eq!(settings.floating_island_display, None);
+        assert_eq!(settings.floating_ball_empty_mode, FloatingBallEmptyMode::Next);
         assert!(!settings.floating_island_auto_shape);
         assert_eq!(settings.island_theme, IslandTheme::Mist);
         assert_eq!(settings.island_surface, SurfaceMaterial::Frosted);
@@ -2464,7 +2498,7 @@ mod tests {
         let jade = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
         let dusk = ball_design::parse(include_bytes!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
         let save = |id: &str, design: &ball_design::BallDesign| Operation::SaveBallDesign {
-            id: id.into(), design: design.clone(),
+            id: id.into(), design: design.clone(), finish_draft: false,
         };
         let select = |id: &str| Operation::ApplyBallDesign { id: Some(id.into()), design: None };
         let remove = |id: &str| Operation::DeleteBallDesign { id: id.into() };
@@ -2620,6 +2654,81 @@ mod tests {
     }
 
     #[test]
+    fn settings_drafts_roundtrip_by_library_and_ignore_only_the_damaged_slot() {
+        use serde_json::json;
+        let directory = c2_test_directory("settings-drafts");
+        let store = Repository::new(directory.clone());
+        let initial = store.load_snapshot().unwrap();
+        let generation = initial.generation;
+        let set = |slot, value| Operation::SetSettingsDraft { slot, draft: Some(value) };
+        let ball = json!({"rawJson":"{草稿\n", "source":"json"});
+        let prompt = "色".repeat(420);
+        let palette = json!({"composer":{"description":prompt}});
+        let template = json!({"revision":null, "template":{
+            "id":"test-template", "name":"", "text":"", "kind":"note", "categoryId":null, "favorite":false,
+            "tags":[], "priorityLevel":"normal", "checklist":[]
+        }, "content":{"title":"","titleStyles":[], "body":"甲\n\n乙\n","bodyStyles":[]}, "pendingTag":"评审"});
+        for (slot, data) in [(DraftSlot::Template, &template), (DraftSlot::Palette, &palette), (DraftSlot::Ball, &ball)] {
+            assert!(store.apply(generation, set(slot, data.clone())).unwrap().applied);
+        }
+        let persisted = store.load_snapshot().unwrap();
+        assert_eq!(persisted.workspace.settings_drafts[&DraftSlot::Template].as_ref(), &template);
+        assert_eq!(serde_json::to_value(&initial.data.settings).unwrap(), serde_json::to_value(&persisted.data.settings).unwrap());
+        let bad = set(DraftSlot::Palette, json!({"composer":{"description":"内容","apiKey":"不应写入"}}));
+        assert!(!store.apply(generation, bad).unwrap().applied);
+        assert!(!store.apply(generation + 1, set(DraftSlot::Ball, json!({"source":"ai"}))).unwrap().applied);
+        let backup = directory.join("full-backup.json");
+        store.export_snapshot(&backup, false).unwrap();
+        assert_eq!(store.preview_backup(&backup).unwrap().draft_count, 3);
+        let mut bytes: serde_json::Value = serde_json::from_slice(&fs::read(&backup).unwrap()).unwrap();
+        bytes["workspace"]["settingsDrafts"]["ball"]["candidate"] = json!({"layers":"损坏"});
+        let (read, _) = decode(&serde_json::to_vec(&bytes).unwrap(), false).unwrap();
+        assert_eq!(read.workspace.settings_drafts.len(), 2);
+        assert_eq!(read.workspace.settings_drafts[&DraftSlot::Palette].as_ref(), &palette);
+        assert_eq!(read.data.templates.len(), initial.data.templates.len());
+        let restored = store.restore_backup(&backup, generation, persisted.revision).unwrap();
+        assert!(restored.generation > generation);
+        assert_eq!(restored.workspace.settings_drafts, persisted.workspace.settings_drafts);
+        drop(store);
+        let reopened = Repository::new(directory);
+        let snapshot = reopened.load_snapshot().unwrap();
+        assert_eq!(snapshot.workspace.settings_drafts[&DraftSlot::Ball].as_ref(), &ball);
+        let saved = reopened.apply(snapshot.generation, serde_json::from_value(json!({
+            "type":"saveTemplate", "finishDraft":true, "expectedRevision":null,
+            "template":{ "id":"test-template","name":"评审","text":"正式标题\n正文",
+                "kind":"note","categoryId":null,"favorite":false,"tags":[],"priorityLevel":"normal","checklist":[]}
+        })).unwrap()).unwrap();
+        assert!(saved.applied && !saved.snapshot.workspace.settings_drafts.contains_key(&DraftSlot::Template));
+        assert_eq!(saved.snapshot.workspace.settings_drafts.len(), 2);
+        assert!(saved.snapshot.data.templates.iter().any(|template| template.fields.name == "评审"));
+    }
+
+    #[test]
+    fn settings_drafts_keep_candidate_on_failed_ball_save_and_clear_it_on_success() {
+        use serde_json::json;
+        let store = Repository::new(c2_test_directory("ball-draft-commit"));
+        let generation = store.load_snapshot().unwrap().generation;
+        let design = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
+        let apply = |op| store.apply(generation, op).unwrap();
+        let draft = json!({"candidate":design, "composer":{"description":"玉石"}, "preview":true, "name":"手改名称"});
+        assert!(apply(Operation::SetSettingsDraft {slot: DraftSlot::Ball, draft:Some(draft.clone())}).applied);
+        let mut renamed = design.clone();
+        renamed.name = "手改名称".into();
+        let save = || Operation::SaveBallDesign { id:"new".into(), design:renamed.clone(), finish_draft:true };
+        let backup = store.file().with_extension("json.bak");
+        if backup.exists() { fs::rename(&backup, backup.with_extension("held")).unwrap(); }
+        fs::create_dir(&backup).unwrap();
+        let failed = apply(save());
+        assert!(!failed.applied && failed.error.is_some());
+        assert_eq!(failed.snapshot.workspace.settings_drafts[&DraftSlot::Ball].as_ref(), &draft);
+        fs::rename(&backup, backup.with_extension("blocker")).unwrap();
+        let result = apply(save());
+        assert!(result.applied && result.error.is_none());
+        assert_eq!(result.snapshot.data.settings.ball_designs.len(), 1);
+        assert_eq!(result.snapshot.workspace.settings_drafts[&DraftSlot::Ball].as_ref(), &json!({"composer":{"description":"玉石"}}));
+    }
+
+    #[test]
     fn templates_save_structure_and_reject_stale_changes_across_windows() {
         let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../work/rust-tests")
@@ -2658,7 +2767,7 @@ mod tests {
         let template = favorited.snapshot.data.templates.last().unwrap();
         assert!(template.fields.favorite);
         assert!(!apply(save("custom", "过时的编辑", Some(initial_revision))).applied);
-        assert!(!apply(Operation::DeleteTemplate { id: "custom".into(), expected_revision: initial_revision }).applied);
+        assert!(!apply(Operation::DeleteTemplate { id: "custom".into(), expected_revision: initial_revision, finish_draft: false }).applied);
 
         let backup = directory.join("templates-backup.json");
         store.export_snapshot(&backup, false).unwrap();
@@ -2667,7 +2776,7 @@ mod tests {
         let updated = detached.snapshot.data.templates.last().unwrap();
         assert_eq!(updated.fields.category_id, None);
         assert!(updated.revision > template.revision);
-        assert!(!apply(Operation::DeleteTemplate { id: "custom".into(), expected_revision: template.revision }).applied);
+        assert!(!apply(Operation::DeleteTemplate { id: "custom".into(), expected_revision: template.revision, finish_draft: false }).applied);
 
         let preview = store.preview_backup(&backup).unwrap();
         let restored = store.restore_backup(&backup, preview.generation, preview.revision).unwrap();
@@ -2705,6 +2814,7 @@ mod tests {
         }
         for template in initial.data.templates {
             let result = store.apply(initial.generation, Operation::DeleteTemplate {
+                finish_draft: false,
                 id: template.fields.id, expected_revision: template.revision,
             }).unwrap();
             assert!(result.applied && result.snapshot.save_error.is_none());
