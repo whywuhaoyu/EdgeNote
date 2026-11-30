@@ -766,7 +766,7 @@ export default function Island() {
 
   const items = snapshot?.data.items;
   const activeItems = useMemo(() => (items ?? []).filter(item => !item.archived && !item.trashed), [items]);
-  const { todayRows, otherRows, doneRows } = useMemo(() => {
+  const { todayRows, otherRows, doneRows, pendingTaskCount } = useMemo(() => {
     const occasions = occurrencesOn(activeItems, parseDay(today)!);
     const todayRows: FeedRow[] = [];
     const otherRows: FeedRow[] = [];
@@ -781,7 +781,13 @@ export default function Island() {
       const occurrence = current?.done ? upcomingOccurrence(item, today) ?? current : current;
       (occurrence?.done ?? item.done ? doneRows : otherRows).push({ item, occurrence });
     }
-    return { todayRows, otherRows, doneRows };
+    const pendingTaskIds = new Set([...todayRows, ...otherRows]
+      .filter(({ item }) => item.kind === 'task').map(({ item }) => item.id));
+    // 完成重复待办的本期后，后续期次仍属于同一件待办。
+    for (const { item } of doneRows) {
+      if (item.kind === 'task' && item.schedule && item.schedule.repeat !== 'none') pendingTaskIds.add(item.id);
+    }
+    return { todayRows, otherRows, doneRows, pendingTaskCount: pendingTaskIds.size };
   }, [activeItems, today]);
   const compactCategory = categories.find(category => category.id === activeCategory);
   const peekReminder = useMemo(() => mode === 'peek' && !captureInPanel
@@ -974,10 +980,10 @@ export default function Island() {
   const floatingDisplay = settings?.floatingIslandDisplay ?? 'smart';
   const deadlineRemaining = (compactDueAt?.getTime() ?? timerNow) - timerNow;
   const nearDeadline = glanceActivity?.kind === 'deadline' && deadlineRemaining > 0 && deadlineRemaining <= 5 * 60_000;
-  const ballScenario = floatingDisplay === 'count' && !floatFallback ? 'idle' : glanceActivity?.kind === 'focus' ? 'focus'
+  const ballScenario = floatingDisplay === 'count' ? 'idle' : glanceActivity?.kind === 'focus' ? 'focus'
     : nearDeadline ? 'deadline' : 'idle';
   const tomorrow = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
-  const floatingUpcoming = floatFallback && compactSubject && !nearDeadline ? {
+  const floatingUpcoming = floatingDisplay === 'smart' && floatFallback && compactSubject && !nearDeadline ? {
     title: summaryCompact ? '下一项' : islandTextTitle(compactSubject.text).text,
     label: compactUpcoming
       ? `${compactUpcoming.date === tomorrow ? '明天' : upcomingDate} ${compactUpcoming.time ?? '全天'}`
@@ -985,6 +991,9 @@ export default function Island() {
     calendar: compactUpcoming && compactUpcoming.date !== tomorrow
       ? { day: compactUpcoming.date.slice(5).replace('-', '/'), time: compactUpcoming.time ?? '全天' } : undefined,
   } : undefined;
+  const floatingTitle = summaryCompact
+    ? (floatingDisplay === 'title' && floatFallback && compactSubject ? '下一项' : undefined)
+    : compactSubject && compactText;
   const ballDesign = settings?.activeBallDesign?.design;
   const savedBallDesigns = settings?.ballDesigns ?? [];
   const applyFloatDesign = async (action: Extract<BallDesignAction, { type: 'applyBallDesign' | 'applyBuiltinBallDesign' | 'restoreDefaultBallDesign' }>) => {
@@ -1010,8 +1019,8 @@ export default function Island() {
     }
   };
   const floatingCompact = mode === 'compact' && dock === 'float';
-  const floatingPendingCount = floatingCompact && !floatFallback
-    ? new Set(pending.filter(row => row.item.kind === 'task').map(row => row.item.id)).size : 0;
+  const floatingPendingCount = floatingCompact && (floatingDisplay === 'count' || !floatFallback)
+    ? pendingTaskCount : 0;
   const motionEnabled = islandMotion !== 'off' && !systemReducedMotion;
   const floatingMotion = useFloatingEntryMotion({
     generation: snapshot?.generation, enabled: dock === 'float', visible: floatingCompact, motion: motionEnabled,
@@ -1379,9 +1388,9 @@ export default function Island() {
     }}>
     {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount}
       upcoming={floatingUpcoming} activity={floatFallback && !nearDeadline ? undefined : glanceActivity}
-      subject={summaryCompact || !compactSubject ? undefined : compactText}
+      subject={floatingTitle}
       material={paintMaterial} surfaceOpacity={paintOpacity} skin={settings?.floatingIslandStyle ?? 'paper'}
-      display={floatFallback && nearDeadline ? 'smart' : floatingDisplay} onResize={resizeBall}
+      display={floatingDisplay} onResize={resizeBall}
       design={ballDesign} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
       shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}

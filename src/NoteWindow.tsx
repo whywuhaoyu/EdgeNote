@@ -12,7 +12,7 @@ import { canSavePaperText, PaperBody, PaperBodyEditor, PaperTitleInput, paperTex
 import { useEntryEditOwners } from './entry-edit-ownership';
 import { remapTextStyles, sameTextStyles } from './text-styles';
 import { useAppConfirmation } from './AppConfirmation';
-import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
+import { islandThemeStyle, islandThemeTone, windowTheme } from './island-appearance';
 import type { Draft } from './types';
 import './main-panel.css';
 import './note-edge.css';
@@ -50,8 +50,7 @@ export default function NoteWindow({ id }: { id: string }) {
   const layout = snapshot?.workspace.windows[id];
   const collapsed = layout?.collapsed ?? false;
   const settings = snapshot?.data.settings;
-  const theme = settings?.islandTheme ?? 'warm';
-  const palette = activeIslandPalette(settings, theme);
+  const { theme, palette } = windowTheme(settings);
   const tone = islandThemeTone(theme, palette);
   const owners = useEntryEditOwners(snapshot?.generation);
   const workbenchOwns = owners[id] === 'workbench';

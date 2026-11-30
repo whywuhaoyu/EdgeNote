@@ -39,6 +39,7 @@ const workbenchEdit = process.argv.includes('--workbench-edit');
 const paperReading = process.argv.includes('--paper-reading');
 const templates = process.argv.includes('--templates');
 const quickFind = process.argv.includes('--quick-find');
+const popupTheme = process.argv.includes('--popup-theme');
 const savedViews = process.argv.includes('--saved-views');
 const weeklyReview = process.argv.includes('--weekly-review');
 const canvasCalendar = process.argv.includes('--canvas-calendar');
@@ -48,7 +49,7 @@ const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
-if ((dailyFlow || desktopEntry || wallpaper || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
+if ((popupTheme || dailyFlow || desktopEntry || wallpaper || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('纸笺岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.join(nativeBuildRoot, releaseFolder, 'EdgeNote.exe'));
 if (!fs.existsSync(exe)) throw Error('找不到验收候选程序，请先构建或通过 EDGENOTE_QA_EXE 指定：' + exe);
@@ -82,7 +83,7 @@ const probe = (...args) => {
 };
 const windowFor = title => probe('query', child.pid).windows.find(w => w.title === title);
 const getPage = view => wait(() => browser.contexts()[0].pages().find(p => new URL(p.url()).searchParams.get('view') === view),view);
-async function shot(page, name) {
+async function shot(page, name, animations = 'disabled') {
   const view = new URL(page.url()).searchParams.get('view');
   const title = {workbench:'悬笺 · 纸笺中心',calendar:'悬笺 · 月历',note:'悬笺 · 正文编辑',reminders:'悬笺 · 提醒','quick-find':'悬笺 · 全局快速定位'}[view] || '悬笺 EdgeNote';
   let native = windowFor(title);
@@ -107,7 +108,7 @@ async function shot(page, name) {
       return frame && frame.width === size[0] && frame.height === size[1] ? frame : null;
     }, name + ' 独立便签 HWND 与 WebView 尺寸同步');
   }
-  if (!quickFind) await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations:'disabled' });
+  if (!quickFind) await page.screenshot({ path:path.join(run, name + '.png'), timeout:10000, animations });
   if (dailyFlow || desktopEntry || wallpaper || visual || fontSize || surfaceMaterial || islandAppearance || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) assert.ok(native, '缺少可捕获的真实 Windows 窗口：' + name);
   if (native) {
     const nativePath = path.join(run,name+'-hwnd.png');
@@ -229,7 +230,9 @@ function seed() {
     item('repeat-two','校对设计样张','task',rule(-1,'14:30','daily'),{overrides:{[day(-1)]:{date:day(),time:'13:00',skipped:false}}}),
     item('pending','准备周五需求评审\n核对本周里程碑。','task',rule(0,'00:00','none',!fontSize && !surfaceMaterial && !islandAppearance && !islandTiming && !quickCapture && !libraryHistory && !workbenchEdit && !canvasCalendar)),
     item('agenda-four','寄出样品','task',rule(0,'15:00'))];
-  if (quickFind) {
+  if (popupTheme) {
+    items.splice(0, items.length, item('pending', '弹窗配色验收\n检查首帧与读取完成后的纸面。', 'note'));
+  } else if (quickFind) {
     items.splice(0, items.length, ...require('./verify-v4-quick-find.cjs').fixtures(item, 1000));
   } else if (savedViews) {
     items.splice(0, items.length, ...require('./verify-saved-views.cjs').fixtures(item, rule, day));
@@ -504,6 +507,11 @@ async function verify() {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+restartPort,
     },'http://127.0.0.1:'+restartPort);
   };
+  if (popupTheme) {
+    report.scope = 'windows-popup-theme';
+    await require('./verify-popup-theme.cjs')({ main, invoke, state, change, wait, shot, pass, windowFor, getPage, day, report });
+    return;
+  }
   if (settingsPolish || layoutPolish) {
     report.scope = settingsPolish ? 'windows-settings-polish' : 'windows-layout-polish';
     await invoke(main, 'open_workbench', { section: settingsPolish ? 'settings' : 'all' });

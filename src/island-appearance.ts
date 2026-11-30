@@ -185,6 +185,25 @@ export function activeIslandPalette(settings: Settings | undefined, theme: Islan
   return (theme === 'custom' ? activeNamedPalette(settings)?.colors : undefined) ?? settings?.islandPalette?.[theme];
 }
 
+// Native supplies only the active colors, so a new WebView can paint before loading the library.
+export interface WindowAppearance {
+  islandTheme: IslandTheme;
+  islandPalette: NonNullable<Settings['islandPalette']>;
+}
+
+declare global {
+  interface Window { __EDGENOTE_WINDOW_APPEARANCE__?: WindowAppearance }
+}
+
+export function windowTheme(settings: Settings | undefined, opening = window.__EDGENOTE_WINDOW_APPEARANCE__) {
+  if (settings) {
+    const theme = settings.islandTheme ?? settings.paperPreset ?? 'warm';
+    return { theme, palette: activeIslandPalette(settings, theme) };
+  }
+  const theme = opening?.islandTheme ?? 'warm';
+  return { theme, palette: opening?.islandPalette[theme] };
+}
+
 export function islandThemeTone(theme: IslandTheme, palette?: IslandPalette): 'light' | 'dark' {
   const paper = palette?.paper ?? islandThemes[theme].paper;
   return luminance(paper) < .179 ? 'dark' : 'light';

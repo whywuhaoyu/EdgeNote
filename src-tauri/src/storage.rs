@@ -368,6 +368,57 @@ pub struct NamedPalette {
     colors: IslandPalette,
 }
 
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WindowAppearance {
+    island_theme: IslandTheme,
+    island_palette: BTreeMap<IslandTheme, IslandPalette>,
+}
+
+impl WindowAppearance {
+    pub(crate) fn from_settings(settings: &Settings) -> Self {
+        let theme = settings.island_theme;
+        let named = settings.active_named_palette.as_ref()
+            .filter(|_| theme == IslandTheme::Custom)
+            .and_then(|id| settings.named_palettes.iter().find(|p| &p.id == id));
+        let palette = named.map(|p| &p.colors).or_else(|| settings.island_palette.get(&theme));
+        Self {
+            island_theme: theme,
+            island_palette: palette.map(|p| (theme, p.clone())).into_iter().collect(),
+        }
+    }
+
+    pub(crate) fn initialization_script(&self) -> Result<String, String> {
+        let appearance = serde_json::to_string(self).map_err(|error| error.to_string())?;
+        // WebView2 的 document-start 脚本也会进入子框架，只向悬笺自己的顶层页面提供配色。
+        let dev_origin = if tauri::is_dev() { " || location.origin==='http://localhost:1420'" } else { "" };
+        Ok(format!(
+            "if(window===window.top&&(location.origin==='http://tauri.localhost'||location.origin==='https://tauri.localhost'{dev_origin})){{window.__EDGENOTE_WINDOW_APPEARANCE__={appearance};}}"
+        ))
+    }
+
+    pub(crate) fn paper(&self) -> Result<tauri::window::Color, String> {
+        // WebView 创建时还没有前端样式。仅给非透明窗口设置与预设相同的纸面底色。
+        let preset = match self.island_theme {
+            IslandTheme::Warm | IslandTheme::Custom => "#F8F5EB",
+            IslandTheme::Rice => "#F6F5ED",
+            IslandTheme::Mist => "#ECF2EF",
+            IslandTheme::Graphite => "#242A34",
+            IslandTheme::Aurora => "#2D2944",
+            IslandTheme::Ice => "#EAF3FC",
+            IslandTheme::Amber => "#2C211A",
+            IslandTheme::Berry => "#2C1B29",
+            IslandTheme::Blueprint => "#162B47",
+            IslandTheme::Sandstone => "#F3EBE0",
+            IslandTheme::RosePaper => "#FAEEF0",
+            IslandTheme::PineNight => "#202D2A",
+            IslandTheme::SlateNight => "#292C34",
+        };
+        self.island_palette.get(&self.island_theme).and_then(|p| p.paper.as_deref())
+            .unwrap_or(preset).parse()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IslandCompactContent {
@@ -1522,6 +1573,11 @@ mod tests {
         let restored: AppData = serde_json::from_value(saved.clone()).unwrap();
         validate(&restored).unwrap();
         assert_eq!(serde_json::to_value(&restored).unwrap()["settings"], saved["settings"]);
+        let appearance = WindowAppearance::from_settings(&restored.settings);
+        assert_eq!(serde_json::to_value(&appearance).unwrap(), serde_json::json!({
+            "islandTheme": "custom", "islandPalette": {"custom": saved["settings"]["namedPalettes"][1]["colors"]}
+        }));
+        assert_eq!(appearance.paper().unwrap(), tauri::window::Color(237, 242, 244, 255));
 
         saved["settings"]["namedPalettes"][1]["colors"]["controlBorder"] = serde_json::json!("red");
         let invalid: AppData = serde_json::from_value(saved).unwrap();

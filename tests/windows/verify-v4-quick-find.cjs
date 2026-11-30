@@ -9,6 +9,67 @@ const needle = '核对全局检索';
 const archiveTitle = '旧版归档定位签';
 const duplicateTitle = '同名纸笺验收';
 
+const qaPalettes = [
+  { id: 'find-night', name: '验收夜青', colors: { paper: '#18243A', ink: '#EAF4FF',
+    button: '#53E1EC', buttonText: '#092238', control: '#202F49', focus: '#64DCE8' } },
+  { id: 'find-plum', name: '验收暗梅', colors: { paper: '#362034', ink: '#FFF2ED',
+    button: '#FFACAD', buttonText: '#341022', control: '#462A3E', focus: '#FFC398' } },
+];
+
+// 装在页面脚本之前，否则 getPage 返回时第一帧很可能已经结束。
+function observeQuickFindPaint() {
+  if (new URLSearchParams(location.search).get('view') !== 'quick-find') return;
+  let samples = [];
+  let raf;
+  const sample = source => {
+    const panel = document.querySelector('.quick-find');
+    const input = panel?.querySelector('.quick-find-search');
+    if (!input || !input.getClientRects().length || document.hidden) return;
+    const style = getComputedStyle(panel);
+    if (style.visibility !== 'visible' || style.opacity === '0') return;
+    const colors = [style.backgroundColor, style.color, getComputedStyle(input).backgroundColor,
+      style.getPropertyValue('--palette-focus').trim().toUpperCase()];
+    const last = samples.at(-1);
+    if (last && colors.every((color, index) => color === last.colors[index])) {
+      if (source === 'frame') last.frames++;
+    } else {
+      samples.push({ ms: Math.round(performance.now()), source, colors, frames: Number(source === 'frame') });
+    }
+  };
+  const observer = new MutationObserver(() => sample('mutation'));
+  const onFrame = () => { sample('frame'); raf = requestAnimationFrame(onFrame); };
+  const start = () => {
+    samples = [];
+    observer.observe(document, { childList: true, attributes: true, subtree: true });
+    raf = requestAnimationFrame(onFrame);
+  };
+  window.__quickFindPaint = {
+    start,
+    async finish() {
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(Error('定位窗未产生可见帧')), 5000);
+        requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timeout); resolve(); }));
+      });
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      return samples;
+    },
+  };
+  start();
+}
+
+async function checkQuickFindPaint(find, report, phase, palette) {
+  const samples = await find.evaluate(() => window.__quickFindPaint.finish());
+  report.quickFindPaint[phase] = samples;
+  assert(samples.some(sample => sample.frames > 0), phase + ' 缺少已布局的动画帧');
+  const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(byte => parseInt(byte, 16)).join(', ') + ')';
+  const { paper, ink, control, focus } = palette.colors;
+  for (const sample of samples) {
+    assert.deepEqual(sample.colors, [rgb(paper), rgb(ink), rgb(control), focus],
+      phase + ' 出现错误的纸面、文字、输入框或焦点配色：' + JSON.stringify(sample));
+  }
+}
+
 function fixtures(item, size) {
   const items = [
     item('find-active', needle + '\n交付前核对归属分类和版本。', 'note'),
@@ -111,6 +172,13 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   report.quickFindRuntimeStatus = runtimeStatus;
 
   assert(!windowFor(title), '首次唤出前未显示定位窗');
+  // 走设置正常的写盘链路，覆盖与 AI 配色「保存并应用」相同的命名配色结构。
+  const applyPalette = palette => change(main, { type: 'setSettings', settings: {
+    ...was.data.settings, islandTheme: 'custom', namedPalettes: qaPalettes, activeNamedPalette: palette.id,
+  } });
+  await applyPalette(qaPalettes[0]);
+  await main.context().addInitScript(observeQuickFindPaint);
+  report.quickFindPaint = {};
   const cold = performance.now();
   await invoke(main, 'open_quick_find');
   const find = await getPage('quick-find');
@@ -128,6 +196,7 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   await wait(async () => await input.evaluate(node => node === document.activeElement), '首次唤出自动聚焦搜索');
   assert.deepEqual(await titles(), ['今日纸笺', '全部纸笺', '月历']);
   report.quickFindColdOpenMs = Math.round(performance.now() - cold);
+  await checkQuickFindPaint(find, report, 'cold', qaPalettes[0]);
   const workArea = probe('monitor-work', frame.hwnd);
   assert(frame.left >= workArea.left && frame.top >= workArea.top);
   assert(frame.left + frame.width <= workArea.right && frame.top + frame.height <= workArea.bottom);
@@ -150,7 +219,9 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   assert.deepEqual(await titles(), [needle, needle + '附件']);
   assert.equal(await find.locator('.quick-find-row-updated').count(), 0);
   await shot(find, 'quick-find-02-results');
+  await find.evaluate(() => window.__quickFindPaint.start());
   await invoke(main, 'open_quick_find');
+  await checkQuickFindPaint(find, report, 'alreadyOpen', qaPalettes[0]);
   assert.equal(windowFor(title).hwnd, frame.hwnd);
   assert.equal(await input.inputValue(), needle);
   await input.evaluate(element => {
@@ -167,10 +238,51 @@ module.exports = async function verifyQuickFind({ main, invoke, state, change, w
   assert.equal(await row(needle).getAttribute('aria-selected'), 'true');
   await input.press('Escape');
   await close();
+  await find.evaluate(() => window.__quickFindPaint.start());
   await open();
+  await checkQuickFindPaint(find, report, 'reopen', qaPalettes[0]);
   assert.equal(windowFor(title).hwnd, frame.hwnd);
   assert.equal(await input.evaluate(node => node === document.activeElement), true);
   pass('重复唤出复用同一 HWND，关闭重开忘记查询，组合输入期间方向键和回车不误定位');
+
+  await input.press('Escape');
+  await close();
+  await applyPalette(qaPalettes[1]);
+  await find.evaluate(() => window.__quickFindPaint.start());
+  await open();
+  await checkQuickFindPaint(find, report, 'changedWhileClosed', qaPalettes[1]);
+  assert.equal(windowFor(title).hwnd, frame.hwnd);
+  await shot(find, 'quick-find-changed-theme');
+  await change(main, { type: 'setSettings', settings: was.data.settings });
+  pass('首次唤出、同主题重开、隐藏换色后重开的定位窗从首个已布局帧使用正确的命名配色');
+
+  await input.press('Escape');
+  await close();
+  await find.evaluate(() => {
+    // 仅拦截这次显示回执。下一次仍由 Windows 实际显示和聚焦窗口。
+    const nativeFetch = window.fetch;
+    window.fetch = function (url, options) {
+      if (new URL(url, location.href).pathname === '/present_quick_find') {
+        window.fetch = nativeFetch;
+        return Promise.resolve(new Response('验收模拟首次显示失败', {
+          headers: { 'Content-Type': 'text/plain', 'Tauri-Response': 'error' },
+        }));
+      }
+      return nativeFetch.call(window, url, options);
+    };
+  });
+  await invoke(main, 'open_quick_find');
+  const presentIssue = find.locator('.quick-find-issue').filter({ hasText: '验收模拟首次显示失败' });
+  await wait(async () => (await presentIssue.count()) === 1, '首次显示回执失败');
+  assert(!windowFor(title));
+  const interrupted = await invoke(find, 'get_quick_find_request');
+  await invoke(main, 'open_quick_find');
+  const recovered = await wait(() => windowFor(title), '再次唤出后恢复定位窗口');
+  assert.equal(recovered.hwnd, frame.hwnd);
+  assert.equal((await invoke(find, 'get_quick_find_request')).requestId, interrupted.requestId);
+  assert.equal(await presentIssue.count(), 0);
+  assert.equal(await input.evaluate(node => node === document.activeElement), true);
+  pass('首次显示回执失败后，再次呼出同一请求即可恢复窗口与搜索焦点，并清除旧错误');
 
   await input.fill(archiveTitle);
   await noResults.waitFor();

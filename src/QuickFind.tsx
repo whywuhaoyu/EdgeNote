@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { closeQuickFind, navigateQuickFind, onNative } from './api';
+import { closeQuickFind, getQuickFindRequest, isDesktop, navigateQuickFind, onNative, presentQuickFind, type QuickFindRequest } from './api';
 import { Icon } from './icons';
-import { activeIslandPalette, islandThemeStyle, islandThemeTone } from './island-appearance';
+import { islandThemeStyle, islandThemeTone, windowTheme } from './island-appearance';
 import { createQuickFindIndex, searchQuickFind } from './quick-find-search';
 import { useSnapshot } from './state';
 import type { QuickFindTarget } from './types';
@@ -27,8 +27,44 @@ function highlighted(text: string, expression: RegExp | null) {
 }
 
 export default function QuickFind() {
-  const [opened, setOpened] = useState(true);
-  const { snapshot, error: storeError } = useSnapshot(false, opened);
+  const [request, setRequest] = useState<QuickFindRequest | null>(null);
+  const [listening, setListening] = useState(false);
+  const [syncIssue, setSyncIssue] = useState('');
+  useEffect(() => {
+    if (!isDesktop) return;
+    let active = true;
+    let events = 0;
+    const receive = (next: QuickFindRequest | null) => {
+      if (!active) return;
+      ++events;
+      setRequest(next);
+    };
+    const subscriptions = [
+      onNative<QuickFindRequest>('quick-find-shown', receive),
+      onNative('quick-find-hidden', () => receive(null)),
+    ].map(subscription => subscription.catch(() => {
+      if (active) setSyncIssue('无法同步定位窗口，请重新打开。');
+      return () => {};
+    }));
+    void Promise.all(subscriptions).then(async () => {
+      if (!active) return;
+      setListening(true);
+      // The first open can predate the event listeners. Later events supersede this reply.
+      const observed = events;
+      const pending = await getQuickFindRequest();
+      if (active && events === observed) setRequest(pending);
+    }).catch(reason => { if (active) setSyncIssue(String(reason)); });
+    return () => {
+      active = false;
+      for (const subscription of subscriptions) void subscription.then(unlisten => unlisten());
+    };
+  }, []);
+  if (isDesktop && (!listening || !request)) return null;
+  return <QuickFindContent key={request?.requestId} request={request} syncIssue={syncIssue} />;
+}
+
+function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | null; syncIssue: string }) {
+  const { snapshot, error: storeError } = useSnapshot();
   const [query, setQuery] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -41,8 +77,8 @@ export default function QuickFind() {
   const session = useRef(0);
   const priorGeneration = useRef<number>();
 
-  const items = opened ? snapshot?.data.items : undefined;
-  const categories = opened ? snapshot?.data.categories : undefined;
+  const items = snapshot?.data.items;
+  const categories = snapshot?.data.categories;
   const searchIndex = useMemo(() => items && categories ? createQuickFindIndex(items, categories) : null, [items, categories]);
   const searching = !!query.trim();
   const term = query.trim().replace(/^[#＃]\s*/u, '');
@@ -51,7 +87,7 @@ export default function QuickFind() {
     [searching, searchIndex, query, includeArchived]);
   const generation = snapshot?.generation;
   const viewQuery = query.trim().normalize('NFKC').toLocaleLowerCase('zh-CN');
-  const matchedViews = opened && viewQuery && !viewQuery.startsWith('#')
+  const matchedViews = viewQuery && !viewQuery.startsWith('#')
     ? (snapshot?.data.savedViews ?? []).flatMap(view => {
       const name = view.name.normalize('NFKC').toLocaleLowerCase('zh-CN');
       return name.includes(viewQuery) ? [{ view, rank: name === viewQuery ? 1 : 3 }] : [];
@@ -96,34 +132,22 @@ export default function QuickFind() {
   const showSelection = !!activeChoice && (searching || selectedIndex >= 0);
   const activeOptionId = showSelection ? `quick-find-option-${index}` : undefined;
 
-  useEffect(() => {
-    let mounted = true;
+  useLayoutEffect(() => {
     const focusSearch = () => input.current?.focus({ preventScroll: true });
-    const reset = () => {
-      session.current++;
-      composing.current = false;
-      pending.current = false;
-      setQuery('');
-      setIncludeArchived(false);
-      setSelected(null);
-      setIssue('');
-      setBusy(false);
-    };
-    const subscriptions = [
-      onNative('quick-find-shown', () => { reset(); setOpened(true); focusSearch(); }),
-      onNative('quick-find-hidden', () => { reset(); setOpened(false); }),
-    ].map(subscription => subscription.catch(() => {
-      if (mounted) setIssue('无法同步定位窗口，请重新打开。');
-      return () => {};
-    }));
-    focusSearch();
     window.addEventListener('focus', focusSearch);
+    focusSearch();
+    if (request) {
+      const attempt = session.current;
+      setIssue('');
+      void presentQuickFind(request.requestId).catch(reason => {
+        if (session.current === attempt) setIssue(String(reason));
+      });
+    }
     return () => {
-      mounted = false;
+      session.current++;
       window.removeEventListener('focus', focusSearch);
-      for (const subscription of subscriptions) void subscription.then(unlisten => unlisten());
     };
-  }, []);
+  }, [request]);
 
   useLayoutEffect(() => {
     if (generation === undefined) return;
@@ -182,10 +206,8 @@ export default function QuickFind() {
     }
   };
 
-  const settings = snapshot?.data.settings;
-  const theme = settings?.islandTheme ?? settings?.paperPreset ?? 'warm';
-  const palette = activeIslandPalette(settings, theme);
-  const error = issue || storeError;
+  const { theme, palette } = windowTheme(snapshot?.data.settings, request?.appearance);
+  const error = issue || storeError || syncIssue;
   const noResults = searching && !choices.length;
   const resultSummary = choices.length >= resultLimit || matchedViews.length > viewChoices.length
     ? `显示前 ${choices.length} 项` : choices.length ? `命中 ${choices.length} 项`

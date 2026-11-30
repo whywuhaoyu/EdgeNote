@@ -30,7 +30,7 @@ import type { BallDesignAction } from './ball-design';
 import AiServiceSettings, { AiServicesProvider } from './AiServiceSettings';
 import MonitorPicker from './MonitorPicker';
 import PaperSelect from './PaperSelect';
-import { activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, preserveOpacityOnMaterialChange } from './island-appearance';
+import { activeNamedPalette, getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, preserveOpacityOnMaterialChange, windowTheme } from './island-appearance';
 import { WindowBackground } from './window-background';
 import LibrarySettings from './LibrarySettings';
 import EntryHistory from './EntryHistory';
@@ -1698,10 +1698,9 @@ function WorkbenchContent() {
     return () => document.removeEventListener('keydown', focusSearch);
   }, [editorModal, navigatePage, reviewOpen, settingsOpen]);
   const workbenchBackground = settingsOpen ? undefined : settings?.backgroundImage;
-  const workbenchTheme = settings?.islandTheme ?? 'warm';
+  const { theme: workbenchTheme, palette: workbenchPalette } = windowTheme(settings);
   const workbenchNamedPalette = activeNamedPalette(settings);
   const workbenchThemeLabel = workbenchNamedPalette?.name ?? islandThemes[workbenchTheme].label;
-  const workbenchPalette = activeIslandPalette(settings, workbenchTheme);
   const workbenchTone = islandThemeTone(workbenchTheme, workbenchPalette);
   const { material: workbenchMaterial, opacity: preferredOpacity } = getSurfaceAppearance(settings, 'workbench');
   // 最大化时压低其他应用的文字干扰，用户保存的不透明度在还原窗口后继续生效。

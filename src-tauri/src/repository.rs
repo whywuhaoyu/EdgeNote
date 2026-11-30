@@ -663,6 +663,13 @@ impl Repository {
         Ok(state.current.as_ref().unwrap().clone())
     }
 
+    pub(crate) fn window_appearance(&self) -> crate::storage::WindowAppearance {
+        // 读取失败也要能打开窗口，让前端展示原有的资料库错误和恢复入口。
+        let Ok(mut state) = self.state.lock() else { return Default::default() };
+        if self.load(&mut state).is_err() { return Default::default(); }
+        crate::storage::WindowAppearance::from_settings(&state.current.as_ref().unwrap().data.settings)
+    }
+
     pub fn retry_load_snapshot(&self) -> Result<(Snapshot, bool), String> {
         let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
         let recovered = state.current.is_none();

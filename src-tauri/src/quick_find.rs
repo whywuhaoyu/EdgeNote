@@ -1,6 +1,7 @@
 use crate::aux_windows::{self, RevealRequest, WorkbenchRequest, WorkbenchSection};
-use crate::{ensure_not_restoring, windowing, Runtime};
-use serde::Deserialize;
+use crate::{ensure_not_restoring, storage::WindowAppearance, windowing, Runtime};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU32, Ordering};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -14,6 +15,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub const LABEL: &str = "quick-find";
 const WIDTH: f64 = 576.0;
 const HEIGHT: f64 = 340.0;
+static NEXT_REQUEST: AtomicU32 = AtomicU32::new(1);
 
 #[derive(Clone, Copy)]
 struct ForegroundWindow {
@@ -52,6 +54,14 @@ impl ForegroundWindow {
 pub struct Session {
     origin: Option<ForegroundWindow>,
     from_workbench: bool,
+    presentation: Presentation,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Presentation {
+    request_id: u32,
+    appearance: WindowAppearance,
 }
 
 #[derive(Deserialize)]
@@ -181,14 +191,25 @@ fn open(app: &AppHandle, from_toolbar: bool) -> Result<(), String> {
         .quick_find_session
         .lock()
         .map_err(|_| "全局定位窗口暂不可用。")?;
+    let existing = app.get_webview_window(LABEL);
+    if let (Some(window), Some(current)) = (&existing, session.as_ref()) {
+        return if windowing::window_visible(window) {
+            windowing::activate_window(window)
+        } else {
+            window.emit_to(LABEL, "quick-find-shown", &current.presentation).map_err(|error| error.to_string())
+        };
+    }
     let origin = ForegroundWindow::capture();
     let from_workbench = from_toolbar || origin.is_some_and(|origin| {
         app.get_webview_window("workbench")
             .and_then(|window| window.hwnd().ok())
             .is_some_and(|handle| handle.0 as isize == origin.handle)
     });
-    let window = match app.get_webview_window(LABEL) {
-        Some(window) if session.is_some() => return windowing::activate_window(&window),
+    let presentation = Presentation {
+        request_id: NEXT_REQUEST.fetch_add(1, Ordering::Relaxed),
+        appearance: runtime.store.window_appearance(),
+    };
+    let window = match existing {
         Some(window) => window,
         None => {
             let window = WebviewWindowBuilder::new(
@@ -202,6 +223,8 @@ fn open(app: &AppHandle, from_toolbar: bool) -> Result<(), String> {
             .resizable(false)
             .shadow(false)
             .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .initialization_script(presentation.appearance.initialization_script()?)
             .skip_taskbar(true)
             .always_on_top(true)
             .focused(false)
@@ -213,10 +236,9 @@ fn open(app: &AppHandle, from_toolbar: bool) -> Result<(), String> {
         }
     };
     place(&window, origin)?;
-    windowing::set_visible(&window, true)?;
-    *session = Some(Session { origin, from_workbench });
-    let _ = window.emit("quick-find-shown", ());
-    windowing::activate_window(&window)
+    window.emit_to(LABEL, "quick-find-shown", &presentation).map_err(|error| error.to_string())?;
+    *session = Some(Session { origin, from_workbench, presentation });
+    Ok(())
 }
 
 fn hide(window: &WebviewWindow, restore: Option<ForegroundWindow>) -> Result<(), String> {
@@ -235,7 +257,7 @@ fn hide(window: &WebviewWindow, restore: Option<ForegroundWindow>) -> Result<(),
         })
         .map_err(|error| error.to_string())?;
     finished.recv().map_err(|_| "无法收起全局定位。")?;
-    let _ = window.emit("quick-find-hidden", ());
+    let _ = window.emit_to(LABEL, "quick-find-hidden", ());
     Ok(())
 }
 
@@ -276,6 +298,37 @@ pub async fn open_quick_find(source: WebviewWindow, app: AppHandle) -> Result<()
     tauri::async_runtime::spawn_blocking(move || open(&app, from_toolbar))
         .await
         .map_err(|error| format!("无法打开全局快速定位：{error}"))?
+}
+
+#[tauri::command]
+pub(crate) async fn get_quick_find_request(source: WebviewWindow, app: AppHandle) -> Result<Option<Presentation>, String> {
+    if source.label() != LABEL {
+        return Err("请从全局定位窗口读取打开请求。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        let session = runtime.quick_find_session.lock().map_err(|_| "全局定位窗口暂不可用。")?;
+        Ok(session.as_ref().map(|current| current.presentation.clone()))
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn present_quick_find(source: WebviewWindow, app: AppHandle, request_id: u32) -> Result<(), String> {
+    if source.label() != LABEL {
+        return Err("请从全局定位窗口显示搜索。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        let session = runtime.quick_find_session.lock().map_err(|_| "全局定位窗口暂不可用。")?;
+        // 只有本次打开的前端已经提交主题，才显示并聚焦。忽略关闭或重开前的回执。
+        if session.as_ref().is_some_and(|current| current.presentation.request_id == request_id)
+            && !windowing::window_visible(&source)
+        {
+            windowing::set_visible(&source, true)?;
+            windowing::activate_window(&source)?;
+        }
+        Ok(())
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

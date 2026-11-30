@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { NativeDragPointer } from './island-window-drag';
+import type { WindowAppearance } from './island-appearance';
 import { AppData, BackupPreview, Dock, emptyData, EntryHistoryRecord, Focus, LibraryInfo, LibraryPreview, Monitor, Mutation, QuickFindTarget, Snapshot, V2Operation, WorkbenchEntryHandoff, WorkbenchRequest, validateData } from './types';
 
 export const isDesktop = '__TAURI_INTERNALS__' in window;
@@ -101,6 +102,9 @@ export function takeWorkbenchRequest(): Promise<WorkbenchRequest | null> {
 
 export function openQuickFind(): Promise<void> { return invoke('open_quick_find'); }
 export function closeQuickFind(): Promise<void> { return invoke('close_quick_find'); }
+export interface QuickFindRequest { requestId: number; appearance: WindowAppearance }
+export function getQuickFindRequest(): Promise<QuickFindRequest | null> { return invoke('get_quick_find_request'); }
+export function presentQuickFind(requestId: number): Promise<void> { return invoke('present_quick_find', { requestId }); }
 export function navigateQuickFind(target: QuickFindTarget): Promise<void> { return invoke('quick_find_navigate', { target }); }
 
 export function openNoteWindow(id: string, generation?: number): Promise<void> { return invoke('open_note_window', { id, generation }); }

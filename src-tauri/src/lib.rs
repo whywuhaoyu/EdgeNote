@@ -502,6 +502,7 @@ fn show_reminders(app: &tauri::AppHandle) -> Result<(), String> {
     let window = if let Some(window) = app.get_webview_window("reminders") {
         window
     } else {
+        let appearance = runtime.store.window_appearance();
         tauri::WebviewWindowBuilder::new(
             app,
             "reminders",
@@ -516,6 +517,8 @@ fn show_reminders(app: &tauri::AppHandle) -> Result<(), String> {
         .always_on_top(true)
         .focused(false)
         .visible(false)
+        .background_color(appearance.paper()?)
+        .initialization_script(appearance.initialization_script()?)
         .build()
         .map_err(|e| e.to_string())?
     };
@@ -1587,6 +1590,8 @@ pub fn run() {
             aux_windows::open_workbench,
             aux_windows::take_workbench_request,
             quick_find::open_quick_find,
+            quick_find::get_quick_find_request,
+            quick_find::present_quick_find,
             quick_find::close_quick_find,
             quick_find::quick_find_navigate,
             aux_windows::aux_window_control,

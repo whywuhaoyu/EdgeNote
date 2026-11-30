@@ -133,6 +133,8 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
             // Tao 在无装饰且无系统阴影时保留完整的边缘与对角缩放命中。
             .shadow(false)
             .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .initialization_script(runtime.store.window_appearance().initialization_script()?)
             .center()
             .visible(false)
             .build()
@@ -284,6 +286,7 @@ fn note_window(
     app: &AppHandle,
     id: &str,
     layout: Option<&NoteWindow>,
+    settings: &crate::storage::Settings,
 ) -> Result<WebviewWindow, String> {
     let label = label_for_note(id);
     let url_id = tauri::Url::parse("http://local/")
@@ -297,21 +300,26 @@ fn note_window(
     let existing = app.get_webview_window(&label);
     let window = match existing {
         Some(window) => window,
-        None => WebviewWindowBuilder::new(
-            app,
-            &label,
-            WebviewUrl::App(format!("index.html?view=note&{url_id}").into()),
-        )
-        .title("悬笺 · 正文编辑")
-        .inner_size(420.0, 530.0)
-        .min_inner_size(236.0, 180.0)
-        .decorations(false)
-        .shadow(false)
-        .skip_taskbar(true)
-        .visible(false)
-        .center()
-        .build()
-        .map_err(|error| error.to_string())?,
+        None => {
+            let appearance = crate::storage::WindowAppearance::from_settings(settings);
+            WebviewWindowBuilder::new(
+                app,
+                &label,
+                WebviewUrl::App(format!("index.html?view=note&{url_id}").into()),
+            )
+            .title("悬笺 · 正文编辑")
+            .inner_size(420.0, 530.0)
+            .min_inner_size(236.0, 180.0)
+            .decorations(false)
+            .shadow(false)
+            .skip_taskbar(true)
+            .visible(false)
+            .background_color(appearance.paper()?)
+            .initialization_script(appearance.initialization_script()?)
+            .center()
+            .build()
+            .map_err(|error| error.to_string())?
+        }
     };
     if let Some(layout) = layout {
         windowing::place_note(&window, layout)?;
@@ -385,7 +393,7 @@ fn show_note_editor(
         layout.collapsed = false;
         layout
     });
-    let window = note_window(app, id, layout.as_ref())?;
+    let window = note_window(app, id, layout.as_ref(), &snapshot.data.settings)?;
     let result = (|| {
         let mut patch = geometry(&window, &layout.unwrap_or_default())?;
         patch.visible = Some(true);
@@ -597,7 +605,7 @@ pub fn restore_notes(app: &AppHandle, reposition: bool) -> Result<(), String> {
                         .get_webview_window(&label_for_note(id))
                         .is_none_or(|window| !windowing::window_visible(&window)))
             {
-                note_window(app, id, Some(layout))?;
+                note_window(app, id, Some(layout), &snapshot.data.settings)?;
             }
         }
         Ok(())

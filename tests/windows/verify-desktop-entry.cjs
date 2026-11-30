@@ -6,6 +6,8 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   const ball = main.getByTestId('floating-island-ball');
   const preview = bench.locator('.island-preview-ball');
   const timer = ball.locator('.island-ball-face > span');
+  const expectIdle = () => wait(async () => await ball.locator('.island-ball-face[data-empty] > .glyph').isVisible() &&
+    !(await timer.count()) && (await ball.getAttribute('aria-label')).includes('空闲'), '球面空闲且未绘制零角标');
   const previewState = bench.getByRole('group', { name: '悬笺球预览情景' });
   const replayMorph = bench.getByRole('button', { name: '播放变形', exact: true });
   const update = async patch => change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, ...patch } });
@@ -158,7 +160,9 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   await studioButton('应用方案 ' + quiet.name).click();
   await wait(async () => (await state()).data.settings.activeBallDesign?.id === first.id, '库中的插件一键应用');
   await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'idle', '明日排期仍显示日常球面');
-  assert.equal(await ball.locator('.island-ball-surface').getAttribute('data-activity'), 'deadline');
+  await ball.locator('.island-ball-upcoming').waitFor();
+  assert.equal(await ball.locator('.island-ball-surface').getAttribute('data-activity'), null);
+  assert.match(await ball.getAttribute('aria-label'), /明天 09:15/);
   const readFrames = () => shownScene.evaluate(node => node.getAnimations({ subtree: true })
     .filter(action => action.playState === 'running').map(action => {
       const target = action.effect.target;
@@ -167,9 +171,9 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     }));
   await wait(async () => (await readFrames()).length > 0, '真实悬笺球已经开始播放');
   const firstFrame = await readFrames();
-  await shot(main, 'ball-design-tomorrow-frame-a');
+  await shot(main, 'ball-design-tomorrow-frame-a', 'allow');
   await wait(async () => JSON.stringify(await readFrames()) !== JSON.stringify(firstFrame), '默认详情状态的原生球动画持续变化');
-  await shot(main, 'ball-design-tomorrow-frame-b');
+  await shot(main, 'ball-design-tomorrow-frame-b', 'allow');
   await main.emulateMedia({ reducedMotion: 'reduce' });
   await wait(async () => !(await readFrames()).length, '系统减少动效仍保留静态球面');
   assert.equal(await plugin.count(), 1);
@@ -414,6 +418,8 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   await update({ islandContent: 'category', islandCategoryId: 'badge-empty' });
   await expectCount(3);
   await update({ floatingIslandDisplay: 'smart' });
+  await expectIdle();
+  await update({ floatingIslandDisplay: 'count' });
   await expectCount(3);
   await change(main, { type: 'setDone', id: 'badge-no-due', done: true });
   await expectCount(2);
@@ -425,8 +431,8 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   }
   await update({ floatingIslandDisplay: originals.floatingIslandDisplay,
     islandContent: originals.islandContent, islandCategoryId: originals.islandCategoryId });
-  await expectCount(0);
-  pass('球面徽标显示全库未完成待办，今日待办为空及指定空分类时仍正确；未来、无日期和重复待办计入，便签、完成、归档及废纸篓排除');
+  await expectIdle();
+  pass('待办数量显示全库未完成待办，空分类的智能摘要显示空闲。未来、无日期和重复待办计入，便签、完成、归档及废纸篓排除');
 
   for (let index = 0; index < 8; index += 1) {
     await change(main, { type: 'saveCategory', id: 'desktop-preview-category-' + index, name: `验收分类${index + 1}` });
@@ -628,7 +634,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     await change(main, { type: 'setTrashed', id: 'desktop-entry-already-near', trashed: true });
     observed.deadline = { original, expanded, restored, testClock: 'WebView Date.now', nativeDelayMs };
 
-    await wait(async () => /未完成 0 项/.test(await ball.getAttribute('aria-label')), '临期静态夹具已经移除');
+    await expectIdle();
     const holdDue = new Date(due.getTime() + 10 * 60_000);
     await setClock(holdDue.getTime() - 7 * 60_000);
     const holdTask = 'desktop-entry-hover-hold';
@@ -649,7 +655,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     observed.staticPolicies = [];
     const surface = ball.locator('.island-ball-surface');
     for (const [policy, display, reduced, minutesAfterHold] of [['count', 'count', false, 10], ['reduced-motion', 'smart', true, 20]]) {
-      await wait(async () => /未完成 0 项/.test(await ball.getAttribute('aria-label')), '上一条临期夹具已从球面移除');
+      await expectIdle();
       const policyDue = new Date(holdDue.getTime() + minutesAfterHold * 60_000);
       await setClock(policyDue.getTime() - 7 * 60_000);
       await update({ floatingIslandDisplay: display });

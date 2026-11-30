@@ -32,6 +32,86 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   await main.keyboard.press('Escape');
   pass('空资料库的真实桌面球显示空闲图标，数字零和可误点的完成动作均未出现');
 
+  await bench.getByRole('tab', { name: '外观', exact: true }).click();
+  await bench.locator('.island-surface-picker').getByRole('button', { name: '悬笺球', exact: true }).click();
+  const preview = bench.getByRole('region', { name: '悬笺球预览', exact: true });
+  const example = preview.getByRole('img');
+  const preference = bench.getByRole('group', { name: /^今天没有待办时/ });
+  const pick = name => preference.getByText(name, { exact: true }).click();
+  await preview.getByRole('button', { name: '今日无待办', exact: true }).click();
+  const selectContent = async (label, value) => {
+    await bench.getByRole('group', { name: /^球面内容/ }).getByText(label, { exact: true }).click();
+    await wait(async () => (await state()).data.settings.floatingIslandDisplay === value, '保存球面内容 ' + label);
+    for (const frame of [ball(), example]) {
+      await frame.locator(`.island-ball-surface[data-display="${value}"]`).waitFor();
+    }
+  };
+  const countIs = async expected => {
+    await wait(async () => (await face().innerText()).replace(/\s/g, '') === expected + '待办',
+      '数量球显示 ' + expected + ' 件未完成待办');
+  };
+  await write('mode-note', '周末读书', 2, '08:00', 'none', 'note');
+  await next('周末读书');
+  await selectContent('待办数量', 'count');
+  await shot(main, 'ball-count-with-only-future-note');
+  assert.doesNotMatch(await face().innerText(), /周末读书|08:00|待办|\d/);
+  await idle();
+  await write('mode-task', '明天核价', 1, '11:10');
+  await countIs(1);
+  assert.equal(await preference.getByRole('radio', { name: '显示下一件' }).isDisabled(), true);
+  assert.doesNotMatch([await ball().getAttribute('aria-label'), await ball().getAttribute('title')].join(' '), /明天核价|周末读书|11:10/);
+  assert.match((await example.innerText()).trim(), /^[1-9]\d*\s*待办$/);
+  assert.doesNotMatch([await example.getAttribute('aria-label'), await example.getAttribute('title')].join(' '), /10:00|核对评审记录/);
+  await shot(main, 'ball-content-count');
+  await shot(bench, 'ball-content-count-preview');
+  await change(main, { type: 'saveCategory', id: 'outside', name: '其他安排' });
+  await change(main, { type: 'saveEntry', id: 'outside-task', text: '每日取件', kind: 'task', expectedRevision: null,
+    categoryId: 'outside', schedule: { date: day(0), time: '09:00', repeat: 'daily', remind: false } });
+  await countIs(2);
+  await settings({ islandContent: 'category', islandCategoryId: 'outside' });
+  await countIs(2);
+  await change(main, { type: 'setDone', id: 'outside-task', date: day(0), done: true });
+  const series = (await state()).data.items.find(item => item.id === 'outside-task');
+  assert.ok(series.completedDates.includes(day(0)) && !series.completedDates.includes(day(1)));
+  await shot(main, 'ball-count-after-recurring-completion');
+  await countIs(2);
+  await change(main, { type: 'setArchived', id: 'outside-task', archived: true });
+  await countIs(1);
+  await settings({ islandContent: 'today', islandCategoryId: null });
+  pass('数量取全库未完成待办，切换分类时总数稳定，重复待办按事项计一次，归档后立即扣除');
+  await selectContent('智能摘要', 'smart');
+  await next('明天核价');
+  assert.match(await face().innerText(), /明天\s*11:10/);
+  assert.match(await example.innerText(), /明天\s*10:00/);
+  await pick('显示空闲球面');
+  await idle();
+  await selectContent('待办数量', 'count');
+  await countIs(1);
+  assert.match((await example.innerText()).trim(), /^[1-9]\d*\s*待办$/);
+  await selectContent('智能摘要', 'smart');
+  await idle();
+  await pick('显示下一件');
+  await next('明天核价');
+  await selectContent('当前纸笺', 'title');
+  for (const frame of [ball(), example]) {
+    assert.ok((await frame.innerText()).trim());
+    assert.doesNotMatch(await frame.innerText(), /\d{1,2}:\d{2}/);
+  }
+  assert.match(await face().innerText(), /明天核价/);
+  assert.match(await example.innerText(), /核对评审记录/);
+  await shot(main, 'ball-content-title');
+  await settings({ islandCompactContent: 'summary' });
+  await wait(async () => ![await ball().innerText(), await ball().getAttribute('title'), await ball().getAttribute('aria-label')].join(' ').includes('明天核价'),
+    '仅显示概况时标题、悬停提示及辅助名称同步隐藏内容');
+  await wait(async () => ![await example.innerText(), await example.getAttribute('title'), await example.getAttribute('aria-label')].join(' ').includes('核对评审记录'),
+    '仅显示概况时预览也隐藏标题');
+  await selectContent('智能摘要', 'smart');
+  await settings({ islandCompactContent: 'detail' });
+  await change(main, { type: 'setDone', id: 'mode-note', done: true });
+  await change(main, { type: 'setDone', id: 'mode-task', done: true });
+  await idle();
+  pass('从设置切换三种球面内容，真实桌面球与空日预览分别呈现下一件、标题或计数；全库只有普通纸笺时计数球空闲');
+
   for (const [id, kind, text] of [['reference-note', 'note', '参考资料'], ['unscheduled-task', 'task', '核对库存']]) {
     await change(main, { type: 'saveEntry', id, text, kind, expectedRevision: null, categoryId: 'work', schedule: null });
     if (kind === 'note') await idle();
@@ -51,8 +131,6 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   assert.match(await ball().getAttribute('aria-label'), /明天/);
   assert.match(await ball().getAttribute('aria-label'), /10:00/);
   await shot(main, 'ball-tomorrow');
-  await settings({ floatingIslandDisplay: 'count' });
-  await next('校对样张');
   await settings({ islandCompactContent: 'summary' });
   await next('下一项');
   assert.doesNotMatch(await ball().getAttribute('aria-label'), /校对样张/);
@@ -98,14 +176,9 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   await next('校对样张');
   pass('有日期的纸笺优先于未排期待办，全天纸笺标明全天，同日定时安排按先后排列');
 
-  await bench.getByRole('tab', { name: '外观', exact: true }).click();
-  await bench.locator('.island-surface-picker').getByRole('button', { name: '悬笺球', exact: true }).click();
-  const preference = bench.getByRole('group', { name: '今天没有待办时', exact: true });
-  const pick = name => preference.getByText(name, { exact: true }).click();
   await pick('显示空闲球面');
   await idle();
   assert.equal((await state()).data.settings.floatingBallEmptyMode, 'idle');
-  const preview = bench.getByRole('region', { name: '悬笺球预览', exact: true });
   await preview.locator('.island-ball-face[data-empty]').waitFor({ state: 'attached' });
   await pick('显示下一件');
   await next('校对样张');
@@ -254,4 +327,29 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   } finally { await main.mouse.up(); }
   await ball().waitFor();
   pass('含悬停、按下绘图的 JSON 插件仍使用自定义情景，不叠加内置描线');
+
+  await change(main, { type: 'saveEntry', id: 'night-handover', text: '午夜交接', kind: 'task', expectedRevision: null,
+    categoryId: 'outside', schedule: { date: day(1), time: '00:02', repeat: 'none', remind: false } });
+  await settings({ islandContent: 'category', islandCategoryId: 'outside', floatingIslandDisplay: 'count', floatingBallEmptyMode: 'next' });
+  await ball().locator('.island-ball-surface[data-display=count]').waitFor();
+  const beforeMidnight = (await face().innerText()).replace(/\s/g, '');
+  assert.match(beforeMidnight, /^[1-9]\d*待办$/);
+  const justBeforeMidnight = new Date();
+  justBeforeMidnight.setHours(23, 58, 0, 0);
+  await main.clock.setFixedTime(justBeforeMidnight);
+  await main.reload();
+  await ball().locator('.island-ball-surface[data-display=count]').waitFor();
+  assert.equal((await face().innerText()).replace(/\s/g, ''), beforeMidnight);
+  assert.doesNotMatch(await ball().getAttribute('aria-label'), /04:00|午夜交接|距截止/);
+  await settings({ floatingIslandDisplay: 'smart' });
+  await ball().locator('.island-ball-surface[data-activity=deadline]').waitFor();
+  assert.equal(await face().locator('.island-ball-value').textContent(), '04:00');
+  assert.match(await ball().getAttribute('aria-label'), /距截止还有 04:00/);
+  await settings({ floatingIslandDisplay: 'count' });
+  await ball().locator('.island-ball-surface[data-display=count]').waitFor();
+  await ball().hover();
+  assert.equal((await face().innerText()).replace(/\s/g, ''), beforeMidnight);
+  assert.doesNotMatch(await ball().getAttribute('aria-label'), /04:00|午夜交接|距截止/);
+  await shot(main, 'ball-content-count-near-midnight');
+  pass('仅在隔离 WebView 固定到 23:58，次日 00:02 的临期提醒沿用用户模式，数量稳定，智能摘要显示四分钟倒计时');
 };
