@@ -72,14 +72,15 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     assert.ok(capture.native, name + ' 缺少原生窗口');
     capture.windowFile = name + '-hwnd.png';
   };
-  const choose = async (name, query = name) => {
+  const choose = async (name, query = name, isShortcut = true) => {
     await button(main, '全部分类').click();
     const dialog = main.getByRole('dialog', { name: '全部分类', exact: true });
     const field = dialog.getByRole('textbox', { name: '搜索分类' });
     await field.fill(query);
     await button(dialog, name).click();
     await dialog.waitFor({ state: 'hidden' });
-    await wait(async () => await tab(name).getAttribute('aria-selected') === 'true', '选中 ' + name);
+    if (isShortcut) await wait(async () => await tab(name).getAttribute('aria-selected') === 'true', '选中 ' + name);
+    else await main.getByRole('tabpanel', { name, exact: true }).waitFor();
   };
   const assertLayout = async placement => {
     const layout = main.locator('.island-feed-layout');
@@ -91,6 +92,9 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
       const scroll = node.querySelector('.island-feed-scroll') ?? node.querySelector('.island-feed-empty');
       return {
         nav: rect('.island-feed-nav'), feed: rect('.island-feed-content'), create: rect('.island-feed-add-category'),
+        directory: rect('.island-all-categories'), tabs: rect('.island-feed-tabs'),
+        title: rect('.island-feed-nav-title'), category: rect('.island-category-name'),
+        titleInset: parseFloat(getComputedStyle(rail.querySelector('.island-feed-nav-title')).paddingInlineStart),
         active: tab.getBoundingClientRect().toJSON(), overflow: document.documentElement.scrollWidth - innerWidth,
         width: innerWidth, height: innerHeight, scrollHeight: scroll.scrollHeight, clientHeight: scroll.clientHeight,
       };
@@ -103,9 +107,15 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     if (metrics.feed.width < 165 || metrics.clientHeight < 90) await capture(main, 'panel-density-unexpected-' + placement);
     assert(metrics.overflow <= 1, '整个面板出现横向溢出 ' + metrics.overflow);
     assert(metrics.create.right <= metrics.width + 1 && metrics.create.bottom <= metrics.height + 1 && metrics.create.left >= 0, '新建分类可见');
-    if (placement === 'top') assert(metrics.nav.bottom <= metrics.feed.top + 1, '分类与事项区域上下分开');
-    else if (placement === 'left') assert(metrics.nav.right <= metrics.feed.left + 1, '分类与事项区域左右分开');
-    else assert(metrics.feed.right <= metrics.nav.left + 1, '事项与右分类区域分开');
+    if (placement === 'top') {
+      assert(metrics.nav.bottom <= metrics.feed.top + 1, '分类与事项区域上下分开');
+      assert(metrics.directory.right <= metrics.tabs.left, '顶部的全部分类入口位于可滚动分类前方');
+    } else {
+      if (placement === 'left') assert(metrics.nav.right <= metrics.feed.left + 1, '分类与事项区域左右分开');
+      else assert(metrics.feed.right <= metrics.nav.left + 1, '事项与右分类区域分开');
+      assert(Math.abs(metrics.title.left + metrics.titleInset - metrics.category.left) <= 1, '分类标题起始位置和分类名称对齐');
+      assert(metrics.directory.bottom <= metrics.tabs.top, '侧栏的全部分类入口位于列表上方');
+    }
     assert(metrics.feed.width >= 165 && metrics.clientHeight >= 90, '事项仍有可用阅读空间：' + placement + ' ' + metrics.feed.width + ' × ' + metrics.clientHeight);
     return metrics;
   };
@@ -175,6 +185,30 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   await tab('全部').click();
   pass('全部分类支持检索、无匹配与 Escape 返回。新建分类在多分类布局中仍能选中并写盘');
 
+  const shortcuts = () => main.getByRole('tablist', { name: '纸笺面板分类' }).getByRole('tab');
+  await set({ islandPanelCategoryMode: 'auto', islandPanelCategoryLimit: 2 });
+  await wait(async () => await shortcuts().count() === 3, '仅显示两个常用分类与全部筛选');
+  await choose('暂存讨论');
+  assert.equal(await shortcuts().count(), 3, '从目录切换为其他分类后仍遵守上限');
+  await tab('全部').click();
+  await set({ islandPanelCategoryMode: 'selected', islandPanelCategoryIds: ['panel-cat-1', 'panel-cat-27'] });
+  await wait(async () => await tab('暂存讨论').count() && await shortcuts().count() === 3, '自选分类显示两个保存的选择');
+  assert.deepEqual(await shortcuts().evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['全部', '会议纪要', '暂存讨论']);
+  await choose('工作归档', '工作归档', false);
+  assert.equal(await tab('工作归档').count(), 0);
+  await main.locator('.island-feed-current-category').getByText('工作归档', { exact: true }).waitFor();
+  await capture(main, 'panel-density-selected-categories');
+  await tab('全部').click();
+  await set({ islandPanelCategoryDirectory: 'hide' });
+  await button(main, '全部分类').waitFor({ state: 'hidden' });
+  await set({ islandPanelCategoryMode: 'all', islandPanelCategoryDirectory: 'show' });
+  await wait(async () => await shortcuts().count() === 30, '显示全部分类');
+  await button(main, '全部分类').waitFor();
+  await capture(main, 'panel-density-all-categories');
+  await set({ islandPanelCategoryMode: 'auto', islandPanelCategoryLimit: null, islandPanelCategoryIds: [], islandPanelCategoryDirectory: 'auto' });
+  await wait(async () => await shortcuts().count() === 6, '恢复自动分类快捷入口');
+  pass('分类快捷入口支持数量、自选和全量，目录可单独显示或隐藏；从目录进入未固定分类时保留当前分类提示');
+
   await choose('交付跟进');
   const searchButton = () => button(main, '查找纸笺');
   await searchButton().click();
@@ -211,10 +245,9 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     await saved({ [key]: value });
   }
   const previewTabs = bench.locator('.island-preview-tab-list > span');
-  assert.equal(await previewTabs.count(), 7);
+  assert.equal(await previewTabs.count(), 6);
   assert.equal(await previewTabs.first().innerText(), '全部');
-  assert.equal(await previewTabs.last().evaluate(node => [...node.childNodes]
-    .filter(child => child.nodeType === Node.TEXT_NODE).map(child => child.textContent).join('').trim()), '全部分类');
+  await bench.locator('.island-preview-category-heading .island-preview-directory').waitFor();
   report.settingsPreview = await wait(async () => {
     const rect = await bench.locator('.quick-panel-appearance .island-preview-expanded').boundingBox();
     return rect && rect.height > 0 && Math.abs(rect.width - rect.height * 360 / 320) <= 1 && { width: rect.width, height: rect.height };
@@ -306,12 +339,23 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   await frame(resized.width, afterKey);
   report.panelDrag = { initial: [624, 510], afterPointer: resized, afterKeyboard: [resized.width, afterKey] };
   await capture(main, 'panel-density-05-resized');
+  await set({ islandPanelCategoryMode: 'selected', islandPanelCategoryLimit: 2,
+    islandPanelCategoryIds: ['panel-cat-1'], islandPanelCategoryDirectory: 'hide' });
   main = await restart();
   await open();
   await frame(resized.width, afterKey);
-  assert.equal((await state()).data.items.length, 72);
-  assert.equal((await state()).data.categories.length, 29);
-  pass('真实 WebView 拖动与键盘均可调整 Win32 面板，关闭重开仍沿用宽高，原始事项与分类完整');
+  const reopened = await state();
+  assert.equal(reopened.data.items.length, 72);
+  assert.equal(reopened.data.categories.length, 29);
+  assert.equal(reopened.data.settings.islandPanelCategoryMode, 'selected');
+  assert.equal(reopened.data.settings.islandPanelCategoryLimit, 2);
+  assert.deepEqual(reopened.data.settings.islandPanelCategoryIds, ['panel-cat-1']);
+  assert.equal(reopened.data.settings.islandPanelCategoryDirectory, 'hide');
+  await tab('会议纪要').waitFor();
+  assert.equal(await shortcuts().count(), 2);
+  assert.equal(await button(main, '全部分类').count(), 0);
+  await set({ islandPanelCategoryMode: 'auto', islandPanelCategoryLimit: null, islandPanelCategoryIds: [], islandPanelCategoryDirectory: 'auto' });
+  pass('真实 WebView 拖动与键盘均可调整 Win32 面板，重开仍沿用宽高和分类配置，原始事项与分类完整');
 
   for (const dock of ['left', 'right', 'float']) {
     await set({ dock });
@@ -321,9 +365,42 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     const work = probe('monitor-work', hwnd.hwnd);
     if (dock === 'float') {
       assert(hwnd.left >= work.left && hwnd.top >= work.top && hwnd.left + hwnd.width <= work.right && hwnd.top + hwnd.height <= work.bottom);
+      for (const [corner, x] of [['left', 8500], ['right', 1500]]) {
+        await button(main, '收起纸笺面板').click();
+        await wait(async () => await app().getAttribute('data-mode') === 'compact', '收起浮动纸笺面板');
+        await change(main, { type: 'setPaperPanelPosition', position: { x, y: 8000 }, dock: 'float' });
+        await open();
+        const toolbar = main.locator('.island-feed-head');
+        await toolbar.locator(`.panel-resize-rail[data-top]${corner === 'left' ? '[data-left]' : ':not([data-left])'}`).waitFor();
+        const lineup = await toolbar.evaluate(node => [...node.querySelectorAll('.island-feed-actions > button, .island-feed-window-actions > button, .panel-resize-grip')]
+          .map(button => { const { x, y, width, height } = button.getBoundingClientRect(); return { x, y, width, height }; }));
+        assert.equal(lineup.length, 6);
+        assert(lineup.every(rect => Math.abs(rect.y - lineup[0].y) <= 1 && rect.height === lineup[0].height), '上角缩放手柄与顶栏按钮共用同一纵向位置和高度');
+        (report.floatingPanelToolbars ??= {})[corner] = lineup;
+        await capture(main, 'panel-density-floating-toolbar-' + corner);
+        for (const width of [431, 480]) {
+          await set({ islandPanelWidth: width });
+          await frame(width, afterKey);
+          const alignment = await toolbar.evaluate(node => {
+            const title = node.querySelector('.island-focus-status');
+            const actions = node.querySelector('.island-feed-actions');
+            const bounds = title.getBoundingClientRect();
+            const right = Math.max(bounds.right, ...[...title.children].map(child => child.getBoundingClientRect().right));
+            return { titleRight: right, actionsLeft: actions.getBoundingClientRect().left,
+              fontSize: parseFloat(getComputedStyle(title).fontSize) };
+          });
+          assert(Math.abs(alignment.fontSize - 16.8) <= 0.05, '使用 120% 字号');
+          assert(alignment.titleRight + 1 <= alignment.actionsLeft,
+            `${corner} ${width}px 时标题和操作区不重叠：${JSON.stringify(alignment)}`);
+          (report.floatingPanelToolbarWidths ??= []).push({ corner, width, ...alignment });
+          await capture(main, `panel-density-floating-${corner}-${width}`);
+        }
+        await set({ islandPanelWidth: resized.width });
+        await frame(resized.width, afterKey);
+      }
     } else assert.equal(dock === 'left' ? hwnd.left : hwnd.left + hwnd.width, dock === 'left' ? work.left : work.right);
   }
-  pass('左、右停靠使用记住的面板尺寸，原生边缘贴合工作区；悬笺球展开沿用同一尺寸且完整位于屏幕内');
+  pass('左、右停靠贴合工作区；浮动面板的左右上角缩放手柄与顶栏操作同高，431 和 480 像素宽、120% 字号下控件无重叠');
 }
 
 module.exports = { seed, verify };

@@ -8,18 +8,22 @@ type Size = [number, number];
 const clamp = (value: number, { min, max }: { min: number; max: number }) => Math.round(Math.min(max, Math.max(min, value)));
 const currentSize = (): Size => [window.innerWidth, window.innerHeight];
 
-export default function PanelResizeGrip({ dock, workspace, generation, preferred, onSave, onActivity, onError }: {
-  dock: Dock; workspace: Workspace; generation: number; preferred: Size; onSave: (size: Size) => Promise<void>;
-  onActivity: (active: boolean) => void; onError: (reason: unknown) => void;
-}) {
+export function paperPanelResizeAnchor(dock: Dock, workspace: Workspace): Size {
   // 固定边和居中停靠使用同一套定位规则。把手放在向桌面内侧展开的一角。
   const pos = workspace.paperPanelPosition ?? workspace.floatingIslandPosition;
   const fraction = (axis: 'x' | 'y') => {
     const value = (pos?.[axis] ?? 10000) / 10000;
     return workspace.paperPanelPosition ? value : Number(value > 0.5);
   };
-  const anchorX = dock === 'float' ? fraction('x') : dock === 'top' ? 0.5 : Number(dock === 'right');
-  const anchorY = dock === 'float' ? fraction('y') : dock === 'top' ? 0 : 0.5;
+  return [dock === 'float' ? fraction('x') : dock === 'top' ? 0.5 : Number(dock === 'right'),
+    dock === 'float' ? fraction('y') : dock === 'top' ? 0 : 0.5];
+}
+
+export default function PanelResizeGrip({ dock, anchor, generation, preferred, onSave, onActivity, onError }: {
+  dock: Dock; anchor: Size; generation: number; preferred: Size; onSave: (size: Size) => Promise<void>;
+  onActivity: (active: boolean) => void; onError: (reason: unknown) => void;
+}) {
+  const [anchorX, anchorY] = anchor;
   const left = anchorX > 0.5;
   const top = anchorY > 0.5;
   const start = useRef<Size>([0, 0]);

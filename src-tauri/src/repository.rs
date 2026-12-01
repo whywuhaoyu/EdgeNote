@@ -478,6 +478,10 @@ pub enum Operation {
         #[serde(default)]
         finish_draft: bool,
     },
+    RenameBallDesign {
+        id: String,
+        name: String,
+    },
     ApplyBallDesign {
         #[serde(default)]
         id: Option<String>,
@@ -732,7 +736,8 @@ impl Repository {
             Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
             | Operation::SetSettingsDraft { .. } | Operation::SaveTemplate { finish_draft: true, .. }
             | Operation::DeleteTemplate { finish_draft: true, .. } | Operation::ResizePaperPanel { .. }
-            | Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
+            | Operation::SaveBallDesign { .. } | Operation::RenameBallDesign { .. }
+            | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
         );
         let now = Local::now();
@@ -1726,6 +1731,7 @@ fn change(
                     data.settings.island_content = IslandContent::Auto;
                 }
             }
+            data.settings.island_panel_category_ids.retain(|category| category != &id);
             data.categories.remove(index);
         }
         Operation::MoveCategory { id, target_id, after } => {
@@ -1807,6 +1813,9 @@ fn change(
             }
             let changed = ball_design::save_to_library(&mut snapshot.data.settings, id, design)?;
             return Ok(changed || finish_draft);
+        }
+        Operation::RenameBallDesign { id, name } => {
+            return ball_design::rename_in_library(&mut snapshot.data.settings, &id, name);
         }
         Operation::ApplyBallDesign { id, design } => {
             return ball_design::apply_to_settings(&mut snapshot.data.settings, id, design);
@@ -2923,6 +2932,7 @@ mod tests {
         let mut settings = initial.data.settings;
         settings.category_name_limit = 3;
         settings.island_category_id = Some(category_id.into());
+        settings.island_panel_category_ids = vec![category_id.into(), defaults.note.clone()];
         settings.island_content = IslandContent::Category;
         let updated = apply(Operation::SetSettings { settings });
         assert!(updated.applied);
@@ -2955,6 +2965,7 @@ mod tests {
         assert_eq!(deleted.snapshot.data.drafts["main"].category_id, None);
         assert!(matches!(deleted.snapshot.data.settings.island_content, IslandContent::Auto));
         assert_eq!(deleted.snapshot.data.settings.island_category_id, None);
+        assert_eq!(deleted.snapshot.data.settings.island_panel_category_ids, vec![defaults.note.clone()]);
         let archived = &deleted.snapshot.data.items[0];
         assert!(archived.archived);
         assert_eq!(archived.text, "归档后保留内容");

@@ -10,8 +10,7 @@
 .ai-palette-save label { display: grid; gap: 5px; min-width: 0; font: var(--workbench-label-font); }
 .ai-service-form :is(input, select),
 .ai-composer textarea,
-.ai-palette-save input,
-.named-palette-rename input { width: 100%; min-width: 0; }
+.ai-palette-save input { width: 100%; min-width: 0; }
 .ai-connection-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ai-credential-row,
 .ai-studio-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -65,8 +64,4 @@
 .named-palette-colors i:nth-child(2) { background: var(--island-ink); }
 .named-palette-colors i:nth-child(3) { background: var(--island-button); }
 .named-palette-name { flex: 1 1 105px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.named-palette-actions,
-.named-palette-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.named-palette-rename { flex: 1 1 185px; }
-.named-palette-rename input { width: auto; flex: 1 1 130px; }
 @media (max-width: 520px) { .ai-connection-fields { grid-template-columns: minmax(0, 1fr); } }

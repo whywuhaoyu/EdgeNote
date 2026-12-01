@@ -740,9 +740,17 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.match(contrast.text, /[1-9]/);
     assert.equal(contrast.backgroundColor, 'rgb(55, 65, 87)');
     assert(contrast.ratio >= 4.5, '真实徽标数字与模型指定的底色对比 ' + JSON.stringify(contrast));
-    assert.equal(await ballStudio.locator('.ball-design-visual').count(), 0, '仅使用原有大预览');
+    const inlinePreview = ballStudio.locator('.ball-preset-preview-stage');
+    await inlinePreview.locator('.ball-design-visual ellipse[stroke="#39594A"]').waitFor();
+    assert(await inlinePreview.evaluate(node => {
+      const bounds = node.getBoundingClientRect();
+      const scroller = node.closest('.workbench-settings');
+      return bounds.top >= scroller.querySelector('.settings-sticky-bar').getBoundingClientRect().bottom - 1 &&
+        bounds.bottom <= scroller.getBoundingClientRect().bottom + 1;
+    }), '生成方案后编辑区的球面预览完整可见，无需手动滚动');
+    await shot(bench, 'ball-design-inline-preview');
     assert.equal((await state()).data.settings.activeBallDesign, undefined);
-    const reveal = button(ballStudio, '查看预览');
+    const reveal = button(ballStudio, '查看完整预览');
     const roundTripPreview = async scene => {
       await centerInSettings(reveal);
       await recordViewport(scene + '-editor');
@@ -824,7 +832,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     } finally {
       probe('resize', host.hwnd, host.width, host.height);
     }
-    pass('AI 返回标准球面 JSON，直接在上方大预览绘制，命名保存后可单独应用');
+    pass('AI 返回标准球面 JSON，编辑处自动展示预览，也可看完整预览，命名保存后可单独应用');
     pass('插件库在 1060 与 700 像素 Windows 窗口内上下等宽，方案行占满可用宽度');
 
     const ballAiResult = ballStudio.getByRole('group', { name: '方案预览与保存' });
@@ -1134,8 +1142,9 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await freshStudio.getByText('已应用，切换到桌面悬笺球后可见。', { exact: true }).waitFor();
     await button(freshStudio, '取消预览').click();
     const used = freshStudio.locator('.ball-preset-item').filter({ hasText: '松墨细环' });
-    await used.locator('small').waitFor();
-    assert.match(await used.locator('small').innerText(), /使用中$/);
+    const usedAction = button(freshStudio, '应用方案 松墨细环');
+    assert.equal(await usedAction.getAttribute('aria-pressed'), 'true');
+    assert.match(await usedAction.innerText(), /使用中$/);
     await used.click();
     await freshStudio.getByRole('textbox', { name: '方案名称' }).fill('松墨细环复版');
     const updateLinkedOriginal = async design => {
@@ -1154,14 +1163,19 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal((await freshSettings()).activeBallDesign.design.name, '松墨细环');
     await button(freshStudio, '应用方案 松墨细环复版').click();
     await wait(async () => (await freshSettings()).activeBallDesign?.design.name === '松墨细环复版', '更新后可单独应用');
+    await button(freshStudio, '重命名方案 松墨细环复版').click();
+    await freshStudio.getByRole('textbox', { name: '新的球面方案名称', exact: true }).fill('松墨细环留存版');
+    await button(freshStudio, '保存名称').click();
+    await wait(async () => (await freshSettings()).activeBallDesign?.design.name === '松墨细环留存版', '重命名同步使用中显示');
+    assert.deepEqual((await freshSettings()).ballDesigns[0].design, { ...ballPreset.design, name: '松墨细环留存版' });
     await freshStudio.getByRole('textbox', { name: '方案名称' }).fill('原方案已移除后的独立草稿');
-    await button(freshStudio, '移除方案 松墨细环复版').click();
+    await button(freshStudio, '移除方案 松墨细环留存版').click();
     const remove = credentialPage.getByRole('dialog', { name: '移除悬笺球方案' });
     await button(remove, '移除方案').click();
     await freshStudio.getByText('方案已移除。', { exact: true }).waitFor();
     const afterRemove = await freshSettings();
     assert.equal(afterRemove.ballDesigns?.length ?? 0, 0);
-    assert.deepEqual(afterRemove.activeBallDesign.design, { ...ballPreset.design, name: '松墨细环复版' });
+    assert.deepEqual(afterRemove.activeBallDesign.design, { ...ballPreset.design, name: '松墨细环留存版' });
     assert.equal(afterRemove.activeBallDesign.id, undefined);
     await freshStudio.getByText('原方案已更改或移除，可将当前草稿另存为新方案。').waitFor();
     assert.equal(await freshStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '原方案已移除后的独立草稿');

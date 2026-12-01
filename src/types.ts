@@ -67,6 +67,11 @@ export const islandThemeIds = [
 export type IslandTheme = typeof islandThemeIds[number];
 export const islandCategoryPlacements = ['left', 'top', 'right'] as const;
 export type IslandCategoryPlacement = typeof islandCategoryPlacements[number];
+export const islandPanelCategoryModes = ['auto', 'all', 'selected'] as const;
+export type IslandPanelCategoryMode = typeof islandPanelCategoryModes[number];
+export const islandPanelCategoryDirectories = ['auto', 'show', 'hide'] as const;
+export type IslandPanelCategoryDirectory = typeof islandPanelCategoryDirectories[number];
+export const islandPanelCategoryLimitRange = { min: 1, max: 99, default: 5 } as const;
 const corePaletteFields = ['paper', 'ink', 'button', 'buttonText'] as const;
 const paletteFields = [...corePaletteFields, 'surface', 'muted', 'accent', 'border', 'control', 'controlBorder', 'hover', 'selected',
   'focus', 'checked', 'checkedText', 'success', 'warning', 'danger'] as const;
@@ -123,6 +128,8 @@ export type SurfaceMaterial = typeof surfaceMaterialIds[number];
 export type AppearanceSurface = 'island' | 'ball' | 'quickPanel' | 'workbench';
 export const appearancePageIds = ['theme', 'wallpaper', 'island', 'ball', 'quickPanel', 'workbench', 'typography'] as const;
 export type AppearancePage = typeof appearancePageIds[number];
+export const settingsSectionIds = ['general', 'templates', 'dock', 'appearance', 'ai', 'runtime', 'data'] as const;
+export type SettingsSection = typeof settingsSectionIds[number];
 export type BodyFormat = 'markdown';
 export const surfaceOpacityRange = { min: 60, max: 100, default: 100 } as const;
 export const categoryNameLengthRange = { min: 1, max: 32, default: 16 } as const;
@@ -136,6 +143,7 @@ export interface BackgroundImage { dataUrl: string; opacity: number }
 
 export interface Settings {
   appearancePageOrder?: AppearancePage[];
+  settingsSectionOrder?: SettingsSection[];
   dock: Dock;
   monitor: string | null;
   floatingIslandCrossMonitor?: boolean;
@@ -149,6 +157,10 @@ export interface Settings {
   namedPalettes?: NamedPalette[];
   activeNamedPalette?: string;
   islandCategoryPlacement?: IslandCategoryPlacement;
+  islandPanelCategoryMode?: IslandPanelCategoryMode;
+  islandPanelCategoryLimit?: number | null;
+  islandPanelCategoryIds?: string[];
+  islandPanelCategoryDirectory?: IslandPanelCategoryDirectory;
   islandCompactContent?: IslandCompactContent;
   islandContent?: IslandContent;
   islandWidth?: number;
@@ -430,6 +442,10 @@ export function validateData(value: unknown): AppData {
     (data.settings.floatingIslandCrossMonitor !== undefined && typeof data.settings.floatingIslandCrossMonitor !== 'boolean') ||
     (data.settings.islandTheme !== undefined && !islandThemeIds.includes(data.settings.islandTheme)) ||
     (data.settings.islandCategoryPlacement !== undefined && !islandCategoryPlacements.includes(data.settings.islandCategoryPlacement)) ||
+    (data.settings.islandPanelCategoryMode !== undefined && !islandPanelCategoryModes.includes(data.settings.islandPanelCategoryMode)) ||
+    (data.settings.islandPanelCategoryDirectory !== undefined && !islandPanelCategoryDirectories.includes(data.settings.islandPanelCategoryDirectory)) ||
+    (data.settings.islandPanelCategoryLimit != null && (!Number.isInteger(data.settings.islandPanelCategoryLimit) ||
+      data.settings.islandPanelCategoryLimit < islandPanelCategoryLimitRange.min || data.settings.islandPanelCategoryLimit > islandPanelCategoryLimitRange.max)) ||
     !validIslandPalette(data.settings.islandPalette) || !validNamedPalettes(data.settings) ||
     (data.settings.islandCompactContent !== undefined && !['detail', 'summary'].includes(data.settings.islandCompactContent)) ||
     (data.settings.islandContent !== undefined && !islandContentIds.includes(data.settings.islandContent)) ||
@@ -489,6 +505,9 @@ export function validateData(value: unknown): AppData {
       !data.categories.some(category => category.id === data.defaultCategories?.note) ||
       !data.categories.some(category => category.id === data.defaultCategories?.task))) ||
     (data.settings.islandCategoryId != null && !data.categories.some(category => category.id === data.settings.islandCategoryId)) ||
+    (data.settings.islandPanelCategoryIds !== undefined && (!Array.isArray(data.settings.islandPanelCategoryIds) ||
+      new Set(data.settings.islandPanelCategoryIds).size !== data.settings.islandPanelCategoryIds.length ||
+      data.settings.islandPanelCategoryIds.some(id => !data.categories.some(category => category.id === id)))) ||
     data.items.some(item => item.categoryId !== null && typeof item.categoryId !== 'string') ||
     (data.draft.categoryId !== null && typeof data.draft.categoryId !== 'string') ||
     data.items.some(item => !Array.isArray(item.completedDates) || item.completedDates.some(date => !validDate(date))) ||
@@ -505,6 +524,11 @@ export function validateData(value: unknown): AppData {
       data.settings.appearancePageOrder.some(page => !appearancePageIds.includes(page)) ||
       new Set(data.settings.appearancePageOrder).size !== data.settings.appearancePageOrder.length)) {
     throw new Error('外观页面顺序无效，原文件已保留。');
+  }
+  if (data.settings.settingsSectionOrder !== undefined && (!Array.isArray(data.settings.settingsSectionOrder) ||
+      data.settings.settingsSectionOrder.some(section => !settingsSectionIds.includes(section)) ||
+      new Set(data.settings.settingsSectionOrder).size !== data.settings.settingsSectionOrder.length)) {
+    throw new Error('偏好设置分类顺序无效，原文件已保留。');
   }
   data.settings.islandTheme ??= 'warm';
   data.settings.islandCategoryPlacement ??= 'left';

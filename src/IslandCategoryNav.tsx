@@ -1,21 +1,43 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentProps, KeyboardEvent } from 'react';
 import { Icon } from './icons';
-import type { IslandCategoryPlacement } from './types';
+import { islandPanelCategoryLimitRange } from './types';
+import type { IslandCategoryPlacement, Settings } from './types';
 
 type FeedTab = { id: string | null; name: string };
 type CategoryIcon = ComponentProps<typeof Icon>['name'];
 
 export function panelCategoryShortcuts<T extends { id: string | null }>(
   categories: readonly T[], active: string | null, occupied: readonly T[] = categories,
+  settings?: Pick<Settings, 'islandPanelCategoryMode' | 'islandPanelCategoryIds' | 'islandPanelCategoryLimit'>,
 ) {
-  if (categories.length < 8) return categories;
-  const first = (occupied.length ? occupied : categories).slice(0, 5);
-  return categories.filter(category => first.includes(category) || category.id === active);
+  if (settings?.islandPanelCategoryMode === 'all') return categories;
+  if (settings?.islandPanelCategoryMode === 'selected') {
+    const selected = new Set(settings.islandPanelCategoryIds);
+    return categories.filter(category => category.id !== null && selected.has(category.id));
+  }
+  const limit = settings?.islandPanelCategoryLimit;
+  if (limit == null) {
+    if (categories.length < 8) return categories;
+    const first = (occupied.length ? occupied : categories).slice(0, islandPanelCategoryLimitRange.default);
+    return categories.filter(category => first.includes(category) || category.id === active);
+  }
+
+  const priority = new Set([...occupied, ...categories]);
+  const first = [...priority].slice(0, limit);
+  const current = active === null ? undefined : categories.find(category => category.id === active);
+  if (current && !first.includes(current)) first[limit - 1] = current;
+  return categories.filter(category => first.includes(category));
+}
+
+export function showPanelCategoryDirectory(visibleCount: number, totalCount: number,
+  settings?: Pick<Settings, 'islandPanelCategoryDirectory'>) {
+  const mode = settings?.islandPanelCategoryDirectory;
+  return mode === 'show' || (mode !== 'hide' && visibleCount < totalCount);
 }
 
 export default function IslandCategoryNav({ tabs, icons, counts, total, active, placement, locked, canCreate,
-  directoryOpen, onDirectory, onSelect, onCreate }: {
+  shortcuts, useDirectory, directoryOpen, onDirectory, onSelect, onCreate }: {
   tabs: readonly FeedTab[];
   icons: ReadonlyMap<string, CategoryIcon>;
   counts: ReadonlyMap<string, number>;
@@ -24,28 +46,30 @@ export default function IslandCategoryNav({ tabs, icons, counts, total, active, 
   placement: IslandCategoryPlacement;
   locked: boolean;
   canCreate: boolean;
+  shortcuts: readonly FeedTab[];
+  useDirectory: boolean;
   directoryOpen: boolean;
   onDirectory: (open: boolean) => void;
   onSelect: (id: string | null) => void;
   onCreate: (trigger: HTMLButtonElement) => void;
 }) {
   const tablist = useRef<HTMLDivElement>(null);
+  const directory = useRef<HTMLButtonElement>(null);
   const focusSelection = useRef(false);
   const all = tabs.map((tab, index) => ({
     ...tab, index, icon: tab.id === null ? 'board' as const : icons.get(tab.id) ?? 'folder',
     count: tab.id === null ? total : counts.get(tab.id) ?? 0,
   }));
-  const categories = all.slice(1);
-  const shortcuts = panelCategoryShortcuts(categories, active, categories.filter(tab => tab.count > 0));
-  const useDirectory = shortcuts.length < categories.length;
-  const visible = [all[0], ...shortcuts];
+  const shortcutIds = new Set(shortcuts.map(tab => tab.id));
+  const visible = all.filter(tab => tab.id === null || shortcutIds.has(tab.id));
+  const hasActiveTab = visible.some(tab => tab.id === active);
 
   useLayoutEffect(() => {
     const current = tablist.current?.querySelector<HTMLButtonElement>('[aria-selected=true]');
     current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (focusSelection.current && !directoryOpen) {
       focusSelection.current = false;
-      current?.focus({ preventScroll: true });
+      (current ?? directory.current ?? tablist.current?.querySelector('button'))?.focus({ preventScroll: true });
     }
   }, [active, directoryOpen, placement]);
 
@@ -62,19 +86,22 @@ export default function IslandCategoryNav({ tabs, icons, counts, total, active, 
   }
 
   return <div className="island-feed-nav" data-island-motion-part>
-    <span className="island-feed-nav-title">分类</span>
+    <div className="island-feed-nav-heading">
+      <span className="island-feed-nav-title">分类</span>
+      {useDirectory && <button ref={directory} type="button" className="island-all-categories" aria-label="全部分类" title="查看和搜索全部分类"
+        aria-haspopup="dialog" aria-expanded={directoryOpen} disabled={locked} onClick={() => onDirectory(true)}>
+        <Icon name="search" size={14} />
+      </button>}
+    </div>
     <div className="island-feed-tabs" ref={tablist} role="tablist" aria-label="纸笺面板分类"
       aria-orientation={placement === 'top' ? 'horizontal' : 'vertical'} onKeyDown={selectWithArrows}>
       {visible.map(tab => <button key={tab.id ?? ''} type="button" role="tab" id={`island-feed-tab-${tab.index}`}
         aria-controls="island-feed-panel" aria-selected={tab.id === active} aria-label={tab.name} title={tab.name}
-        aria-description={`${tab.count} 项`} tabIndex={tab.id === active ? 0 : -1} disabled={locked} onClick={() => onSelect(tab.id)}>
+        aria-description={`${tab.count} 项`} tabIndex={tab.id === active || (!hasActiveTab && tab.id === null) ? 0 : -1}
+        disabled={locked} onClick={() => onSelect(tab.id)}>
         <Icon name={tab.icon} size={13} /><span className="island-category-name">{tab.name}</span><small aria-hidden="true">{tab.count}</small>
       </button>)}
     </div>
-    {useDirectory && <button type="button" className="island-all-categories" aria-label="全部分类" title="查看和搜索全部分类"
-      aria-haspopup="dialog" aria-expanded={directoryOpen} disabled={locked} onClick={() => onDirectory(true)}>
-      <Icon name="search" size={13} /><span>全部分类</span>
-    </button>}
     <button type="button" className="island-feed-add-category" aria-label="新建分类" title="新建分类" disabled={!canCreate}
       onClick={event => onCreate(event.currentTarget)}><Icon name="plus" size={13} /><span>新建分类</span></button>
     {directoryOpen && <CategoryDirectory tabs={all} active={active} locked={locked} onClose={() => onDirectory(false)}

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ButtonHTMLAttributes, PointerEvent } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, PointerEvent } from 'react';
 import './ordering.css';
 
 type Move = (id: string, targetId: string, after: boolean) => void | Promise<void>;
 type DropTarget = { id: string; key: string; after: boolean };
+type OrderAxis = 'vertical' | 'horizontal';
 
 type OrderDrag = {
   id: string;
@@ -20,20 +21,23 @@ type OrderDrag = {
 
 const orderRow = '[data-order-id]';
 
-function pointerTarget({ id, rows, x, y }: OrderDrag, viewport: DOMRect): DropTarget | undefined {
+function pointerTarget({ id, rows, x, y }: OrderDrag, viewport: DOMRect, axis: OrderAxis): DropTarget | undefined {
   if (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom) return;
   const boxes = [...rows.querySelectorAll<HTMLElement>(`:scope > ${orderRow}`)].map(row => ({ row, rect: row.getBoundingClientRect() }));
   if (!boxes.length) return;
+  const horizontal = axis === 'horizontal';
+  const [start, end, size] = horizontal ? ['left', 'right', 'width'] as const : ['top', 'bottom', 'height'] as const;
+  const position = horizontal ? x : y;
   const first = boxes[0];
   const last = boxes[boxes.length - 1];
   // 允许在首尾外侧的窄间距放下，但不能落进附近的添加分类等操作。
-  const before = Math.max(first.rect.top - 8, first.row.previousElementSibling?.getBoundingClientRect().bottom ?? viewport.top);
-  const after = Math.min(last.rect.bottom + 8, last.row.nextElementSibling?.getBoundingClientRect().top ?? viewport.bottom);
-  if (y < before || y > after) return;
+  const before = Math.max(first.rect[start] - 8, first.row.previousElementSibling?.getBoundingClientRect()[end] ?? viewport[start]);
+  const after = Math.min(last.rect[end] + 8, last.row.nextElementSibling?.getBoundingClientRect()[start] ?? viewport[end]);
+  if (position < before || position > after) return;
 
   // 行间距也属于可放置范围，按最近一行的中线判定插在前面还是后面。
-  const index = boxes.findIndex(({ rect }, position) =>
-    position === boxes.length - 1 || y <= (rect.bottom + boxes[position + 1].rect.top) / 2);
+  const index = boxes.findIndex(({ rect }, index) =>
+    index === boxes.length - 1 || position <= (rect[end] + boxes[index + 1].rect[start]) / 2);
   const { row, rect } = boxes[index];
   const target = row.dataset.orderId;
   const key = row.dataset.orderKey;
@@ -43,14 +47,15 @@ function pointerTarget({ id, rows, x, y }: OrderDrag, viewport: DOMRect): DropTa
   const to = itemIds.indexOf(target);
   if (from < 0) return;
   // 拖到行中央时沿移动方向跨过目标行，插入线只标实际会改变的顺序。
-  const offset = y - rect.top - rect.height / 2;
-  const insertAfter = Math.abs(offset) <= Math.min(5, rect.height / 8) ? from < to : offset > 0;
+  const offset = position - rect[start] - rect[size] / 2;
+  const insertAfter = Math.abs(offset) <= Math.min(5, rect[size] / 8) ? from < to : offset > 0;
   if (from === to + Number(insertAfter) - Number(from < to)) return;
   return { id: target, key, after: insertAfter };
 }
 
-export function useOrderDrag(move: Move, saving: boolean, scrollSelector: string, onStart?: () => void, onEnd?: () => void) {
+export function useOrderDrag(move: Move, saving: boolean, scrollSelector: string, onStart?: () => void, onEnd?: () => void, axis: OrderAxis = 'vertical') {
   const session = useRef<OrderDrag>();
+  const suppressClick = useRef(false);
   const frame = useRef(0);
   const afterDrag = useRef(onEnd);
   afterDrag.current = onEnd;
@@ -80,16 +85,21 @@ export function useOrderDrag(move: Move, saving: boolean, scrollSelector: string
     const viewport = held.scroll.getBoundingClientRect();
     const { top, bottom, left, right } = viewport;
     const inside = held.x >= left && held.x <= right && held.y >= top && held.y <= bottom;
-    const previous = held.scroll.scrollTop;
+    const horizontal = axis === 'horizontal';
+    const offset = horizontal ? 'scrollLeft' : 'scrollTop';
+    const position = horizontal ? held.x : held.y;
+    const start = horizontal ? left : top;
+    const edgeEnd = horizontal ? right : bottom;
+    const previous = held.scroll[offset];
     if (inside) {
       const edge = 28;
-      if (held.y < top + edge) held.scroll.scrollTop -= Math.ceil((top + edge - held.y) / 3);
-      if (held.y > bottom - edge) held.scroll.scrollTop += Math.ceil((held.y - bottom + edge) / 3);
+      if (position < start + edge) held.scroll[offset] -= Math.ceil((start + edge - position) / 3);
+      if (position > edgeEnd - edge) held.scroll[offset] += Math.ceil((position - edgeEnd + edge) / 3);
     }
-    const target = pointerTarget(held, viewport);
+    const target = pointerTarget(held, viewport, axis);
     setIndicator(current => current.source === held.id && current.target?.key === target?.key &&
       current.target?.after === target?.after ? current : { source: held.id, target });
-    if (held.scroll.scrollTop !== previous) frame.current = requestAnimationFrame(updateTarget);
+    if (held.scroll[offset] !== previous) frame.current = requestAnimationFrame(updateTarget);
   };
 
   return {
@@ -97,6 +107,8 @@ export function useOrderDrag(move: Move, saving: boolean, scrollSelector: string
     end,
     handle: (id: string) => ({
       onPointerDown(event: PointerEvent<HTMLButtonElement>) {
+        suppressClick.current = false;
+        if (session.current && !session.current.grip.isConnected) end();
         if (saving || session.current || !event.isPrimary || event.button !== 0) return;
         const grip = event.currentTarget;
         const rows = grip.closest(orderRow)?.parentElement;
@@ -124,12 +136,18 @@ export function useOrderDrag(move: Move, saving: boolean, scrollSelector: string
         if (!held || held.pointer !== event.pointerId) return;
         held.x = event.clientX;
         held.y = event.clientY;
-        const target = held.dragging && !saving ? pointerTarget(held, held.scroll.getBoundingClientRect()) : undefined;
+        suppressClick.current = held.dragging;
+        const target = held.dragging && !saving ? pointerTarget(held, held.scroll.getBoundingClientRect(), axis) : undefined;
         end();
         if (target) void move(held.id, target.id, target.after);
       },
       onPointerCancel: endPointer,
-      onLostPointerCapture: endPointer
+      onLostPointerCapture: endPointer,
+      onClickCapture(event: MouseEvent<HTMLButtonElement>) {
+        if (!suppressClick.current || event.detail === 0) return;
+        suppressClick.current = false;
+        event.stopPropagation();
+      },
     }),
     row: (id: string, key = id) => ({
       'data-order-id': id,

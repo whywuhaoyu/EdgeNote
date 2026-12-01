@@ -255,7 +255,8 @@ async fn apply_operation(
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
     );
     if source.label() != "workbench" && !switch_ball && matches!(
-        &operation, Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
+        &operation, Operation::SaveBallDesign { .. } | Operation::RenameBallDesign { .. }
+            | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
     ) {
         return Err("请从纸笺中心设置管理球面方案。".into());

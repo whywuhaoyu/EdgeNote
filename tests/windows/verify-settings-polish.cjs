@@ -27,11 +27,45 @@ module.exports = async function verifySettingsPolish(kit) {
     await input.fill(String(value));
     await input.press('Enter');
   };
+  const tabs = () => bench.getByRole('tablist', { name: '偏好设置分类' });
+  const initialOrder = ['通用', '纸笺模板', '停靠', '外观', 'AI', '运行', '数据与备份'];
+
+  await tabs().getByRole('tab', { name: '通用', exact: true }).waitFor();
+  assert.deepEqual(await tabs().getByRole('tab').allTextContents(), initialOrder);
+  const template = tabs().getByRole('tab', { name: '纸笺模板', exact: true });
+  const dock = tabs().getByRole('tab', { name: '停靠', exact: true });
+  await template.hover();
+  assert.equal(await template.locator('.settings-tab-label').evaluate(node => getComputedStyle(node).translate), '0px -2px');
+  const from = await template.boundingBox();
+  const to = await dock.boundingBox();
+  await bench.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await bench.mouse.down();
+  await bench.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await dock.locator('xpath=self::*[@data-sort-drop="after"]').waitFor();
+  await bench.mouse.up();
+  const draggedOrder = ['通用', '停靠', '纸笺模板', '外观', 'AI', '运行', '数据与备份'];
+  await wait(async () => (await settings()).settingsSectionOrder?.[2] === 'templates', '拖动设置分类已保存');
+  assert.deepEqual(await tabs().getByRole('tab').allTextContents(), draggedOrder);
+  assert.equal(await tabs().getByRole('tab', { selected: true }).innerText(), '通用');
+  await template.press('ArrowRight');
+  assert.equal(await tabs().getByRole('tab', { selected: true }).innerText(), '外观');
+  await template.click();
+  await bench.getByRole('region', { name: '纸笺模板' }).waitFor();
+  await shot(bench, 'settings-tab-dragged');
+  await template.press('Alt+ArrowLeft');
+  await wait(async () => (await settings()).settingsSectionOrder?.[1] === 'templates', '键盘设置分类已保存');
+  assert.deepEqual(await tabs().getByRole('tab').allTextContents(), initialOrder);
+  pass('模板默认第二，悬停上浮并可直接拖动，拖动不切页，键盘可调回');
 
   await appearance();
   await object('悬笺球');
   const studio = bench.locator('.ball-preset-settings');
-  await studio.locator('summary').click();
+  const expandStudio = async () => {
+    if (!await studio.locator('details.ball-preset-custom').evaluate(node => node.open)) {
+      await studio.locator('summary').click();
+    }
+  };
+  await expandStudio();
   await button(studio, 'JSON 编辑').click();
   const json = studio.getByRole('textbox', { name: '方案 JSON', exact: true });
   const design = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../docs/ball-design/examples/quiet-jade.json'), 'utf8'));
@@ -72,7 +106,7 @@ module.exports = async function verifySettingsPolish(kit) {
     await bench.getByRole('tab', { name: '外观', exact: true }).focus();
     await bench.getByRole('tab', { name: '外观', exact: true }).press('End');
     const activeTab = bench.getByRole('tab', { selected: true });
-    assert.equal(await activeTab.innerText(), '纸笺模板');
+    assert.equal(await activeTab.innerText(), '数据与备份');
     const visible = await activeTab.evaluate(node => {
       const r = node.getBoundingClientRect(), parent = node.parentElement.getBoundingClientRect();
       return r.left >= parent.left - 1 && r.right <= parent.right + 1;
@@ -88,6 +122,34 @@ module.exports = async function verifySettingsPolish(kit) {
   report.settingsSticky = sticky;
   pass('长设置页一级导航与保存状态常驻，700窄窗和120%字号单行导航、键盘选中项可见');
 
+  for (const [width, height, scale] of [[1060, 760, 100], [700, 520, 120]]) {
+    await save({ uiFontScale: scale });
+    await size(width, height);
+    for (const [target, grid, name] of [
+      ['纸笺岛', '.island-display-options', 'island'],
+      ['纸笺面板', '.quick-panel-controls', 'panel'],
+    ]) {
+      await object(target);
+      const cards = await bench.locator(grid).evaluate(node => [...node.children].map(card => {
+        const box = card.getBoundingClientRect();
+        const title = card.querySelector('h2').getBoundingClientRect();
+        return { x: box.left, top: box.top, bottom: box.bottom, inset: title.top - box.top };
+      }));
+      assert.ok(cards.every(card => Math.abs(cards[0].inset - card.inset) <= 1), JSON.stringify(cards));
+      assert.ok(cards.every(card => Math.abs(card.top - cards[0].top) > 1 || Math.abs(card.bottom - cards[0].bottom) <= 1));
+      if (name === 'island' && width === 1060) {
+        const headers = await bench.locator('.island-appearance-preview-row').evaluate(node => {
+          const left = node.querySelector('.island-preview-header strong').getBoundingClientRect();
+          const right = node.querySelector('.island-motion-heading h2').getBoundingClientRect();
+          return [left.top, right.top];
+        });
+        assert.ok(Math.abs(headers[0] - headers[1]) <= 1, JSON.stringify(headers));
+      }
+      await shot(bench, `settings-aligned-${name}-${width}-${scale}`);
+    }
+  }
+  pass('纸笺岛与纸笺面板的卡片标题等距，同排卡片等高，宽窗预览和动效标题对齐');
+
   await save({ uiFontScale: 100 });
   await size(1060, 760);
   await object('纸笺面板');
@@ -97,6 +159,28 @@ module.exports = async function verifySettingsPolish(kit) {
   await wait(async () => await app.getAttribute('data-mode') === 'peek', '桌面面板真实展开');
   const pin = button(main, '固定展开');
   if (await pin.isVisible()) await pin.dispatchEvent('click');
+  const displayCategories = bench.getByRole('combobox', { name: '展示分类', exact: true });
+  const directory = bench.getByRole('combobox', { name: '全部分类入口', exact: true });
+  const panelTabs = main.getByRole('tablist', { name: '纸笺面板分类' });
+  const panelDirectory = button(main, '全部分类');
+  await setNumber('显示分类数量', 1);
+  await wait(async () => (await settings()).islandPanelCategoryLimit === 1 && await panelTabs.getByRole('tab').count() === 2,
+    '设置数量同步到实窗');
+  await displayCategories.selectOption('selected');
+  const chosenCategory = bench.getByRole('checkbox', { name: '工作台账', exact: true });
+  await chosenCategory.click();
+  await wait(async () => (await settings()).islandPanelCategoryIds?.includes('work') &&
+    await chosenCategory.isChecked() && await panelTabs.getByRole('tab', { name: '工作台账', exact: true }).isVisible(),
+    '设置指定分类同步到实窗');
+  await directory.selectOption('hide');
+  await wait(async () => !await panelDirectory.isVisible(), '隐藏入口同步到实窗');
+  await shot(bench, 'settings-panel-selected-categories');
+  await displayCategories.selectOption('all');
+  await directory.selectOption('show');
+  await wait(async () => (await settings()).islandPanelCategoryMode === 'all' &&
+    await panelTabs.getByRole('tab').count() > 2 && await panelDirectory.isVisible(), '设置全量和始终显示同步到实窗');
+  pass('外观页可设置数量、自选分类、全部分类和目录开关，保存后同步到桌面面板');
+
   const heights = [];
   const nativeHeights = [];
   for (const value of [320, 510, 900]) {
@@ -154,7 +238,7 @@ module.exports = async function verifySettingsPolish(kit) {
   pass('面板与中心预览复用共享背景图片，45%、0%、移除和快记的显示范围与真实窗口一致');
 
   await object('悬笺球');
-  await studio.locator('summary').click();
+  await expandStudio();
   await button(studio, 'JSON 编辑').click();
   await json.fill(JSON.stringify(design, null, 2));
   await button(studio, '验证并预览').click();
@@ -183,6 +267,9 @@ module.exports = async function verifySettingsPolish(kit) {
   await button(dialog, '重置外观').click();
   await wait(async () => (await settings()).floatingIslandSize === 56 && (await settings()).islandPanelHeight === 510, '确认后恢复外观');
   await wait(async () => !(await settings()).activeBallDesign, '恢复默认圆球');
+  assert.equal((await settings()).islandPanelCategoryMode, 'auto');
+  assert.equal((await settings()).islandPanelCategoryDirectory, 'auto');
+  assert.equal((await settings()).islandPanelCategoryLimit, undefined);
   assert.deepEqual((await settings()).ballDesigns ?? [], before.ballDesigns ?? []);
   assert.deepEqual((await settings()).namedPalettes ?? [], before.namedPalettes ?? []);
   await bench.locator('.island-ball-preview-settings').getByText(/没有动效|未设置动效|静态/).first().waitFor();
@@ -191,10 +278,14 @@ module.exports = async function verifySettingsPolish(kit) {
   await shot(bench, 'ball-animation-unavailable');
   pass('全局重置取消与Esc保留设置，确认后落盘恢复默认且保留方案库，静态与减少动效有具体反馈');
 
+  await template.press('Alt+ArrowRight');
+  await wait(async () => (await settings()).settingsSectionOrder?.[2] === 'templates', '重启前保存非默认顺序');
   const expected = await settings();
   main = await restart();
   await invoke(main, 'open_workbench', { section: 'settings' });
   bench = await getPage('workbench');
   assert.deepEqual(await settings(), expected);
-  pass('正常退出重开后面板尺寸、配色与球面方案库和全部设置保留');
+  await tabs().getByRole('tab', { name: '通用', exact: true }).waitFor();
+  assert.deepEqual(await tabs().getByRole('tab').allTextContents(), draggedOrder);
+  pass('正常退出重开后设置分类拖动顺序、面板尺寸、配色与球面方案库保留');
 };

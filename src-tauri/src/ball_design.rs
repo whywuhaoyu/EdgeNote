@@ -1017,6 +1017,25 @@ pub(crate) fn save_to_library(
     Ok(true)
 }
 
+pub(crate) fn rename_in_library(
+    settings: &mut crate::storage::Settings,
+    id: &str,
+    name: String,
+) -> Result<bool, String> {
+    let preset = settings.ball_designs.iter_mut().find(|preset| preset.id == id)
+        .ok_or("这套球面方案已不存在。")?;
+    if preset.design.name == name {
+        return Ok(false);
+    }
+    preset.design.name = name.clone();
+    if let Some(active) = &mut settings.active_ball_design {
+        if active.id.as_deref() == Some(id) {
+            active.design.name = name;
+        }
+    }
+    Ok(true)
+}
+
 fn preserve_ball_opacity(settings: &mut crate::storage::Settings, next: SurfaceMaterial) {
     let current = settings
         .floating_island_surface

@@ -15,7 +15,7 @@ import { Icon, StitchIcon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
 import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 import CategoryDialog from './CategoryDialog';
-import IslandCategoryNav from './IslandCategoryNav';
+import IslandCategoryNav, { panelCategoryShortcuts, showPanelCategoryDirectory } from './IslandCategoryNav';
 import EmptyState from './EmptyState';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
@@ -32,7 +32,7 @@ import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
 import { useFloatingEntryMotion } from './floating-entry-motion';
 import { useIslandWindowDrag } from './island-window-drag';
-import PanelResizeGrip from './PanelResizeGrip';
+import PanelResizeGrip, { paperPanelResizeAnchor } from './PanelResizeGrip';
 import type { NativeDragPointer } from './island-window-drag';
 import PaperSelect from './PaperSelect';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
@@ -832,6 +832,11 @@ export default function Island() {
     const id = row.item.categoryId;
     if (id) categoryCounts.set(id, (categoryCounts.get(id) ?? 0) + 1);
   }
+  const categoryShortcuts = panelCategoryShortcuts(categories, activeCategory, categories.filter(category => categoryCounts.has(category.id)), settings);
+  const useCategoryDirectory = showPanelCategoryDirectory(categoryShortcuts.length, categories.length, settings);
+  const unlistedCategory = activeCategory !== null && !categoryShortcuts.some(category => category.id === activeCategory)
+    ? compactCategory : undefined;
+  useEffect(() => { if (!useCategoryDirectory) setCategoryDirectoryOpen(false); }, [useCategoryDirectory]);
   const inFeed = (row: FeedRow) => !activeCategory || row.item.categoryId === activeCategory;
   const savedOrder = snapshot?.workspace.islandOrder ?? [];
   const pending = prioritizeOrder([...todayRows, ...otherRows].sort(byDeadline), savedOrder, row => row.item.id);
@@ -1374,6 +1379,18 @@ export default function Island() {
     </div>;
   }
   const panelBackground = mode === 'peek' ? settings?.backgroundImage : undefined;
+  const resizeAnchor = snapshot && paperPanelResizeAnchor(dock, snapshot.workspace);
+  const resizeAtTop = Boolean(resizeAnchor && resizeAnchor[1] > 0.5);
+  const resizeOnLeft = Boolean(resizeAnchor && resizeAnchor[0] > 0.5);
+  const resizeGrip = api.isDesktop && mode === 'peek' && snapshot && resizeAnchor && !captureInPanel && !categoryForm && !categoryDirectoryOpen && !previewTrigger &&
+    <PanelResizeGrip key={`${snapshot.generation}:${dock}`} dock={dock} generation={snapshot.generation} anchor={resizeAnchor}
+      preferred={[settings?.islandPanelWidth ?? defaultPanelWidth(dock), settings?.islandPanelHeight ?? islandPanelHeightRange.default]}
+      onSave={async ([width, height]) => { await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation); }}
+      onError={report} onActivity={active => {
+        resizingPanel.current = active;
+        if (active) { closeBodyPreview(); cancelLeave(); }
+        else if (islandSurface.current && !islandSurface.current.matches(':hover')) schedulePeekCollapse();
+      }} />;
   return <main ref={islandSurface} data-island-motion-surface className={`island ${mode} dock-${dock}${sidePeek ? ' island-side-peek' : ''} ${islandMotion === 'off' ? 'motion-reduced' : ''}`}
     data-drop-active={dropActive || undefined} data-capture-layout={mode === 'capture' ? captureLayout : undefined}
     data-peek-layout={mode === 'peek' ? peekLayout : undefined} data-island-content={content}
@@ -1547,26 +1564,33 @@ export default function Island() {
       <WindowBackground image={panelBackground} />
       {mode === 'peek' &&
         <header className="island-feed-head" data-island-motion-part>
+          {resizeAtTop && resizeOnLeft && resizeGrip}
           {focusTools}
-          <button className={captureInPanel ? 'island-capture-back' : 'icon-button small'} type="button"
-            aria-label={captureInPanel ? '返回纸笺' : '快记'} title={captureInPanel ? undefined : '快记'}
-            data-capture-toggle aria-expanded={captureInPanel} disabled={captureLocked}
-            onClick={() => { if (captureInPanel) void closeInlineCapture(); else openInlineCapture(); }}>
-            {captureInPanel ? <><Icon name="list" size={14} /><span>返回纸笺</span></> : <Icon name="plus" size={16} />}
-          </button>
-          {!captureInPanel && <button className="island-feed-link" type="button" aria-label="打开纸笺中心" title="打开纸笺中心"
-            onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('all', activeCategory ?? undefined)); }}>
-            <Icon name="board" size={14} /><span>打开纸笺中心</span>
-          </button>}
-          {pinAction}
-          <button className="icon-button small" type="button" aria-label="设置" title="偏好设置"
-            disabled={captureLocked} onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
-          {foldAction}
+          <div className="island-feed-actions">
+            <button className={captureInPanel ? 'island-capture-back' : 'icon-button small'} type="button"
+              aria-label={captureInPanel ? '返回纸笺' : '快记'} title={captureInPanel ? undefined : '快记'}
+              data-capture-toggle aria-expanded={captureInPanel} disabled={captureLocked}
+              onClick={() => { if (captureInPanel) void closeInlineCapture(); else openInlineCapture(); }}>
+              {captureInPanel ? <><Icon name="list" size={14} /><span>返回纸笺</span></> : <Icon name="plus" size={16} />}
+            </button>
+            {!captureInPanel && <button className="island-feed-link" type="button" aria-label="打开纸笺中心" title="打开纸笺中心"
+              onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('all', activeCategory ?? undefined)); }}>
+              <Icon name="board" size={14} /><span>打开纸笺中心</span>
+            </button>}
+          </div>
+          <div className="island-feed-window-actions">
+            {pinAction}
+            <button className="icon-button small" type="button" aria-label="设置" title="偏好设置"
+              disabled={captureLocked} onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
+            {foldAction}
+          </div>
+          {resizeAtTop && !resizeOnLeft && resizeGrip}
         </header>}
       <div className={mode === 'peek' ? 'island-feed-layout' : 'island-capture-layout'} data-category-placement={mode === 'peek' ? categoryPlacement : undefined}>
       {mode === 'peek' && <IslandCategoryNav tabs={feedTabs} icons={categoryIcons} counts={categoryCounts} total={totalRows}
         active={activeCategory} placement={categoryPlacement} locked={captureInPanel && (captureLocked || savingCategory)}
-        canCreate={Boolean(snapshot) && !captureLocked} directoryOpen={categoryDirectoryOpen}
+        canCreate={Boolean(snapshot) && !captureLocked} shortcuts={categoryShortcuts} useDirectory={useCategoryDirectory}
+        directoryOpen={useCategoryDirectory && categoryDirectoryOpen}
         onDirectory={open => {
           if (open) {
             if (captureLocked || composing.current || savingCategory) return;
@@ -1577,7 +1601,11 @@ export default function Island() {
         }}
         onSelect={selectFeed} onCreate={trigger => openCategoryDialog(trigger, captureInPanel)} />}
       <div className={mode === 'peek' ? 'island-feed-content' : 'island-capture-content'}
-        {...(mode === 'peek' ? { role: 'tabpanel', id: 'island-feed-panel', 'aria-labelledby': `island-feed-tab-${activeCategoryIndex}` } : {})}>
+        {...(mode === 'peek' ? { role: 'tabpanel', id: 'island-feed-panel',
+          'aria-labelledby': unlistedCategory ? 'island-feed-current-category' : `island-feed-tab-${activeCategoryIndex}` } : {})}>
+      {mode === 'peek' && unlistedCategory && <div id="island-feed-current-category" className="island-feed-current-category" title={unlistedCategory.name}>
+        <Icon name={categoryIcons.get(unlistedCategory.id) ?? 'folder'} size={14} /><span>{unlistedCategory.name}</span>
+      </div>}
       {(mode === 'capture' || captureInPanel) && <section className={`island-capture-editor${captureInPanel ? ' inline' : ''}`} aria-label="快记编辑器">
         <div className="island-capture-body">
         <header className="island-capture-heading">
@@ -1800,15 +1828,7 @@ export default function Island() {
       {mode === 'peek' && !captureInPanel && snapshot && showFeedback && !readerWrite.feedback?.onRetry && <footer className="island-feed-footer">
           <span className="island-message" role={feedbackRole} title={showFeedback}>{showFeedback}</span>
         </footer>}
-      {api.isDesktop && mode === 'peek' && snapshot && !captureInPanel && !categoryForm && !categoryDirectoryOpen && !previewTrigger &&
-        <PanelResizeGrip key={`${snapshot.generation}:${dock}`} dock={dock} generation={snapshot.generation} workspace={snapshot.workspace}
-          preferred={[settings?.islandPanelWidth ?? defaultPanelWidth(dock), settings?.islandPanelHeight ?? islandPanelHeightRange.default]}
-          onSave={async ([width, height]) => { await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation); }}
-          onError={report} onActivity={active => {
-            resizingPanel.current = active;
-            if (active) { closeBodyPreview(); cancelLeave(); }
-            else if (islandSurface.current && !islandSurface.current.matches(':hover')) schedulePeekCollapse();
-          }} />}
+      {!resizeAtTop && resizeGrip}
       {mode === 'peek' && bodyPreview && previewItem && previewValid && <aside ref={previewSurface} className="island-body-preview"
         role={previewTrigger ? 'dialog' : undefined} aria-labelledby={previewTrigger ? 'island-paper-reader-title' : undefined}
         aria-label={previewTrigger ? undefined : '纸笺正文预览'} data-active={Boolean(previewTrigger) || undefined}

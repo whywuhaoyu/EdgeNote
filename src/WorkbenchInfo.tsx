@@ -14,8 +14,54 @@ const releases = changelog.split(/^## /m).slice(1).map(section => {
   return { ...parse(summary), topics: topics.map(parse).filter(topic => topic.items.length) };
 }).filter(release => release.items.length || release.topics.length);
 
+const releasesPerPage = 7;
+const releasePageCount = Math.ceil(releases.length / releasesPerPage);
+
 function ChangesList({ items }: { items: string[] }) {
   return items.length ? <ul>{items.map(item => <li key={item}>{item}</li>)}</ul> : null;
+}
+
+function WorkbenchChanges() {
+  const contentId = useId();
+  const content = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState(0);
+  const firstRelease = page * releasesPerPage;
+
+  useLayoutEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [page]);
+
+  function goToPage(next: number) {
+    if (next >= 0 && next < releasePageCount) setPage(next);
+  }
+
+  return <div className="workbench-info-changes">
+    <div ref={content} id={contentId} className="workbench-info-content" role="region" tabIndex={0} aria-label="各版本变更">
+      <div className="workbench-releases">
+        {releases.slice(firstRelease, firstRelease + releasesPerPage).map(({ title, items, topics }, index) => {
+          const latest = firstRelease + index === 0;
+          return <details className="workbench-release" key={title} open={latest}>
+            <summary><span>{title}</span>{latest && title.startsWith(version) && <small>当前版本</small>}</summary>
+            <ChangesList items={items} />
+            {topics.map(topic => <details className="workbench-release-topic" key={topic.title}>
+              <summary>{topic.title}</summary>
+              <ChangesList items={topic.items} />
+            </details>)}
+          </details>;
+        })}
+        {!releases.length && <p className="workbench-release-empty">暂无版本更新记录</p>}
+      </div>
+    </div>
+    {releasePageCount > 1 && <nav className="workbench-release-pages" aria-label="版本更新记录分页">
+      <span role="status">第 {page + 1} 页 / 共 {releasePageCount} 页</span>
+      <div>
+        <button type="button" aria-controls={contentId} aria-disabled={page === 0}
+          onClick={() => goToPage(page - 1)}>上一页</button>
+        <button type="button" aria-controls={contentId} aria-disabled={page === releasePageCount - 1}
+          onClick={() => goToPage(page + 1)}>下一页</button>
+      </div>
+    </nav>}
+  </div>;
 }
 
 const guideTopics = [
@@ -127,18 +173,7 @@ export default function WorkbenchInfo({ page, trigger, onClose, onOpenDataSettin
         </div>
         <button ref={close} type="button" className="icon-button" aria-label={changes ? '关闭版本更新记录' : '关闭使用说明'} onClick={onClose}><Icon name="close" size={17} /></button>
       </header>
-      {changes ? <div className="workbench-info-content" tabIndex={0} aria-label="各版本变更">
-        <div className="workbench-releases">
-          {releases.map(({ title, items, topics }, index) => <details className="workbench-release" key={title} open={index === 0}>
-            <summary><span>{title}</span>{index === 0 && title.startsWith(version) && <small>当前版本</small>}</summary>
-            <ChangesList items={items} />
-            {topics.map(topic => <details className="workbench-release-topic" key={topic.title}>
-              <summary>{topic.title}</summary>
-              <ChangesList items={topic.items} />
-            </details>)}
-          </details>)}
-        </div>
-      </div> : <WorkbenchGuide onClose={onClose} onOpenDataSettings={onOpenDataSettings} />}
+      {changes ? <WorkbenchChanges /> : <WorkbenchGuide onClose={onClose} onOpenDataSettings={onOpenDataSettings} />}
     </div>
   </dialog>;
 }

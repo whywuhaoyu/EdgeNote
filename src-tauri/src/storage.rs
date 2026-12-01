@@ -306,6 +306,24 @@ pub enum IslandCategoryPlacement {
     Right,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandPanelCategoryMode {
+    #[default]
+    Auto,
+    All,
+    Selected,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IslandPanelCategoryDirectory {
+    #[default]
+    Auto,
+    Show,
+    Hide,
+}
+
 pub(crate) const THEME_COLOR_COUNT: usize = 18;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -526,11 +544,19 @@ pub enum AppearancePage {
     Theme, Wallpaper, Island, Ball, QuickPanel, Workbench, Typography,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingsSection {
+    General, Templates, Dock, Appearance, Ai, Runtime, Data,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub appearance_page_order: Vec<AppearancePage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings_section_order: Vec<SettingsSection>,
     pub dock: String,
     pub monitor: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -554,6 +580,14 @@ pub struct Settings {
     pub active_named_palette: Option<String>,
     #[serde(default)]
     pub island_category_placement: IslandCategoryPlacement,
+    #[serde(default)]
+    pub island_panel_category_mode: IslandPanelCategoryMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_panel_category_limit: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub island_panel_category_ids: Vec<String>,
+    #[serde(default)]
+    pub island_panel_category_directory: IslandPanelCategoryDirectory,
     #[serde(default)]
     pub island_compact_content: IslandCompactContent,
     #[serde(default)]
@@ -943,6 +977,7 @@ impl Default for AppData {
             drafts: BTreeMap::new(),
             settings: Settings {
                 appearance_page_order: Vec::new(),
+                settings_section_order: Vec::new(),
                 dock: "top".into(),
                 monitor: None,
                 floating_island_cross_monitor: false,
@@ -956,6 +991,10 @@ impl Default for AppData {
                 named_palettes: Vec::new(),
                 active_named_palette: None,
                 island_category_placement: IslandCategoryPlacement::Left,
+                island_panel_category_mode: IslandPanelCategoryMode::Auto,
+                island_panel_category_limit: None,
+                island_panel_category_ids: Vec::new(),
+                island_panel_category_directory: IslandPanelCategoryDirectory::Auto,
                 island_compact_content: IslandCompactContent::Detail,
                 island_content: IslandContent::Auto,
                 island_width: DEFAULT_ISLAND_WIDTH,
@@ -1089,6 +1128,10 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if order.len() > 7 || order.iter().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
         return Err("外观页面顺序无效。".into());
     }
+    let order = &data.settings.settings_section_order;
+    if order.len() > 7 || order.iter().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
+        return Err("偏好设置分类顺序无效。".into());
+    }
     if !matches!(data.settings.paper_preset.as_str(), "warm" | "rice") {
         return Err("不支持此纸墨预设。".into());
     }
@@ -1109,6 +1152,9 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     }
     if !ISLAND_PANEL_HEIGHT_RANGE.contains(&data.settings.island_panel_height) {
         return Err("纸笺面板高度应为 320 至 900 像素。".into());
+    }
+    if data.settings.island_panel_category_limit.is_some_and(|limit| !(1..=99).contains(&limit)) {
+        return Err("纸笺面板分类数量应为 1 至 99 个。".into());
     }
     if !FLOATING_ISLAND_SIZE_RANGE.contains(&data.settings.floating_island_size) {
         return Err("悬笺球大小应为 48 至 96 像素。".into());
@@ -1206,6 +1252,11 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     }
     if !valid_category(&data.settings.island_category_id) {
         return Err("纸笺岛所选的分类不存在。".into());
+    }
+    let panel_category_ids = &data.settings.island_panel_category_ids;
+    if panel_category_ids.iter().collect::<HashSet<_>>().len() != panel_category_ids.len() ||
+        panel_category_ids.iter().any(|id| !category_ids.contains(id.as_str())) {
+        return Err("纸笺面板所选的分类不存在或重复。".into());
     }
     let mut view_ids = HashSet::new();
     let mut view_names = HashSet::new();
@@ -1408,6 +1459,10 @@ mod tests {
         assert_eq!(saved["settings"]["islandTheme"], "warm");
         assert_eq!(saved["settings"]["islandCompactContent"], "detail");
         assert_eq!(saved["settings"]["islandContent"], "auto");
+        assert_eq!(saved["settings"]["islandPanelCategoryMode"], "auto");
+        assert_eq!(saved["settings"]["islandPanelCategoryDirectory"], "auto");
+        assert!(saved["settings"].get("islandPanelCategoryLimit").is_none());
+        assert!(saved["settings"].get("islandPanelCategoryIds").is_none());
         assert_eq!(saved["settings"]["islandWidth"], DEFAULT_ISLAND_WIDTH);
         assert!(saved["settings"].get("islandCategoryId").is_none());
         assert_eq!(saved["settings"]["islandExpandTrigger"], "hover");

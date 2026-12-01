@@ -67,7 +67,7 @@ export default function NamedPaletteLibrary({ palettes, selected, revealId, onRe
           <i /><i /><i />
         </div>
         {renaming === palette.id
-          ? <form className="named-palette-rename" onSubmit={event => {
+          ? <form className="appearance-library-rename" onSubmit={event => {
             event.preventDefault();
             if (paletteNameAvailable(name, palettes, palette.id)) { onRename(palette.id, name.trim()); finishRenaming(palette.id); }
           }}>
@@ -86,22 +86,22 @@ export default function NamedPaletteLibrary({ palettes, selected, revealId, onRe
                 }
               }} />
             <button type="submit" className="primary-button" disabled={!paletteNameAvailable(name, palettes, palette.id)}>保存名称</button>
-            <button type="button" className="plain-button" data-palette-action="edit" onClick={() => finishRenaming(palette.id)}>取消</button>
+            <button type="button" className="plain-button" data-library-action="edit" onClick={() => finishRenaming(palette.id)}>取消</button>
           </form>
           : <>
             <span className="named-palette-name" title={palette.name}>{palette.name}</span>
-            <div className="named-palette-actions">
-              <button type="button" className={selected === palette.id ? 'plain-button' : 'primary-button'} data-palette-action="apply"
+            <div className="appearance-library-actions">
+              <button type="button" className={selected === palette.id ? 'plain-button' : 'primary-button'} data-library-action="apply"
                 aria-label={'应用配色 ' + palette.name} aria-pressed={selected === palette.id} disabled={selected === palette.id}
                 onClick={() => onApply(palette.id)}>{selected === palette.id ? <><Icon name="check" size={14} />使用中</> : '应用'}</button>
-              <button type="button" className="plain-button" data-palette-action="edit" aria-label={'重命名配色 ' + palette.name}
+              <button type="button" className="plain-button" data-library-action="edit" aria-label={'重命名配色 ' + palette.name}
                 ref={button => {
                   if (button && focusRename.current === palette.id) {
                     focusRename.current = undefined;
                     button.focus({ preventScroll: true });
                   }
                 }} onClick={() => { focusEditor.current = palette.id; setName(palette.name); setRenaming(palette.id); }}>重命名</button>
-              <button type="button" className="plain-button" data-palette-action="remove" aria-label={'移除配色 ' + palette.name} onClick={async () => {
+              <button type="button" className="plain-button" data-library-action="remove" aria-label={'移除配色 ' + palette.name} onClick={async () => {
                 if (await confirm({ title: '移除配色「' + palette.name + '」？', message: '这套配色会从「我的配色」移除。', action: '移除配色' })) onRemove(palette.id);
               }}>移除</button>
             </div>

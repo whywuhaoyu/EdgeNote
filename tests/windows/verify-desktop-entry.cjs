@@ -441,7 +441,8 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   const previewTabs = bench.locator('.island-preview-tab-list');
   const measureTabs = tabs => {
     const rows = [...tabs.children];
-    return rows.length >= 7 && rows.length <= 8 && rows.at(-1).matches('.island-preview-directory') && rows.every(row =>
+    const directory = tabs.previousElementSibling?.querySelector('.island-preview-directory');
+    return rows.length >= 6 && rows.length <= 7 && directory && rows.every(row =>
       row.offsetHeight >= parseFloat(getComputedStyle(row).lineHeight));
   };
   await wait(() => previewTabs.evaluate(measureTabs), '多分类时预览保留分类快捷入口、完整行高及全部分类');

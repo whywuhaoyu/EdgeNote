@@ -3,6 +3,7 @@ import type { CSSProperties, FormEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import * as api from './api';
 import { OrderGrip, useOrderDrag } from './OrderControls';
+import { moveInOrder, prioritizeOrder } from './order-model';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, scheduleForOccurrence, upcomingOccurrence, type Occurrence } from './calendar-utils';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
@@ -44,8 +45,8 @@ import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts, tem
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, namedPaletteLimit, priorityLabels, priorityLevels, surfaceOpacityRange } from './types';
-import type { AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, Snapshot, TemplateEditorDraft, V2Operation, WorkbenchRequest } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, namedPaletteLimit, priorityLabels, priorityLevels, settingsSectionIds, surfaceOpacityRange } from './types';
+import type { AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, SettingsSection, Snapshot, TemplateEditorDraft, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './workbench-rail.css';
 import './schedule-editor.css';
@@ -109,15 +110,16 @@ type ListReturn = {
   viewScope?: ViewScope;
   scrollTop: number;
 };
-const settingsSections = [
-  ['general', '通用', 'settings'],
-  ['dock', '停靠', 'pin'],
-  ['appearance', '外观', 'layers'],
-  ['ai', 'AI', 'spark'],
-  ['runtime', '运行', 'play'],
-  ['data', '数据与备份', 'drive'],
-  ['templates', '纸笺模板', 'note'],
-] as const;
+const settingsSections = {
+  general: ['通用', 'settings'],
+  templates: ['纸笺模板', 'note'],
+  dock: ['停靠', 'pin'],
+  appearance: ['外观', 'layers'],
+  ai: ['AI', 'spark'],
+  runtime: ['运行', 'play'],
+  data: ['数据与备份', 'drive'],
+} as const;
+const defaultSettingsOrder = [...settingsSectionIds];
 const draftId = 'main';
 type EditorClaim = { id: string; generation: number };
 const updatedDate = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -247,7 +249,7 @@ function WorkbenchContent() {
   const [autostart, setAutostart] = useState<api.AutostartStatus>();
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
-  const [islandSettingsSection, setIslandSettingsSection] = useState<typeof settingsSections[number][0]>('general');
+  const [islandSettingsSection, setIslandSettingsSection] = useState<SettingsSection>('general');
   const settingsScroller = useRef<HTMLElement>(null);
   const settingsTabs = useRef<HTMLElement>(null);
   const [appearanceReturn, setAppearanceReturn] = useState<{
@@ -1260,6 +1262,14 @@ function WorkbenchContent() {
     });
     return settingsQueue.current;
   };
+  const settingsOrder = prioritizeOrder(defaultSettingsOrder, snapshot?.data.settings.settingsSectionOrder ?? [], section => section);
+  const moveSettingsSection = (id: string, target: string, after: boolean) => updateSettings(current => {
+    const order = prioritizeOrder(defaultSettingsOrder, current.settingsSectionOrder ?? [], section => section);
+    const next = moveInOrder(order, id, target, after);
+    return next ? { settingsSectionOrder: prioritizeOrder(defaultSettingsOrder, next, section => section) } : {};
+  });
+  const settingsOrderDrag = useOrderDrag(moveSettingsSection, !snapshot || settingsWrites > 0,
+    '.island-settings-tabs', undefined, undefined, 'horizontal');
   const saveAppearance = (write: (generation: number) => Promise<Snapshot>) => {
     const generation = snapshot?.generation;
     if (generation === undefined) return Promise.reject(new Error('请等资料载入后再操作。'));
@@ -1295,7 +1305,8 @@ function WorkbenchContent() {
     if (!await confirm({ title: '重置外观设置？', action: '重置外观',
       message: '主题颜色、外观页顺序、纸笺岛、面板和悬笺球的外观将恢复默认。已保存的配色和球面方案仍在库中。' })) return;
     await updateSettings(current => ({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, appearancePageOrder: undefined,
-      islandCategoryPlacement: 'left', solidIslandFallback: false,
+      islandCategoryPlacement: 'left', islandPanelCategoryMode: 'auto', islandPanelCategoryLimit: null,
+      islandPanelCategoryIds: [], islandPanelCategoryDirectory: 'auto', solidIslandFallback: false,
       islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
       islandSideLength: islandSideLengthRange.default, islandPanelWidth: undefined, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
       islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: 'paper', quickPanelSurface: undefined,
@@ -1919,20 +1930,45 @@ function WorkbenchContent() {
           <h1 id="settings-title">全局设置</h1>
           <nav ref={settingsTabs} className="island-settings-tabs" role="tablist" aria-label="偏好设置分类"
             onKeyDown={event => {
-              if (!snapshot || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              if (!snapshot || event.altKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
-              const current = settingsSections.findIndex(([section]) => section === islandSettingsSection);
-              const last = settingsSections.length - 1;
+              const focused = (event.target as HTMLElement).closest<HTMLElement>('[role=tab]')?.dataset.orderId;
+              const current = settingsOrder.findIndex(section => section === (focused ?? islandSettingsSection));
+              const last = settingsOrder.length - 1;
               const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? last
-                : (current + (event.key === 'ArrowRight' ? 1 : last)) % settingsSections.length;
-              const next = settingsSections[nextIndex][0];
+                : (current + (event.key === 'ArrowRight' ? 1 : last)) % settingsOrder.length;
+              const next = settingsOrder[nextIndex];
               selectSettingsSection(next);
               event.currentTarget.querySelector<HTMLButtonElement>(`#island-tab-${next}`)?.focus({ preventScroll: true });
             }}>
-            {settingsSections.map(([section, title, icon]) => <button type="button" id={`island-tab-${section}`} key={section}
-              role="tab" aria-selected={islandSettingsSection === section} aria-controls="island-settings-content"
-              disabled={!snapshot && section !== 'data'}
-              tabIndex={islandSettingsSection === section ? 0 : -1} onClick={() => selectSettingsSection(section)}><OutlineIcon name={icon} size={15} />{title}</button>)}
+            {settingsOrder.map((section, index) => {
+              const [title, icon] = settingsSections[section];
+              return <button type="button" id={`island-tab-${section}`} key={section}
+                role="tab" aria-selected={islandSettingsSection === section} aria-controls="island-settings-content"
+                aria-keyshortcuts={snapshot ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined}
+                title={snapshot ? '按住名称拖动，或按 Alt 加左右方向键调整顺序' : undefined}
+                disabled={!snapshot && section !== 'data'} tabIndex={islandSettingsSection === section ? 0 : -1}
+                {...settingsOrderDrag.row(section)} {...settingsOrderDrag.handle(section)}
+                onClick={() => selectSettingsSection(section)}
+                onKeyDown={event => {
+                  const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+                  if (!event.altKey || !step || !snapshot) return;
+                  event.preventDefault();
+                  const target = settingsOrder[index + step];
+                  if (settingsWrites > 0 || !target) return;
+                  const tab = event.currentTarget;
+                  void moveSettingsSection(section, target, step > 0).then(() => {
+                    requestAnimationFrame(() => {
+                      if (tab.isConnected && (document.activeElement === tab || document.activeElement === document.body)) {
+                        tab.focus({ preventScroll: true });
+                        tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                      }
+                    });
+                  });
+                }}>
+                <span className="settings-tab-label"><OutlineIcon name={icon} size={15} />{title}</span>
+              </button>;
+            })}
           </nav>
           <div className="settings-header-actions">
             {islandSettingsSection === 'appearance' && snapshot && <button type="button" className="text-button island-appearance-reset"

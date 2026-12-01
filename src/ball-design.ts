@@ -70,6 +70,7 @@ export type BallDesignPreset = { id: string; design: BallDesign };
 export type ActiveBallDesign = { id?: string; design: BallDesign };
 export type BallDesignAction =
   | { type: 'saveBallDesign'; id: string; design: BallDesign; finishDraft?: boolean }
+  | { type: 'renameBallDesign'; id: string; name: string }
   | { type: 'applyBallDesign'; id?: string; design?: BallDesign }
   | { type: 'applyBuiltinBallDesign'; shape: FloatingIslandShape; style: FloatingIslandStyle }
   | { type: 'restoreDefaultBallDesign' }
