@@ -108,6 +108,9 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   const layoutStyle = useMemo(() => styledReadout ? ballLayoutStyle(design, visualScenario, shape, surfaceOpacity) : undefined,
     [design, styledReadout, visualScenario, shape, surfaceOpacity]);
   const animateDecoration = motionEnabled && !pauseDecoration && interaction !== 'dragging';
+  const defaultFinish = !design && !appearance;
+  const plainPaper = defaultFinish || (design?.motionMix && !design.layers.length && !design.layout &&
+    !design.states && !design.legacyAppearance && design.base?.showSurface !== false);
   const hasInteractionArt = (interaction === 'pressed' || interaction === 'hover') &&
     (design?.states?.[interaction] || effect?.design.states?.[interaction]);
   const showInteractionRim = interaction && !hasInteractionArt && design?.base?.showSurface !== false;
@@ -126,7 +129,10 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     {effect && <span className="ball-effect-overlay" data-effect-id={effect.id} aria-hidden="true">
       <BallDesignVisual design={effect.design} scenario={effectScenario} animate={animateDecoration} playKey={playKey} overlay />
     </span>}
-    <svg className="island-ball-ring" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" aria-hidden="true">
+    {defaultFinish && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
+      data-animate={motionEnabled || undefined} data-paused={!animateDecoration || undefined} aria-hidden="true" />}
+    <svg className="island-ball-ring" data-plain-paper={plainPaper || undefined} data-progress={ring > 0 || undefined}
+      viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" aria-hidden="true">
       {shape === 'circle' ? <>
         <circle cx="50" cy="50" r="48" />
         {ring > 0 && <circle className="island-ball-progress" cx="50" cy="50" r="48" pathLength="100"

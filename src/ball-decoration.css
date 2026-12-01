@@ -55,6 +55,61 @@
 @media (forced-colors: active) {
   .ball-interaction-rim { stroke: Highlight; }
 }
+
+/* The glaze follows the actual outline. Its transparent centre leaves the material and readout untouched. */
+.ball-glaze-rim { display: none; }
+@media (forced-colors: none) {
+  .island-ball-surface[data-ball-style=paper] > .island-ball-ring[data-plain-paper] > :not(.island-ball-progress) {
+    opacity: 0;
+  }
+  .island-ball-surface[data-ball-style=paper] > .island-ball-ring[data-plain-paper][data-progress] > :not(.island-ball-progress) {
+    opacity: .65;
+    stroke-width: 1px;
+    vector-effect: non-scaling-stroke;
+  }
+  .ball-glaze-rim {
+    --glaze-ink: #568a83;
+    --glaze-pearl: #f6fff7;
+    --glaze-cycle: 8s;
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: clamp(2px, 3cqi, 3px);
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--glaze-ink) 23%, transparent),
+      transparent 48%, color-mix(in srgb, var(--glaze-ink) 30%, transparent));
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+  :is(.island, .island-preview)[data-tone=dark] .ball-glaze-rim,
+  .island-ball-surface[data-ball-style=glow] > .ball-glaze-rim {
+    --glaze-ink: #89c2b6;
+    --glaze-pearl: #d6f6ed;
+  }
+  .ball-glaze-rim[data-scene=focus] { --glaze-cycle: 11s; }
+  .ball-glaze-rim:is([data-scene=deadline], [data-scene=due], [data-scene=overdue]) {
+    --glaze-ink: var(--ball-accent);
+    --glaze-cycle: 5s;
+  }
+  .ball-glaze-rim[data-scene=due] { --glaze-cycle: 2.4s; }
+  .ball-glaze-rim[data-scene=overdue] { --glaze-cycle: 10s; }
+  .ball-glaze-rim::before {
+    content: "";
+    position: absolute;
+    inset: -100%;
+    background: conic-gradient(from -75deg, transparent 0deg, var(--glaze-ink) 31deg,
+      var(--glaze-pearl) 43deg, color-mix(in srgb, var(--glaze-ink) 68%, transparent) 55deg,
+      transparent 100deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ball-glaze-rim[data-animate]::before { animation: ball-glaze-turn var(--glaze-cycle) linear infinite; }
+  .ball-glaze-rim[data-animate][data-paused]::before { animation-play-state: paused; }
+}
+@keyframes ball-glaze-turn { to { transform: rotate(1turn); } }
+
 .ball-decoration {
   --ball-effect-ink: var(--ball-ornament-accent, var(--ball-accent));
   position: absolute;

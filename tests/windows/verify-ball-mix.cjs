@@ -153,4 +153,23 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   assert.equal(await baseGraphic.locator('[data-layer-id=unused]').count(),0);
   assert.equal(await ball().locator('.island-ball-face').getAttribute('data-ball-icon'),'spark');
   pass('旧方案缺少悬停时保留原图标、读数和可见图层，叠加插件独立播放悬停反馈');
+
+  const petalsId = 'falling-petals';
+  const oldPetals = require('../../src-tauri/src/ball_effects_0_4_22/falling-petals.json');
+  const newPetals = require('../../src/ball-effects/falling-petals.json');
+  const mix = { defaultEffect: petalsId, effects: [{ id: petalsId, design: oldPetals }] };
+  await change(bench, { type: 'applyBallDesign', design: { ...initial, motionMix: mix } });
+  const beforeRefresh = await active();
+  const ready = path.join(run, 'petals-refresh-ready.json');
+  main = await restart(undefined, { EDGENOTE_REFRESH_BUILTIN_BALL_EFFECTS: '0.4.22', EDGENOTE_INSTALL_READY_FILE: ready });
+  await wait(() => fs.existsSync(ready), '刷新内置花瓣后的启动回执');
+  assert.deepEqual(await active(), { ...beforeRefresh, motionMix: {
+    defaultEffect: petalsId, effects: [{ id: petalsId, design: newPetals }],
+  } });
+  await invoke(main, 'open_workbench', { section: 'settings' });
+  bench = await getPage('workbench');
+  await selectStudio();
+  await catalog().locator('[data-preview-effect="falling-petals"]').waitFor();
+  assert.equal(await button(catalog(), '微景').getAttribute('aria-pressed'), 'true');
+  pass('真实重启时精确更新旧花瓣，打开动态插件直接预览桌面正在用的花瓣');
 };

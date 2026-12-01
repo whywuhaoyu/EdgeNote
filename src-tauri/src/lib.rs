@@ -1646,6 +1646,16 @@ pub fn run() {
                         if let Some(error) = result.error { return Err(error); }
                         Ok(result.snapshot)
                     });
+                } else if std::env::var("EDGENOTE_REFRESH_BUILTIN_BALL_EFFECTS").as_deref() == Ok("0.4.22") {
+                    initial_snapshot = initial_snapshot.and_then(|snapshot| {
+                        let Some(active) = &snapshot.data.settings.active_ball_design else { return Ok(snapshot) };
+                        let Some(design) = active.design.clone().refresh_install_effects()? else { return Ok(snapshot) };
+                        let result = store.apply(snapshot.generation, Operation::ApplyBallDesign {
+                            id: None, design: Some(design), motion_only: true,
+                        })?;
+                        if let Some(error) = result.error { return Err(error); }
+                        Ok(result.snapshot)
+                    });
                 }
                 let snapshot = initial_snapshot.as_ref().map_err(|message| std::io::Error::other(message.clone()))?;
                 if let Some(message) = &snapshot.save_error {

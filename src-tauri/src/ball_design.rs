@@ -1101,6 +1101,35 @@ impl BallDesign {
         if self.motion_mix.is_some() { MIX_FILE_LIMIT } else { FILE_LIMIT }
     }
 
+    pub(super) fn refresh_install_effects(mut self) -> Result<Option<Self>, String> {
+        let Some(mix) = &mut self.motion_mix else { return Ok(None) };
+        let mut changed = false;
+        for entry in &mut mix.effects {
+            let (old, current): (&[u8], &[u8]) = match entry.id.as_str() {
+                "falling-petals" => (
+                    include_bytes!("ball_effects_0_4_22/falling-petals.json"),
+                    include_bytes!("../../src/ball-effects/falling-petals.json"),
+                ),
+                "cinnabar-orbit" => (
+                    include_bytes!("ball_effects_0_4_22/cinnabar-orbit.json"),
+                    include_bytes!("../../src/ball-effects/cinnabar-orbit.json"),
+                ),
+                _ => continue,
+            };
+            // 导入的方案可与内置动效同名。仅替换仍与发布时完整内容相符的快照。
+            if entry.design == parse(old)? {
+                let next = parse(current)?;
+                if entry.design != next {
+                    entry.design = next;
+                    changed = true;
+                }
+            }
+        }
+        if !changed { return Ok(None) }
+        self.validate()?;
+        Ok(Some(self))
+    }
+
     pub(super) fn with_install_orbit(mut self) -> Result<Self, String> {
         let id = "cinnabar-orbit".to_owned();
         let effect = parse(include_bytes!("../../src/ball-effects/cinnabar-orbit.json"))?;

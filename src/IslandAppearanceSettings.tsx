@@ -381,7 +381,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const resolvedScene = resolveBallInteraction(ballDesign, ballInteraction ? 'idle' : basePreviewScene, ballInteraction);
   const { scenario: faceScene, effect, effectScenario, pauseDecoration } = resolvedScene;
   const canPlayBall = pauseDecoration ? ballDesign?.base?.showSurface !== false :
-    Boolean(ballScene(effect?.design ?? ballDesign, effect ? effectScenario : faceScene)?.tracks?.length ||
+    Boolean((!ballDesign && !legacyBallAppearance) || ballScene(effect?.design ?? ballDesign, effect ? effectScenario : faceScene)?.tracks?.length ||
       ((faceScene === 'idle' || ballPreviewNoToday) && legacyBallAppearance && legacyBallAppearance.motion !== 'none'));
   const previewBallSize = draftBase?.size ?? ballSize;
   const previewBallShapeBase = draftBase?.shape ?? ballShape;

@@ -272,11 +272,37 @@ module.exports = async function verifySettingsPolish(kit) {
   assert.equal((await settings()).islandPanelCategoryLimit, undefined);
   assert.deepEqual((await settings()).ballDesigns ?? [], before.ballDesigns ?? []);
   assert.deepEqual((await settings()).namedPalettes ?? [], before.namedPalettes ?? []);
-  await bench.locator('.island-ball-preview-settings').getByText(/没有动效|未设置动效|静态/).first().waitFor();
+  const previewSettings = bench.locator('.island-ball-preview-settings');
+  await button(previewSettings, '播放动效').click();
+  await button(previewSettings, '播放动效').click();
+  const glaze = previewSettings.locator('.ball-glaze-rim');
+  assert.equal(await glaze.count(), 1, '重播只绘制一层釉光');
+  assert.equal(await glaze.evaluate(node => getComputedStyle(node, '::before').animationName), 'ball-glaze-turn');
+  const effects = bench.getByRole('region', { name: '动态插件', exact: true });
+  async function mixAndRestore() {
+    await button(effects, '只用动效').click();
+    await wait(async () => Boolean((await settings()).activeBallDesign?.design.motionMix), '默认球的混搭已启用');
+    await glaze.waitFor({ state: 'detached' });
+    await button(effects, '恢复原动效').click();
+    await wait(async () => !(await settings()).activeBallDesign?.design.motionMix, '混搭已移除');
+  }
+  await mixAndRestore();
+  assert.equal((await settings()).activeBallDesign, undefined, '默认底图恢复后移除临时包装');
+  await glaze.waitFor();
+  const blank = { format: 'edgenote.ball-design', version: 1, name: '当前球面', layers: [] };
+  await change(bench, { type: 'saveBallDesign', id: 'qa-plain', design: blank, activate: true });
+  await glaze.waitFor({ state: 'detached' });
+  await mixAndRestore();
+  assert.deepEqual((await settings()).activeBallDesign, { id: 'qa-plain', design: blank });
+  assert.equal(await glaze.count(), 0, '与临时包装同名的个人静态方案仍然静止');
+  await change(bench, { type: 'applyBallDesign' });
+  await glaze.waitFor();
+  pass('默认纸面及同名的个人静态方案分别混搭、恢复后，各自保留原始动效');
   await save({ reducedMotion: true });
-  await bench.locator('.island-ball-preview-settings').getByText(/减少动效/).first().waitFor();
+  await previewSettings.getByText(/减少动效/).first().waitFor();
+  assert.equal(await glaze.evaluate(node => getComputedStyle(node, '::before').animationName), 'none');
   await shot(bench, 'ball-animation-unavailable');
-  pass('全局重置取消与Esc保留设置，确认后落盘恢复默认且保留方案库，静态与减少动效有具体反馈');
+  pass('全局重置取消与Esc保留设置，确认后恢复默认釉光并保留方案库，减少动效停止高光移动');
 
   await template.press('Alt+ArrowRight');
   await wait(async () => (await settings()).settingsSectionOrder?.[2] === 'templates', '重启前保存非默认顺序');

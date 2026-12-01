@@ -10,269 +10,411 @@
   "layers": [
     {
       "id": "orbit-line",
-      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 39, "ry": 39},
-      "stroke": {"color": "#74A69C", "width": 1.1},
-      "opacity": 0.62
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 11.7, "y": 34.5},
+          {"op": "C", "x1": 16.8, "y1": 20.7, "x2": 30.5, "y2": 10.1, "x": 44.8, "y": 8.9},
+          {"op": "M", "x": 86.9, "y": 68.5},
+          {"op": "C", "x1": 81.2, "y1": 80.2, "x2": 68.8, "y2": 89.5, "x": 56.5, "y": 90.5}
+        ]
+      },
+      "stroke": {"color": "#82A49A", "width": 1.05},
+      "opacity": 0.52
+    },
+    {
+      "id": "lacquer-trail",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 3.5, "y": 50},
+          {"op": "L", "x": 96.5, "y": 50},
+          {"op": "M", "x": 50, "y": 3.5},
+          {"op": "L", "x": 50, "y": 96.5},
+          {"op": "M", "x": 16.3, "y": 25.2},
+          {"op": "C", "x1": 24.8, "y1": 14.2, "x2": 36.8, "y2": 7.4, "x": 49.9, "y": 7.3},
+          {"op": "Q", "x1": 52, "y1": 8.3, "x": 49.4, "y": 9.5},
+          {"op": "C", "x1": 36.3, "y1": 9.2, "x2": 24.3, "y2": 15.4, "x": 16.3, "y": 25.2},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#CD9775"}
     },
     {
       "id": "cinnabar-bead",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 50, "y": 6.2},
-          {"op": "C", "x1": 52.65, "y1": 6.2, "x2": 54.8, "y2": 8.35, "x": 54.8, "y": 11},
-          {"op": "C", "x1": 54.8, "y1": 13.65, "x2": 52.65, "y2": 15.8, "x": 50, "y": 15.8},
-          {"op": "C", "x1": 47.35, "y1": 15.8, "x2": 45.2, "y2": 13.65, "x": 45.2, "y": 11},
-          {"op": "C", "x1": 45.2, "y1": 8.35, "x2": 47.35, "y2": 6.2, "x": 50, "y": 6.2},
+          {"op": "M", "x": 3.5, "y": 50},
+          {"op": "L", "x": 96.5, "y": 50},
+          {"op": "M", "x": 50, "y": 3.5},
+          {"op": "L", "x": 50, "y": 96.5},
+          {"op": "M", "x": 49.8, "y": 4.8},
+          {"op": "C", "x1": 52, "y1": 4.7, "x2": 53.9, "y2": 6.3, "x": 53.9, "y": 8.5},
+          {"op": "C", "x1": 54, "y1": 10.8, "x2": 52.1, "y2": 12.4, "x": 50, "y": 12.4},
+          {"op": "C", "x1": 47.7, "y1": 12.4, "x2": 46, "y2": 10.8, "x": 46, "y": 8.7},
+          {"op": "C", "x1": 46, "y1": 6.7, "x2": 47.5, "y2": 5, "x": 49.8, "y": 4.8},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#BA472C"}
+      "paint": {"type": "solid", "color": "#AD4F40"}
+    },
+    {
+      "id": "enamel-light",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 3.5, "y": 50},
+          {"op": "L", "x": 96.5, "y": 50},
+          {"op": "M", "x": 50, "y": 3.5},
+          {"op": "L", "x": 50, "y": 96.5},
+          {"op": "M", "x": 46.6, "y": 8.5},
+          {"op": "C", "x1": 46.7, "y1": 6.1, "x2": 48.8, "y2": 4.9, "x": 50.8, "y": 5.4},
+          {"op": "C", "x1": 52.2, "y1": 5.7, "x2": 52.9, "y2": 6.8, "x": 52.7, "y": 7.9},
+          {"op": "C", "x1": 52.4, "y1": 9, "x2": 50.8, "y2": 8.6, "x": 49.7, "y": 9.1},
+          {"op": "C", "x1": 48.3, "y1": 9.6, "x2": 47.1, "y2": 10.1, "x": 46.6, "y": 8.5},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#D67D60"}
     },
     {
       "id": "glaze-reflection",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 48.8, "y": 8.25},
-          {"op": "C", "x1": 49.55, "y1": 8.25, "x2": 50.15, "y2": 8.85, "x": 50.15, "y": 9.6},
-          {"op": "C", "x1": 50.15, "y1": 10.35, "x2": 49.55, "y2": 10.95, "x": 48.8, "y": 10.95},
-          {"op": "C", "x1": 48.05, "y1": 10.95, "x2": 47.45, "y2": 10.35, "x": 47.45, "y": 9.6},
-          {"op": "C", "x1": 47.45, "y1": 8.85, "x2": 48.05, "y2": 8.25, "x": 48.8, "y": 8.25},
+          {"op": "M", "x": 3.5, "y": 50},
+          {"op": "L", "x": 96.5, "y": 50},
+          {"op": "M", "x": 50, "y": 3.5},
+          {"op": "L", "x": 50, "y": 96.5},
+          {"op": "M", "x": 47.5, "y": 7.6},
+          {"op": "Q", "x1": 48.1, "y1": 5.6, "x": 50.5, "y": 5.9},
+          {"op": "Q", "x1": 50.9, "y1": 6, "x": 50.5, "y": 6.4},
+          {"op": "Q", "x1": 49, "y1": 6.6, "x": 48.2, "y": 7.8},
+          {"op": "Q", "x1": 47.7, "y1": 8.2, "x": 47.5, "y": 7.6},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#FFF1C0"}
+      "paint": {"type": "solid", "color": "#F8DEC1"}
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "geometry": {
+        "kind": "path",
+        "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]
+      },
+      "stroke": {"color": "#AD503F", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 6300,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 3400,
+          "durationMs": 6300,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 6300,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 3400,
+          "durationMs": 6300,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 7900,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 3944,
+          "durationMs": 7900,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 7900,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 3944,
+          "durationMs": 7900,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 5600,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 3094,
+          "durationMs": 5600,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 5600,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 3094,
+          "durationMs": 5600,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 4700,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 2584,
+          "durationMs": 4700,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 4700,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 2584,
+          "durationMs": 4700,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 390,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 14}, {"offset": 1, "value": 8}]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 748,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 390,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 14}, {"offset": 1, "value": 8}]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 390,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 14}, {"offset": 1, "value": 8}]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 748,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 390,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 14}, {"offset": 1, "value": 8}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 8800,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 4488,
+          "durationMs": 8800,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 8800,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 4488,
+          "durationMs": 8800,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 3300,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 1904,
+          "durationMs": 3300,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 3300,
+          "repeat": true,
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 1904,
+          "durationMs": 3300,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "due": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection", "past-due"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
+          "layerId": "lacquer-trail",
+          "property": "rotate",
+          "durationMs": 1120,
+          "easing": "ease-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.55, "value": 123},
+            {"offset": 0.84, "value": 167},
+            {"offset": 1, "value": 180}
+          ]
+        },
+        {
           "layerId": "cinnabar-bead",
           "property": "rotate",
-          "durationMs": 952,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 1120,
+          "easing": "ease-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.55, "value": 123},
+            {"offset": 0.84, "value": 167},
+            {"offset": 1, "value": 180}
+          ]
+        },
+        {
+          "layerId": "enamel-light",
+          "property": "rotate",
+          "durationMs": 1120,
+          "easing": "ease-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.55, "value": 123},
+            {"offset": 0.84, "value": 167},
+            {"offset": 1, "value": 180}
+          ]
         },
         {
           "layerId": "glaze-reflection",
           "property": "rotate",
-          "durationMs": 952,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 1120,
+          "easing": "ease-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.55, "value": 123},
+            {"offset": 0.84, "value": 167},
+            {"offset": 1, "value": 180}
+          ]
+        },
+        {
+          "layerId": "past-due",
+          "property": "opacity",
+          "durationMs": 1250,
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 0.66, "value": 0.92}, {"offset": 1, "value": 0.86}]
         }
       ]
     },
     "overdue": {
-      "layerIds": ["orbit-line", "cinnabar-bead", "glaze-reflection", "past-due"],
+      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection", "past-due"],
       "content": "status",
       "icon": "alert"
     }

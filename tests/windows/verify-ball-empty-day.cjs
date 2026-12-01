@@ -213,12 +213,21 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   await next('校对样张');
   pass('两种空日设置经实际外观页、预览与桌面球同步生效，正常退出重启后沿用所选方式');
 
-  for (const [shape, size] of [['circle', 48], ['rounded', 56], ['capsule', 96]]) {
+  const glaze = () => ball().locator('.ball-glaze-rim');
+  const glazeMotion = () => glaze().evaluate(node => getComputedStyle(node, '::before').animationName);
+  for (const [shape, size] of [['circle', 48], ['rounded', 56], ['capsule', 72], ['capsule', 96], ['circle', 96]]) {
     await settings({ floatingIslandShape: shape, floatingIslandSize: size });
     await next('校对样张');
     await wait(() => ball().getAttribute('data-shape').then(value => value === shape), '形态更新为 ' + shape);
+    assert.equal(await glazeMotion(), 'ball-glaze-turn');
     await shot(main, 'ball-upcoming-' + shape + '-' + size);
   }
+  const previousTheme = (await state()).data.settings.islandTheme;
+  await settings({ islandTheme: 'pineNight' });
+  await main.locator('.island[data-tone=dark] .ball-glaze-rim').waitFor();
+  assert.equal(await glazeMotion(), 'ball-glaze-turn');
+  await shot(main, 'ball-upcoming-circle-96-dark');
+  await settings({ islandTheme: previousTheme });
   await settings({ floatingIslandShape: 'circle', floatingIslandSize: 56 });
   await wait(() => ball().getAttribute('data-shape').then(value => value === 'circle'), '恢复演示圆球');
   await main.mouse.move(-4, -4);
@@ -296,6 +305,7 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
 
   await settings({ reducedMotion: true });
   await wait(() => ball().getAttribute('data-motion-enabled').then(value => value === null), '减少动效生效');
+  assert.equal(await glazeMotion(), 'none');
   await ball().hover();
   await interaction('hover');
   assert.equal((await stroke()).animation, 'none');
@@ -305,6 +315,7 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   await wait(() => ball().getAttribute('data-motion-enabled').then(value => value === null), '系统减少动效优先');
   assert.equal((await stroke()).animation, 'none');
   await main.emulateMedia({ forcedColors: 'active', reducedMotion: 'no-preference' });
+  assert.equal(await glaze().evaluate(node => getComputedStyle(node).display), 'none');
   assert.equal((await stroke()).animation, 'none');
   assert.notEqual(await rim().locator('rect').evaluate(rect => getComputedStyle(rect).stroke), 'none');
   pass('应用和系统减少动效均保留静态边缘，强对比模式采用静态系统描线');
@@ -318,6 +329,7 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   await main.mouse.move(-4, -4);
   await ball().hover();
   await ball().locator('svg[data-ball-scenario="hover"]').waitFor();
+  assert.equal(await glaze().count(), 0);
   assert.equal(await rim().count(), 0);
   await main.mouse.down();
   try {

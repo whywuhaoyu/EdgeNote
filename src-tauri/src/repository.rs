@@ -2995,6 +2995,59 @@ mod tests {
     }
 
     #[test]
+    fn install_refresh_updates_only_matching_0422_effects_and_keeps_personal_library() {
+        use serde_json::{json, Value};
+        let directory = c2_test_directory("ball-install-refresh");
+        let store = Repository::new(directory.clone());
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        let old_petals: Value = serde_json::from_slice(include_bytes!("ball_effects_0_4_22/falling-petals.json")).unwrap();
+        let old_orbit: Value = serde_json::from_slice(include_bytes!("ball_effects_0_4_22/cinnabar-orbit.json")).unwrap();
+        let mut source: Value = serde_json::from_slice(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
+        let design = |document: &Value| ball_design::parse(&serde_json::to_vec(document).unwrap()).unwrap();
+        assert!(design(&source).refresh_install_effects().unwrap().is_none());
+        source["motionMix"] = json!({
+            "defaultEffect": "falling-petals", "states": {"deadline": "cinnabar-orbit", "focus": "private-copy"},
+            "effects": [
+                {"id": "falling-petals", "design": old_petals},
+                {"id": "cinnabar-orbit", "design": old_orbit},
+                {"id": "private-copy", "design": old_petals},
+            ]
+        });
+        let old = design(&source);
+        let mut expected = source.clone();
+        expected["motionMix"]["effects"][0]["design"] = serde_json::from_slice(include_bytes!("../../src/ball-effects/falling-petals.json")).unwrap();
+        expected["motionMix"]["effects"][1]["design"] = serde_json::from_slice(include_bytes!("../../src/ball-effects/cinnabar-orbit.json")).unwrap();
+        let updated = old.clone().refresh_install_effects().unwrap().unwrap();
+        assert_eq!(updated, design(&expected));
+        assert!(updated.clone().refresh_install_effects().unwrap().is_none());
+
+        let saved = apply(Operation::SaveBallDesign {
+            id: "my-mix".into(), design: old, activate: true, finish_draft: false,
+        });
+        let mut settings = saved.snapshot.data.settings;
+        settings.floating_island_size = 96;
+        let before = apply(Operation::SetSettings { settings }).snapshot;
+        let changed = apply(Operation::ApplyBallDesign { id: None, design: Some(updated.clone()), motion_only: true });
+        assert!(changed.applied && changed.error.is_none());
+        assert_eq!(changed.snapshot.saved_revision, before.revision + 1);
+        let mut expected_settings = before.data.settings;
+        let active = expected_settings.active_ball_design.as_mut().unwrap();
+        active.id = None;
+        active.design = updated;
+        drop(store);
+        let reopened = Repository::new(directory).load_snapshot().unwrap();
+        assert_eq!(serde_json::to_value(&reopened.data.settings).unwrap(), serde_json::to_value(&expected_settings).unwrap());
+        assert_eq!(reopened.saved_revision, changed.snapshot.saved_revision);
+
+        // 相同 id 和名称，但用户只改过图层透明度，也必须保留。
+        for index in [0, 1] {
+            source["motionMix"]["effects"][index]["design"]["layers"][0]["opacity"] = json!(0.37);
+        }
+        assert!(design(&source).refresh_install_effects().unwrap().is_none());
+    }
+
+    #[test]
     fn paper_panel_resize_preserves_legacy_defaults_and_commits_dimensions_together() {
         use std::os::windows::fs::OpenOptionsExt;
         let dir = c2_test_directory("panel-size");

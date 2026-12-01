@@ -20,8 +20,6 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, busy, on
   settings: Settings; themeStyle: CSSProperties; tone: string; busy: boolean;
   onChange: (action: BallDesignAction) => Promise<Snapshot>;
 }) {
-  const [category, setCategory] = useState(categories[0]);
-  const [selection, setSelection] = useState(ballEffectCatalog[0].id);
   const [scope, setScope] = useState<Scope>('all');
   const [previewMix, setPreviewMix] = useState(true);
   const [imported, setImported] = useState<LibraryItem>();
@@ -46,8 +44,15 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, busy, on
     return [...items.values()];
   }, [settings.ballDesigns, active, imported]);
   const available = [...ballEffectCatalog, ...personal];
-  const visible = available.filter(item => item.category === category);
-  const selected = visible.find(item => item.id === selection) ?? visible[0] ?? ballEffectCatalog[0];
+  const [choice, setChoice] = useState(() => {
+    const mix = active?.motionMix;
+    const current = mix?.effects.find(item => item.id === mix.defaultEffect);
+    const initial = available.find(item => current ? item.id === current.id && sameBallDesign(item.design, current.design)
+      : active && item.design.name === active.name && sameBallDesign(item.design, active)) ?? ballEffectCatalog[0];
+    return { category: initial.category, id: initial.id };
+  });
+  const visible = available.filter(item => item.category === choice.category);
+  const selected = visible.find(item => item.id === choice.id) ?? visible[0] ?? ballEffectCatalog[0];
   const mixed = useMemo(() => changeBallEffect(base, selected, scope), [base, selected, scope]);
   const design = previewMix ? mixed : selected.design;
   const scenario = scope === 'all' ? 'idle' : scope;
@@ -90,8 +95,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, busy, on
         throw new Error('请选择包含动画轨道的独立动效。完整搭配可在「自定义方案」中导入。');
       const id = crypto.randomUUID();
       setImported({ id, design, category: '我的动效' });
-      setCategory('我的动效');
-      setSelection(id);
+      setChoice({ category: '我的动效', id });
     });
   }
   const selectedMix = active?.motionMix;
@@ -107,12 +111,15 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, busy, on
       <button type="button" className="plain-button" disabled={locked} onClick={importEffect}>导入动效</button></header>
     <div className="island-settings-segments ball-effect-categories" role="group" aria-label="动效类别">
       {[...categories, ...(personal.length ? ['我的动效'] : [])].map(name => <button type="button" key={name}
-        aria-pressed={name === category} disabled={locked} onClick={() => { setCategory(name); setFeedback(undefined); }}>{name}</button>)}
+        aria-pressed={name === choice.category} disabled={locked} onClick={() => {
+          setChoice({ ...choice, category: name });
+          setFeedback(undefined);
+        }}>{name}</button>)}
     </div>
     <div className="ball-effect-browser">
       <div className="ball-effect-choices" role="group" aria-label="选择动效">{visible.map(item => <button
         type="button" key={item.id} aria-pressed={item.id === selected.id} data-effect-choice={item.id} disabled={locked}
-        onClick={() => { setSelection(item.id); setFeedback(undefined); }}>{item.design.name}</button>)}</div>
+        onClick={() => { setChoice({ category: item.category, id: item.id }); setFeedback(undefined); }}>{item.design.name}</button>)}</div>
       <div className="ball-effect-detail">
         <div className="ball-effect-preview island-preview appearance-desktop-preview" data-tone={tone} data-backdrop="dark"
           data-preview-effect={selected.id} style={{ ...themeStyle, '--island-ball-size': (previewMix ? settings.floatingIslandSize ?? 56 : design.base?.size ?? settings.floatingIslandSize ?? 56) + 'px',
