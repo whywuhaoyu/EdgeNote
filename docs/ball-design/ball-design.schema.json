@@ -110,6 +110,10 @@
             "count"
           ]
         },
+        "emptyMode": {
+          "enum": ["next", "idle"],
+          "description": "今日无待办时显示下一件或空闲球面。省略时沿用应用设置。"
+        },
         "style": {
           "enum": [
             "paper",
@@ -646,6 +650,12 @@
         "idle": {
           "$ref": "#/$defs/scene"
         },
+        "empty": {
+          "$ref": "#/$defs/scene"
+        },
+        "upcoming": {
+          "$ref": "#/$defs/scene"
+        },
         "hover": {
           "$ref": "#/$defs/scene"
         },
@@ -657,6 +667,12 @@
         },
         "deadline": {
           "$ref": "#/$defs/scene"
+        },
+        "due": {
+          "$ref": "#/$defs/scene"
+        },
+        "overdue": {
+          "$ref": "#/$defs/scene"
         }
       }
     },
@@ -664,6 +680,14 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "content": {
+          "enum": ["auto", "icon", "count", "title", "timer", "status"],
+          "description": "由悬笺填入当前的真实数据。不可用时回退自动读数。全局待办数量模式优先。"
+        },
+        "icon": {
+          "enum": ["auto", "none", "note", "clock", "hourglass", "alarm", "calendar", "check", "spark", "alert", "bell"],
+          "description": "选用内置图标；none 隐藏；auto 使用应用默认图标。"
+        },
         "layerIds": {
           "type": "array",
           "items": {

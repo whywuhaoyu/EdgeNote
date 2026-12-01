@@ -135,21 +135,28 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   const studioButton = name => studio.getByRole('button', { name, exact: true });
   const plugin = ball.locator('.ball-design-visual');
   const shownScene = plugin.locator('svg');
-  const saveDraft = async design => {
+  const saveAndApplyDraft = async design => {
+    const previous = (await state()).data.settings.activeBallDesign;
     const editor = studio.getByRole('textbox', { name: '方案 JSON', exact: true });
     await editor.fill(JSON.stringify(design));
-    assert(await studioButton('应用到悬笺球').isDisabled());
+    assert(await studioButton('仅应用').isDisabled());
+    assert(await studioButton('保存并应用').isDisabled());
     await studioButton('验证并预览').click();
     await studio.getByText('验证通过。', { exact: true }).waitFor();
-    await studioButton('保存方案').click();
-    await studio.getByText('方案已保存。', { exact: true }).waitFor();
-    return (await state()).data.settings.ballDesigns.find(preset => preset.design.name === design.name);
+    assert.deepEqual((await state()).data.settings.activeBallDesign, previous, '验证预览只展示草稿');
+    await studioButton('保存并应用').click();
+    await studio.getByText('方案已保存并应用。', { exact: true }).waitFor();
+    const settings = (await state()).data.settings;
+    const saved = settings.ballDesigns.find(preset => preset.design.name === design.name);
+    assert.ok(saved, '通过窗口保存后方案入库');
+    assert.deepEqual(settings.activeBallDesign, saved);
+    return saved;
   };
   await listing.click();
   await studioButton('JSON 编辑').click();
-  const first = await saveDraft(quiet);
-  assert.equal((await state()).data.settings.activeBallDesign, undefined, '验证和保存草稿不应用');
-  assert.equal(await plugin.count(), 0);
+  const first = await saveAndApplyDraft(quiet);
+  await plugin.waitFor();
+  await frame(quiet.base.shape, quiet.base.size);
   const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
   const date = [tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate()]
     .map(value => String(value).padStart(2, '0')).join('-');
@@ -157,9 +164,8 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   const byTomorrow = { type: 'saveEntry', id: 'ball-design-tomorrow', expectedRevision: null, kind: 'task',
     categoryId: taskCategoryId, text: '明早提交纸面设计', schedule: { date, time: '09:15', repeat: 'none', remind: false } };
   await change(main, byTomorrow);
-  await studioButton('应用方案 ' + quiet.name).click();
-  await wait(async () => (await state()).data.settings.activeBallDesign?.id === first.id, '库中的插件一键应用');
-  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'idle', '明日排期仍显示日常球面');
+  assert.equal((await state()).data.settings.activeBallDesign?.id, first.id, '应用的球面随排期更新时仍关联已保存方案');
+  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'upcoming', '明日排期使用下一件情景，旧方案沿用日常图层');
   await ball.locator('.island-ball-upcoming').waitFor();
   assert.equal(await ball.locator('.island-ball-surface').getAttribute('data-activity'), null);
   assert.match(await ball.getAttribute('aria-label'), /明天 09:15/);
@@ -199,13 +205,11 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     generation: (await state()).generation });
   await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'focus', '正式球面进入专注');
   await invoke(main, 'focus_control', { action: 'end', generation: (await state()).generation });
-  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'idle', '专注结束后回到日常');
+  await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'upcoming', '专注结束后回到下一件未排期待办');
   await change(main, { type: 'setTrashed', id: 'ball-design-no-date', trashed: true });
 
   await studioButton('取消预览').click();
-  const second = await saveDraft(dusk);
-  await studioButton('应用方案 ' + dusk.name).click();
-  await wait(async () => (await state()).data.settings.activeBallDesign?.id === second.id, '切换第二套真实球面');
+  await saveAndApplyDraft(dusk);
   let current = (await state()).data.settings;
   const base = dusk.base ?? {};
   if (base.shape) assert.equal(current.floatingIslandShape ?? 'circle', base.shape);
@@ -242,7 +246,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   await update({ floatingIslandDisplay: 'title' });
   for (const preset of showcase) {
     await chooseFromDesktop(preset, lastName);
-    await wait(async () => await shownScene.getAttribute('data-ball-scenario') === 'idle' &&
+    await wait(async () => ['idle', 'empty', 'upcoming'].includes(await shownScene.getAttribute('data-ball-scenario')) &&
       (await readFrames()).length > 0, '示例独立待机动画 ' + preset.design.name);
     await shot(main, 'ball-showcase-' + preset.key);
     for (const [label, color] of [['深色桌面', 'dark'], ['浅色桌面', 'light']]) {
@@ -509,7 +513,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   await previewState.getByRole('button', { name: '临近截止', exact: true }).click();
   await wait(async () => await preview.getAttribute('data-shape') === 'rounded', '临近截止状态默认保留选定形态');
   assert.equal(await preview.getAttribute('data-activity'), 'deadline');
-  assert.match(await preview.textContent(), /04:59/);
+  assert.match(await preview.textContent(), /04:[0-5]\d/);
   const previewDeck = bench.locator('.appearance-desktop-preview');
   for (const [theme, tone, desktop] of [['warm', 'light', '浅色桌面'], ['graphite', 'dark', '深色桌面']]) {
     await update({ islandTheme: theme });

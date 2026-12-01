@@ -228,16 +228,17 @@ export default function BallPresetSettings({
     applyDesign(saved ? { type: 'applyBallDesign', id: existing.id } : { type: 'applyBallDesign', design: candidate });
   }
 
-  function save() {
+  function saveAndApply() {
     if (!candidate || !canSave) return;
     const presetId = existing?.id ?? crypto.randomUUID();
     const design = { ...candidate, name: nameForSave };
-    void run('save', '保存未完成，请重试。', async () => {
+    void run('save', '保存并应用未完成，请重试。', async () => {
       await flush();
-      const snapshot = await onChange({ type: 'saveBallDesign', id: presetId, design, finishDraft: slot?.candidate ? true : undefined });
+      const snapshot = await onChange({ type: 'saveBallDesign', id: presetId, design, activate: true,
+        finishDraft: slot?.candidate ? true : undefined });
       const saved = snapshot.data.settings.ballDesigns ?? noPresets;
       const index = saved.findIndex(item => item.id === presetId);
-      if (index < 0) throw new Error('方案未保存，请重试。');
+      if (index < 0 || snapshot.data.settings.activeBallDesign?.id !== presetId) throw new Error('保存并应用未完成，请重试。');
       if (!mounted.current) {
         setDraft('ball', current => current?.candidate === slot?.candidate && current?.name === slot?.name &&
           current?.rawJson === slot?.rawJson ? { composer: current?.composer, source: current?.source } : current);
@@ -245,7 +246,7 @@ export default function BallPresetSettings({
       }
       setPage(Math.floor(index / presetsPerPage));
       showCandidate(saved[index].design, { id: presetId, baseDesign: saved[index].design }, fromAi, true, false);
-      setFeedback({ text: '方案已保存。' });
+      setFeedback({ text: '方案已保存并应用。' });
     });
   }
 
@@ -527,11 +528,11 @@ export default function BallPresetSettings({
               {existing && <button type="button" className="plain-button" disabled={!canApply} onClick={() => {
                 editCandidate({ selected: undefined, name: '' }); setFeedback(undefined);
               }}>另存副本</button>}
-              <button type="button" className="plain-button" disabled={!canSave} onClick={save}>
-                {busy === 'save' ? '正在保存…' : existing ? '更新方案' : selected?.legacy ? '另存为插件' : '保存方案'}
+              <button type="button" className="plain-button" disabled={!canApply} onClick={apply}>
+                {busy === 'apply' ? '正在应用…' : '仅应用'}
               </button>
-              <button type="button" className="primary-button" disabled={!canApply} onClick={apply}>
-                {busy === 'apply' ? '正在应用…' : '应用到悬笺球'}
+              <button type="button" className="primary-button" disabled={!canSave} onClick={saveAndApply}>
+                {busy === 'save' ? '正在保存…' : '保存并应用'}
               </button>
             </div>
           </div>

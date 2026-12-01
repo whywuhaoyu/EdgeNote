@@ -1,9 +1,26 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { FloatingBallAppearance, FloatingBallDesign, FloatingIslandDisplay, FloatingIslandShape,
+import type { FloatingBallAppearance, FloatingBallDesign, FloatingBallEmptyMode, FloatingIslandDisplay, FloatingIslandShape,
   FloatingIslandStyle, SurfaceMaterial } from './types';
 
-export const ballScenarios = ['idle', 'hover', 'pressed', 'focus', 'deadline'] as const;
+export const ballScenarios = ['idle', 'empty', 'upcoming', 'hover', 'pressed', 'focus', 'deadline', 'due', 'overdue'] as const;
 export type BallScenario = typeof ballScenarios[number];
+export type BallDeadlineScenario = 'deadline' | 'due' | 'overdue';
+export type BallSceneContent = 'auto' | 'icon' | 'count' | 'title' | 'timer' | 'status';
+export type BallSceneIcon = 'auto' | 'none' | 'note' | 'clock' | 'hourglass' | 'alarm' | 'calendar' | 'check' | 'spark' | 'alert' | 'bell';
+
+export const ballDeadlineThreshold = 5 * 60_000;
+export const ballDueFeedbackMs = 6_000;
+
+export function ballTimerLabel(seconds: number) {
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function ballDeadlineScenario(at: number | undefined, now: number, overdue: boolean): BallDeadlineScenario | undefined {
+  if (at === undefined) return overdue ? 'overdue' : undefined;
+  const remaining = at - now;
+  if (remaining > 0) return remaining <= ballDeadlineThreshold ? 'deadline' : undefined;
+  return remaining > -ballDueFeedbackMs ? 'due' : 'overdue';
+}
 
 export type BallPathCommand =
   | { op: 'M' | 'L'; x: number; y: number }
@@ -51,6 +68,7 @@ export interface BallDesign {
     material?: SurfaceMaterial;
     opacity?: number;
     display?: FloatingIslandDisplay;
+    emptyMode?: FloatingBallEmptyMode;
     style?: FloatingIslandStyle;
     autoShape?: boolean;
     showSurface?: boolean;
@@ -62,14 +80,27 @@ export interface BallDesign {
     progress?: { color?: string; width?: number };
   };
   layers: BallLayer[];
-  states?: Partial<Record<BallScenario, { layerIds?: string[]; tracks?: BallTrack[] }>>;
+  states?: Partial<Record<BallScenario, { layerIds?: string[]; tracks?: BallTrack[];
+    content?: BallSceneContent; icon?: BallSceneIcon }>>;
   legacyAppearance?: FloatingBallAppearance;
+}
+
+export function ballScene(design: BallDesign | undefined, scenario: BallScenario) {
+  const states = design?.states;
+  return states?.[scenario] ?? (scenario === 'empty' || scenario === 'upcoming' || scenario === 'due' || scenario === 'overdue'
+    ? states?.idle : undefined);
+}
+
+export function resolveBallInteraction(design: BallDesign | undefined, scenario: BallScenario, interaction?: 'hover' | 'pressed') {
+  const dueFeedback = scenario === 'due' && Boolean(design?.states?.due);
+  const interactionScene = !dueFeedback && interaction && design?.states?.[interaction] ? interaction : undefined;
+  return { scenario: interactionScene ?? scenario, pauseDecoration: Boolean(interaction && !interactionScene && !dueFeedback) };
 }
 
 export type BallDesignPreset = { id: string; design: BallDesign };
 export type ActiveBallDesign = { id?: string; design: BallDesign };
 export type BallDesignAction =
-  | { type: 'saveBallDesign'; id: string; design: BallDesign; finishDraft?: boolean }
+  | { type: 'saveBallDesign'; id: string; design: BallDesign; finishDraft?: boolean; activate?: boolean }
   | { type: 'renameBallDesign'; id: string; name: string }
   | { type: 'applyBallDesign'; id?: string; design?: BallDesign }
   | { type: 'applyBuiltinBallDesign'; shape: FloatingIslandShape; style: FloatingIslandStyle }
@@ -87,11 +118,26 @@ export const ballDesignExample: BallDesign = {
   layers: [
     { id: 'ring', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 41, ry: 41 },
       stroke: { color: '#359686', width: 3 } },
+    { id: 'arrival', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 44, ry: 44 },
+      stroke: { color: '#B95E36', width: 3 } },
   ],
-  states: { idle: { tracks: [
-    { layerId: 'ring', property: 'scale', durationMs: 2500, repeat: true, easing: 'ease-in-out',
-      keyframes: [{ offset: 0, value: .8 }, { offset: .55, value: 1 }, { offset: 1, value: .8 }] },
-  ] } },
+  states: {
+    idle: { layerIds: ['ring'], tracks: [
+      { layerId: 'ring', property: 'scale', durationMs: 2500, repeat: true, easing: 'ease-in-out',
+        keyframes: [{ offset: 0, value: .8 }, { offset: .55, value: 1 }, { offset: 1, value: .8 }] },
+    ] },
+    empty: { layerIds: ['ring'], content: 'icon', icon: 'spark' },
+    upcoming: { layerIds: ['ring'], content: 'title', icon: 'calendar' },
+    deadline: { layerIds: ['ring'], content: 'timer', icon: 'clock', tracks: [
+      { layerId: 'ring', property: 'opacity', durationMs: 1900, repeat: true,
+        keyframes: [{ offset: 0, value: .45 }, { offset: .5, value: 1 }, { offset: 1, value: .45 }] },
+    ] },
+    due: { layerIds: ['arrival'], content: 'status', icon: 'alarm', tracks: [
+      { layerId: 'arrival', property: 'opacity', durationMs: 1200,
+        keyframes: [{ offset: 0, value: .3 }, { offset: .4, value: 1 }, { offset: 1, value: .8 }] },
+    ] },
+    overdue: { layerIds: ['arrival'], content: 'status', icon: 'alert' },
+  },
 };
 
 export function legacyBallDesign(legacy: FloatingBallDesign): BallDesign {

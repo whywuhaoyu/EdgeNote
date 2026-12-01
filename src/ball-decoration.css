@@ -298,3 +298,17 @@
     box-shadow: none !important;
   }
 }
+.island-ball-surface:not([data-shape="capsule"]) .island-ball-face[data-ball-content="title"] > .island-ball-caption { display: block; }
+.island-ball-surface[data-shape="capsule"] .island-ball-face[data-has-title][data-custom-icon] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+.island-ball-surface[data-shape="capsule"] .island-ball-face[data-has-title][data-custom-icon] > .glyph {
+  grid-area: 1 / 1 / span 2 / 2;
+}
+.island-ball-surface[data-shape="capsule"] .island-ball-face[data-has-title][data-custom-icon] > :is(.island-ball-caption, .island-ball-value) {
+  grid-column: 2;
+}
+.island-ball-surface[data-shape="capsule"] .island-ball-face[data-has-title][data-custom-icon] > .island-ball-capsule-badge {
+  grid-column: 3;
+}

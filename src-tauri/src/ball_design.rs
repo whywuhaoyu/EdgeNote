@@ -1,5 +1,5 @@
 use crate::storage::{
-    FloatingBallAppearance, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle,
+    BallStandbyMotion, FloatingBallAppearance, FloatingBallEmptyMode, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle,
     SurfaceMaterial, FLOATING_ISLAND_SIZE_RANGE,
 };
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,8 @@ pub(crate) struct BallDesignBase {
     pub(crate) opacity: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) display: Option<FloatingIslandDisplay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) empty_mode: Option<FloatingBallEmptyMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) style: Option<FloatingIslandStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -224,11 +226,15 @@ struct Glow {
     blur: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct States {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     idle: Option<Scene>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    empty: Option<Scene>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    upcoming: Option<Scene>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hover: Option<Scene>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -237,6 +243,26 @@ struct States {
     focus: Option<Scene>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     deadline: Option<Scene>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    due: Option<Scene>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    overdue: Option<Scene>,
+}
+
+impl States {
+    fn scenes(&self) -> [(&'static str, &'static str, Option<&Scene>); 9] {
+        [
+            ("idle", "待机", self.idle.as_ref()),
+            ("empty", "空闲", self.empty.as_ref()),
+            ("upcoming", "下一件", self.upcoming.as_ref()),
+            ("hover", "悬停", self.hover.as_ref()),
+            ("pressed", "按下", self.pressed.as_ref()),
+            ("focus", "专注", self.focus.as_ref()),
+            ("deadline", "临近截止", self.deadline.as_ref()),
+            ("due", "到期", self.due.as_ref()),
+            ("overdue", "逾期", self.overdue.as_ref()),
+        ]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -246,7 +272,19 @@ struct Scene {
     layer_ids: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tracks: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content: Option<SceneContent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<SceneIcon>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SceneContent { Auto, Icon, Count, Title, Timer, Status }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SceneIcon { Auto, None, Note, Clock, Hourglass, Alarm, Calendar, Check, Spark, Alert, Bell }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -770,17 +808,62 @@ impl BallDesign {
         let Some(ink) = ink.map(rgb) else {
             return false;
         };
-        let scenes = self.states.as_ref().map_or([None; 5], |states| {
-            [
-                states.idle.as_ref(),
-                states.hover.as_ref(),
-                states.pressed.as_ref(),
-                states.focus.as_ref(),
-                states.deadline.as_ref(),
-            ]
+        let empty = States::default();
+        let unreadable = self.states.as_ref().unwrap_or(&empty).scenes().into_iter().any(|(_, _, scene)| {
+            self.known_backdrop_at(scene, x, y).is_some_and(|paper| contrast(ink, paper) < NORMAL_TEXT_CONTRAST)
         });
-        scenes.into_iter().any(|scene| self.known_backdrop_at(scene, x, y)
-            .is_some_and(|paper| contrast(ink, paper) < NORMAL_TEXT_CONTRAST))
+        unreadable
+    }
+
+    pub(crate) fn validate_generated_motion(&self, static_only: bool) -> Result<(), String> {
+        let states = self.states.as_ref();
+        if static_only {
+            if states.is_some_and(|states| states.scenes().into_iter().filter_map(|(_, _, scene)| scene)
+                .any(|scene| !scene.tracks.is_empty()))
+                || self.legacy_appearance.as_ref().is_some_and(|appearance| appearance.motion != BallStandbyMotion::None) {
+                return Err("生成方案的静态偏好不使用动画轨道。请删除 tracks 并保留各状态的图标、读数与静态图层。".into());
+            }
+            return Ok(());
+        }
+        let active_track = |track: &Track| {
+            let layer = self.layers.iter().find(|layer| layer.id == track.layer_id);
+            if track.property != AnimatedProperty::Opacity && layer.is_none_or(|layer| layer.opacity.unwrap_or(1.0) <= 0.05) {
+                return false;
+            }
+            let threshold = match track.property {
+                AnimatedProperty::Opacity => 0.02,
+                AnimatedProperty::Scale => 0.01,
+                AnimatedProperty::Rotate => 2.0,
+                AnimatedProperty::TranslateX | AnimatedProperty::TranslateY => 1.0,
+                AnimatedProperty::Color => 0.0,
+            };
+            if track.property == AnimatedProperty::Opacity && !track.keyframes.iter().any(|frame|
+                matches!(frame.value, KeyframeValue::Number(value) if value >= 0.10)) {
+                return false;
+            }
+            let first = &track.keyframes[0].value;
+            track.keyframes.iter().skip(1).any(|frame| match (first, &frame.value) {
+                (KeyframeValue::Number(a), KeyframeValue::Number(b)) => (a - b).abs() >= threshold,
+                (KeyframeValue::Color(a), KeyframeValue::Color(b)) => !a.eq_ignore_ascii_case(b),
+                _ => false,
+            })
+        };
+        if !states.and_then(|states| states.idle.as_ref()).is_some_and(|scene|
+            scene.tracks.iter().any(|track| track.repeat == Some(true) && active_track(track))) {
+            return Err("生成方案的 idle 需要至少一条关键帧实际变化的可见循环轨道。".into());
+        }
+        if !states.and_then(|states| states.deadline.as_ref()).is_some_and(|scene| scene.tracks.iter().any(&active_track)) {
+            return Err("生成方案的 deadline 需要至少一条可见的临近截止动效轨道。".into());
+        }
+        if !states.and_then(|states| states.due.as_ref()).is_some_and(|scene|
+            scene.tracks.iter().any(|track| track.repeat != Some(true) && track.duration_ms <= 6_000 && active_track(track))) {
+            return Err("生成方案的 due 需要至少一条 6 秒内完成、关键帧实际变化的单次到期动效轨道。".into());
+        }
+        if !states.and_then(|states| states.overdue.as_ref()).is_some_and(|scene|
+            scene.content.is_some() || scene.icon.is_some() || scene.layer_ids.is_some() || !scene.tracks.is_empty()) {
+            return Err("生成方案的 overdue 需要声明逾期时的状态读数、图标或强调图层。".into());
+        }
+        Ok(())
     }
 
     fn known_backdrop_at(&self, scene: Option<&Scene>, x: f64, y: f64) -> Option<[f64; 3]> {
@@ -837,19 +920,16 @@ impl BallDesign {
         if self.base.as_ref().and_then(|base| base.show_surface) != Some(false) {
             return Ok(());
         }
-        let states = self.states.as_ref();
+        let empty = States::default();
+        let states = self.states.as_ref().unwrap_or(&empty);
         let subjects: Vec<_> = self.layers.iter().filter(|layer|
             layer.paint.is_some() && layer.geometry.has_main_surface_span(1.0)).collect();
         if subjects.is_empty() {
             return Err("自绘球面的主体太小或没有填色。请在 layers 中保留一个横纵覆盖各至少 70% 的填色主体。".into());
         }
-        for (label, state, scene) in [
-            ("待机", "idle", states.and_then(|s| s.idle.as_ref())),
-            ("悬停", "hover", states.and_then(|s| s.hover.as_ref())),
-            ("按下", "pressed", states.and_then(|s| s.pressed.as_ref())),
-            ("专注", "focus", states.and_then(|s| s.focus.as_ref())),
-            ("临近截止", "deadline", states.and_then(|s| s.deadline.as_ref())),
-        ] {
+        for (state, label, scene) in states.scenes() {
+            let scene = scene.or_else(|| matches!(state, "empty" | "upcoming" | "due" | "overdue")
+                .then_some(states.idle.as_ref()).flatten());
             let visible = scene.and_then(|scene| scene.layer_ids.as_ref());
             let mut issue = format!("states.{state}.layerIds 应包含填色主体，或省略此字段以显示全部图层。");
             let has_surface = subjects.iter().filter(|layer| visible.is_none_or(|ids| ids.contains(&layer.id))).any(|layer| {
@@ -915,15 +995,9 @@ impl BallDesign {
             }
         }
         if let Some(states) = &self.states {
-            for (name, state) in [
-                ("idle", &states.idle),
-                ("hover", &states.hover),
-                ("pressed", &states.pressed),
-                ("focus", &states.focus),
-                ("deadline", &states.deadline),
-            ] {
-                if let Some(state) = state {
-                    state.validate(&self.layers)
+            for (name, _, scene) in states.scenes() {
+                if let Some(scene) = scene {
+                    scene.validate(&self.layers)
                         .map_err(|reason| format!("球面状态 {name} 无效。{reason}"))?;
                 }
             }
@@ -953,10 +1027,14 @@ pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallDesign, String> {
     if let Some(states) = &mut design.states {
         for scene in [
             &mut states.idle,
+            &mut states.empty,
+            &mut states.upcoming,
             &mut states.hover,
             &mut states.pressed,
             &mut states.focus,
             &mut states.deadline,
+            &mut states.due,
+            &mut states.overdue,
         ]
         .into_iter()
         .flatten()
@@ -1093,6 +1171,9 @@ pub(crate) fn apply_to_settings(
         }
         if let Some(display) = base.display {
             settings.floating_island_display = Some(display);
+        }
+        if let Some(empty_mode) = base.empty_mode {
+            settings.floating_ball_empty_mode = empty_mode;
         }
         if let Some(auto_shape) = base.auto_shape {
             settings.floating_island_auto_shape = auto_shape;

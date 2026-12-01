@@ -43,6 +43,7 @@ const shapes = {
   trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   restore: 'M3 10a9 9 0 1 1 1 7M3 5v5h5M12 7v5l3 2',
   filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  resize: 'm5 19 14-14m-5 14 5-5',
   drag: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
   sort: 'M4 6h9M4 12h7M4 18h5m8-12v12m-3-3 3 3 3-3',
   launch: 'M13 4h7v7m0-7-9 9m-2-8H4v15h15v-5',

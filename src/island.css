@@ -351,9 +351,9 @@
 .island-ball-surface:not([data-shape=capsule])[data-display=title] .island-ball-face[data-has-title] .island-ball-caption,
 .island-preview-ball[data-display=smart]:not([data-shape=capsule]) .island-ball-face:is([data-interaction=hover], [data-interaction=pressed]) .island-ball-caption,
 .island-ball-frame:is(:hover, :focus-visible) .island-ball-surface:not([data-shape=capsule])[data-display=smart] .island-ball-caption { display: block; }
-.island-ball-surface:not([data-shape=capsule])[data-display=title] .island-ball-face[data-has-title] > :is(.glyph, span),
-.island-preview-ball[data-display=smart]:not([data-shape=capsule]) .island-ball-face[data-has-title]:is([data-interaction=hover], [data-interaction=pressed]) > :is(.glyph, span),
-.island-ball-frame:is(:hover, :focus-visible) .island-ball-surface:not([data-shape=capsule])[data-display=smart] .island-ball-face[data-has-title] > :is(.glyph, span),
+.island-ball-surface:not([data-shape=capsule])[data-display=title] .island-ball-face[data-has-title] > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
+.island-preview-ball[data-display=smart]:not([data-shape=capsule]) .island-ball-face[data-has-title]:is([data-interaction=hover], [data-interaction=pressed]) > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
+.island-ball-frame:is(:hover, :focus-visible) .island-ball-surface:not([data-shape=capsule])[data-display=smart] .island-ball-face[data-has-title] > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
 .island-ball-surface[data-display=count] .island-ball-face > .glyph { display: none; }
 .island-ball-surface[data-display=count] .island-ball-face { color: var(--ball-readout); gap: 1px; }
 .island-ball-surface[data-display=count] .island-ball-face > span { --ball-value-size: clamp(14px, 30cqw, 26px); }
@@ -363,8 +363,8 @@
 .island-ball-surface[data-shape=capsule] .island-ball-face > .glyph {
   flex: none; --ball-glyph-size: clamp(11px, 11cqw, 18px);
 }
-.island-ball-surface[data-shape=capsule]:is([data-activity=focus], [data-urgent=true]) .island-ball-face > .glyph { display: none; }
-.island-ball-surface[data-shape=capsule]:is([data-activity=focus], [data-urgent=true]) .island-ball-face:not([data-has-title])::before {
+.island-ball-surface[data-shape=capsule]:is([data-activity=focus], [data-urgent=true]) .island-ball-face:not([data-custom-icon]) > .glyph { display: none; }
+.island-ball-surface[data-shape=capsule]:is([data-activity=focus], [data-urgent=true]) .island-ball-face:not([data-has-title], [data-custom-icon])::before {
   content: ''; flex: none; width: clamp(4px, 4.5cqw, 8px); aspect-ratio: 1; border-radius: 50%; background: var(--ball-accent);
 }
 .island-ball-surface[data-shape=capsule] .island-ball-face[data-has-title] {
@@ -624,9 +624,11 @@
 }
 .island-feed-nav-heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 2px; min-height: 24px; }
 .island-feed-nav-title {
-  padding-inline-start: calc(1px + var(--island-category-inline) + 13px + var(--island-category-gap));
+  display: flex; align-items: center; gap: var(--island-category-gap);
+  padding-inline-start: calc(1px + var(--island-category-inline));
   color: var(--island-muted); font: 600 1.1rem/1.6rem var(--island-body); white-space: nowrap;
 }
+.island-feed-nav-title > .glyph { flex: none; color: var(--island-brass); }
 .island-feed-tabs { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; overscroll-behavior: contain; }
 .island-feed-tabs > button {
   display: grid; grid-template-columns: 13px minmax(0, 1fr) auto; align-items: center; gap: var(--island-category-gap); flex: none;
@@ -765,8 +767,7 @@
   border: 1px solid var(--island-button); color: var(--island-on-accent, #fff); background: var(--island-button);
 }
 .island-feed-group { flex: none; min-width: 0; }
-.island-group-heading { display: flex; align-items: center; gap: 3px; }
-.island-feed-group h2 { flex: 1; min-width: 0; margin: 0; border: 0; padding: 0; }
+.island-feed-group h2 { min-width: 0; margin: 0; border: 0; padding: 0; }
 .island-feed-group h2 > :is(button, .island-group-results) {
   display: flex; width: 100%; align-items: center; gap: 7px; min-height: 30px; padding: 3px 8px;
   color: var(--island-ink); font: 600 1.3rem/1.9rem var(--island-body); text-align: start; border-radius: 5px;
@@ -776,7 +777,7 @@
 .island-feed-group h2 small { color: var(--island-muted); font: 400 1.1rem/1.6rem var(--island-mono); }
 .island-feed-group h2 .glyph { margin-inline-start: auto; color: var(--island-muted); }
 .island-feed-group h2 > button[aria-expanded=false] .glyph { transform: rotate(-90deg); }
-.island-feed-find { flex: none; color: var(--island-muted); }
+.island-feed-find[aria-expanded=true] { color: var(--island-brass); background: var(--island-hover, var(--island-tint)); }
 .island-feed-search { flex: none; display: flex; gap: 5px; align-items: center; margin: 7px 10px 0; }
 .island-feed-search > .island-directory-search { min-width: 0; flex: 1; padding-inline: 7px; gap: 5px; }
 .island-feed-search > button { flex: none; color: var(--island-brass); }
@@ -842,27 +843,19 @@
 }
 .island-feed-footer .island-message { margin: 0; overflow-wrap: anywhere; }
 .panel-resize-rail {
-  position: relative; z-index: 1; flex: 0 0 22px; display: flex; align-items: center; justify-content: flex-end;
-  gap: 4px; padding-inline: 8px; color: var(--island-muted); border-top: 1px solid var(--island-feed-divider);
+  position: relative; z-index: 1; flex: none; color: var(--island-muted);
 }
-.panel-resize-rail[data-left] { justify-content: flex-start; }
 .panel-resize-grip {
-  display: grid; place-items: center; align-self: stretch; width: 28px; padding: 0; border: 0; border-radius: 3px;
+  display: grid; place-items: center; width: var(--island-feed-head-control); height: var(--island-feed-head-control);
+  padding: 0; border: 0; border-radius: 4px;
   color: inherit; background: transparent; cursor: nwse-resize; touch-action: none; user-select: none;
 }
 .panel-resize-grip:is(:hover, :focus-visible, :active) { background: var(--island-panel-hover, var(--island-tint)); color: var(--island-ink); }
 .panel-resize-grip:focus-visible { outline: 1px solid var(--island-brass); outline-offset: -2px; }
-.panel-resize-rail[data-top] { flex: none; height: var(--island-feed-head-control); padding: 0; border: 0; }
-.panel-resize-rail[data-top] .panel-resize-grip { width: var(--island-feed-head-control); }
-.panel-resize-rail[data-left]:not([data-top]) .panel-resize-grip, .panel-resize-rail[data-top]:not([data-left]) .panel-resize-grip { cursor: nesw-resize; }
-.panel-resize-rail[data-left] svg { transform: scaleX(-1); }
-.panel-resize-rail[data-top] svg { transform: scaleY(-1); }
-.panel-resize-rail[data-left][data-top] svg { transform: rotate(180deg); }
-.panel-resize-readout { display: none; white-space: nowrap; font: 500 1rem/1 var(--island-body); }
-.panel-resize-rail:not([data-left]) .panel-resize-readout { order: -1; }
-.panel-resize-rail:is(:hover, :focus-within, [data-resizing]) .panel-resize-readout { display: block; }
-.panel-resize-rail[data-top] .panel-resize-readout { position: absolute; top: 100%; inset-inline: auto 0; padding: 5px; background: var(--island-paper); border-radius: 4px; }
-.panel-resize-rail[data-top][data-left] .panel-resize-readout { inset-inline: 0 auto; }
+.panel-resize-readout {
+  position: absolute; top: 100%; inset-inline-end: 0; padding: 5px; border-radius: 4px;
+  background: var(--island-paper); white-space: nowrap; font: 500 1rem/1 var(--island-body);
+}
 .island-body-preview {
   position: fixed; z-index: 5; inset-inline-end: 12px; display: flex; flex-direction: column;
   width: min(330px, calc(100vw - 24px)); border: 1px solid var(--island-line); border-radius: 12px;
@@ -1099,7 +1092,7 @@
   .island-enter-hint { display: none; }
   .island-actions .primary-button { margin-left: auto; }
 }
-@media (max-width: 500px) {
+@media (max-width: 540px) {
   .island-feed-head { --island-feed-head-inset: 8px; gap: 6px; }
   .island-feed-actions, .island-feed-window-actions { gap: 3px; }
   .island-feed-window-actions { padding-inline-start: 5px; }

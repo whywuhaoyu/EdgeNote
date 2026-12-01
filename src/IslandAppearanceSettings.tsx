@@ -9,6 +9,8 @@ import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, Defa
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
 import BallPresetSettings from './BallPresetSettings';
 import { panelCategoryShortcuts, showPanelCategoryDirectory } from './IslandCategoryNav';
+import { resolveCategoryIcons } from './category-icons';
+import { ballDeadlineScenario, ballDueFeedbackMs, ballScene, ballTimerLabel, resolveBallInteraction } from './ball-design';
 import type { BallDesign, BallDesignAction, BallScenario } from './ball-design';
 import type { Snapshot } from './types';
 import { floatingCapsuleDuration } from './floating-entry-motion';
@@ -26,7 +28,9 @@ type PreviewMode = 'compact' | 'peek' | 'capture';
 type IslandDock = Exclude<Dock, 'float'>;
 const locations = { top: '顶部', left: '左侧', right: '右侧' } as const;
 const previewModes = { compact: '收起', peek: '展开', capture: '快记' } as const;
-const ballPreviewStates = [['idle', '日常'], ['empty', '今日无待办'], ['hover', '悬停'], ['pressed', '按下'], ['focus', '专注'], ['deadline', '临近截止']] as const;
+const ballPreviewStates = [['idle', '日常'], ['noTasks', '今日无待办'], ['empty', '空闲'], ['upcoming', '下一件'],
+  ['hover', '悬停'], ['pressed', '按下'], ['focus', '专注'], ['deadline', '临近截止'], ['due', '已到期'], ['overdue', '已逾期']] as const;
+type BallPreviewScene = typeof ballPreviewStates[number][0];
 export const appearanceNames = {
   theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', typography: '字体',
 } satisfies Record<AppearancePage, string>;
@@ -225,9 +229,14 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [chosenPreview, setChosenPreview] = useState<IslandDock | null>(null);
   const [islandMode, setIslandMode] = useState<PreviewMode>('peek');
   const [ballMode, setBallMode] = useState<PreviewMode>('compact');
-  const [ballPreviewScene, setBallPreviewState] = useState<BallScenario | 'empty'>('idle');
-  const ballPreviewEmpty = ballPreviewScene === 'empty';
-  const ballPreviewState = ballPreviewEmpty ? 'idle' : ballPreviewScene;
+  const [ballPreviewScene, setBallPreviewScene] = useState<BallPreviewScene>('idle');
+  const [ballPreviewClock, setBallPreviewClock] = useState<{ end: number; now: number }>();
+  function setBallPreviewState(scene: BallPreviewScene, remaining?: number) {
+    setBallPreviewScene(scene);
+    const seconds = remaining ?? (scene === 'focus' ? 24 * 60 + 15 : scene === 'deadline' ? 4 * 60 + 59 : undefined);
+    const now = Date.now();
+    setBallPreviewClock(seconds === undefined ? undefined : { now, end: now + seconds * 1000 });
+  }
   const [ballPreviewOrigin, setBallPreviewOrigin] = useState<{ trigger: HTMLButtonElement; scrollTop: number }>();
   const { drafts, setDraft } = useSettingsDrafts();
   const [libraryPreview, setLibraryPreview] = useState<BallDesign>();
@@ -250,6 +259,16 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [backdrop, setBackdrop] = useState<'light' | 'dark'>('dark');
   const [playback, setPlayback] = useState(0);
   const isBall = surface === 'ball';
+  const ballClockEnd = ballPreviewClock?.end;
+  useEffect(() => {
+    if (!isBall || ballMode !== 'compact' || ballClockEnd === undefined) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setBallPreviewClock(clock => clock?.end === ballClockEnd ? { ...clock, now } : clock);
+      if (now >= ballClockEnd + (ballPreviewScene === 'deadline' ? ballDueFeedbackMs : 0)) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isBall, ballMode, ballClockEnd, ballPreviewScene]);
   const isQuickPanel = surface === 'quickPanel';
   const mode = isBall ? ballMode : isQuickPanel ? quickPanelMode : islandMode;
   const setMode = isBall ? setBallMode : isQuickPanel ? setQuickPanelMode : setIslandMode;
@@ -337,6 +356,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const previewRows = categoryIsNotes ? exampleNotes : exampleAgenda;
   const panelRows = isBall ? previewRows.slice(0, 2) : previewRows;
   const previewCategories = panelCategoryShortcuts(categories, selectedCategory?.id ?? null, categories, settings);
+  const previewCategoryIcons = resolveCategoryIcons(categories, defaultCategories);
   const previewCategoryDirectory = showPanelCategoryDirectory(previewCategories.length, categories.length, settings);
   const panelCategoryMode = settings.islandPanelCategoryMode ?? 'auto';
   const panelCategoryLimit = settings.islandPanelCategoryLimit;
@@ -346,15 +366,25 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const legacyBallAppearance = ballDesign ? ballDesign.legacyAppearance : settings.floatingBallAppearance;
   const draftBase = ballDraft?.base;
   const previewBallDisplay = draftBase?.display ?? ballDisplay;
-  const faceScene = previewBallDisplay === 'count' && (ballPreviewState === 'focus' || ballPreviewState === 'deadline')
-    ? 'idle' : ballPreviewState;
-  const ballInteraction = faceScene === 'hover' || faceScene === 'pressed' ? faceScene : undefined;
-  const canPlayBall = Boolean(ballDesign?.states?.[faceScene]?.tracks?.length ||
-    (ballInteraction && !ballDesign?.states?.[ballInteraction] && ballDesign?.base?.showSurface !== false) ||
-    (faceScene === 'idle' && legacyBallAppearance && legacyBallAppearance.motion !== 'none'));
+  const previewEmptyMode = draftBase?.emptyMode ?? ballEmptyMode;
+  const timedPreview = ballPreviewScene === 'deadline' && ballPreviewClock
+    ? ballDeadlineScenario(ballPreviewClock.end, ballPreviewClock.now, false) : undefined;
+  const ballPreviewState: BallScenario = ballPreviewScene === 'noTasks' ? previewEmptyMode === 'next' ? 'upcoming' : 'empty'
+    : timedPreview ?? ballPreviewScene;
+  const selectedBallScene = timedPreview ?? ballPreviewScene;
+  const ballPreviewNoToday = ballPreviewState === 'empty' || ballPreviewState === 'upcoming';
+  const previewDeadline = ballPreviewState === 'deadline' || ballPreviewState === 'due' || ballPreviewState === 'overdue';
+  const ballPreviewPhase = previewBallDisplay !== 'count' && !summary && previewDeadline ? ballPreviewState : undefined;
+  const basePreviewScene = previewBallDisplay === 'count' && (ballPreviewState === 'focus' || previewDeadline || ballPreviewState === 'upcoming' || ballPreviewScene === 'noTasks')
+    ? 'idle' : previewDeadline && !ballPreviewPhase ? 'idle' : ballPreviewState;
+  const ballInteraction = basePreviewScene === 'hover' || basePreviewScene === 'pressed' ? basePreviewScene : undefined;
+  const { scenario: faceScene, pauseDecoration } = resolveBallInteraction(ballDesign, ballInteraction ? 'idle' : basePreviewScene, ballInteraction);
+  const canPlayBall = pauseDecoration ? ballDesign?.base?.showSurface !== false :
+    Boolean(ballScene(ballDesign, faceScene)?.tracks?.length ||
+      ((faceScene === 'idle' || ballPreviewNoToday) && legacyBallAppearance && legacyBallAppearance.motion !== 'none'));
   const previewBallSize = draftBase?.size ?? ballSize;
   const previewBallShapeBase = draftBase?.shape ?? ballShape;
-  const ballPreviewActivity = faceScene === 'focus' ? 'focus' : faceScene === 'deadline' && !summary ? 'deadline' : undefined;
+  const ballPreviewActivity = faceScene === 'focus' ? 'focus' : ballPreviewPhase ? 'deadline' : undefined;
   const previewMotionHintId = useId();
   const playbackPaused = systemReduced ? '系统已开启减少动效，暂停播放。'
     : settings.reducedMotion ? '悬笺已开启减少动效，暂停播放。'
@@ -365,7 +395,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
     : previewBallShapeBase === 'capsule' ? '当前已是短胶囊，无需变形。'
     : previewBallDisplay === 'count' ? '显示待办数量时保持当前形态。'
     : summary ? '仅显示概况时保持当前形态。'
-    : ballPreviewActivity !== 'deadline' ? '切换到「临近截止」可预览变形。' : '';
+    : ballPreviewPhase !== 'deadline' ? '切换到「临近截止」可预览变形。' : '';
   const playbackHint = playbackPaused || ballMotionHint + ballMorphHint;
   const canPlayMorph = isBall && !playbackPaused && !ballMorphHint;
   const previewMorph = canPlayMorph && playingMorph;
@@ -375,15 +405,20 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const fittedBallSize = previewStageWidth === undefined ? previewBallSize
     : Math.min(previewBallSize, Math.max(1, Math.floor((previewStageWidth - 24) / ballAspect)));
   // 空日样例还有一件明天的待办；数量模式统计全库，不受日期与分类影响。
-  const previewBallCount = previewBallDisplay === 'count' ? (ballPreviewEmpty ? 1 : exampleAgenda.length)
-    : ballPreviewEmpty ? 0 : previewRows.length;
-  const nextPreviewTitle = ballPreviewEmpty && ballEmptyMode === 'next' ? (summary ? '下一项' : '核对评审记录') : undefined;
+  const previewBallTotal = ballPreviewScene === 'noTasks' || ballPreviewState === 'upcoming' ? 1
+    : ballPreviewState === 'empty' ? 0 : exampleAgenda.length;
+  const previewBallCount = previewBallDisplay === 'count' ? previewBallTotal : ballPreviewNoToday ? 0 : previewRows.length;
+  const nextPreviewTitle = ballPreviewState === 'upcoming' ? (summary ? '下一项' : '核对评审记录') : undefined;
   const previewUpcoming = nextPreviewTitle && previewBallDisplay === 'smart'
     ? { label: '明天 10:00', title: nextPreviewTitle } : undefined;
   const previewBallSubject = previewBallDisplay === 'count' ? undefined
-    : ballPreviewEmpty ? (previewBallDisplay === 'title' ? nextPreviewTitle : undefined)
+    : ballPreviewNoToday ? (previewBallDisplay === 'title' ? nextPreviewTitle : undefined)
     : summary ? undefined : '校对纸张色样';
-  const previewBallValue = ballPreviewActivity === 'deadline' ? '04:59' : ballPreviewActivity === 'focus' ? '24:15' : previewBallCount;
+  const previewSeconds = ballPreviewClock ? Math.max(0, Math.ceil((ballPreviewClock.end - ballPreviewClock.now) / 1000)) : 0;
+  const previewBallValue = ballPreviewPhase === 'due' ? '到期' : ballPreviewPhase === 'overdue' ? '逾期'
+    : ballPreviewActivity ? ballTimerLabel(previewSeconds) : previewBallCount;
+  const previewBallLabel = ballPreviewPhase === 'due' ? '已到期' : ballPreviewPhase === 'overdue' ? '已逾期'
+    : ballPreviewPhase === 'deadline' ? '距截止' : ballPreviewActivity === 'focus' ? '专注中' : undefined;
   const emptySceneReadout = previewBallDisplay === 'count' ? `未完成 ${previewBallCount} 项`
     : previewUpcoming ? `${previewUpcoming.label}，${previewUpcoming.title}` : previewBallSubject ?? '空闲';
   const previewTarget = mode === 'compact' ? isBall ? 'ball' : 'island' : 'quickPanel';
@@ -487,22 +522,23 @@ export default function IslandAppearanceSettings({ settings, categories, default
       data-island-motion-part data-shape={ballPreviewShape} data-motion-enabled={effectiveMotion !== 'off' || undefined}
       role="img" tabIndex={0}
       title={previewUpcoming ? `${previewUpcoming.label} · ${previewUpcoming.title}` : previewBallSubject}
-      aria-label={ballPreviewEmpty ? `${label}，今日无待办，${emptySceneReadout}`
-        : [label, previewBallSubject, ballPreviewActivity === 'deadline' ? '距截止' :
-        ballPreviewActivity === 'focus' ? '专注剩余' : '待办数量', previewBallValue].filter(Boolean).join('，')}>
+      aria-label={ballPreviewNoToday ? `${label}，今日无待办，${emptySceneReadout}`
+        : [label, previewBallSubject, previewBallLabel ?? '待办数量', previewBallValue].filter(Boolean).join('，')}>
       <span className="island-preview-ball island-ball-surface"
         data-ball-style={draftBase?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={material}
         data-design-surface={ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
-        data-activity={ballPreviewActivity} data-urgent={ballPreviewActivity === 'deadline' || undefined} data-display={previewBallDisplay}>
-        <FloatingBallFace shape={ballPreviewShape} kind={ballPreviewActivity} count={previewBallCount}
-          appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction}
+        data-activity={ballPreviewActivity} data-urgent={Boolean(ballPreviewPhase) || undefined} data-display={previewBallDisplay}>
+        <FloatingBallFace shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
+          count={previewBallCount} totalCount={previewBallTotal}
+          timerAvailable={ballPreviewActivity === 'focus' || ballPreviewPhase === 'deadline'}
+          appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} decorationPaused={pauseDecoration}
           design={ballDesign} scenario={faceScene} playKey={ballPlayKey} surfaceOpacity={opacity}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
           motionEnabled={effectiveMotion !== 'off'}
           value={previewBallValue}
-          progress={ballPreviewActivity === 'deadline' ? .083 : ballPreviewActivity === 'focus' ? .61 : undefined}
+          progress={ballPreviewPhase === 'deadline' ? previewSeconds / 3600 : ballPreviewActivity === 'focus' ? previewSeconds / 1500 : undefined}
           display={previewBallDisplay}
-          label={ballPreviewActivity === 'focus' ? '专注中' : ballPreviewActivity === 'deadline' ? '距截止' : undefined}
+          label={previewBallLabel}
           subject={previewBallSubject} />
       </span>
     </div>;
@@ -525,15 +561,22 @@ export default function IslandAppearanceSettings({ settings, categories, default
       </>}
     </div> : <div className="island-preview-expanded" data-island-motion-surface>
       {mode === 'peek' && <WindowBackground image={settings.backgroundImage} />}
-      <header data-island-motion-part><i className="island-preview-status-dot" /><span>{mode === 'capture' ? '快记' : '纸笺面板'}</span><Icon name="pin" size={12} /><Icon name="down" size={12} /></header>
+      <header data-island-motion-part>
+        <i className="island-preview-status-dot" /><span className="island-preview-title">{mode === 'capture' ? '快记' : '纸笺面板'}</span>
+        {mode === 'peek' && <OutlineIcon name="search" size={12} />}
+        <Icon name="pin" size={12} /><span className="island-preview-fold"><Icon name="down" size={12} /></span>
+        {mode === 'peek' && <OutlineIcon name="resize" size={12} />}
+      </header>
       <div className="island-preview-workspace">
         {mode === 'peek' && <div className="island-preview-tabs" data-island-motion-part>
           <div className="island-preview-category-heading" data-directory={previewCategoryDirectory || undefined}>
-            <span>分类</span>{previewCategoryDirectory && <i className="island-preview-directory"><Icon name="search" size={11} /></i>}
+            <span><OutlineIcon name="folderOpen" size={11} />分类</span>{previewCategoryDirectory && <i className="island-preview-directory"><Icon name="search" size={11} /></i>}
           </div>
           <div className="island-preview-tab-list" tabIndex={-1}>
-            <span data-selected={!selectedCategory || undefined}>全部</span>
-            {previewCategories.map(category => <span key={category.id} data-selected={category === selectedCategory || undefined}>{category.name}</span>)}
+            <span data-selected={!selectedCategory || undefined}><OutlineIcon name="board" size={11} /><span>全部</span></span>
+            {previewCategories.map(category => <span key={category.id} data-selected={category === selectedCategory || undefined}>
+              <OutlineIcon name={previewCategoryIcons.get(category.id) ?? 'folder'} size={11} /><span>{category.name}</span>
+            </span>)}
           </div>
         </div>}
         <div className="island-preview-list" tabIndex={-1}>
@@ -862,7 +905,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           disabled={ballDisplay === 'count'} hint={ballDisplay === 'count' ? '用于智能摘要和当前纸笺' : undefined}
           onChange={floatingBallEmptyMode => {
             setBallMode('compact');
-            setBallPreviewState('empty');
+            setBallPreviewState('noTasks');
             if (floatingBallEmptyMode !== ballEmptyMode) update({ floatingBallEmptyMode });
           }} />
         <IslandSizeSetting id="floating-island-size" label="悬笺球大小" resetLabel="恢复默认球大小" range={floatingIslandSizeRange}
@@ -881,7 +924,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
             <div className="island-settings-segments" aria-label="悬笺球预览情景" role="group">
               {ballPreviewStates.map(([state, label]) => <button type="button" key={state}
                 data-activity={state}
-                aria-pressed={ballMode === 'compact' && ballPreviewScene === state}
+                aria-pressed={ballMode === 'compact' && selectedBallScene === state}
                 onClick={() => { setBallMode('compact'); setBallPreviewState(state); }}>{label}</button>)}
             </div>
             {ballPreviewOrigin && <button type="button" className="plain-button ball-preview-return"
@@ -894,6 +937,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
           <button type="button" className="plain-button island-ball-play" disabled={Boolean(playbackPaused || ballMotionHint)}
             aria-describedby={playbackPaused || ballMotionHint ? previewMotionHintId : undefined}
             onClick={() => setBallPlayKey(key => key + 1)}><Icon name="play" size={14} />播放动效</button>
+          <button type="button" className="plain-button island-ball-play" disabled={previewBallDisplay === 'count' || summary}
+            onClick={() => { setBallMode('compact'); setBallPreviewState('deadline', 5); }}><OutlineIcon name="clock" size={14} />演示截止</button>
           <button type="button" className="plain-button island-ball-play" disabled={!canPlayMorph || playingMorph}
             aria-describedby={playbackPaused || ballMorphHint ? previewMotionHintId : undefined}
             onClick={() => setPlayingMorph(true)}><Icon name="play" size={14} />{playingMorph ? '播放中' : '播放变形'}</button>

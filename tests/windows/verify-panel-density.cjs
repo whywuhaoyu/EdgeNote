@@ -93,8 +93,8 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
       return {
         nav: rect('.island-feed-nav'), feed: rect('.island-feed-content'), create: rect('.island-feed-add-category'),
         directory: rect('.island-all-categories'), tabs: rect('.island-feed-tabs'),
-        title: rect('.island-feed-nav-title'), category: rect('.island-category-name'),
-        titleInset: parseFloat(getComputedStyle(rail.querySelector('.island-feed-nav-title')).paddingInlineStart),
+        title: rect('.island-feed-nav-title > span'), category: rect('.island-category-name'),
+        titleIcon: rect('.island-feed-nav-title > .glyph'), categoryIcon: rect('.island-feed-tabs > button:first-child > .glyph'),
         active: tab.getBoundingClientRect().toJSON(), overflow: document.documentElement.scrollWidth - innerWidth,
         width: innerWidth, height: innerHeight, scrollHeight: scroll.scrollHeight, clientHeight: scroll.clientHeight,
       };
@@ -113,7 +113,8 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     } else {
       if (placement === 'left') assert(metrics.nav.right <= metrics.feed.left + 1, '分类与事项区域左右分开');
       else assert(metrics.feed.right <= metrics.nav.left + 1, '事项与右分类区域分开');
-      assert(Math.abs(metrics.title.left + metrics.titleInset - metrics.category.left) <= 1, '分类标题起始位置和分类名称对齐');
+      assert(Math.abs(metrics.title.left - metrics.category.left) <= 1 && metrics.titleIcon.width > 0 &&
+        Math.abs(metrics.titleIcon.left - metrics.categoryIcon.left) <= 1, '分类标题和分类行的图标、文字分别对齐');
       assert(metrics.directory.bottom <= metrics.tabs.top, '侧栏的全部分类入口位于列表上方');
     }
     assert(metrics.feed.width >= 165 && metrics.clientHeight >= 90, '事项仍有可用阅读空间：' + placement + ' ' + metrics.feed.width + ' × ' + metrics.clientHeight);
@@ -130,10 +131,14 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   assert(left.scrollHeight > left.clientHeight + 50, '长事项列表可独立滚动');
   assert.equal(await toggle('pending').getAttribute('aria-expanded'), 'true');
   assert.equal(await toggle('completed').getAttribute('aria-expanded'), 'false');
+  const [pendingCaret, completedCaret] = await Promise.all([toggle('pending').locator('.glyph').boundingBox(), toggle('completed').locator('.glyph').boundingBox()]);
+  assert(Math.abs(pendingCaret.x - completedCaret.x) <= 1, '未完成与已完成分组的右侧箭头同列');
+  assert.equal(await main.locator('.island-feed-head').getByRole('button', { name: '查找纸笺', exact: true }).count(), 1);
+  assert.equal(await main.locator('.island-feed-group .island-feed-find').count(), 0);
   assert.equal(await group('pending').locator('.island-event').count(), 72 - completedCount);
   assert.equal(await main.getByRole('tablist', { name: '纸笺面板分类' }).getByRole('tab').count(), 6);
   await capture(main, 'panel-density-01-default');
-  pass('28 个分类、72 张纸笺时常用分类可直达，优先显示未完成，已完成默认折叠');
+  pass('28 个分类、72 张纸笺时常用分类可直达，分类图标和名称同列，未完成与已完成的箭头对齐，查找在独立顶栏操作区');
 
   await toggle('pending').press('Enter');
   await toggle('completed').press('Space');
@@ -247,6 +252,14 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   const previewTabs = bench.locator('.island-preview-tab-list > span');
   assert.equal(await previewTabs.count(), 6);
   assert.equal(await previewTabs.first().innerText(), '全部');
+  const previewCategoryLabel = await previewTabs.first().locator('span').evaluate(node => {
+    const sidebar = node.closest('.island-preview-tabs');
+    return { width: node.clientWidth, textWidth: node.scrollWidth, sidebar: sidebar.clientWidth,
+      rows: node.closest('.island-preview-tab-list').clientWidth, basis: getComputedStyle(sidebar).flexBasis };
+  });
+  report.previewCategoryLabel = previewCategoryLabel;
+  assert(previewCategoryLabel.width >= previewCategoryLabel.textWidth - 1,
+    '最小尺寸预览仍完整显示全部分类文字：' + JSON.stringify(previewCategoryLabel));
   await bench.locator('.island-preview-category-heading .island-preview-directory').waitFor();
   report.settingsPreview = await wait(async () => {
     const rect = await bench.locator('.quick-panel-appearance .island-preview-expanded').boundingBox();
@@ -310,26 +323,31 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   await frame(624, 510);
   const handle = await grip().boundingBox();
   assert.ok(handle && handle.width > 0 && handle.height > 0);
+  await grip().hover();
+  assert.equal(await grip().getAttribute('title'), null, '闲置时不显示静态缩放说明');
+  assert.equal(await main.locator('.panel-resize-readout').count(), 0);
   const x = handle.x + handle.width / 2, y = handle.y + handle.height / 2;
   await grip().focus();
   await main.mouse.move(x, y);
   await main.mouse.down();
-  await main.mouse.move(x - 28, y - 22);
+  await main.mouse.move(x - 28, y - 10);
   await wait(async () => await main.evaluate(() => innerWidth < 624 && innerHeight < 510), '拖动中已显示临时尺寸');
+  assert.match(await main.locator('.panel-resize-readout').innerText(), /\d+ × \d+/);
   assert.equal((await state()).data.settings.islandPanelWidth, 624);
   await main.keyboard.press('Escape');
   await main.mouse.up();
   await frame(624, 510);
+  await main.locator('.panel-resize-readout').waitFor({ state: 'hidden' });
   pass('拖动中实时预览尺寸，Escape 回到原宽高和展开状态，临时值不写入资料库');
   await main.mouse.move(x, y);
   await main.mouse.down();
-  await main.mouse.move(x - 56, y - 44, { steps: 5 });
+  await main.mouse.move(x - 56, y - 13, { steps: 5 });
   await main.mouse.up();
   const resized = await wait(async () => {
     const snap = await state();
     const { islandPanelWidth: width, islandPanelHeight: height } = snap.data.settings;
     return width < 624 && height < 510 && width >= 360 && height >= 320 && snap.savedRevision === snap.revision && { width, height };
-  }, '拖动底角保存宽高');
+  }, '拖动固定手柄保存宽高');
   await frame(resized.width, resized.height);
   await grip().press('ArrowDown');
   const afterKey = await wait(async () => {
@@ -357,31 +375,61 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   await set({ islandPanelCategoryMode: 'auto', islandPanelCategoryLimit: null, islandPanelCategoryIds: [], islandPanelCategoryDirectory: 'auto' });
   pass('真实 WebView 拖动与键盘均可调整 Win32 面板，重开仍沿用宽高和分类配置，原始事项与分类完整');
 
+  const toolbar = () => main.locator('.island-feed-head');
+  const gripInset = async () => toolbar().evaluate(node => {
+    const grip = node.querySelector('.island-feed-window-actions > :last-child > .panel-resize-grip');
+    const { x, y, width, height, right } = grip.getBoundingClientRect();
+    return { x, y, width, height, rightInset: node.getBoundingClientRect().right - right };
+  });
+  const fixedInset = await gripInset();
+  const assertFixedGrip = async () => {
+    const current = await gripInset();
+    assert(Math.abs(current.rightInset - fixedInset.rightInset) <= 1 && Math.abs(current.y - fixedInset.y) <= 1,
+      '停靠或改变浮动落点后，窗口操作的最后一个按钮仍处于顶栏右侧同一位置');
+  };
   for (const dock of ['left', 'right', 'float']) {
     await set({ dock });
     await wait(async () => (await app().getAttribute('class')).includes('dock-' + dock), '切换停靠 ' + dock);
     await open();
     const hwnd = await frame(resized.width, afterKey);
+    await assertFixedGrip();
     const work = probe('monitor-work', hwnd.hwnd);
     if (dock === 'float') {
       assert(hwnd.left >= work.left && hwnd.top >= work.top && hwnd.left + hwnd.width <= work.right && hwnd.top + hwnd.height <= work.bottom);
-      for (const [corner, x] of [['left', 8500], ['right', 1500]]) {
+      for (const [corner, x, y] of [['bottom-right', 8500, 8000], ['bottom-left', 1500, 8000],
+        ['top-right', 8500, 2000], ['top-left', 1500, 2000]]) {
         await button(main, '收起纸笺面板').click();
         await wait(async () => await app().getAttribute('data-mode') === 'compact', '收起浮动纸笺面板');
-        await change(main, { type: 'setPaperPanelPosition', position: { x, y: 8000 }, dock: 'float' });
+        await change(main, { type: 'setPaperPanelPosition', position: { x, y }, dock: 'float' });
         await open();
-        const toolbar = main.locator('.island-feed-head');
-        await toolbar.locator(`.panel-resize-rail[data-top]${corner === 'left' ? '[data-left]' : ':not([data-left])'}`).waitFor();
-        const lineup = await toolbar.evaluate(node => [...node.querySelectorAll('.island-feed-actions > button, .island-feed-window-actions > button, .panel-resize-grip')]
+        await assertFixedGrip();
+        const lineup = await toolbar().evaluate(node => [...node.querySelectorAll('.island-feed-actions > button, .island-feed-window-actions > button, .panel-resize-grip')]
           .map(button => { const { x, y, width, height } = button.getBoundingClientRect(); return { x, y, width, height }; }));
-        assert.equal(lineup.length, 6);
-        assert(lineup.every(rect => Math.abs(rect.y - lineup[0].y) <= 1 && rect.height === lineup[0].height), '上角缩放手柄与顶栏按钮共用同一纵向位置和高度');
+        assert.equal(lineup.length, 7);
+        assert(lineup.every(rect => Math.abs(rect.y - lineup[0].y) <= 1 && rect.height === lineup[0].height), '固定缩放手柄与顶栏按钮共用同一纵向位置和高度');
         (report.floatingPanelToolbars ??= {})[corner] = lineup;
         await capture(main, 'panel-density-floating-toolbar-' + corner);
-        for (const width of [431, 480]) {
+        if (corner === 'bottom-right') {
+          const handle = await grip().boundingBox();
+          const x = handle.x + handle.width / 2;
+          const y = handle.y + handle.height / 2;
+          await main.mouse.move(x, y);
+          await main.mouse.down();
+          await main.mouse.move(x - 20, y - 12);
+          await main.mouse.up();
+          const larger = await wait(async () => {
+            const snap = await state();
+            const { islandPanelWidth: width, islandPanelHeight: height } = snap.data.settings;
+            return width > resized.width && height > afterKey && snap.savedRevision === snap.revision && { width, height };
+          }, '右下固定原生落点时，向桌面内侧拉大真实窗口');
+          await frame(larger.width, larger.height);
+          await set({ islandPanelWidth: resized.width, islandPanelHeight: afterKey });
+          await frame(resized.width, afterKey);
+        }
+        for (const width of corner.startsWith('bottom') ? [360, 431, 480] : []) {
           await set({ islandPanelWidth: width });
           await frame(width, afterKey);
-          const alignment = await toolbar.evaluate(node => {
+          const alignment = await toolbar().evaluate(node => {
             const title = node.querySelector('.island-focus-status');
             const actions = node.querySelector('.island-feed-actions');
             const bounds = title.getBoundingClientRect();
@@ -400,7 +448,31 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
       }
     } else assert.equal(dock === 'left' ? hwnd.left : hwnd.left + hwnd.width, dock === 'left' ? work.left : work.right);
   }
-  pass('左、右停靠贴合工作区；浮动面板的左右上角缩放手柄与顶栏操作同高，431 和 480 像素宽、120% 字号下控件无重叠');
+  pass('四种停靠与四种浮动落点下缩放固定在顶栏右端，360、431 和 480 像素宽、120% 字号下控件无重叠');
+
+  await button(main, '收起纸笺面板').click();
+  await wait(async () => await app().getAttribute('data-mode') === 'compact', '收起浮动纸笺面板');
+  await main.evaluate(() => {
+    const originalFetch = window.fetch;
+    const url = window.__TAURI_INTERNALS__.convertFileSrc('drag_floating_island', 'ipc');
+    window.fetch = (input, options) => {
+      if (input !== url || JSON.parse(options.body).nativePointer !== 'start') return originalFetch(input, options);
+      window.fetch = originalFetch;
+      return new Promise(resolve => {
+        window.completeStaleDrag = () => resolve(new Response('只有收起的悬笺球可以移动。', {
+          headers: { 'Content-Type': 'text/plain', 'Tauri-Response': 'error' },
+        }));
+      });
+    };
+  });
+  await open();
+  await wait(() => main.evaluate(() => typeof window.completeStaleDrag === 'function'), '拦截迟到的悬笺球拖动响应');
+  await main.evaluate(() => new Promise(resolve => {
+    window.completeStaleDrag();
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
+  assert.equal(await main.getByText('只有收起的悬笺球可以移动。', { exact: true }).count(), 0);
+  pass('模拟悬笺球拖动的原生错误在展开后迟到，面板底部没有显示旧提示');
 }
 
 module.exports = { seed, verify };

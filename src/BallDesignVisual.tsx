@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { ballScene } from './ball-design';
 import type { BallDesign, BallScenario } from './ball-design';
 import type { FloatingIslandShape } from './types';
 
@@ -121,7 +122,7 @@ export default function BallDesignVisual({ design, scenario, animate, playKey }:
   const svg = useRef<SVGSVGElement>(null);
   const paintPrefix = useId().replace(/:/g, '-');
   const viewBox = useMemo(() => designViewBox(design), [design]);
-  const scene = design.states?.[scenario];
+  const scene = ballScene(design, scenario);
   const layers = design.layers.map((layer, index) => ({ layer, index }))
     .filter(({ layer }) => !scene?.layerIds || scene.layerIds.includes(layer.id));
 
@@ -277,7 +278,7 @@ function pathCovers(geometry: Extract<Geometry, { kind: 'path' }>, region: Bound
 }
 
 function paintedCenter(design: BallDesign, scenario: BallScenario, shape: FloatingIslandShape, surfaceOpacity: number) {
-  const scene = design.states?.[scenario];
+  const scene = ballScene(design, scenario);
   const [left, top, width, height] = designViewBox(design).split(' ').map(Number);
   const capsule = shape === 'capsule';
   const region: Bounds = {

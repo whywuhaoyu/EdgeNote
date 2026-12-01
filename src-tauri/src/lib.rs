@@ -269,6 +269,7 @@ async fn apply_operation(
         &operation,
         Operation::SetSettings { .. } | Operation::ResetAppearance { .. } | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }
             | Operation::ResizeFloatingIsland { .. } | Operation::ResizePaperPanel { .. } | Operation::ApplyBallDesign { .. }
+            | Operation::SaveBallDesign { activate: true, .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
     );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;

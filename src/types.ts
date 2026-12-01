@@ -270,6 +270,7 @@ export type WeekStart = 'sunday' | 'monday';
 export interface CalendarPreferences { ganZhi?: boolean; opacity: number; embedded: boolean; topmost: boolean; showLunar: boolean; weekStart: WeekStart }
 export interface CanvasNode { x: number; y: number; width: number; height: number; groupId?: string | null }
 export interface CanvasGroup { name: string }
+export interface CanvasLink { id: string; sourceId: string; targetId: string; label: string }
 export interface CanvasViewport { x: number; y: number; zoom: number }
 export interface NoteLayout { x: number; y: number; width: number; height: number; topmost: boolean; visible: boolean; collapsed?: boolean }
 export interface Workspace {
@@ -277,6 +278,7 @@ export interface Workspace {
   currentEntryId: string | null;
   nodes: Record<string, CanvasNode>;
   groups: Record<string, CanvasGroup>;
+  links?: CanvasLink[];
   viewport: CanvasViewport;
   windows: Record<string, NoteLayout>;
   islandOrder?: string[];
@@ -362,6 +364,8 @@ export type V2Operation = BallDesignAction
   | { type: 'setCurrent'; id: string | null }
   | { type: 'setNodes'; nodes: Record<string, CanvasNode> }
   | { type: 'setGroups'; groups: Record<string, CanvasGroup>; nodes: Record<string, CanvasNode> }
+  | { type: 'saveCanvasLink'; link: CanvasLink; expectedLink?: CanvasLink | null }
+  | { type: 'deleteCanvasLink'; link: CanvasLink }
   | { type: 'setViewport'; viewport: CanvasViewport }
   | { type: 'setNoteWindow'; id: string; layout: NoteLayout }
   | { type: 'setCalendarPreferences'; preferences: CalendarPreferences }

@@ -14,7 +14,7 @@ export type AiProvider = {
 };
 
 export type AiConnection = { provider: string; model: string };
-export type AiRequest = AiConnection & { description: string };
+export type AiRequest = AiConnection & { description: string; ballMotion?: 'static' };
 export type AiSuggestion = { description: string; directionId?: string };
 export type AiPaperDraftResult = { title: string; body: string };
 
@@ -24,7 +24,8 @@ export const removeAiCredential = (provider: string) => invoke<boolean>('remove_
 export const generateThemePalette = (request: AiRequest) => invoke<GeneratedPalette>('generate_theme_palette', { request });
 export const generatePaperDraft = (request: AiRequest) => invoke<AiPaperDraftResult>('generate_paper_draft', { request });
 export const generateBallPreset = (request: AiRequest) => invoke<GeneratedBallPreset>('generate_ball_preset', { request });
-export const generateBallDesign = (request: AiRequest) => invoke<BallDesign>('generate_ball_design', { request });
+export const generateBallDesign = ({ ballMotion, ...request }: AiRequest) =>
+  invoke<BallDesign>('generate_ball_design', { request, motion: ballMotion });
 export const suggestAiDescription = (request: AiRequest & { variation: string; previous?: string; target: AiTarget; recent?: AiSuggestion[] }) =>
   invoke<AiSuggestion>('suggest_ai_description', { request });
 

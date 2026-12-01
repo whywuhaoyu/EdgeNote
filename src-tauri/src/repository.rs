@@ -42,6 +42,16 @@ pub struct CanvasGroup {
     name: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CanvasLink {
+    id: String,
+    source_id: String,
+    target_id: String,
+    #[serde(default)]
+    label: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Viewport {
     x: f64,
@@ -132,6 +142,8 @@ pub struct Workspace {
     pub current_entry_id: Option<String>,
     pub nodes: BTreeMap<String, CanvasNode>,
     pub groups: BTreeMap<String, CanvasGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<CanvasLink>,
     pub viewport: Viewport,
     pub windows: BTreeMap<String, NoteWindow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -477,6 +489,8 @@ pub enum Operation {
         design: ball_design::BallDesign,
         #[serde(default)]
         finish_draft: bool,
+        #[serde(default)]
+        activate: bool,
     },
     RenameBallDesign {
         id: String,
@@ -515,6 +529,13 @@ pub enum Operation {
     },
     SetViewport {
         viewport: Viewport,
+    },
+    SaveCanvasLink {
+        link: CanvasLink,
+        expected_link: Option<CanvasLink>,
+    },
+    DeleteCanvasLink {
+        link: CanvasLink,
     },
     SetNoteWindow {
         id: String,
@@ -734,6 +755,7 @@ impl Repository {
         let retry = matches!(operation, Operation::RetrySave);
         let save_atomically = matches!(operation,
             Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
+            | Operation::SaveCanvasLink { .. } | Operation::DeleteCanvasLink { .. }
             | Operation::SetSettingsDraft { .. } | Operation::SaveTemplate { finish_draft: true, .. }
             | Operation::DeleteTemplate { finish_draft: true, .. } | Operation::ResizePaperPanel { .. }
             | Operation::SaveBallDesign { .. } | Operation::RenameBallDesign { .. }
@@ -1168,6 +1190,19 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
                 .is_some_and(|group| !workspace.groups.contains_key(group))
         {
             return Err("画布节点的位置、尺寸或分组引用无效。".into());
+        }
+    }
+    let mut link_ids = HashSet::new();
+    let mut link_pairs = HashSet::new();
+    for link in &workspace.links {
+        if link.id.trim().is_empty() || !link_ids.insert(&link.id)
+            || link.source_id == link.target_id
+            || !entries.contains_key(link.source_id.as_str())
+            || !entries.contains_key(link.target_id.as_str())
+            || !link_pairs.insert((&link.source_id, &link.target_id))
+            || link.label.chars().count() > 80 || link.label.chars().any(char::is_control)
+        {
+            return Err("画布连线的纸笺、标识或说明无效。".into());
         }
     }
     for (id, window) in &workspace.windows {
@@ -1806,13 +1841,15 @@ fn change(
             settings.active_ball_design = None;
             snapshot.data.settings = settings;
         }
-        Operation::SaveBallDesign { id, design, finish_draft } => {
+        Operation::SaveBallDesign { id, design, finish_draft, activate } => {
             if finish_draft {
                 let existing = snapshot.data.settings.ball_designs.iter().find(|preset| preset.id == id);
                 settings_drafts::finish_ball(&mut snapshot.workspace.settings_drafts, &id, &design, existing.map(|preset| &preset.design))?;
             }
-            let changed = ball_design::save_to_library(&mut snapshot.data.settings, id, design)?;
-            return Ok(changed || finish_draft);
+            let settings = &mut snapshot.data.settings;
+            let changed = ball_design::save_to_library(settings, id.clone(), design)?;
+            let activated = activate && ball_design::apply_to_settings(settings, Some(id), None)?;
+            return Ok(changed || activated || finish_draft);
         }
         Operation::RenameBallDesign { id, name } => {
             return ball_design::rename_in_library(&mut snapshot.data.settings, &id, name);
@@ -1924,6 +1961,26 @@ fn change(
             snapshot.workspace.nodes.extend(nodes);
         }
         Operation::SetViewport { viewport } => snapshot.workspace.viewport = viewport,
+        Operation::SaveCanvasLink { mut link, expected_link } => {
+            link.label = link.label.trim().to_owned();
+            let links = &mut snapshot.workspace.links;
+            if let Some(index) = links.iter().position(|saved| saved.id == link.id) {
+                if links[index] == link { return Ok(false); }
+                if expected_link.as_ref() != Some(&links[index]) {
+                    return Err("这条关系已更新，请重新选择后编辑。".into());
+                }
+                links[index] = link;
+            } else {
+                if expected_link.is_some() { return Err("这条关系已被移除，请重新选择。".into()); }
+                links.push(link);
+            }
+        }
+        Operation::DeleteCanvasLink { link } => {
+            let links = &mut snapshot.workspace.links;
+            let Some(index) = links.iter().position(|saved| saved.id == link.id) else { return Ok(false) };
+            if links[index] != link { return Err("这条关系已更新，请重新选择后移除。".into()); }
+            links.remove(index);
+        }
         Operation::SetNoteWindow { id, layout } => {
             snapshot.workspace.windows.insert(id, layout);
         }
@@ -2345,6 +2402,119 @@ mod tests {
             .join(format!("{name}-{}-{}", std::process::id(), Local::now().timestamp_nanos_opt().unwrap()))
     }
 
+    fn canvas_link(id: &str, source_id: &str, target_id: &str, label: &str) -> CanvasLink {
+        CanvasLink { id: id.into(), source_id: source_id.into(), target_id: target_id.into(), label: label.into() }
+    }
+
+    #[test]
+    fn canvas_links_validate_idempotence_and_survive_reopen_and_restore() {
+        let directory = c2_test_directory("canvas-links");
+        let store = Repository::new(directory.clone());
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        for (id, text) in [("a", "需求"), ("b", "实现"), ("c", "验收")] {
+            assert!(apply(create_entry(id, text, None)).applied);
+        }
+
+        let mut legacy: serde_json::Value = serde_json::from_slice(&fs::read(store.file()).unwrap()).unwrap();
+        assert!(legacy["workspace"].get("links").is_none());
+        for version in [2, 3] {
+            legacy["version"] = serde_json::json!(version);
+            let (loaded, source_version) = decode(&serde_json::to_vec(&legacy).unwrap(), false).unwrap();
+            assert_eq!(source_version, version);
+            assert!(loaded.workspace.links.is_empty());
+            assert_eq!(loaded.data.items.len(), 3);
+        }
+
+        let add = || serde_json::from_value(serde_json::json!({
+            "type": "saveCanvasLink", "link": {"id":"link", "sourceId":"a", "targetId":"b", "label":"  依赖  "}
+        })).unwrap();
+        let created = apply(add());
+        let original = canvas_link("link", "a", "b", "依赖");
+        assert!(created.applied && created.error.is_none());
+        assert_eq!(created.snapshot.workspace.links, [original.clone()]);
+        let repeated = apply(add());
+        assert!(repeated.applied && repeated.error.is_none());
+        assert_eq!(repeated.snapshot.revision, created.snapshot.revision);
+
+        let save = |link, expected_link| apply(Operation::SaveCanvasLink { link, expected_link });
+        for invalid in [canvas_link("duplicate", "a", "b", ""), canvas_link("self", "a", "a", ""),
+            canvas_link("missing", "a", "missing", ""), canvas_link(" ", "a", "c", ""),
+            canvas_link("long", "a", "c", &"字".repeat(81)), canvas_link("control", "a", "c", "甲\n乙")]
+        {
+            let rejected = save(invalid, None);
+            assert!(!rejected.applied && rejected.error.is_some());
+            assert_eq!(rejected.snapshot.revision, created.snapshot.revision);
+        }
+
+        let edited = canvas_link("link", "a", "b", "下一步");
+        assert!(save(edited.clone(), Some(original.clone())).applied);
+        let stale_label = canvas_link("link", "a", "c", "过时的修改");
+        assert!(!save(stale_label, Some(original.clone())).applied);
+        assert!(!apply(Operation::DeleteCanvasLink { link: original }).applied);
+        let reverse = canvas_link("reverse", "b", "a", "参考");
+        assert!(save(reverse.clone(), None).applied);
+        let expected = vec![edited.clone(), reverse.clone()];
+        assert_eq!(store.load_snapshot().unwrap().workspace.links, expected);
+
+        let backup = directory.join("canvas-links-backup.json");
+        store.export_snapshot(&backup, false).unwrap();
+        drop(store);
+        let store = Repository::new(directory);
+        let loaded = store.load_snapshot().unwrap();
+        assert_eq!(loaded.workspace.links, expected);
+        let delete = || Operation::DeleteCanvasLink { link: edited.clone() };
+        let removed = store.apply(loaded.generation, delete()).unwrap();
+        assert!(removed.applied && removed.error.is_none());
+        assert_eq!(removed.snapshot.workspace.links, [reverse]);
+        let repeated = store.apply(loaded.generation, delete()).unwrap();
+        assert!(repeated.applied && repeated.error.is_none());
+        assert_eq!(repeated.snapshot.revision, removed.snapshot.revision);
+        let missing = store.apply(loaded.generation, Operation::SaveCanvasLink {
+            link: canvas_link("link", "a", "b", "不应重新创建"), expected_link: Some(edited),
+        }).unwrap();
+        assert!(!missing.applied);
+
+        let preview = store.preview_backup(&backup).unwrap();
+        let restored = store.restore_backup(&backup, preview.generation, preview.revision).unwrap();
+        assert!(restored.generation > loaded.generation);
+        assert_eq!(restored.workspace.links, expected);
+    }
+
+    #[test]
+    fn canvas_link_writes_preserve_persisted_snapshot_on_failure() {
+        let store = Repository::new(c2_test_directory("canvas-links-write-failure"));
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |operation| store.apply(generation, operation).unwrap();
+        for id in ["a", "b", "c"] { assert!(apply(create_entry(id, id, None)).applied); }
+        let original = canvas_link("link", "a", "b", "依赖");
+        let before = apply(Operation::SaveCanvasLink { link: original.clone(), expected_link: None });
+        assert!(before.applied && before.error.is_none());
+        let edit = || Operation::SaveCanvasLink {
+            link: canvas_link("link", "a", "b", "完成后继续"), expected_link: Some(original.clone()),
+        };
+        let previous_bytes = fs::read(store.file()).unwrap();
+        let backup = store.file().with_extension("json.bak");
+        fs::rename(&backup, backup.with_extension("held")).unwrap();
+        fs::create_dir(&backup).unwrap();
+        for operation in [edit(), Operation::DeleteCanvasLink { link: original.clone() },
+            Operation::SaveCanvasLink { link: canvas_link("other", "a", "c", ""), expected_link: None }]
+        {
+            let failed = apply(operation);
+            assert!(!failed.applied && failed.error.is_some());
+            assert_eq!(failed.snapshot.revision, before.snapshot.revision);
+            assert_eq!(failed.snapshot.workspace.links, [original.clone()]);
+        }
+        assert_eq!(store.load_snapshot().unwrap().workspace.links, [original.clone()]);
+        assert_eq!(fs::read(store.file()).unwrap(), previous_bytes);
+
+        fs::rename(&backup, backup.with_extension("blocker")).unwrap();
+        let retried = apply(edit());
+        assert!(retried.applied && retried.error.is_none());
+        assert_eq!(retried.snapshot.revision, before.snapshot.revision + 1);
+        assert_eq!(retried.snapshot.workspace.links[0].label, "完成后继续");
+    }
+
     #[test]
     fn saved_views_follow_identity_and_survive_library_switch_and_restore() {
         let directory = c2_test_directory("saved-views");
@@ -2466,7 +2636,7 @@ mod tests {
         custom["base"]["autoShape"] = true.into();
         custom["base"]["display"] = "title".into();
         let design = serde_json::from_value(custom).unwrap();
-        apply(Operation::SaveBallDesign { id: "jade".into(), design, finish_draft: false });
+        apply(Operation::SaveBallDesign { id: "jade".into(), design, finish_draft: false, activate: false });
         let choose_custom = || Operation::ApplyBallDesign { id: Some("jade".into()), design: None };
         apply(choose_custom());
 
@@ -2527,7 +2697,7 @@ mod tests {
         let jade = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
         let dusk = ball_design::parse(include_bytes!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
         let save = |id: &str, design: &ball_design::BallDesign| Operation::SaveBallDesign {
-            id: id.into(), design: design.clone(), finish_draft: false,
+            id: id.into(), design: design.clone(), finish_draft: false, activate: false,
         };
         let select = |id: &str| Operation::ApplyBallDesign { id: Some(id.into()), design: None };
         let remove = |id: &str| Operation::DeleteBallDesign { id: id.into() };
@@ -2733,28 +2903,41 @@ mod tests {
     }
 
     #[test]
-    fn settings_drafts_keep_candidate_on_failed_ball_save_and_clear_it_on_success() {
+    fn ball_save_and_apply_keeps_draft_and_appearance_on_failed_write() {
         use serde_json::json;
         let store = Repository::new(c2_test_directory("ball-draft-commit"));
         let generation = store.load_snapshot().unwrap().generation;
         let design = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
         let apply = |op| store.apply(generation, op).unwrap();
+        assert!(apply(Operation::ApplyBallDesign { id: None, design: Some(design.clone()) }).applied);
         let draft = json!({"candidate":design, "composer":{"description":"玉石"}, "preview":true, "name":"手改名称"});
         assert!(apply(Operation::SetSettingsDraft {slot: DraftSlot::Ball, draft:Some(draft.clone())}).applied);
         let mut renamed = design.clone();
         renamed.name = "手改名称".into();
-        let save = || Operation::SaveBallDesign { id:"new".into(), design:renamed.clone(), finish_draft:true };
+        let save = || Operation::SaveBallDesign { id:"new".into(), design:renamed.clone(), finish_draft:true, activate:true };
+        let before = store.load_snapshot().unwrap();
         let backup = store.file().with_extension("json.bak");
         if backup.exists() { fs::rename(&backup, backup.with_extension("held")).unwrap(); }
         fs::create_dir(&backup).unwrap();
         let failed = apply(save());
         assert!(!failed.applied && failed.error.is_some());
+        assert_eq!(failed.snapshot.revision, before.revision);
+        assert!(failed.snapshot.data.settings.ball_designs.is_empty());
+        assert_eq!(failed.snapshot.data.settings.active_ball_design.unwrap().design, design);
         assert_eq!(failed.snapshot.workspace.settings_drafts[&DraftSlot::Ball].as_ref(), &draft);
         fs::rename(&backup, backup.with_extension("blocker")).unwrap();
         let result = apply(save());
         assert!(result.applied && result.error.is_none());
+        assert_eq!(result.snapshot.revision, before.revision + 1);
         assert_eq!(result.snapshot.data.settings.ball_designs.len(), 1);
         assert_eq!(result.snapshot.workspace.settings_drafts[&DraftSlot::Ball].as_ref(), &json!({"composer":{"description":"玉石"}}));
+        let active = result.snapshot.data.settings.active_ball_design.as_ref().unwrap();
+        assert_eq!(active.id.as_deref(), Some("new"));
+        assert_eq!(active.design, renamed);
+        let stored = decode(&fs::read(store.file()).unwrap(), false).unwrap().0;
+        assert_eq!(stored.data.settings.ball_designs, result.snapshot.data.settings.ball_designs);
+        assert_eq!(stored.data.settings.active_ball_design, result.snapshot.data.settings.active_ball_design);
+        assert_eq!(stored.workspace.settings_drafts, result.snapshot.workspace.settings_drafts);
     }
 
     #[test]

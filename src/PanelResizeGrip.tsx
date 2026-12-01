@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { previewPaperPanelSize } from './api';
+import { Icon } from './icons';
 import { useIslandWindowDrag } from './island-window-drag';
 import { islandPanelHeightRange, islandPanelWidthRange } from './types';
 import type { Dock, Workspace } from './types';
@@ -8,8 +9,8 @@ type Size = [number, number];
 const clamp = (value: number, { min, max }: { min: number; max: number }) => Math.round(Math.min(max, Math.max(min, value)));
 const currentSize = (): Size => [window.innerWidth, window.innerHeight];
 
-export function paperPanelResizeAnchor(dock: Dock, workspace: Workspace): Size {
-  // 固定边和居中停靠使用同一套定位规则。把手放在向桌面内侧展开的一角。
+function paperPanelResizeAnchor(dock: Dock, workspace: Workspace): Size {
+  // 按原生窗口的定位规则计算可移动边沿，和把手在顶栏的位置无关。
   const pos = workspace.paperPanelPosition ?? workspace.floatingIslandPosition;
   const fraction = (axis: 'x' | 'y') => {
     const value = (pos?.[axis] ?? 10000) / 10000;
@@ -19,11 +20,11 @@ export function paperPanelResizeAnchor(dock: Dock, workspace: Workspace): Size {
     dock === 'float' ? fraction('y') : dock === 'top' ? 0 : 0.5];
 }
 
-export default function PanelResizeGrip({ dock, anchor, generation, preferred, onSave, onActivity, onError }: {
-  dock: Dock; anchor: Size; generation: number; preferred: Size; onSave: (size: Size) => Promise<void>;
+export default function PanelResizeGrip({ dock, workspace, generation, preferred, onSave, onActivity, onError }: {
+  dock: Dock; workspace: Workspace; generation: number; preferred: Size; onSave: (size: Size) => Promise<void>;
   onActivity: (active: boolean) => void; onError: (reason: unknown) => void;
 }) {
-  const [anchorX, anchorY] = anchor;
+  const [anchorX, anchorY] = paperPanelResizeAnchor(dock, workspace);
   const left = anchorX > 0.5;
   const top = anchorY > 0.5;
   const start = useRef<Size>([0, 0]);
@@ -63,10 +64,9 @@ export default function PanelResizeGrip({ dock, anchor, generation, preferred, o
     onActivity(active);
   });
 
-  const label = readout ? `${readout[0]} × ${readout[1]}` : '拖动调整大小，也可使用方向键';
-  return <div className="panel-resize-rail" data-left={left || undefined} data-top={top || undefined} data-resizing={Boolean(readout) || undefined}>
+  return <div className="panel-resize-rail">
     <button type="button" className="panel-resize-grip" aria-label="调整纸笺面板大小" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-      title="拖动调整宽高，方向键每次调整 8 像素，Esc 取消拖动" {...drag.handle}
+      {...drag.handle}
       onPointerDown={event => { if (!keyCount.current) drag.handle.onPointerDown(event); }}
       onKeyDown={event => {
         if (event.key === 'Escape' && drag.cancel()) { event.stopPropagation(); event.preventDefault(); return; }
@@ -90,7 +90,7 @@ export default function PanelResizeGrip({ dock, anchor, generation, preferred, o
           keyCount.current--;
           if (keyCount.current === 0 && mounted.current) { keySize.current = undefined; setReadout(undefined); onActivity(false); }
         });
-      }}><svg aria-hidden="true" viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="m3 11 8-8m-3 8 3-3" /></svg></button>
-    <output className="panel-resize-readout">{label}</output>
+      }}><Icon name="resize" size={14} /></button>
+    {readout && <output className="panel-resize-readout">{readout[0]} × {readout[1]}</output>}
   </div>;
 }

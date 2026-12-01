@@ -153,6 +153,11 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
           <strong className="ai-result-title">配色预览</strong>
           <ThemePalettePreview colors={result.colors} />
           <div className="ai-palette-save">
+            {(error || atLimit || duplicate) && <div className="ai-palette-save-feedback">
+              {error && <p role="alert" className="palette-generator-error">{error}</p>}
+              {atLimit && <small>已保存 24 套方案，可在「我的配色」移除旧方案。</small>}
+              {duplicate && <small>请使用 24 字以内、未使用过的名称。</small>}
+            </div>}
             <label>方案名称<input value={name} maxLength={paletteNameLimit * 2} placeholder="例如：雨后的松林"
               readOnly={saving || inLibrary} aria-invalid={duplicate || undefined} onChange={event => {
                 setError(''); setResult({ ...result, name: event.target.value });
@@ -162,9 +167,6 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
               <button type="button" className="primary-button" disabled={saving || atLimit || !name.trim() || duplicate}
                 onClick={() => { void save(); }}>{saving ? '正在保存…' : inLibrary ? '重试保存' : '保存并应用'}</button>
             </div>
-            {error && <p role="alert" className="palette-generator-error">{error}</p>}
-            {atLimit && <small>已保存 24 套方案，可在「我的配色」移除旧方案。</small>}
-            {duplicate && <small>请使用 24 字以内、未使用过的名称。</small>}
           </div>
         </div>}
       </div>

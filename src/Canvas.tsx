@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent, PointerEvent } from 'react';
+import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import EmptyState from './EmptyState';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import { canvasBlocks, CanvasNoteBody } from './CanvasNoteBody';
 import { StyledText } from './TextFormatting';
-import type { CanvasGroup, CanvasNode, CanvasViewport, Entry, Workspace } from './types';
+import type { CanvasGroup, CanvasLink, CanvasNode, CanvasViewport, Category, Entry, Workspace } from './types';
+import PaperSelect from './PaperSelect';
+import { arrangeCanvas, type CanvasArrangeMode } from './canvas-layout';
+import { CanvasLinkLayer, CanvasRelationEditor } from './CanvasRelations';
 
 type Point = { x: number; y: number };
 const gridSize = 24;
@@ -27,6 +30,9 @@ type Props = {
   workspace: Workspace;
   generation: number;
   snapGrid: boolean;
+  categories: Category[];
+  completedIds: string[];
+  toolbarActions: ReactNode;
   editingId?: string | null;
   onSnapGrid: (enabled: boolean) => void;
   onChecklist: (item: Entry, rows: PaperRows) => void;
@@ -35,18 +41,27 @@ type Props = {
   onClearSearch?: () => void;
   onEdit: (item: Entry) => void;
   onOpenDesktop: (item: Entry) => void;
-  onNodes: (nodes: Record<string, CanvasNode>) => void;
+  onNodes: (nodes: Record<string, CanvasNode>) => Promise<void>;
+  onSaveLink: (link: CanvasLink, expected?: CanvasLink) => Promise<void>;
+  onDeleteLink: (link: CanvasLink) => Promise<void>;
   onGroups: (groups: Record<string, CanvasGroup>, nodes: Record<string, CanvasNode>) => void;
   onViewport: (viewport: CanvasViewport) => void;
 };
 
-export default function Canvas({ items, visible, workspace, generation, snapGrid, editingId, onSnapGrid, checklistLocked, onChecklist, onCreate, onClearSearch, onEdit, onOpenDesktop, onNodes, onGroups, onViewport }: Props) {
+export default function Canvas({ items, visible, workspace, generation, snapGrid, categories, completedIds, toolbarActions,
+  editingId, onSnapGrid, checklistLocked, onChecklist, onCreate, onClearSearch, onEdit, onOpenDesktop, onNodes,
+  onSaveLink, onDeleteLink, onGroups, onViewport }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [groupName, setGroupName] = useState('');
   const [moving, setMoving] = useState<Record<string, CanvasNode>>({});
   const [box, setBox] = useState<{ start: Point; end: Point } | null>(null);
   const [panMode, setPanMode] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [arrangeMode, setArrangeMode] = useState<CanvasArrangeMode>('grid');
+  const [arranging, setArranging] = useState(false);
+  const [arrangeError, setArrangeError] = useState('');
+  const [relation, setRelation] = useState<{ key: string; editing?: CanvasLink }>();
+  const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState(workspace.viewport);
   const stage = useRef<HTMLDivElement>(null);
@@ -61,12 +76,19 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const viewportTimer = useRef<ReturnType<typeof setTimeout>>();
   const viewportSave = useRef(onViewport);
   viewportSave.current = onViewport;
+  const openRelation = (editing?: CanvasLink) => {
+    setRelation({ key: crypto.randomUUID(), editing }); setNavigatorOpen(false); setHelpOpen(false);
+  };
+  const saveNodes = (nodes: Record<string, CanvasNode>) => {
+    void onNodes(nodes).catch(reason => setArrangeError(reason instanceof Error ? reason.message : String(reason)));
+  };
 
   useEffect(() => {
     setCamera(workspace.viewport); latestCamera.current = workspace.viewport;
     latestMoving.current = {};
     lastLocated.current = undefined;
     setSelected([]); setMoving({}); setBox(null); gesture.current = undefined;
+    setRelation(undefined); setNavigatorOpen(false); setArrangeError('');
     return () => clearTimeout(viewportTimer.current);
   }, [generation]);
 
@@ -113,6 +135,9 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     } }];
   });
   const shown = new Set(visible.map(item => item.id));
+  const links = (workspace.links ?? []).filter(link => shown.has(link.sourceId) && shown.has(link.targetId));
+  const completed = new Set(completedIds);
+  const categoryNames = new Map(categories.map(category => [category.id, category.name]));
   const locatingAvailable = !box && gesture.current?.mode !== 'pan' && !Object.keys(moving).length;
   const offscreen = locatingAvailable && stageSize.width > 0 && stageSize.height > 0 ? visible.filter(({ id }) => {
     const node = drawn[id];
@@ -189,15 +214,21 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     return () => viewport.removeEventListener('wheel', onWheel);
   }, []);
 
-  const fit = (item?: Entry) => {
+  const fit = (item?: Entry, positions = drawn) => {
     const viewport = stage.current;
     if (!viewport || !visible.length || !viewport.clientWidth || !viewport.clientHeight) return;
     if (helpOpen) setHelpOpen(false);
     const frames = (item ? [item] : visible).map(entry => {
-      const { x, y, width, height } = drawn[entry.id];
+      const { x, y, width, height } = positions[entry.id];
       return { left: x, top: y, width, height };
     });
-    if (!item) frames.push(...groupFrames.map(({ frame }) => frame));
+    if (!item) for (const { id } of groupFrames) {
+      const members = visible.filter(entry => positions[entry.id].groupId === id).map(entry => positions[entry.id]);
+      const left = Math.min(...members.map(node => node.x)) - 14;
+      const top = Math.min(...members.map(node => node.y)) - 53;
+      frames.push({ left, top, width: Math.max(...members.map(node => node.x + node.width)) - left + 14,
+        height: Math.max(...members.map(node => node.y + node.height)) - top + 14 });
+    }
     const left = Math.min(...frames.map(frame => frame.left));
     const top = Math.min(...frames.map(frame => frame.top));
     const width = Math.max(...frames.map(frame => frame.left + frame.width)) - left;
@@ -209,7 +240,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     const requiredZoom = Math.min(1, (viewport.clientWidth - sideInset * 2) / width,
       (viewport.clientHeight - topInset - Math.min(24, viewport.clientHeight * .1)) / height);
     if (requiredZoom < minimumZoom && !item) {
-      fit(visible[0]);
+      fit(visible[0], positions);
       return;
     }
     const scale = Math.max(minimumZoom, requiredZoom);
@@ -292,7 +323,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     }
     if (interaction.mode === 'pan') changedCamera(cancelled ? interaction.camera : latestCamera.current, !cancelled);
     if (cancelled) setSelected(interaction.selection);
-    if (!cancelled && Object.keys(latestMoving.current).length) onNodes(latestMoving.current);
+    if (!cancelled && Object.keys(latestMoving.current).length) saveNodes(latestMoving.current);
     latestMoving.current = {};
     setMoving({});
     setBox(null);
@@ -316,7 +347,15 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const align = () => {
     if (activeSelection.length < 2 || groupIds.size) return;
     const x = Math.min(...activeSelection.map(id => drawn[id].x));
-    onNodes(Object.fromEntries(activeSelection.map(id => [id, { ...drawn[id], x }])));
+    saveNodes(Object.fromEntries(activeSelection.map(id => [id, { ...drawn[id], x }])));
+  };
+  const arrange = async () => {
+    if (!visible.length || arranging || gesture.current) return;
+    const next = arrangeCanvas(visible, drawn, arrangeMode, completed, stageSize.width / Math.min(camera.zoom, 1) - 48, snapGrid);
+    setArranging(true); setArrangeError('');
+    try { await onNodes(next); fit(undefined, { ...drawn, ...next }); }
+    catch (reason) { setArrangeError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setArranging(false); }
   };
   const desktopShortcut = (event: KeyboardEvent, item?: Entry) => {
     if (!item || item.archived || item.trashed || event.key !== 'F4' || event.repeat || event.altKey || event.ctrlKey ||
@@ -343,10 +382,11 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     if (!event.key.startsWith('Arrow') || !groupMembers.length) return;
     event.preventDefault();
     const step = snapGrid ? (event.shiftKey ? gridSize * 5 : gridSize) : event.shiftKey ? 20 : 4;
-    onNodes(moveNodes(groupMembers, key === 'Right' ? step : key === 'Left' ? -step : 0, key === 'Down' ? step : key === 'Up' ? -step : 0));
+    saveNodes(moveNodes(groupMembers, key === 'Right' ? step : key === 'Left' ? -step : 0, key === 'Down' ? step : key === 'Up' ? -step : 0));
   };
 
   return <section className="canvas" aria-label="自由画布" onKeyDown={event => {
+    if (event.key === 'Escape' && relation) { event.stopPropagation(); setRelation(undefined); return; }
     if (event.key === 'Escape' && helpOpen) {
       event.stopPropagation();
       closeHelp();
@@ -369,13 +409,43 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           <button className="plain-button" aria-label="放大画布" disabled={camera.zoom >= maximumZoom} onClick={() => zoom(1.2)}>＋</button>
           <button className="plain-button" aria-label="适应全部" title="适应全部" disabled={!visible.length} onClick={() => fit()}><Icon name="fit" size={15} /><span className="canvas-tool-label">适应全部</span></button>
         </div>
+        <div className="canvas-organize-tools" role="group" aria-label="整理画布">
+          <PaperSelect aria-label="画布整理方式" value={arrangeMode} onChange={event => setArrangeMode(event.target.value as CanvasArrangeMode)}>
+            <option value="grid">网格排列</option><option value="category">按分类整理</option><option value="status">按完成状态整理</option>
+          </PaperSelect>
+          <button type="button" className="plain-button" disabled={!visible.length || arranging} onClick={() => { void arrange(); }}>
+            {arranging ? '整理中…' : '整理'}
+          </button>
+        </div>
+        <button type="button" className="plain-button" aria-label="定位纸笺" aria-expanded={navigatorOpen}
+          disabled={!visible.length} onClick={() => { setNavigatorOpen(!navigatorOpen); setRelation(undefined); }}>
+          <OutlineIcon name="search" size={14} /><span className="canvas-tool-label">定位</span>
+        </button>
+        <button type="button" className="plain-button" aria-label="纸笺关系" aria-expanded={Boolean(relation)} disabled={visible.length < 2}
+          onClick={() => { if (relation) setRelation(undefined); else openRelation(); }}>
+          <OutlineIcon name="link" size={14} /><span className="canvas-tool-label">关系</span>
+        </button>
+        <div className="canvas-navigation-tools">
         <button type="button" className="plain-button canvas-help-button" ref={helpButton} aria-expanded={helpOpen} aria-label="画布用法" title="画布用法"
           aria-controls={helpOpen ? 'canvas-guide' : undefined} onClick={() => setHelpOpen(!helpOpen)}>
           <Icon name="info" size={16} />
         </button>
+        {toolbarActions}
+        </div>
       </div>
+      {arrangeError && <p role="alert" className="canvas-operation-error">{arrangeError}</p>}
       <div className="canvas-flyouts">
-      {activeSelection.length > 0 && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中纸笺操作">
+      {relation && <CanvasRelationEditor key={relation.key} editing={relation.editing}
+        entries={visible} links={links} selected={activeSelection} onSave={onSaveLink} onDelete={onDeleteLink}
+        onEdit={openRelation} onClose={() => setRelation(current => current === relation ? undefined : current)} />}
+      {navigatorOpen && <section className="canvas-navigator" aria-label="定位纸笺列表">
+        <header><h2>定位纸笺</h2><button type="button" className="icon-button small" aria-label="关闭纸笺定位" onClick={() => setNavigatorOpen(false)}><Icon name="close" size={15} /></button></header>
+        {visible.map(item => <button key={item.id} type="button" onClick={() => {
+          setSelected([item.id]); setNavigatorOpen(false); fit(item);
+        }}><OutlineIcon name={completed.has(item.id) ? 'check' : 'note'} size={14} />
+          <span>{item.text.split('\n')[0]}</span></button>)}
+      </section>}
+      {activeSelection.length > 0 && !relation && !navigatorOpen && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中纸笺操作">
         <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
         {desktopSelection && <button type="button" className="plain-button entry-desktop" onClick={() => onOpenDesktop(desktopSelection)}>
           <OutlineIcon name="pencil" size={14} />编辑正文
@@ -383,6 +453,8 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
         {groupable && <><input value={groupName} aria-label="分组名称" placeholder="分组名称" maxLength={24} onChange={event => setGroupName(event.target.value)} />
           <button className="plain-button" onClick={createGroup}>分组</button></>}
         {activeSelection.length >= 2 && !groupIds.size && <button className="plain-button" onClick={align}>左对齐</button>}
+        {activeSelection.length === 2 && <button type="button" className="plain-button" onClick={() => openRelation()}>
+          <OutlineIcon name="link" size={13} />建立关系</button>}
         {groupIds.size > 0 && <button className="plain-button" onClick={ungroup}>取消分组</button>}
       </div>}
       {helpOpen && <section id="canvas-guide" aria-label="画布用法" className="canvas-guide">
@@ -392,6 +464,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
         <dl>
           <div><dt>摆放与编辑</dt><dd>拖卡片移动。选中后，拖右下角调大小，或点右上角的笔形按钮编辑。</dd></div>
           <div><dt>多选与整理</dt><dd>拖空白框选，按住 <kbd>Shift</kbd> 点选增减卡片。选中后可分组或左对齐。</dd></div>
+          <div><dt>分类与关系</dt><dd>用筛选缩小当前范围，再按分类或完成状态整理。选中两张纸笺后可建立带说明的连线，点击连线可编辑或移除。</dd></div>
           <div><dt>移动与找回</dt><dd>打开「平移画布」，也可按住 <kbd>Alt</kbd> 或鼠标中键拖动。<kbd>Ctrl</kbd> 加滚轮缩放，「适应全部」查看当前范围。</dd></div>
           <div><dt>键盘操作</dt><dd>画布聚焦时用 <kbd>Ctrl</kbd> + <kbd>A</kbd> 全选，方向键移动选中项，<kbd>+</kbd> / <kbd>−</kbd> 缩放。选中一张后按 <kbd>F4</kbd> 编辑正文，<kbd>Esc</kbd> 取消拖动或清除选择。</dd></div>
         </dl>
@@ -424,6 +497,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
             <strong title={group.name}>{group.name}</strong><span className="canvas-group-count">{groupTotals.get(id)} 张纸笺</span>
           </div>
         </div>)}
+        <CanvasLinkLayer links={links} nodes={drawn} onEdit={openRelation} />
         {visible.map(item => {
           const node = drawn[item.id];
           const [title, ...lines] = item.text.split('\n');
@@ -463,6 +537,11 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
               </button></header>
             <CanvasNoteBody blocks={blocks} headerCode={headerCode} text={item.text} textStyles={item.textStyles} bodyFormat={item.bodyFormat} />
             <PaperChecklist rows={item.checklist ?? []} disabled={checklistLocked(item.id)} onChange={rows => onChecklist(item, rows)} />
+            <div className="canvas-note-meta">
+              <span>{categoryNames.get(item.categoryId ?? '')}</span>
+              {completed.has(item.id) && <span><OutlineIcon name="check" size={12} />已完成</span>}
+              {item.schedule && <time dateTime={item.schedule.date}>{item.schedule.date.slice(5)} {item.schedule.time}</time>}
+            </div>
             {Boolean(item.tags?.length) && <div className="canvas-tags">{item.tags?.map(tag => <span key={tag}>#{tag}</span>)}</div>}
             <button className="canvas-resize" type="button" tabIndex={selectedCard ? 0 : -1}
               aria-label="调整纸笺大小，方向键调整宽高" onPointerDown={event => begin(event, 'resize', [item.id])} onKeyDown={event => {
@@ -470,7 +549,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
               const key = event.key;
               if (!key.startsWith('Arrow')) return;
               event.preventDefault();
-              onNodes({ [item.id]: resizeNode(node, key === 'ArrowRight' ? step : key === 'ArrowLeft' ? -step : 0,
+              saveNodes({ [item.id]: resizeNode(node, key === 'ArrowRight' ? step : key === 'ArrowLeft' ? -step : 0,
                 key === 'ArrowDown' ? step : key === 'ArrowUp' ? -step : 0) });
             }} />
           </article>;

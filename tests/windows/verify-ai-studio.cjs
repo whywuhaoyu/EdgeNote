@@ -80,6 +80,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       for (const [name, selector] of Object.entries({ toolbar: '.ai-composer-toolbar', model: '.ai-model-name',
         modelSettings: '.ai-composer-heading button', direction: '.ai-direction', editor: '.ai-composer-editor',
         palette: '.palette-generator-result', paragraph: '.ai-description-suggestion p', accept: '.ai-description-suggestion button',
+        paletteGenerate: '.ai-composer-editor .palette-generator-actions .primary-button',
+        paletteSave: '.ai-palette-save-actions .primary-button',
         name: '.ball-preset-save input', actions: '.ball-preset-save .ball-preset-actions' })) {
         const rect = node.querySelector(selector)?.getBoundingClientRect();
         if (rect?.width) parts[name] = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
@@ -99,7 +101,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const titlesAndButtons = measured.controls.filter(control => control.sampleNav || ['H2', 'H3', 'STRONG', 'BUTTON'].includes(control.type));
     assert.deepEqual(titlesAndButtons.filter(control => control.lines > 1 || control.clippedText), [],
       scene + ' 短标题和按钮文字单行完整显示');
-    const { toolbar, model, modelSettings, direction, editor, palette, paragraph, accept, name, actions } = measured.parts;
+    const { toolbar, model, modelSettings, direction, editor, palette, paragraph, accept, name, actions, paletteGenerate, paletteSave } = measured.parts;
     const largeType = Number(measured.fontScale || 1) > 1;
     if (model) {
       const gap = modelSettings.left - model.right;
@@ -111,6 +113,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       assert(editor.right < palette.left && Math.abs(editor.top - palette.top) <= 2, scene + ' 宽窗编辑与预览并排、顶边对齐');
       assert(Math.abs(toolbar.left - editor.left) <= 2 && Math.abs(toolbar.right - palette.right) <= 2,
         scene + ' 工具栏铺满编辑和预览两列');
+      assert(Math.abs(paletteGenerate.top - paletteSave.top) <= 1 && Math.abs(paletteGenerate.bottom - paletteSave.bottom) <= 1,
+        scene + ' 左右操作按钮共用同一水平线');
     }
     if (palette && (measured.window[0] <= 700 || largeType)) {
       assert(editor.bottom <= palette.top && Math.abs(editor.left - palette.left) <= 2 &&
@@ -446,6 +450,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await withNativeLayout(() => measureStudio(themeGenerator, preview, 'theme-preview-dark-narrow'));
     await withNativeLayout(() => measureStudio(themeGenerator, preview, 'theme-preview-light-narrow'), { tone: 'light', fontScale: 100 });
     await withNativeLayout(() => measureStudio(themeGenerator, preview, 'theme-preview-dark-wide'), { width: 1060, height: 760 });
+    pass('AI 配色宽窗的左右按钮同高同线，窄窗上下等宽');
     const cloudCallCount = () => bench.evaluate(() => window.__edgenoteAiTest.calls.length);
     const callsBeforeSave = await cloudCallCount();
     const themeDescription = await prompt.inputValue();
@@ -798,13 +803,32 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       await roundTripPreview('ball-design-shared-preview-narrow');
     });
     pass('悬笺球模型设置往返保留编辑区、球面候选、名称与原始描述');
-    await button(ballStudio, '保存方案').click();
+    await wait(async () => (await state()).workspace.settingsDrafts?.ball?.name === '松墨细环', '待保存球面名称进入隔离资料');
+    const beforeBallSave = await state();
+    await withSnapshotSharingFailure(paletteFile, wait, async () => {
+      await button(ballStudio, '保存并应用').click();
+      const alert = bench.getByRole('alertdialog', { name: '操作未完成' });
+      await button(alert, '知道了').click();
+      await ballStudio.locator('.ball-preset-feedback[data-error]').waitFor();
+      const failed = await state();
+      assert.equal(failed.revision, beforeBallSave.revision);
+      assert.deepEqual(failed.data.settings.ballDesigns, beforeBallSave.data.settings.ballDesigns);
+      assert.deepEqual(failed.data.settings.activeBallDesign, beforeBallSave.data.settings.activeBallDesign);
+      assert.deepEqual(failed.workspace.settingsDrafts.ball, beforeBallSave.workspace.settingsDrafts.ball);
+      assert.equal(await ballStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '松墨细环');
+      assert.equal(await ballPrompt.inputValue(), shortBallSeed);
+      await shot(bench, 'ai-ball-preserved-after-write-error');
+    });
+    await button(ballStudio, '保存并应用').click();
+    await ballStudio.getByText('方案已保存并应用。', { exact: true }).waitFor();
     const ballPreset = await wait(async () => (await state()).data.settings.ballDesigns?.find(item =>
-      item.design.name === '松墨细环'), '命名球面方案保存');
+      item.design.name === '松墨细环'), '命名球面方案保存并应用');
     assert.equal(ballPreset.design.layers[0].stroke.color, '#39594A');
-    assert.equal((await state()).data.settings.activeBallDesign, undefined, '保存不会更换桌面球面');
-    await button(ballStudio, '应用到悬笺球').click();
-    await wait(async () => (await state()).data.settings.activeBallDesign?.id === ballPreset.id, '应用已保存方案');
+    const committedBall = await state();
+    assert.equal(committedBall.revision, beforeBallSave.revision + 1);
+    assert.deepEqual(committedBall.data.settings.activeBallDesign, ballPreset);
+    assert.equal(committedBall.workspace.settingsDrafts.ball.candidate, undefined);
+    assert.deepEqual(diskSettings().activeBallDesign, ballPreset);
     const host = windowFor('悬笺 · 纸笺中心');
     assert.ok(host, '偏好设置原生窗口已打开');
     const scale = host.dpi / 96;
@@ -832,7 +856,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     } finally {
       probe('resize', host.hwnd, host.width, host.height);
     }
-    pass('AI 返回标准球面 JSON，编辑处自动展示预览，也可看完整预览，命名保存后可单独应用');
+    pass('AI 球面预览可原子保存并应用。真实写盘失败保留原桌面球面和编辑草稿，重试一次完成保存、应用与候选清理');
     pass('插件库在 1060 与 700 像素 Windows 窗口内上下等宽，方案行占满可用宽度');
 
     const ballAiResult = ballStudio.getByRole('group', { name: '方案预览与保存' });
@@ -936,8 +960,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await returnFromJson.click();
     await wait(() => editor.evaluate(node => document.activeElement === node), '原预览按钮消失后返回 JSON 编辑框');
     await recordViewport('ball-json-fallback');
-    assert(await button(ballStudio, '应用到悬笺球').isDisabled());
-    assert(await button(ballStudio, '保存方案').isDisabled());
+    assert(await button(ballStudio, '仅应用').isDisabled());
+    assert(await button(ballStudio, '保存并应用').isDisabled());
     await button(ballStudio, '验证并预览').click();
     await ballStudio.getByRole('alert').waitFor();
     await withNativeLayout(() => measureStudio(ballStudio.locator('.ball-preset-editor'), editor, 'ball-long-json-dark-narrow'));
@@ -994,7 +1018,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(await ballAiResult.getByRole('textbox', { name: '方案名称' }).inputValue(), '静玉流光');
     await button(ballStudio, 'JSON 编辑').click();
     assert.equal(await editor.inputValue(), verifiedJson, '保留已验证的 JSON 候选');
-    assert(await button(ballStudio, '保存方案').isEnabled());
+    assert(await button(ballStudio, '保存并应用').isEnabled());
     await shot(bench, 'ball-reset-retained-verified-json');
     await button(ballStudio, '应用方案 松墨细环').click();
     await wait(async () => (await state()).data.settings.activeBallDesign?.id === ballPreset.id, '恢复验收前已应用球面');
@@ -1110,8 +1134,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const restoredEditor = freshStudio.getByRole('textbox', { name: '方案 JSON' });
     await restoredEditor.waitFor();
     assert.equal(await restoredEditor.inputValue(), pendingJson);
-    assert(await button(freshStudio, '应用到悬笺球').isDisabled());
-    assert(await button(freshStudio, '保存方案').isDisabled());
+    assert(await button(freshStudio, '仅应用').isDisabled());
+    assert(await button(freshStudio, '保存并应用').isDisabled());
     await button(freshStudio, 'AI 生成').click();
     assert.equal(await freshStudio.getByRole('textbox', { name: '悬笺球方案描述' }).inputValue(), beforeResetPrompt);
     assert.deepEqual(await credentialPage.evaluate(() => window.__restoreModelCalls), []);
@@ -1155,14 +1179,14 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await updateLinkedOriginal({ ...ballPreset.design, name: '其他窗口已修改原方案' });
     await freshStudio.getByText('原方案已更改或移除，可将当前草稿另存为新方案。').waitFor();
     assert.equal(await freshStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '松墨细环复版');
-    assert.equal(await button(freshStudio, '更新方案').count(), 0);
-    assert(await button(freshStudio, '保存方案').isEnabled());
+    assert.equal(await button(freshStudio, '另存副本').count(), 0, '原方案已变更时当前草稿走新方案');
+    assert(await button(freshStudio, '保存并应用').isEnabled());
     await updateLinkedOriginal(ballPreset.design);
-    await button(freshStudio, '更新方案').click();
-    await freshStudio.getByText('方案已保存。', { exact: true }).waitFor();
-    assert.equal((await freshSettings()).activeBallDesign.design.name, '松墨细环');
-    await button(freshStudio, '应用方案 松墨细环复版').click();
-    await wait(async () => (await freshSettings()).activeBallDesign?.design.name === '松墨细环复版', '更新后可单独应用');
+    await button(freshStudio, '另存副本').waitFor();
+    await button(freshStudio, '保存并应用').click();
+    await freshStudio.getByText('方案已保存并应用。', { exact: true }).waitFor();
+    assert.equal((await freshSettings()).activeBallDesign.id, ballPreset.id);
+    assert.equal((await freshSettings()).activeBallDesign.design.name, '松墨细环复版');
     await button(freshStudio, '重命名方案 松墨细环复版').click();
     await freshStudio.getByRole('textbox', { name: '新的球面方案名称', exact: true }).fill('松墨细环留存版');
     await button(freshStudio, '保存名称').click();
@@ -1179,16 +1203,18 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(afterRemove.activeBallDesign.id, undefined);
     await freshStudio.getByText('原方案已更改或移除，可将当前草稿另存为新方案。').waitFor();
     assert.equal(await freshStudio.getByRole('textbox', { name: '方案名称' }).inputValue(), '原方案已移除后的独立草稿');
-    assert(await button(freshStudio, '保存方案').isEnabled());
+    assert(await button(freshStudio, '保存并应用').isEnabled());
     await button(freshStudio, '旧版柔环').click();
-    await button(freshStudio, '应用到悬笺球').click();
+    await button(freshStudio, '仅应用').click();
     await wait(async () => (await freshSettings()).activeBallDesign?.design.legacyAppearance?.motion === 'ripple', '旧版效果仍可应用');
-    await button(freshStudio, '另存为插件').click();
-    await freshStudio.getByText('方案已保存。', { exact: true }).waitFor();
+    assert.equal((await freshSettings()).ballDesigns?.length ?? 0, 0, '仅应用不会添加到方案库');
+    await button(freshStudio, '保存并应用').click();
+    await freshStudio.getByText('方案已保存并应用。', { exact: true }).waitFor();
     const afterLegacy = await freshSettings();
     assert.deepEqual(afterLegacy.floatingBallPresets, [legacyPreset]);
     assert.deepEqual(afterLegacy.ballDesigns[0].design.legacyAppearance, legacyPreset.appearance);
-    pass('库内可直接切换内置与插件，移除正在用的方案保留桌面效果，旧版可应用并另存为插件');
+    assert.deepEqual(afterLegacy.activeBallDesign, afterLegacy.ballDesigns[0]);
+    pass('库内可直接切换内置与插件，更新或另存可同时应用，旧版方案可仅应用，也可入库并应用');
 
     await button(credentialPage, '主题').click();
     const discardPalette = button(reopenedPalette, '放弃草稿');

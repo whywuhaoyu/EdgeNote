@@ -734,6 +734,7 @@ function WorkbenchContent() {
     const saved = savedViews.find(value => value.id === id);
     const unchanged = saved && saved.sortMode === sortMode && JSON.stringify(saved.filters) === JSON.stringify(filters);
     openListScope('all');
+    if (view === 'canvas' && !viewFilters?.fromManager) setView('canvas');
     if (saved) setRailSection('views');
     setViewScope({ generation, id: saved?.id, edits: unchanged ? undefined : { filters, sortMode } });
     if (viewFilters?.fromManager) setViewManager(undefined);
@@ -2187,9 +2188,16 @@ function WorkbenchContent() {
           </div>}
         </div>
         {criteria && <SavedViewConditions filters={criteria.filters} sortMode={criteria.sortMode} categories={categories}
-          dirty={Boolean(activeView && currentScope?.edits)} onEdit={openViewFilters} onClear={() => openListScope('all')} />}
+          dirty={Boolean(activeView && currentScope?.edits)} onEdit={openViewFilters} onClear={() => {
+            openListScope('all'); if (view === 'canvas') setView('canvas');
+          }} />}
         </div>
         {view === 'canvas' ? <Canvas generation={snapshot.generation} items={items} visible={visible.map(record => record.item)} workspace={snapshot.workspace}
+          categories={categories} completedIds={visible.filter(record => record.occurrence?.done ?? record.item.done).map(record => record.item.id)}
+          toolbarActions={<>
+            <SavedViewFilterButton active={Boolean(criteria) || filter === 'done' || filter === 'overdue'} onClick={openViewFilters} />
+            <button type="button" className="plain-button" onClick={() => navigatePage('list')}><Icon name="list" size={15} />列表</button>
+          </>}
           onClearSearch={hasSearch ? clearSearch : undefined}
           snapGrid={settings?.snapGrid ?? true} onSnapGrid={snapGrid => updateSettings({ snapGrid })}
           checklistLocked={checklistLocked}
@@ -2197,7 +2205,18 @@ function WorkbenchContent() {
           editingId={draft?.editingId} onEdit={item => openEditor(item)}
           onCreate={() => openEditor(undefined, { categoryId: selectedCategory?.id })}
           onOpenDesktop={openBodyEditor}
-          onNodes={nodes => { void mutate({ type: 'setNodes', nodes }, snapshot.generation); }}
+          onNodes={async nodes => {
+            const result = await dispatch({ type: 'setNodes', nodes }, snapshot.generation);
+            if (result.saveError) throw new Error(result.saveError);
+          }}
+          onSaveLink={async (link, expectedLink) => {
+            const result = await dispatch({ type: 'saveCanvasLink', link, expectedLink }, snapshot.generation);
+            if (result.saveError) throw new Error(result.saveError);
+          }}
+          onDeleteLink={async link => {
+            const result = await dispatch({ type: 'deleteCanvasLink', link }, snapshot.generation);
+            if (result.saveError) throw new Error(result.saveError);
+          }}
           onGroups={(groups, nodes) => { void mutate({ type: 'setGroups', groups, nodes }, snapshot.generation); }}
           onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /> :
           <section ref={entryList} tabIndex={-1} className="entry-list" aria-label="纸笺列表" data-empty={!visible.length || undefined}>
@@ -2503,6 +2522,7 @@ function WorkbenchContent() {
         if (!written) return false;
         if (snapshotRef.current?.generation === viewFilters.generation) {
           openListScope('all');
+          if (view === 'canvas' && !viewFilters.fromManager) setView('canvas');
           setRailSection('views');
           setViewScope({ id, generation: viewFilters.generation });
           entryList.current?.scrollTo({ top: 0 });

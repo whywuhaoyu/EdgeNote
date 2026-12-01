@@ -213,6 +213,16 @@ pub(crate) struct PaletteRequest {
     description: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum BallMotionRequest { Static }
+
+fn requests_static_ball(description: &str, motion: Option<BallMotionRequest>) -> bool {
+    matches!(motion, Some(BallMotionRequest::Static)) ||
+        ["全程静态", "完全静态", "纯静态", "只设计静态", "只要静态", "只保留静态", "不使用任何动效", "不要任何动画"]
+            .into_iter().any(|phrase| description.contains(phrase))
+}
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum SuggestionTarget {
@@ -455,13 +465,19 @@ fn design_repair_context(bytes: &[u8]) -> Option<String> {
 
 async fn generate_design_with_correction<F>(
     description: &str,
+    validate_motion: impl Fn(&crate::ball_design::BallDesign) -> Result<(), String>,
     mut complete: impl FnMut(String) -> F,
 ) -> Result<crate::ball_design::BallDesign, String>
 where
     F: Future<Output = Result<Vec<u8>, String>> + Send,
 {
+    let parse = |bytes: &[u8]| -> Result<crate::ball_design::BallDesign, String> {
+        let design = parse_design_response(bytes)?;
+        validate_motion(&design)?;
+        Ok(design)
+    };
     let first_response = complete(description.to_owned()).await?;
-    let error = match parse_design_response(&first_response) {
+    let error = match parse(&first_response) {
         Ok(design) => return Ok(design),
         Err(error) => error,
     };
@@ -475,7 +491,9 @@ where
     } else {
         "上一份结果没有通过 v1 JSON 校验。请只用已定义的字段、图层和动画属性，确保输出是完整对象。"
     };
-    let details = if error.starts_with("自绘球面") {
+    let details = if error.starts_with("生成方案的") {
+        "保留已经正确的形状、配色和读数。按校验要求只补缺失的状态变化，可复用已有的外围装饰图层。"
+    } else if error.starts_with("自绘球面") {
         "依照错误指出的状态或字段修正。保留用户要求的自绘外形、配色与状态；主体继续使用原位填色层，各状态都应显示它。主体贴近画布边缘、太小或强烈缩放时，把该动效改为外缘装饰层的 opacity 变化。返回完整 v1 JSON。"
     } else {
         "同时复查这些规则：property 仅支持 opacity、scale、rotate、translateX、translateY、color；所有颜色只用 #RRGGBB 六位，透明度由图层 opacity 独立提供；durationMs 为 300 至 20000 的整数；color 轨道只用于 paint.type=solid 的纯色填充，不能改变描边。描边变色使用不同状态的图层或 opacity 动画，不要添加遮挡读数的填色。路径 Q 须包含 x1、y1、x、y；C 须包含 x1、y1、x2、y2、x、y，控制点不能省略。"
@@ -486,10 +504,10 @@ where
     // 校验会先返回首个问题；格式或动画错误也可能同时伴随主体尺寸错误。
     let surface_fix = "\n最后独立核对主体：100×100 是归一化坐标，base.shape=capsule 会由应用横向展开，因此不能再次压扁图层。椭圆主体可用 cx=50,cy=50,rx=46,ry=46；圆角矩形主体可用 x=5,y=5,width=90,height=90,radius=45。自定义路径也应横纵覆盖至少70。请修正主要填色层及贴合它的边框，保留原颜色和外形意象；装饰位置随主体协调。各状态均显示填色主体，呼吸缩放限0.98–1.02，其他动作放在外围装饰上。";
     let correction = format!(
-        "{description}\n\n请根据上述要求重新生成。校验问题：{guidance}\n保留用户指定的形状、配色和主要意象；用更少的图层和轨道，只为用户要求的状态定义动画。\n{details}{context}{surface_fix}"
+        "{description}\n\n请根据上述要求重新生成。校验问题：{guidance}\n保留用户指定的形状、配色和主要意象，用满足当前档位要求的最少图层和轨道。\n{details}{context}{surface_fix}"
     );
     let content = complete(correction).await?;
-    parse_design_response(&content).map_err(|error| {
+    parse(&content).map_err(|error| {
         let detail = if error.contains("duplicate field") {
             "同一个对象仍含重复字段。可减少路径装饰，或换一个模型。"
         } else if safe_design_diagnostic(&error) {
@@ -931,7 +949,7 @@ const BALL_SUGGESTION_PROMPT: &str = r#"为中文桌面应用悬笺写一份可�
 
 说明主轮廓如何饱满占据球面，材质如何表现；材质感与整体透明度独立，未指定时保留应用当前尺寸、透明度和显示内容。明确协调的主体底色、前景字色和一个强调色，交代细边、反光、渐变或光晕放在哪里。中心留出连续而安静的阅读区域，真实中文长标题、数量徽标和倒计时由应用显示，不能另画文字、数字、黑白底条或第二套徽标。正文与底色、徽标数字与徽标底要有足够对比，字体和图标比例协调，外围装饰不侵占读数。
 
-交代日常待机、悬停、按下、专注和临近截止五种状态的具体表现与恢复方式。动画优先发生在细环、光点、反光或外围装饰，给出缓慢的节奏与适度幅度，保持主体完整和读数稳定；静态偏好时通过明暗或轮廓区分状态，不强行动画。减少动效时保留静态外观。在48–96像素大小和浅深桌面上都要清楚，使用矢量轮廓，避免模糊放大、粗描字、闪烁与过多叠层。写成一个协调成品的描述，避免空泛审美词堆砌或参数清单。
+交代待机、空闲或下一件、悬停、按下、专注、临近截止、到期和逾期的具体表现。动态档至少写清待机循环、临近时的渐变反馈和到期时的一次短动效，逾期用稳定强调；建议按状态切换图标，并让球展示真实标题、数量、倒计时或状态。动画优先放在细环、光点、反光或外围装饰，保持主体完整和读数稳定；静态偏好时用明暗、轮廓和图标区分状态。减少动效时保留静态外观。在48–96像素和浅深桌面上都要清楚，避免闪烁与过多叠层。写成一个协调成品的描述，避免空泛审美词堆砌或参数清单。
 
 只输出可直接使用的中文描述正文，不加标题、代码块、JSON、解释或问候语。"#;
 const BALL_PROMPT: &str = r##"你为中文桌面应用的悬笺球设计外观。只输出 JSON 对象，结构为 { "name":"中文方案名", "style":"paper", "appearance": { "motion":"breathe", "ornament":"double-ring", "accent":"#587B74", "intensity":50 } }。name 为一行且不超过 32 字。style 只可取 paper、glow、outline。motion 只可取 none、breathe、ripple、orbit、shimmer。ornament 只可取 plain、double-ring、dotted-ring、halo。accent 是 #RRGGBB，若沿用主题可省略。intensity 是 20 到 80 的整数。请准确匹配用户偏好，保持被动待机动效克制。不要创建其它字段、HTML、CSS、脚本或链接。"##;
@@ -945,15 +963,21 @@ const BALL_DESIGN_PROMPT: &str = r##"你为 Windows 桌面设计小型状态控�
 - 待机、悬停、按下、专注和临近截止都要保留完整主体。关闭内置球面时，优先省略 layerIds 以显示所有图层；显式列出时须包含填色主体。主体横纵覆盖各至少 70%，不透明度及其每个关键帧至少 0.25。主体呼吸可用 scale 1→1.015→1（范围 0.98–1.02），缩放后主体连同描边须留在画布内且仍满足覆盖。主体接近边缘时，改用外围反光的 opacity 呼吸。平移、旋转和更强缩放只用于装饰层。单次按下可让主体在 600 毫秒内回缩至 0.95 后恢复。优先用 2–5 层，循环呼吸的首尾用相同的值；没有专门需求的状态可以省略。临近截止主要改变强调轮廓。
 
 顶层为 {"format":"edgenote.ball-design","version":1,"name":"中文名称","base":{},"layout":{},"layers":[],"states":{}}。name 为 1 到 32 字单行且首尾无空白。base、layout 和 states 可以省略，layers 必填且最多 16 层。每个颜色都是 #RRGGBB。坐标是 0 到 100 的画布数值。
-base 可选字段 shape(circle/rounded/capsule)，size(整数48–96)，material(paper/frosted/clear/acrylic/gradient)，opacity(整数60–100)，display(smart/title/count)，style(paper/glow/outline)，autoShape 和 showSurface(布尔)。不规则轮廓令 showSurface=false，以图层描出可见外形。layout 可选字段 readout:{x,y,scale,color?}，badge:{x,y,scale,color?,background?}，icon:{x,y,scale,color?,visible?}，progress:{color?,width?}。线宽 0.1 到 8。问号表示字段可省略。
+base 可选字段 shape(circle/rounded/capsule)，size(整数48–96)，material(paper/frosted/clear/acrylic/gradient)，opacity(整数60–100)，display(smart/title/count)，emptyMode(next 显示下一件/idle 显示空闲)，style(paper/glow/outline)，autoShape 和 showSurface(布尔)。只在用户有明确偏好时写 emptyMode。不规则轮廓令 showSurface=false，以图层描出可见外形。layout 可选字段 readout:{x,y,scale,color?}，badge:{x,y,scale,color?,background?}，icon:{x,y,scale,color?,visible?}，progress:{color?,width?}。线宽 0.1 到 8。问号表示字段可省略。
 图层字段 id（唯一，1 到 64 个 ASCII 字母、数字、_ 或 -），geometry，paint?，stroke?:{color,width}，opacity?(0–1)，glow?:{color,blur}（模糊0–10）。每层至少有 paint 或 stroke。geometry 为 {kind:"ellipse",cx,cy,rx,ry}（半径0.1–50），{kind:"rect",x,y,width,height,radius?}（宽高0.1–100，圆角0–50）或 {kind:"path",commands:[...]}（2–64 个命令，首个 M，且有 L/Q/C）。命令只有 {op:"M"或"L",x,y}、{op:"Q",x1,y1,x,y}、{op:"C",x1,y1,x2,y2,x,y}、{op:"Z"}；一个命令只含一个 x 和一个 y，控制点也各写一次。能用椭圆或圆角矩形表达时就用短几何，对真正不规则的轮廓才用路径。
 paint 为 {type:"solid",color}、{type:"linearGradient",angle,stops} 或 {type:"radialGradient",stops}。angle 0–360，每个 stops 是 2 到 8 个 {offset,color}，offset 在 0 到 1 间严格递增。
-states 只可包含 idle、hover、pressed、focus、deadline。每个状态可包含 layerIds（要显示的图层 id 数组，缺省显示全部）和 tracks（最多16轨）。每轨 {layerId,property,durationMs,repeat?,easing?,keyframes}，layerId 必须是该状态显示的图层，同层同属性只有一轨。property 取 opacity(0–1)、scale(0.5–1.5)、rotate(-360–360)、translateX/translateY(-25–25) 或 color(仅用于 solid 填色，值为颜色)。durationMs 是 300–20000 的整数，repeat 是布尔值，easing 取 linear/ease-in/ease-out/ease-in-out。keyframes 是 2 到 12 个 {offset,value}，第一 offset=0，最后 offset=1，严格递增。输出前核对每个引用、首尾和取值。视觉元素与需求对应，避免高频闪烁。
+states 只可包含 idle(日常)、empty(空闲)、upcoming(下一件)、hover(悬停)、pressed(按下)、focus(专注)、deadline(临近截止五分钟内)、due(到期后六秒)、overdue(逾期)。每个状态可包含 content(auto 自动、icon 仅图标、count 数量、title 标题、timer 倒计时、status 状态)、icon(auto/none/note/clock/hourglass/alarm/calendar/check/spark/alert/bell)、layerIds（展示的图层 id，缺省显示全部）和 tracks（最多16轨）。未设置对应可读字段时由应用回退，不可指定任意文字或伪造数据。可用文字或计时旁的内置小图标表达状态。每轨 {layerId,property,durationMs,repeat?,easing?,keyframes}，layerId 必须是该状态显示的图层，同层同属性只有一轨。property 取 opacity(0–1)、scale(0.5–1.5)、rotate(-360–360)、translateX/translateY(-25–25) 或 color(仅用于 solid 填色，值为颜色)。durationMs 是 300–20000 的整数，repeat 是布尔值，easing 取 linear/ease-in/ease-out/ease-in-out。keyframes 是 2 到 12 个 {offset,value}，第一 offset=0，最后 offset=1，严格递增。输出前核对每个引用、首尾和取值。视觉元素与需求对应，避免高频闪烁。
+
+动态状态搭配示意，复用同一外围有效图层，按用户实际设计调整颜色与节奏：
+"idle":{"icon":"note","tracks":[{"layerId":"rim","property":"opacity","durationMs":4500,"repeat":true,"keyframes":[{"offset":0,"value":0.45},{"offset":0.5,"value":0.9},{"offset":1,"value":0.45}]}]}，
+"deadline":{"content":"timer","icon":"clock","tracks":[{"layerId":"rim","property":"opacity","durationMs":2000,"repeat":true,"keyframes":[{"offset":0,"value":0.4},{"offset":0.5,"value":1},{"offset":1,"value":0.4}]}]}，
+"due":{"content":"status","icon":"alarm","tracks":[{"layerId":"rim","property":"opacity","durationMs":1200,"keyframes":[{"offset":0,"value":0.3},{"offset":0.4,"value":1},{"offset":1,"value":0.8}]}]}，
+"overdue":{"content":"status","icon":"alert"}。
 
 胶囊的坐标示例（应用会横向展开这份正方形绘图，填色高度仍取90；所有细环和光点也用同一坐标系）：
 {"format":"edgenote.ball-design","version":1,"name":"夜航胶囊","base":{"shape":"capsule","showSurface":false},"layers":[{"id":"body","geometry":{"kind":"rect","x":5,"y":5,"width":90,"height":90,"radius":45},"paint":{"type":"solid","color":"#1D2840"},"stroke":{"color":"#82B0AC","width":1}}]}
 
-下面只演示结构与完整动态。按实际描述重新设计轮廓和颜色，不照抄外观：
+下面是用于说明图层、主体与单条轨道写法的最小结构，生成时仍须遵守上下文档位要求：
 {"format":"edgenote.ball-design","version":1,"name":"暮湾微光","base":{"shape":"circle","showSurface":false},"layers":[{"id":"surface","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":46,"ry":46},"paint":{"type":"solid","color":"#183B43"}},{"id":"rim","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":45,"ry":45},"stroke":{"color":"#7AAEA5","width":1.2}}],"states":{"idle":{"tracks":[{"layerId":"rim","property":"opacity","durationMs":4200,"repeat":true,"easing":"ease-in-out","keyframes":[{"offset":0,"value":0.45},{"offset":0.5,"value":0.85},{"offset":1,"value":0.45}]}]}}}"##;
 
 #[tauri::command]
@@ -1092,6 +1116,7 @@ pub(crate) async fn generate_ball_preset(
 pub(crate) async fn generate_ball_design(
     window: tauri::WebviewWindow,
     request: PaletteRequest,
+    motion: Option<BallMotionRequest>,
 ) -> Result<crate::ball_design::BallDesign, String> {
     check_window(&window)?;
     let description = generation_description(&request.description, BALL_REQUEST_LIMIT)?;
@@ -1099,14 +1124,21 @@ pub(crate) async fn generate_ball_design(
     let provided_key = request.api_key.as_deref();
     let provider = request.provider;
     let window = &window;
-    generate_design_with_correction(description, |input| async move {
+    let static_only = requests_static_ball(description, motion);
+    let profile = if static_only {
+        "本次使用静态档。所有状态省略 tracks，以图层、图标和真实读数变化区分状态。"
+    } else {
+        "本次使用动态档。必须给 idle 一条实际变化并循环的装饰轨道，给 deadline 一条临近动效，给 due 一条 6 秒以内的单次动效，并用 overdue 的状态读数、图标或图层区别逾期。建议 deadline.content=timer、due.content=status、overdue.content=status，并在三态选择不同图标。其他状态按用户需要丰富。"
+    };
+    generate_design_with_correction(description, |design| design.validate_generated_motion(static_only), |input| async move {
+        let prompt = format!("{profile}\n\n{input}");
         model_response(
             window,
             provider,
             model,
             provided_key,
             BALL_DESIGN_PROMPT,
-            &input,
+            &prompt,
             CompletionFormat::Json,
             BALL_DESIGN_FORMAT_ERROR,
         )
@@ -1118,6 +1150,14 @@ pub(crate) async fn generate_ball_design(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn generate_design_with_correction<F>(
+        description: &str,
+        complete: impl FnMut(String) -> F,
+    ) -> Result<crate::ball_design::BallDesign, String>
+    where F: Future<Output = Result<Vec<u8>, String>> + Send {
+        super::generate_design_with_correction(description, |_| Ok(()), complete).await
+    }
 
     const DETAILED_BALL_DESCRIPTION: &str = "以雨夜的航海仪表为灵感，采用饱满圆形轮廓与低饱和深海蓝主体，外围一圈细薄的雾银刻度，青绿只作为单一强调色。材质呈轻微磨砂感，透明度独立保持当前设置，不擅自改变大小和显示模式。中心留出连续、安静的阅读区域，由应用显示真实标题、数量与倒计时，文字用清晰的浅灰白，徽标使用较深的青绿底和浅色数字，避免边框或光晕压住文字。待机时只有一粒微光沿外缘缓慢行进，悬停略微提亮轮廓，按下短暂收缩后恢复；专注时用平稳呼吸的细环，临近截止改用克制的琥珀色强调，退出状态后回到日常。所有状态保持完整主体，不闪烁、不晃动读数，减少动效时保留静态画面。小尺寸仍保持矢量轮廓清晰、字体大小协调，并检查浅深桌面上的对比。";
 
@@ -1666,6 +1706,48 @@ mod tests {
         ] {
             parse_design_response(&response(example)).unwrap();
         }
+    }
+
+    #[test]
+    fn generated_motion_corrects_static_output_once_and_preserves_static_choice() {
+        let static_design = r#"{"format":"edgenote.ball-design","version":1,"name":"静态纸面","layers":[]}"#;
+        let dynamic_design = include_str!("../../docs/ball-design/examples/dusk-orbit.json");
+        assert!(requests_static_ball("纸色圆球", Some(BallMotionRequest::Static)));
+        assert!(requests_static_ball("全程静态，暖白圆球", None));
+        assert!(!requests_static_ball("减少动效时保留静态，平时有水波", None));
+        let parsed = parse_design_response(&response(static_design)).unwrap();
+        assert!(parsed.validate_generated_motion(true).is_ok());
+        assert!(parsed.validate_generated_motion(false).unwrap_err().contains("idle"));
+        let mut calls = 0;
+        let corrected = tauri::async_runtime::block_on(super::generate_design_with_correction(
+            "动态暮色", |design| design.validate_generated_motion(false), |prompt| {
+                calls += 1;
+                if calls == 1 {
+                    return std::future::ready(Ok(response(static_design)));
+                }
+                assert!(prompt.contains("关键帧实际变化"));
+                std::future::ready(Ok(response(dynamic_design)))
+            },
+        )).unwrap();
+        assert_eq!(calls, 2);
+        assert_eq!(corrected.name, "暮色环线");
+        assert!(corrected.validate_generated_motion(true).is_err());
+    }
+
+    #[test]
+    fn generated_motion_rejects_constant_cutoff_and_unbounded_arrival() {
+        let mut example: Value = serde_json::from_str(include_str!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
+        let validate = |value: &Value| parse_design_response(&response(&value.to_string()))
+            .and_then(|design| design.validate_generated_motion(false));
+        assert!(validate(&example).is_ok());
+        example["states"]["deadline"]["tracks"][0]["keyframes"][1]["value"] = json!(0.5);
+        assert!(validate(&example).unwrap_err().contains("deadline"));
+        example["states"]["deadline"]["tracks"][0]["keyframes"][1]["value"] = json!(1);
+        example["states"]["due"]["tracks"][0]["durationMs"] = json!(6_001);
+        assert!(validate(&example).unwrap_err().contains("6 秒内完成"));
+        example["states"]["due"]["tracks"][0]["durationMs"] = json!(1_400);
+        example["states"]["overdue"] = json!({});
+        assert!(validate(&example).unwrap_err().contains("overdue"));
     }
 
     fn response(content: &str) -> Vec<u8> {
