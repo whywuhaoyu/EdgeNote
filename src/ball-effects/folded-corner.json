@@ -9,287 +9,423 @@
   },
   "layers": [
     {
-      "id": "crease",
-      "geometry": {
-        "kind": "path",
-        "commands": [{"op": "M", "x": 59, "y": 15}, {"op": "L", "x": 77, "y": 25}, {"op": "L", "x": 80, "y": 38}]
-      },
-      "stroke": {"color": "#AD8663", "width": 1.4}
-    },
-    {
-      "id": "fold",
+      "id": "cast-shadow",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 55, "y": 14},
-          {"op": "Q", "x1": 74, "y1": 15, "x": 82, "y": 38},
-          {"op": "L", "x": 66, "y": 32},
+          {"op": "M", "x": 67, "y": 9},
+          {"op": "Q", "x1": 79, "y1": 14, "x": 88, "y": 27},
+          {"op": "L", "x": 78, "y": 22},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#B5A28B"},
+      "opacity": 0.65
+    },
+    {
+      "id": "ear",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 65, "y": 7},
+          {"op": "Q", "x1": 77, "y1": 9, "x": 85, "y": 17},
+          {"op": "L", "x": 87, "y": 26},
+          {"op": "Q", "x1": 80, "y1": 19, "x": 75, "y": 20},
+          {"op": "Q", "x1": 72, "y1": 11, "x": 65, "y": 7},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#9D6C43"}, {"offset": 1, "color": "#E0BB89"}]
+        "angle": 121,
+        "stops": [
+          {"offset": 0.0, "color": "#E4CA9E"},
+          {"offset": 0.5, "color": "#F4E4BC"},
+          {"offset": 1.0, "color": "#B99872"}
+        ]
       }
     },
     {
-      "id": "fold-shadow",
+      "id": "fold-ridge",
       "geometry": {
         "kind": "path",
-        "commands": [{"op": "M", "x": 62, "y": 19}, {"op": "L", "x": 67, "y": 31}, {"op": "L", "x": 77, "y": 37}]
+        "commands": [{"op": "M", "x": 67.6, "y": 8}, {"op": "Q", "x1": 81, "y1": 18.8, "x": 85.3, "y": 24}]
       },
-      "stroke": {"color": "#927359", "width": 2}
+      "stroke": {"color": "#9C7959", "width": 1.4}
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["crease", "fold", "fold-shadow"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 2350,
+          "durationMs": 3400,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 2350,
+          "durationMs": 3400,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 2500,
+          "durationMs": 3400,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.77}, {"offset": 1.0, "value": 0.25}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 3400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 3400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["crease", "fold", "fold-shadow"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 2726,
+          "durationMs": 3910,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 2726,
+          "durationMs": 3910,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 2900,
+          "durationMs": 3910,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.77}, {"offset": 1.0, "value": 0.25}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 3910,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 3910,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["crease", "fold", "fold-shadow"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 2138,
+          "durationMs": 3196,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 2138,
+          "durationMs": 3196,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 2275,
+          "durationMs": 3196,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.77}, {"offset": 1.0, "value": 0.25}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 3196,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 3196,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["crease", "fold", "fold-shadow"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 1786,
+          "durationMs": 2890,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 1786,
+          "durationMs": 2890,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 1900,
+          "durationMs": 2890,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.77}, {"offset": 1.0, "value": 0.25}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 2890,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 2890,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["crease", "fold", "fold-shadow"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 517,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 1, "value": -1}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 517,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0, "value": 0.76}, {"offset": 1, "value": 1.16}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 550,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0, "value": 0.25}, {"offset": 1, "value": 0.77}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 1, "value": -1}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.76}, {"offset": 1, "value": 1.16}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["crease", "fold", "fold-shadow"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 3102,
+          "durationMs": 4250,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 3102,
+          "durationMs": 4250,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 3300,
+          "durationMs": 4250,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.77}, {"offset": 1.0, "value": 0.25}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 4250,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 4250,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["crease", "fold", "fold-shadow"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 1316,
+          "durationMs": 2244,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 1316,
+          "durationMs": 2244,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 1400,
+          "durationMs": 2244,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.77}, {"offset": 1.0, "value": 0.25}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 2244,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 2244,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         }
       ]
     },
     "due": {
-      "layerIds": ["crease", "fold", "fold-shadow", "past-due"],
+      "layerIds": ["cast-shadow", "ear", "fold-ridge", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "rotate",
-          "durationMs": 658,
+          "durationMs": 1258,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -23}, {"offset": 0.5, "value": 21}, {"offset": 1.0, "value": -23}]
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
         },
         {
-          "layerId": "fold",
+          "layerId": "ear",
           "property": "scale",
-          "durationMs": 658,
+          "durationMs": 1258,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.59}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.59}]
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         },
         {
-          "layerId": "fold-shadow",
+          "layerId": "cast-shadow",
           "property": "opacity",
-          "durationMs": 700,
+          "durationMs": 1258,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.22}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.22}]
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.77}, {"offset": 1.0, "value": 0.25}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "rotate",
+          "durationMs": 1258,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -13}, {"offset": 0.5, "value": 19}, {"offset": 1.0, "value": -13}]
+        },
+        {
+          "layerId": "fold-ridge",
+          "property": "scale",
+          "durationMs": 1258,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.76}, {"offset": 0.5, "value": 1.16}, {"offset": 1.0, "value": 0.76}]
         }
       ]
     },
-    "overdue": {"layerIds": ["crease", "fold", "fold-shadow", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["cast-shadow", "ear", "fold-ridge", "past-due"], "content": "status", "icon": "alert"}
   }
 }

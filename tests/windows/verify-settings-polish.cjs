@@ -115,6 +115,17 @@ module.exports = async function verifySettingsPolish(kit) {
     await activeTab.press('Home');
     await appearance();
     await object('悬笺球');
+    const plugin = bench.getByRole('region', {name:'动态插件',exact:true});
+    await plugin.locator('.ball-effect-detail').scrollIntoViewIfNeeded();
+    await wait(async () => plugin.evaluate(element => {
+      const edge = element.getBoundingClientRect();
+      const controls = element.querySelectorAll('.ball-effect-detail select, .ball-effect-detail button, .ball-effect-swatch');
+      return controls.length >= 10 && [...controls].every(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= edge.left - 1 && rect.right <= edge.right + 1;
+      }) && document.documentElement.scrollWidth <= innerWidth + 1;
+    }), '插件库所有按钮均在窗口内');
+    await shot(bench, `ball-effect-library-${width}-${scale}`, 'allow');
     await scrollBottom();
     await shot(bench, `settings-sticky-${width}-${scale}`);
     sticky.push({ width, windowHeight: height, scale, ...metrics });

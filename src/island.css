@@ -837,6 +837,7 @@
 .island-feed-search > .island-directory-search { min-width: 0; flex: 1; padding-inline: 7px; gap: 5px; }
 .island-feed-search > button { flex: none; color: var(--island-brass); }
 .island-feed-no-matches { margin: 18px 0; color: var(--island-muted); text-align: center; }
+.island-event-excerpt mark { color: var(--island-ink); background: color-mix(in srgb, var(--island-brass) 20%, transparent); font-weight: 650; }
 .island-feed-group .island-events:not([hidden]) {
   display: grid; margin-top: 3px; border: 1px solid var(--island-feed-divider); border-radius: 6px;
   background: var(--island-panel-card, var(--palette-surface, var(--island-field-paper)));

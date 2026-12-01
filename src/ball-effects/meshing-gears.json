@@ -9,123 +9,203 @@
   },
   "layers": [
     {
-      "id": "drive-wheel",
+      "id": "brass",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 44.73, "y": 78.0},
-          {"op": "L", "x": 47.12, "y": 79.93},
-          {"op": "L", "x": 46.58, "y": 81.79},
-          {"op": "L", "x": 43.52, "y": 82.14},
-          {"op": "L", "x": 42.46, "y": 83.46},
-          {"op": "L", "x": 42.79, "y": 86.52},
-          {"op": "L", "x": 41.09, "y": 87.45},
-          {"op": "L", "x": 38.69, "y": 85.54},
-          {"op": "L", "x": 37.0, "y": 85.72},
-          {"op": "L", "x": 35.07, "y": 88.12},
-          {"op": "L", "x": 33.21, "y": 87.58},
-          {"op": "L", "x": 32.86, "y": 84.52},
-          {"op": "L", "x": 31.54, "y": 83.46},
-          {"op": "L", "x": 28.48, "y": 83.79},
-          {"op": "L", "x": 27.55, "y": 82.09},
-          {"op": "L", "x": 29.46, "y": 79.69},
-          {"op": "L", "x": 29.27, "y": 78.0},
-          {"op": "L", "x": 26.88, "y": 76.07},
-          {"op": "L", "x": 27.42, "y": 74.21},
-          {"op": "L", "x": 30.48, "y": 73.86},
-          {"op": "L", "x": 31.54, "y": 72.54},
-          {"op": "L", "x": 31.21, "y": 69.48},
-          {"op": "L", "x": 32.91, "y": 68.55},
-          {"op": "L", "x": 35.31, "y": 70.46},
-          {"op": "L", "x": 37.0, "y": 70.28},
-          {"op": "L", "x": 38.93, "y": 67.88},
-          {"op": "L", "x": 40.79, "y": 68.42},
-          {"op": "L", "x": 41.14, "y": 71.48},
-          {"op": "L", "x": 42.46, "y": 72.54},
-          {"op": "L", "x": 45.52, "y": 72.21},
-          {"op": "L", "x": 46.45, "y": 73.91},
-          {"op": "L", "x": 44.54, "y": 76.31},
+          {"op": "M", "x": 50.28, "y": 81.0},
+          {"op": "L", "x": 51.99, "y": 82.42},
+          {"op": "L", "x": 51.35, "y": 84.61},
+          {"op": "L", "x": 48.99, "y": 85.14},
+          {"op": "L", "x": 48.15, "y": 86.15},
+          {"op": "L", "x": 48.35, "y": 88.36},
+          {"op": "L", "x": 46.35, "y": 89.46},
+          {"op": "L", "x": 44.31, "y": 88.16},
+          {"op": "L", "x": 43.0, "y": 88.28},
+          {"op": "L", "x": 41.58, "y": 89.99},
+          {"op": "L", "x": 39.39, "y": 89.35},
+          {"op": "L", "x": 38.86, "y": 86.99},
+          {"op": "L", "x": 37.85, "y": 86.15},
+          {"op": "L", "x": 35.64, "y": 86.35},
+          {"op": "L", "x": 34.54, "y": 84.35},
+          {"op": "L", "x": 35.84, "y": 82.31},
+          {"op": "L", "x": 35.72, "y": 81.0},
+          {"op": "L", "x": 34.01, "y": 79.58},
+          {"op": "L", "x": 34.65, "y": 77.39},
+          {"op": "L", "x": 37.01, "y": 76.86},
+          {"op": "L", "x": 37.85, "y": 75.85},
+          {"op": "L", "x": 37.65, "y": 73.64},
+          {"op": "L", "x": 39.65, "y": 72.54},
+          {"op": "L", "x": 41.69, "y": 73.84},
+          {"op": "L", "x": 43.0, "y": 73.72},
+          {"op": "L", "x": 44.42, "y": 72.01},
+          {"op": "L", "x": 46.61, "y": 72.65},
+          {"op": "L", "x": 47.14, "y": 75.01},
+          {"op": "L", "x": 48.15, "y": 75.85},
+          {"op": "L", "x": 50.36, "y": 75.65},
+          {"op": "L", "x": 51.46, "y": 77.65},
+          {"op": "L", "x": 50.16, "y": 79.69},
+          {"op": "Z"},
+          {"op": "M", "x": 47.91, "y": 81.0},
+          {"op": "L", "x": 47.26, "y": 78.54},
+          {"op": "L", "x": 45.46, "y": 76.74},
+          {"op": "L", "x": 43.0, "y": 76.09},
+          {"op": "L", "x": 40.54, "y": 76.74},
+          {"op": "L", "x": 38.74, "y": 78.54},
+          {"op": "L", "x": 38.09, "y": 81.0},
+          {"op": "L", "x": 38.74, "y": 83.46},
+          {"op": "L", "x": 40.54, "y": 85.26},
+          {"op": "L", "x": 43.0, "y": 85.91},
+          {"op": "L", "x": 45.46, "y": 85.26},
+          {"op": "L", "x": 47.26, "y": 83.46},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#B17841"}, {"offset": 1, "color": "#795E49"}]
+        "angle": 28,
+        "stops": [
+          {"offset": 0.0, "color": "#A57B4C"},
+          {"offset": 0.5, "color": "#D4AE73"},
+          {"offset": 1.0, "color": "#8E6A50"}
+        ]
       }
     },
     {
-      "id": "pinion",
+      "id": "brass-spokes",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 58.25, "y": 83.0},
-          {"op": "L", "x": 59.78, "y": 84.74},
-          {"op": "L", "x": 59.13, "y": 86.37},
-          {"op": "L", "x": 56.83, "y": 86.59},
-          {"op": "L", "x": 55.62, "y": 87.55},
-          {"op": "L", "x": 54.88, "y": 89.74},
-          {"op": "L", "x": 53.15, "y": 90.0},
-          {"op": "L", "x": 51.8, "y": 88.11},
-          {"op": "L", "x": 50.38, "y": 87.55},
-          {"op": "L", "x": 48.1, "y": 88.0},
-          {"op": "L", "x": 47.01, "y": 86.63},
-          {"op": "L", "x": 47.97, "y": 84.52},
-          {"op": "L", "x": 47.75, "y": 83.0},
-          {"op": "L", "x": 46.22, "y": 81.26},
-          {"op": "L", "x": 46.87, "y": 79.63},
-          {"op": "L", "x": 49.17, "y": 79.41},
-          {"op": "L", "x": 50.38, "y": 78.45},
-          {"op": "L", "x": 51.12, "y": 76.26},
-          {"op": "L", "x": 52.85, "y": 76.0},
-          {"op": "L", "x": 54.2, "y": 77.89},
-          {"op": "L", "x": 55.62, "y": 78.45},
-          {"op": "L", "x": 57.9, "y": 78.0},
-          {"op": "L", "x": 58.99, "y": 79.37},
-          {"op": "L", "x": 58.03, "y": 81.48},
+          {"op": "M", "x": 47.73, "y": 83.73},
+          {"op": "L", "x": 43, "y": 81},
+          {"op": "M", "x": 38.27, "y": 83.73},
+          {"op": "L", "x": 43, "y": 81},
+          {"op": "M", "x": 43.0, "y": 75.54},
+          {"op": "L", "x": 43, "y": 81}
+        ]
+      },
+      "stroke": {"color": "#A57B4C", "width": 1.6}
+    },
+    {
+      "id": "brass-axle",
+      "geometry": {"kind": "ellipse", "cx": 43, "cy": 81, "rx": 1.8, "ry": 1.8},
+      "paint": {"type": "solid", "color": "#A57B4C"}
+    },
+    {
+      "id": "blued",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 62.46, "y": 85.34},
+          {"op": "L", "x": 63.3, "y": 87.02},
+          {"op": "L", "x": 61.96, "y": 88.9},
+          {"op": "L", "x": 59.84, "y": 88.79},
+          {"op": "L", "x": 58.62, "y": 89.31},
+          {"op": "L", "x": 57.58, "y": 90.88},
+          {"op": "L", "x": 55.29, "y": 90.66},
+          {"op": "L", "x": 54.32, "y": 88.77},
+          {"op": "L", "x": 53.27, "y": 87.97},
+          {"op": "L", "x": 51.38, "y": 87.86},
+          {"op": "L", "x": 50.43, "y": 85.76},
+          {"op": "L", "x": 51.58, "y": 83.98},
+          {"op": "L", "x": 51.74, "y": 82.66},
+          {"op": "L", "x": 50.9, "y": 80.98},
+          {"op": "L", "x": 52.24, "y": 79.1},
+          {"op": "L", "x": 54.36, "y": 79.21},
+          {"op": "L", "x": 55.58, "y": 78.69},
+          {"op": "L", "x": 56.62, "y": 77.12},
+          {"op": "L", "x": 58.91, "y": 77.34},
+          {"op": "L", "x": 59.88, "y": 79.23},
+          {"op": "L", "x": 60.93, "y": 80.03},
+          {"op": "L", "x": 62.82, "y": 80.14},
+          {"op": "L", "x": 63.77, "y": 82.24},
+          {"op": "L", "x": 62.62, "y": 84.02},
+          {"op": "Z"},
+          {"op": "M", "x": 60.83, "y": 84.0},
+          {"op": "L", "x": 60.33, "y": 82.14},
+          {"op": "L", "x": 58.96, "y": 80.77},
+          {"op": "L", "x": 57.1, "y": 80.27},
+          {"op": "L", "x": 55.24, "y": 80.77},
+          {"op": "L", "x": 53.87, "y": 82.14},
+          {"op": "L", "x": 53.37, "y": 84.0},
+          {"op": "L", "x": 53.87, "y": 85.86},
+          {"op": "L", "x": 55.24, "y": 87.23},
+          {"op": "L", "x": 57.1, "y": 87.73},
+          {"op": "L", "x": 58.96, "y": 87.23},
+          {"op": "L", "x": 60.33, "y": 85.86},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#63989B"}, {"offset": 1, "color": "#407785"}]
+        "angle": 28,
+        "stops": [
+          {"offset": 0.0, "color": "#426B7A"},
+          {"offset": 0.5, "color": "#9AB9B5"},
+          {"offset": 1.0, "color": "#547A84"}
+        ]
       }
     },
     {
-      "id": "drive-axle",
-      "geometry": {"kind": "ellipse", "cx": 37, "cy": 78, "rx": 2.8, "ry": 2.8},
-      "paint": {"type": "solid", "color": "#EFE2CB"}
+      "id": "blued-spokes",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 60.69, "y": 86.07},
+          {"op": "L", "x": 57.1, "y": 84},
+          {"op": "M", "x": 53.51, "y": 86.07},
+          {"op": "L", "x": 57.1, "y": 84},
+          {"op": "M", "x": 57.1, "y": 79.86},
+          {"op": "L", "x": 57.1, "y": 84}
+        ]
+      },
+      "stroke": {"color": "#426B7A", "width": 1.6}
     },
     {
-      "id": "pinion-axle",
-      "geometry": {"kind": "ellipse", "cx": 53, "cy": 83, "rx": 1.7, "ry": 1.7},
-      "paint": {"type": "solid", "color": "#E8EEDE"}
+      "id": "blued-axle",
+      "geometry": {"kind": "ellipse", "cx": 57.1, "cy": 84, "rx": 1.8, "ry": 1.8},
+      "paint": {"type": "solid", "color": "#426B7A"}
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 4900,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 3675,
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 3000,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 3000,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
@@ -133,22 +213,38 @@
       ]
     },
     "empty": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle"],
       "content": "icon",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 5684,
+          "durationMs": 4600,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 4263,
+          "durationMs": 4600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 3450,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 3450,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
@@ -156,22 +252,38 @@
       ]
     },
     "upcoming": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 4459,
+          "durationMs": 3760,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 3344,
+          "durationMs": 3760,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 2820,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 2820,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
@@ -179,22 +291,38 @@
       ]
     },
     "hover": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 3724,
+          "durationMs": 3400,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 2793,
+          "durationMs": 3400,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 2550,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 2550,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
@@ -202,43 +330,73 @@
       ]
     },
     "pressed": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle"],
       "content": "icon",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 1078,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 808,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -12}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -12}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 6468,
+          "durationMs": 5000,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 4851,
+          "durationMs": 5000,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 3750,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 3750,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
@@ -246,22 +404,38 @@
       ]
     },
     "deadline": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 2744,
+          "durationMs": 2640,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 2058,
+          "durationMs": 2640,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 1980,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 1980,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
@@ -269,28 +443,42 @@
       ]
     },
     "due": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle", "past-due"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "drive-wheel",
+          "layerId": "brass",
           "property": "rotate",
-          "durationMs": 1372,
+          "durationMs": 1480,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "pinion",
+          "layerId": "brass-spokes",
           "property": "rotate",
-          "durationMs": 1029,
+          "durationMs": 1480,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "blued",
+          "property": "rotate",
+          "durationMs": 1110,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "blued-spokes",
+          "property": "rotate",
+          "durationMs": 1110,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
         }
       ]
     },
     "overdue": {
-      "layerIds": ["drive-wheel", "pinion", "drive-axle", "pinion-axle", "past-due"],
+      "layerIds": ["brass", "brass-spokes", "brass-axle", "blued", "blued-spokes", "blued-axle", "past-due"],
       "content": "status",
       "icon": "alert"
     }

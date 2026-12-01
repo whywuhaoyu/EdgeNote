@@ -1646,6 +1646,12 @@ pub fn run() {
                         if let Some(error) = result.error { return Err(error); }
                         Ok(result.snapshot)
                     });
+                } else if std::env::var("EDGENOTE_REFRESH_BUILTIN_BALL_EFFECTS").as_deref() == Ok("0.4.23") {
+                    initial_snapshot = initial_snapshot.and_then(|snapshot| {
+                        let result = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects)?;
+                        if let Some(error) = result.error { return Err(error); }
+                        Ok(result.snapshot)
+                    });
                 } else if std::env::var("EDGENOTE_REFRESH_BUILTIN_BALL_EFFECTS").as_deref() == Ok("0.4.22") {
                     initial_snapshot = initial_snapshot.and_then(|snapshot| {
                         let Some(active) = &snapshot.data.settings.active_ball_design else { return Ok(snapshot) };

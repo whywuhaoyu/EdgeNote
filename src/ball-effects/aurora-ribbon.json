@@ -9,223 +9,367 @@
   },
   "layers": [
     {
-      "id": "jade-curtain",
+      "id": "far-fold",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 18, "y": 30},
-          {"op": "Q", "x1": 30, "y1": 3, "x": 49, "y": 12},
-          {"op": "Q", "x1": 65, "y1": 21, "x": 74, "y": 13},
-          {"op": "Q", "x1": 65, "y1": 30, "x": 48, "y": 20},
-          {"op": "Q", "x1": 33, "y1": 10, "x": 18, "y": 30},
+          {"op": "M", "x": 18, "y": 22},
+          {"op": "Q", "x1": 34, "y1": 3, "x": 54, "y": 11},
+          {"op": "Q", "x1": 67, "y1": 17, "x": 80, "y": 9},
+          {"op": "Q", "x1": 69, "y1": 26, "x": 53, "y": 16},
+          {"op": "Q", "x1": 37, "y1": 9, "x": 18, "y": 22},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#67BA9D"}, {"offset": 1, "color": "#657BC2"}]
+        "angle": 82,
+        "stops": [
+          {"offset": 0.0, "color": "#6697AB"},
+          {"offset": 0.5, "color": "#ABB7DA"},
+          {"offset": 1.0, "color": "#9AD7B1"}
+        ]
       }
     },
     {
-      "id": "lavender-fold",
+      "id": "near-fold",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 30, "y": 17},
-          {"op": "Q", "x1": 43, "y1": 7, "x": 54, "y": 14},
-          {"op": "Q", "x1": 66, "y1": 20, "x": 77, "y": 12}
+          {"op": "M", "x": 17, "y": 20},
+          {"op": "Q", "x1": 31, "y1": 7, "x": 48, "y": 13},
+          {"op": "Q", "x1": 61, "y1": 20, "x": 71, "y": 13},
+          {"op": "Q", "x1": 62, "y1": 24, "x": 49, "y": 18},
+          {"op": "Q", "x1": 34, "y1": 10, "x": 17, "y": 20},
+          {"op": "Z"}
         ]
       },
-      "stroke": {"color": "#8678BF", "width": 2.2}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 60,
+        "stops": [
+          {"offset": 0.0, "color": "#96D2BD"},
+          {"offset": 0.5, "color": "#4F9F97"},
+          {"offset": 1.0, "color": "#728DA7"}
+        ]
+      }
+    },
+    {
+      "id": "light-seam",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 32, "y": 11}, {"op": "Q", "x1": 38, "y1": 9, "x": 44, "y": 11}]},
+      "stroke": {"color": "#D4E2C7", "width": 1.3}
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["jade-curtain", "lavender-fold"],
+      "layerIds": ["far-fold", "near-fold", "light-seam"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 3200,
+          "durationMs": 5250,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0.0, "value": 5}, {"offset": 0.5, "value": -6}, {"offset": 1.0, "value": 5}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 2600,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 4050,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0.0, "value": -7}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -7}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 4050,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": -2}, {"offset": 1.0, "value": 1}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 4050,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -5}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -5}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["jade-curtain", "lavender-fold"],
+      "layerIds": ["far-fold", "near-fold", "light-seam"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 3712,
+          "durationMs": 6037,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0.0, "value": 5}, {"offset": 0.5, "value": -6}, {"offset": 1.0, "value": 5}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 3016,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 4658,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0.0, "value": -7}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -7}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 4658,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": -2}, {"offset": 1.0, "value": 1}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 4658,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -5}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -5}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["jade-curtain", "lavender-fold"],
+      "layerIds": ["far-fold", "near-fold", "light-seam"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 2912,
+          "durationMs": 4935,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0.0, "value": 5}, {"offset": 0.5, "value": -6}, {"offset": 1.0, "value": 5}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 2366,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 3807,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0.0, "value": -7}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -7}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 3807,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": -2}, {"offset": 1.0, "value": 1}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 3807,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -5}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -5}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["jade-curtain", "lavender-fold"],
+      "layerIds": ["far-fold", "near-fold", "light-seam"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 2432,
+          "durationMs": 4462,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0.0, "value": 5}, {"offset": 0.5, "value": -6}, {"offset": 1.0, "value": 5}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 1976,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 3442,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0.0, "value": -7}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -7}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 3442,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": -2}, {"offset": 1.0, "value": 1}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 3442,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -5}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -5}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["jade-curtain", "lavender-fold"],
+      "layerIds": ["far-fold", "near-fold", "light-seam"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 704,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0, "value": 5}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 572,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0, "value": -7}, {"offset": 1, "value": 6}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 1}, {"offset": 1, "value": -2}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -5}, {"offset": 1, "value": 8}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["jade-curtain", "lavender-fold"],
+      "layerIds": ["far-fold", "near-fold", "light-seam"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 4224,
+          "durationMs": 6562,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0.0, "value": 5}, {"offset": 0.5, "value": -6}, {"offset": 1.0, "value": 5}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 3432,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 5062,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0.0, "value": -7}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -7}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 5062,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": -2}, {"offset": 1.0, "value": 1}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 5062,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -5}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -5}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["jade-curtain", "lavender-fold"],
+      "layerIds": ["far-fold", "near-fold", "light-seam"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 1792,
+          "durationMs": 3465,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0.0, "value": 5}, {"offset": 0.5, "value": -6}, {"offset": 1.0, "value": 5}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 1456,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 2673,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0.0, "value": -7}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -7}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 2673,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": -2}, {"offset": 1.0, "value": 1}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 2673,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -5}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -5}]
         }
       ]
     },
     "due": {
-      "layerIds": ["jade-curtain", "lavender-fold", "past-due"],
+      "layerIds": ["far-fold", "near-fold", "light-seam", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "jade-curtain",
+          "layerId": "far-fold",
           "property": "translateX",
-          "durationMs": 896,
+          "durationMs": 1942,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -9}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -9}]
+          "keyframes": [{"offset": 0.0, "value": 5}, {"offset": 0.5, "value": -6}, {"offset": 1.0, "value": 5}]
         },
         {
-          "layerId": "lavender-fold",
-          "property": "translateY",
-          "durationMs": 728,
+          "layerId": "near-fold",
+          "property": "translateX",
+          "durationMs": 1498,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -1}, {"offset": 0.5, "value": 7}, {"offset": 1.0, "value": -1}]
+          "keyframes": [{"offset": 0.0, "value": -7}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -7}]
+        },
+        {
+          "layerId": "near-fold",
+          "property": "translateY",
+          "durationMs": 1498,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": -2}, {"offset": 1.0, "value": 1}]
+        },
+        {
+          "layerId": "light-seam",
+          "property": "translateX",
+          "durationMs": 1498,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -5}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -5}]
         }
       ]
     },
-    "overdue": {"layerIds": ["jade-curtain", "lavender-fold", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["far-fold", "near-fold", "light-seam", "past-due"], "content": "status", "icon": "alert"}
   }
 }

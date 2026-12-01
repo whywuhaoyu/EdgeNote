@@ -541,10 +541,12 @@
   border: 1px solid var(--settings-outline); border-radius: 3px;
 }
 .appearance-desktop-preview[data-backdrop=light] {
-  background: linear-gradient(119deg, #e9f1f8 0 38%, #c3d2e0 38% 66%, #e7edf2 66%);
+  background: repeating-linear-gradient(128deg, transparent 0 8px, rgb(99 126 149 / 5%) 8px 9px),
+    linear-gradient(115deg, #edf2f6 4%, #d4dfe8 47%, #e8eef2 94%);
 }
 .appearance-desktop-preview[data-backdrop=dark] {
-  background: linear-gradient(119deg, #1b2839 0 38%, #35495c 38% 66%, #222d42 66%);
+  background: repeating-linear-gradient(128deg, transparent 0 8px, rgb(187 211 221 / 3%) 8px 9px),
+    linear-gradient(115deg, #1b2839 4%, #35495b 47%, #222e40 94%);
 }
 .quick-panel-appearance .island-preview { width: 100%; height: clamp(272px, 34vw, 330px); aspect-ratio: auto; }
 .quick-panel-appearance .island-preview[data-dock] > .island-preview-expanded {

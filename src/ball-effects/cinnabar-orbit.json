@@ -23,6 +23,20 @@
       "opacity": 0.52
     },
     {
+      "id": "fired-lustre",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 28.22, "y": 15.15},
+          {"op": "Q", "x1": 34.05, "y1": 11.5, "x": 40.75, "y": 9.95},
+          {"op": "M", "x": 46.4, "y": 8.86},
+          {"op": "Q", "x1": 47.84, "y1": 8.73, "x": 49.28, "y": 8.71}
+        ]
+      },
+      "stroke": {"color": "#F3CF93", "width": 1.35},
+      "opacity": 0.8
+    },
+    {
       "id": "lacquer-trail",
       "geometry": {
         "kind": "path",
@@ -99,16 +113,13 @@
     },
     {
       "id": "past-due",
-      "geometry": {
-        "kind": "path",
-        "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]
-      },
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
       "stroke": {"color": "#AD503F", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
@@ -139,11 +150,19 @@
           "durationMs": 6300,
           "repeat": true,
           "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "fired-lustre",
+          "property": "opacity",
+          "durationMs": 4400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.86}, {"offset": 1.0, "value": 0.25}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "icon",
       "icon": "note",
       "tracks": [
@@ -174,11 +193,19 @@
           "durationMs": 7900,
           "repeat": true,
           "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "fired-lustre",
+          "property": "opacity",
+          "durationMs": 4400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.86}, {"offset": 1.0, "value": 0.25}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
@@ -209,11 +236,19 @@
           "durationMs": 5600,
           "repeat": true,
           "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "fired-lustre",
+          "property": "opacity",
+          "durationMs": 4400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.86}, {"offset": 1.0, "value": 0.25}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "title",
       "icon": "auto",
       "tracks": [
@@ -248,7 +283,7 @@
       ]
     },
     "pressed": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "icon",
       "icon": "note",
       "tracks": [
@@ -283,7 +318,7 @@
       ]
     },
     "focus": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
@@ -314,11 +349,19 @@
           "durationMs": 8800,
           "repeat": true,
           "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "fired-lustre",
+          "property": "opacity",
+          "durationMs": 4400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.86}, {"offset": 1.0, "value": 0.25}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
@@ -349,11 +392,19 @@
           "durationMs": 3300,
           "repeat": true,
           "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "fired-lustre",
+          "property": "opacity",
+          "durationMs": 2700,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.25}, {"offset": 0.5, "value": 0.86}, {"offset": 1.0, "value": 0.25}]
         }
       ]
     },
     "due": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection", "past-due"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
@@ -414,7 +465,7 @@
       ]
     },
     "overdue": {
-      "layerIds": ["orbit-line", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection", "past-due"],
+      "layerIds": ["orbit-line", "fired-lustre", "lacquer-trail", "cinnabar-bead", "enamel-light", "glaze-reflection", "past-due"],
       "content": "status",
       "icon": "alert"
     }

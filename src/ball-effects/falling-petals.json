@@ -9,6 +9,30 @@
   },
   "layers": [
     {
+      "id": "distant-petal",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 44, "y": 84},
+          {"op": "Q", "x1": 42, "y1": 80, "x": 38.8, "y": 80.4},
+          {"op": "Q", "x1": 37.2, "y1": 81.5, "x": 37.9, "y": 82.5},
+          {"op": "Q", "x1": 36.5, "y1": 82.4, "x": 37, "y": 84},
+          {"op": "Q", "x1": 40.3, "y1": 86.2, "x": 44, "y": 84},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 28,
+        "stops": [
+          {"offset": 0.0, "color": "#D4A498"},
+          {"offset": 0.5, "color": "#E7C3A9"},
+          {"offset": 1.0, "color": "#CC9B8F"}
+        ]
+      },
+      "opacity": 0.55
+    },
+    {
       "id": "rose-petal",
       "geometry": {
         "kind": "path",
@@ -62,16 +86,13 @@
     },
     {
       "id": "past-due",
-      "geometry": {
-        "kind": "path",
-        "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]
-      },
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
       "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["rose-petal", "peach-petal"],
+      "layerIds": ["distant-petal", "rose-petal", "peach-petal"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
@@ -223,11 +244,65 @@
             {"offset": 0.87, "value": 1},
             {"offset": 1, "value": 0.97}
           ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateX",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.42, "value": -2},
+            {"offset": 0.73, "value": -5},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateY",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2},
+            {"offset": 0.45, "value": 3},
+            {"offset": 0.72, "value": 6},
+            {"offset": 0.86, "value": -2},
+            {"offset": 1, "value": -2}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "rotate",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -19},
+            {"offset": 0.42, "value": 14},
+            {"offset": 0.7, "value": 36},
+            {"offset": 1, "value": -19}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "opacity",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.2, "value": 0.47},
+            {"offset": 0.48, "value": 0.54},
+            {"offset": 0.73, "value": 0},
+            {"offset": 1, "value": 0}
+          ]
         }
       ]
     },
     "empty": {
-      "layerIds": ["rose-petal", "peach-petal"],
+      "layerIds": ["distant-petal", "rose-petal", "peach-petal"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
@@ -379,11 +454,65 @@
             {"offset": 0.87, "value": 1},
             {"offset": 1, "value": 0.97}
           ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateX",
+          "durationMs": 6800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.42, "value": -2},
+            {"offset": 0.73, "value": -5},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateY",
+          "durationMs": 6800,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2},
+            {"offset": 0.45, "value": 3},
+            {"offset": 0.72, "value": 6},
+            {"offset": 0.86, "value": -2},
+            {"offset": 1, "value": -2}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "rotate",
+          "durationMs": 6800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -19},
+            {"offset": 0.42, "value": 14},
+            {"offset": 0.7, "value": 36},
+            {"offset": 1, "value": -19}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "opacity",
+          "durationMs": 6800,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.2, "value": 0.47},
+            {"offset": 0.48, "value": 0.54},
+            {"offset": 0.73, "value": 0},
+            {"offset": 1, "value": 0}
+          ]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["rose-petal", "peach-petal"],
+      "layerIds": ["distant-petal", "rose-petal", "peach-petal"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
@@ -535,11 +664,65 @@
             {"offset": 0.87, "value": 1},
             {"offset": 1, "value": 0.97}
           ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateX",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.42, "value": -2},
+            {"offset": 0.73, "value": -5},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateY",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2},
+            {"offset": 0.45, "value": 3},
+            {"offset": 0.72, "value": 6},
+            {"offset": 0.86, "value": -2},
+            {"offset": 1, "value": -2}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "rotate",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -19},
+            {"offset": 0.42, "value": 14},
+            {"offset": 0.7, "value": 36},
+            {"offset": 1, "value": -19}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "opacity",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.2, "value": 0.47},
+            {"offset": 0.48, "value": 0.54},
+            {"offset": 0.73, "value": 0},
+            {"offset": 1, "value": 0}
+          ]
         }
       ]
     },
     "hover": {
-      "layerIds": ["rose-petal", "peach-petal"],
+      "layerIds": ["distant-petal", "rose-petal", "peach-petal"],
       "content": "title",
       "icon": "auto",
       "tracks": [
@@ -691,6 +874,60 @@
             {"offset": 0.87, "value": 1},
             {"offset": 1, "value": 0.97}
           ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateX",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.42, "value": -2},
+            {"offset": 0.73, "value": -5},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateY",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2},
+            {"offset": 0.45, "value": 3},
+            {"offset": 0.72, "value": 6},
+            {"offset": 0.86, "value": -2},
+            {"offset": 1, "value": -2}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "rotate",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -19},
+            {"offset": 0.42, "value": 14},
+            {"offset": 0.7, "value": 36},
+            {"offset": 1, "value": -19}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "opacity",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.2, "value": 0.47},
+            {"offset": 0.48, "value": 0.54},
+            {"offset": 0.73, "value": 0},
+            {"offset": 1, "value": 0}
+          ]
         }
       ]
     },
@@ -726,7 +963,7 @@
       ]
     },
     "focus": {
-      "layerIds": ["rose-petal", "peach-petal"],
+      "layerIds": ["distant-petal", "rose-petal", "peach-petal"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
@@ -877,6 +1114,60 @@
             {"offset": 0.71, "value": 0.91},
             {"offset": 0.87, "value": 1},
             {"offset": 1, "value": 0.97}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateX",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.42, "value": -2},
+            {"offset": 0.73, "value": -5},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "translateY",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2},
+            {"offset": 0.45, "value": 3},
+            {"offset": 0.72, "value": 6},
+            {"offset": 0.86, "value": -2},
+            {"offset": 1, "value": -2}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "rotate",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -19},
+            {"offset": 0.42, "value": 14},
+            {"offset": 0.7, "value": 36},
+            {"offset": 1, "value": -19}
+          ]
+        },
+        {
+          "layerId": "distant-petal",
+          "property": "opacity",
+          "durationMs": 5600,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.2, "value": 0.47},
+            {"offset": 0.48, "value": 0.54},
+            {"offset": 0.73, "value": 0},
+            {"offset": 1, "value": 0}
           ]
         }
       ]

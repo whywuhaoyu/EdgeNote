@@ -1,8 +1,9 @@
-import { useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { ballScene } from './ball-design';
+import { ballScene, sameBallDesign } from './ball-design';
 import type { BallDesign, BallScenario } from './ball-design';
 import type { FloatingIslandShape } from './types';
+import BallReadoutMask from './BallReadoutMask';
 
 type Layer = BallDesign['layers'][number];
 type Geometry = Layer['geometry'];
@@ -113,14 +114,26 @@ function trackFrames(track: Track): Keyframe[] {
   });
 }
 
-export default function BallDesignVisual({ design, scenario, animate, playKey, overlay = false }: {
+type VisualProps = {
   design: BallDesign;
   scenario: BallScenario;
   animate: boolean;
+  paused?: boolean;
   overlay?: boolean;
   playKey?: number;
-}) {
+};
+
+function BallDesignVisual({ design: source, scenario, animate, paused = false, playKey, overlay = false }: VisualProps) {
+  // The snapshot is deserialized again when another note is saved. Preserve the
+  // artwork identity even when the next pointer event changes the other props.
+  const previous = useRef(source);
+  const design = useMemo(() => {
+    if (!sameBallDesign(previous.current, source)) previous.current = source;
+    return previous.current;
+  }, [source]);
   const svg = useRef<SVGSVGElement>(null);
+  const playing = useRef<Animation[]>([]);
+  const hold = useRef(paused);
   const paintPrefix = useId().replace(/:/g, '-');
   const viewBox = useMemo(() => designViewBox(design), [design]);
   const scene = ballScene(design, scenario);
@@ -129,14 +142,29 @@ export default function BallDesignVisual({ design, scenario, animate, playKey, o
       !(overlay && layer.paint && covers(layer.geometry, { left: 34, right: 66, top: 34, bottom: 66 }, 0)));
 
   useLayoutEffect(() => {
+    hold.current = paused;
+    const update = () => {
+      for (const animation of playing.current) {
+        if (hold.current || document.hidden) {
+          if (animation.playState === 'running') animation.pause();
+        } else if (animation.playState === 'paused') {
+          animation.play();
+        }
+      }
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, [paused]);
+
+  useLayoutEffect(() => {
     const node = svg.current;
     if (!node || !animate || !scene?.tracks?.length) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const forced = matchMedia('(forced-colors: active)');
-    let animations: Animation[] = [];
     const sync = () => {
-      animations.forEach(animation => animation.cancel());
-      animations = [];
+      playing.current.forEach(animation => animation.cancel());
+      playing.current = [];
       if (reduced.matches || forced.matches) return;
       const targets = new Map(Array.from(node.querySelectorAll<SVGElement>('[data-ball-track]'),
         element => [element.dataset.ballTrack, element]));
@@ -144,10 +172,12 @@ export default function BallDesignVisual({ design, scenario, animate, playKey, o
       for (const track of scene.tracks ?? []) {
         const target = targets.get(`${indices.get(track.layerId)}-${track.property}`);
         if (!target) continue;
-        animations.push(target.animate(trackFrames(track), {
+        const animation = target.animate(trackFrames(track), {
           duration: track.durationMs, iterations: track.repeat ? Infinity : 1,
           easing: track.easing ?? 'linear', fill: 'both',
-        }));
+        });
+        if (hold.current || document.hidden) animation.pause();
+        playing.current.push(animation);
       }
     };
     sync();
@@ -156,19 +186,27 @@ export default function BallDesignVisual({ design, scenario, animate, playKey, o
     return () => {
       reduced.removeEventListener('change', sync);
       forced.removeEventListener('change', sync);
-      animations.forEach(animation => animation.cancel());
+      playing.current.forEach(animation => animation.cancel());
+      playing.current = [];
     };
   }, [animate, design, scene, playKey, overlay]);
 
   if (!layers.length) return null;
   return <span className="ball-design-visual" aria-hidden="true">
     <svg ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false" data-ball-scenario={scenario}>
-      <defs>{layers.map(({ layer, index }) => layer.paint && gradient(layer.paint, `${paintPrefix}-${index}`))}</defs>
-      {layers.map(({ layer, index }) => drawLayer(layer, `${paintPrefix}-${index}`,
-        scene?.tracks?.filter(track => track.layerId === layer.id) ?? [], index))}
+      <defs>
+        {layers.map(({ layer, index }) => layer.paint && gradient(layer.paint, `${paintPrefix}-${index}`))}
+        {overlay && <BallReadoutMask svg={svg} id={`${paintPrefix}-readout`} />}
+      </defs>
+      <g mask={overlay ? `url(#${paintPrefix}-readout)` : undefined}>
+        {layers.map(({ layer, index }) => drawLayer(layer, `${paintPrefix}-${index}`,
+          scene?.tracks?.filter(track => track.layerId === layer.id) ?? [], index))}
+      </g>
     </svg>
   </span>;
 }
+
+export default memo(BallDesignVisual);
 
 function rgb(hex: string): Rgb {
   return [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16)) as Rgb;

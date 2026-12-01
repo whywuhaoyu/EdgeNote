@@ -71,3 +71,24 @@ test('内置插件的常驻读数各有可见的循环位移或轮廓变化，�
     designs.add(fingerprint);
   }
 });
+
+test('沙漏到期时壳体和砂面绕同一转轴同步翻转', () => {
+  const design = assets.find(asset => asset.id === 'sandglass').design;
+  const due = design.states.due;
+  const turns = due.tracks.filter(track => track.property === 'rotate');
+  assert.equal(turns.length, 2);
+  assert.deepEqual(due.layerIds.filter(id => id !== 'past-due').sort(), turns.map(t => t.layerId).sort());
+  assert.deepEqual(turns[0].keyframes, turns[1].keyframes);
+  assert.equal(turns[0].durationMs, turns[1].durationMs);
+  assert.equal(Math.abs(turns[0].keyframes.at(-1).value - turns[0].keyframes[0].value), 180);
+  const axes = turns.map(({ layerId }) => {
+    const { geometry } = design.layers.find(layer => layer.id === layerId);
+    const points = geometry.commands.filter(command => command.op !== 'Z');
+    return ['x', 'y'].map(axis => {
+      const values = points.flatMap(command => [command[axis], command[axis + '1'], command[axis + '2']])
+        .filter(value => value !== undefined);
+      return (Math.min(...values) + Math.max(...values)) / 2;
+    });
+  });
+  assert.deepEqual(axes[0], axes[1]);
+});

@@ -9,13 +9,25 @@
   },
   "layers": [
     {
-      "id": "orbit-line",
-      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 39, "ry": 39},
-      "stroke": {"color": "#71AA94", "width": 1.1},
-      "opacity": 0.62
+      "id": "range-gate",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 20.82, "y": 19.79},
+          {"op": "Q", "x1": 29.77, "y1": 11.15, "x": 41.99, "y": 8.77},
+          {"op": "M", "x": 56.57, "y": 8.52},
+          {"op": "Q", "x1": 67.3, "y1": 10.22, "x": 75.86, "y": 16.9},
+          {"op": "M", "x": 90.75, "y": 60.16},
+          {"op": "Q", "x1": 88.12, "y1": 70.7, "x": 80.72, "y": 78.64},
+          {"op": "Q", "x1": 73.31, "y1": 86.59, "x": 62.98, "y": 89.94},
+          {"op": "M", "x": 31.59, "y": 87.75},
+          {"op": "Q", "x1": 23.56, "y1": 83.84, "x": 17.83, "y": 77.0}
+        ]
+      },
+      "stroke": {"color": "#87B2A0", "width": 1.4}
     },
     {
-      "id": "sweep",
+      "id": "phosphor",
       "geometry": {
         "kind": "path",
         "commands": [
@@ -39,21 +51,25 @@
           {"op": "L", "x": 50.23, "y": 94},
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
-          {"op": "M", "x": 13, "y": 51},
-          {"op": "Q", "x1": 12, "y1": 16, "x": 48, "y": 10},
-          {"op": "L", "x": 48, "y": 20},
-          {"op": "Q", "x1": 23, "y1": 24, "x": 21, "y": 49},
+          {"op": "M", "x": 13, "y": 53},
+          {"op": "Q", "x1": 9, "y1": 22, "x": 49, "y": 9},
+          {"op": "L", "x": 49, "y": 15},
+          {"op": "Q", "x1": 20, "y1": 20, "x": 13, "y": 53},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#BDDDAD"}, {"offset": 1, "color": "#36967F"}]
+        "angle": 28,
+        "stops": [
+          {"offset": 0.0, "color": "#D9E9D3"},
+          {"offset": 0.5, "color": "#94BEAF"},
+          {"offset": 1.0, "color": "#518E80"}
+        ]
       }
     },
     {
-      "id": "beam-tip",
+      "id": "sweep-edge",
       "geometry": {
         "kind": "path",
         "commands": [
@@ -78,201 +94,307 @@
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
           {"op": "M", "x": 50, "y": 6},
-          {"op": "L", "x": 53, "y": 8},
-          {"op": "L", "x": 53, "y": 21},
-          {"op": "L", "x": 50, "y": 22},
-          {"op": "Z"}
+          {"op": "L", "x": 50, "y": 17}
         ]
       },
-      "paint": {"type": "solid", "color": "#227A63"}
+      "stroke": {"color": "#387A70", "width": 2.35}
+    },
+    {
+      "id": "echo",
+      "geometry": {"kind": "ellipse", "cx": 83, "cy": 30, "rx": 3.4, "ry": 3.4},
+      "paint": {"type": "solid", "color": "#59978B"}
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 3200,
+          "durationMs": 3750,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 3200,
+          "durationMs": 3750,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 3750,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.16},
+            {"offset": 0.12, "value": 0.16},
+            {"offset": 0.19, "value": 1},
+            {"offset": 0.43, "value": 0.6},
+            {"offset": 1, "value": 0.16}
+          ]
         }
       ]
     },
     "empty": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 3712,
+          "durationMs": 4312,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 3712,
+          "durationMs": 4312,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 4312,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.16},
+            {"offset": 0.12, "value": 0.16},
+            {"offset": 0.19, "value": 1},
+            {"offset": 0.43, "value": 0.6},
+            {"offset": 1, "value": 0.16}
+          ]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 2912,
+          "durationMs": 3525,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 2912,
+          "durationMs": 3525,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 3525,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.16},
+            {"offset": 0.12, "value": 0.16},
+            {"offset": 0.19, "value": 1},
+            {"offset": 0.43, "value": 0.6},
+            {"offset": 1, "value": 0.16}
+          ]
         }
       ]
     },
     "hover": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 2432,
+          "durationMs": 3188,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 2432,
+          "durationMs": 3188,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 3188,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.16},
+            {"offset": 0.12, "value": 0.16},
+            {"offset": 0.19, "value": 1},
+            {"offset": 0.43, "value": 0.6},
+            {"offset": 1, "value": 0.16}
+          ]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 704,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 704,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0.16}, {"offset": 1, "value": 0.16}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 4224,
+          "durationMs": 4688,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 4224,
+          "durationMs": 4688,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 4688,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.16},
+            {"offset": 0.12, "value": 0.16},
+            {"offset": 0.19, "value": 1},
+            {"offset": 0.43, "value": 0.6},
+            {"offset": 1, "value": 0.16}
+          ]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 1792,
+          "durationMs": 2475,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 1792,
+          "durationMs": 2475,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 2475,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.16},
+            {"offset": 0.12, "value": 0.16},
+            {"offset": 0.19, "value": 1},
+            {"offset": 0.43, "value": 0.6},
+            {"offset": 1, "value": 0.16}
+          ]
         }
       ]
     },
     "due": {
-      "layerIds": ["orbit-line", "sweep", "beam-tip", "past-due"],
+      "layerIds": ["range-gate", "phosphor", "sweep-edge", "echo", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "sweep",
+          "layerId": "phosphor",
           "property": "rotate",
-          "durationMs": 896,
+          "durationMs": 1388,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "beam-tip",
+          "layerId": "sweep-edge",
           "property": "rotate",
-          "durationMs": 896,
+          "durationMs": 1388,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "echo",
+          "property": "opacity",
+          "durationMs": 1388,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.16},
+            {"offset": 0.12, "value": 0.16},
+            {"offset": 0.19, "value": 1},
+            {"offset": 0.43, "value": 0.6},
+            {"offset": 1, "value": 0.16}
+          ]
         }
       ]
     },
-    "overdue": {"layerIds": ["orbit-line", "sweep", "beam-tip", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["range-gate", "phosphor", "sweep-edge", "echo", "past-due"], "content": "status", "icon": "alert"}
   }
 }

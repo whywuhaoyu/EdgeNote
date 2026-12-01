@@ -12,11 +12,12 @@ function seed(item, rule) {
   const items = Array.from({ length: 72 }, (_, i) => {
     const categoryIndex = i < 40 ? (i % 2 ? 1 : 0) : i < 54 ? 2 : i < 62 ? 3 : 4 + i - 62;
     const title = i === 2 ? '跨部门设计验收前请逐项核对所有版本的界面规范、交接说明和关联项目负责人，并确认可以交付' : titles[i % 4] + ' ' + (i + 1);
-    const body = '请逐项检查本次讨论结论、后续步骤及相关记录。' + (i < 3 ? ' 图纸编号 Q42。' : '');
+    const body = '请逐项检查本次讨论结论、后续步骤及相关记录。' + (i < 3 ? '\n交接表附录的图纸编号 Q42。' : '');
     return item('panel-row-' + i, title + '\n' + body, 'task',
     i % 3 === 0 ? rule(1, '14:30', 'none', i === 54) : null, {
       categoryId: categories[categoryIndex].id, done: i >= 40 && i < 54 || (i >= 54 && i < 62 ? i >= 57 : i % 7 === 0),
       priority: i % 11 === 0, priorityLevel: i % 11 === 0 ? 'important' : 'normal',
+      tags: i === 2 ? ['交接图纸'] : [],
     });
   });
   return {
@@ -222,7 +223,12 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   await wait(async () => await main.locator('.island-event:visible').count() === 2, '在当前分类中匹配正文，排除其他分类');
   assert.equal(await group('completed').locator('.island-event:visible').count(), 1);
   assert.equal(await main.locator('.order-grip').count(), 0);
+  assert.equal(await main.locator('.island-event-excerpt mark').allTextContents().then(words => words.join(',')), 'Q42,Q42');
+  assert.match(await main.locator('.island-focus-status').innerText(), /匹配 2 项/);
   await capture(main, 'panel-density-search');
+  await lookup.fill('#交接图纸');
+  await main.locator('.island-event-excerpt mark').filter({ hasText: /^交接图纸$/ }).waitFor();
+  assert.match(await main.locator('.island-event-excerpt').innerText(), /#交接图纸/);
   await lookup.fill('跨部门设计验收');
   await wait(async () => await main.locator('.island-event:visible').count() === 1, '以标题查找');
   await lookup.fill('没有匹配的事项');

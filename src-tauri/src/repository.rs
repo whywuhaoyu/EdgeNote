@@ -508,6 +508,8 @@ pub enum Operation {
         shape: FloatingIslandShape,
         style: FloatingIslandStyle,
     },
+    #[serde(skip)]
+    RefreshInstalledBallEffects,
     RestoreDefaultBallDesign,
     DeleteBallDesign {
         id: String,
@@ -761,7 +763,7 @@ impl Repository {
             | Operation::SetSettingsDraft { .. } | Operation::SaveTemplate { finish_draft: true, .. }
             | Operation::DeleteTemplate { finish_draft: true, .. } | Operation::ResizePaperPanel { .. }
             | Operation::SaveBallDesign { .. } | Operation::RenameBallDesign { .. }
-            | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
+            | Operation::ApplyBallDesign { .. } | Operation::RefreshInstalledBallEffects | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
         );
         let now = Local::now();
@@ -1871,6 +1873,7 @@ fn change(
         Operation::ApplyBuiltinBallDesign { shape, style } => {
             return Ok(apply_builtin_ball_design(&mut snapshot.data.settings, shape, style));
         }
+        Operation::RefreshInstalledBallEffects => return ball_design::refresh_active(&mut snapshot.data.settings),
         Operation::RestoreDefaultBallDesign => {
             let settings = &mut snapshot.data.settings;
             let appearance_changed = apply_builtin_ball_design(
@@ -3045,6 +3048,39 @@ mod tests {
             source["motionMix"]["effects"][index]["design"]["layers"][0]["opacity"] = json!(0.37);
         }
         assert!(design(&source).refresh_install_effects().unwrap().is_none());
+    }
+
+    #[test]
+    fn catalog_refresh_respects_saved_and_custom_art_and_is_idempotent() {
+        use serde_json::{json, Value};
+        let directory = c2_test_directory("refresh-builtin-palette");
+        let store = Repository::new(directory.clone());
+        let generation = store.load_snapshot().unwrap().generation;
+        let apply = |op| store.apply(generation, op).unwrap();
+        let old: Value = serde_json::from_slice(include_bytes!("../../tests/fixtures/ball-effects-0.4.23/meeting-waves.json")).unwrap();
+        let new: Value = serde_json::from_slice(include_bytes!("../../src/ball-effects/meeting-waves.json")).unwrap();
+        let design = |value: &Value| ball_design::parse(&serde_json::to_vec(value).unwrap()).unwrap();
+        let saved = apply(Operation::SaveBallDesign { id: "my-waves".into(), design: design(&old), activate: true, finish_draft: false });
+        assert!(saved.applied);
+        assert_eq!(apply(Operation::RefreshInstalledBallEffects).snapshot.revision, saved.snapshot.revision);
+        let library = saved.snapshot.data.settings.ball_designs;
+        let mut customized = old.clone();
+        customized["name"] = json!("我的潮汐");
+        let mix = json!({
+            "defaultEffect": "meeting-waves", "states": {"focus": "my-copy"},
+            "effects": [{"id": "meeting-waves", "design": old}, {"id": "my-copy", "design": old}]
+        });
+        customized["motionMix"] = mix;
+        assert!(apply(Operation::ApplyBallDesign { id: None, design: Some(design(&customized)), motion_only: false }).applied);
+        customized["motionMix"]["effects"][0]["design"] = new;
+        let refreshed = apply(Operation::RefreshInstalledBallEffects);
+        assert!(refreshed.applied);
+        assert_eq!(apply(Operation::RefreshInstalledBallEffects).snapshot.revision, refreshed.snapshot.revision);
+        assert_eq!(refreshed.snapshot.data.settings.active_ball_design.as_ref().unwrap().design, design(&customized));
+        assert_eq!(refreshed.snapshot.data.settings.ball_designs, library);
+        drop(store);
+        let reopened = Repository::new(directory).load_snapshot().unwrap();
+        assert_eq!(serde_json::to_value(reopened.data.settings).unwrap(), serde_json::to_value(refreshed.snapshot.data.settings).unwrap());
     }
 
     #[test]

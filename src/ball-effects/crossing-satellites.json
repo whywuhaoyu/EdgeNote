@@ -9,10 +9,21 @@
   },
   "layers": [
     {
-      "id": "ascending-track",
-      "geometry": {"kind": "ellipse", "cx": 50, "cy": 49, "rx": 42, "ry": 33},
-      "stroke": {"color": "#719C9B", "width": 1},
-      "opacity": 0.6
+      "id": "intermittent-orbit",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 12.41, "y": 36.32},
+          {"op": "Q", "x1": 16.73, "y1": 24.47, "x": 27.06, "y": 17.23},
+          {"op": "M", "x": 41.68, "y": 10.87},
+          {"op": "Q", "x1": 54.77, "y1": 8.09, "x": 66.9, "y": 13.75},
+          {"op": "M", "x": 81.52, "y": 74.63},
+          {"op": "Q", "x1": 70.04, "y1": 89.32, "x": 51.4, "y": 89.98},
+          {"op": "M", "x": 34.37, "y": 86.82},
+          {"op": "Q", "x1": 22.41, "y1": 81.74, "x": 15.71, "y": 70.6}
+        ]
+      },
+      "stroke": {"color": "#8EA9A3", "width": 1.4}
     },
     {
       "id": "polar-craft",
@@ -39,17 +50,31 @@
           {"op": "L", "x": 50.23, "y": 94},
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
-          {"op": "M", "x": 50, "y": 7},
-          {"op": "L", "x": 55, "y": 14},
-          {"op": "L", "x": 50, "y": 17},
-          {"op": "L", "x": 45, "y": 14},
+          {"op": "M", "x": 45, "y": 8},
+          {"op": "L", "x": 48, "y": 8},
+          {"op": "L", "x": 48, "y": 12},
+          {"op": "L", "x": 45, "y": 12},
+          {"op": "Z"},
+          {"op": "M", "x": 49, "y": 7.5},
+          {"op": "L", "x": 52, "y": 7.5},
+          {"op": "L", "x": 53, "y": 12.5},
+          {"op": "L", "x": 49, "y": 13},
+          {"op": "Z"},
+          {"op": "M", "x": 54, "y": 8},
+          {"op": "L", "x": 57, "y": 8},
+          {"op": "L", "x": 57, "y": 12},
+          {"op": "L", "x": 54, "y": 12},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#286F83"}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 28,
+        "stops": [{"offset": 0.0, "color": "#285968"}, {"offset": 1.0, "color": "#88B7B6"}]
+      }
     },
     {
-      "id": "equatorial-craft",
+      "id": "lantern-craft",
       "geometry": {
         "kind": "path",
         "commands": [
@@ -73,204 +98,332 @@
           {"op": "L", "x": 50.23, "y": 94},
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
-          {"op": "M", "x": 83, "y": 44},
+          {"op": "M", "x": 85, "y": 46},
           {"op": "L", "x": 89, "y": 49},
-          {"op": "L", "x": 83, "y": 54},
-          {"op": "L", "x": 78, "y": 49},
+          {"op": "L", "x": 85, "y": 53},
+          {"op": "L", "x": 81, "y": 49},
+          {"op": "Z"},
+          {"op": "M", "x": 81, "y": 47},
+          {"op": "L", "x": 79, "y": 45}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 28,
+        "stops": [{"offset": 0.0, "color": "#AA7047"}, {"offset": 1.0, "color": "#F1C389"}]
+      }
+    },
+    {
+      "id": "crossing-flash",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 81.0, "y": 17.8},
+          {"op": "L", "x": 81.89, "y": 21.11},
+          {"op": "L", "x": 85.2, "y": 22.0},
+          {"op": "L", "x": 81.89, "y": 22.89},
+          {"op": "L", "x": 81.0, "y": 26.2},
+          {"op": "L", "x": 80.11, "y": 22.89},
+          {"op": "L", "x": 76.8, "y": 22.0},
+          {"op": "L", "x": 80.11, "y": 21.11},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#C68A42"}
+      "paint": {"type": "solid", "color": "#A88659"}
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 4150,
+          "durationMs": 4550,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 3100,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 3400,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0.08},
+            {"offset": 0.29, "value": 0.12},
+            {"offset": 0.45, "value": 0.92},
+            {"offset": 0.62, "value": 0.15},
+            {"offset": 1, "value": 0.08}
+          ]
         }
       ]
     },
     "empty": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 4814,
+          "durationMs": 5232,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 3596,
+          "durationMs": 5635,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 3910,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0.08},
+            {"offset": 0.29, "value": 0.12},
+            {"offset": 0.45, "value": 0.92},
+            {"offset": 0.62, "value": 0.15},
+            {"offset": 1, "value": 0.08}
+          ]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 3776,
+          "durationMs": 4277,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 2821,
+          "durationMs": 4606,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 3196,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0.08},
+            {"offset": 0.29, "value": 0.12},
+            {"offset": 0.45, "value": 0.92},
+            {"offset": 0.62, "value": 0.15},
+            {"offset": 1, "value": 0.08}
+          ]
         }
       ]
     },
     "hover": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 3154,
+          "durationMs": 3868,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 2356,
+          "durationMs": 4165,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 2890,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0.08},
+            {"offset": 0.29, "value": 0.12},
+            {"offset": 0.45, "value": 0.92},
+            {"offset": 0.62, "value": 0.15},
+            {"offset": 1, "value": 0.08}
+          ]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 913,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 682,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -12}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.08}, {"offset": 1, "value": 0.12}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 5478,
+          "durationMs": 5688,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 4092,
+          "durationMs": 6125,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 4250,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0.08},
+            {"offset": 0.29, "value": 0.12},
+            {"offset": 0.45, "value": 0.92},
+            {"offset": 0.62, "value": 0.15},
+            {"offset": 1, "value": 0.08}
+          ]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 2324,
+          "durationMs": 3003,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 1736,
+          "durationMs": 3234,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 2244,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0.08},
+            {"offset": 0.29, "value": 0.12},
+            {"offset": 0.45, "value": 0.92},
+            {"offset": 0.62, "value": 0.15},
+            {"offset": 1, "value": 0.08}
+          ]
         }
       ]
     },
     "due": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft", "past-due"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
           "layerId": "polar-craft",
           "property": "rotate",
-          "durationMs": 1162,
+          "durationMs": 1684,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "equatorial-craft",
+          "layerId": "lantern-craft",
           "property": "rotate",
-          "durationMs": 868,
+          "durationMs": 1813,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": -360}]
+        },
+        {
+          "layerId": "crossing-flash",
+          "property": "opacity",
+          "durationMs": 1258,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0.08},
+            {"offset": 0.29, "value": 0.12},
+            {"offset": 0.45, "value": 0.92},
+            {"offset": 0.62, "value": 0.15},
+            {"offset": 1, "value": 0.08}
+          ]
         }
       ]
     },
     "overdue": {
-      "layerIds": ["ascending-track", "polar-craft", "equatorial-craft", "past-due"],
+      "layerIds": ["intermittent-orbit", "polar-craft", "lantern-craft", "crossing-flash", "past-due"],
       "content": "status",
       "icon": "alert"
     }

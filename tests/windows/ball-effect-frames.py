@@ -30,6 +30,11 @@ def outline(size, description, exclude_readout):
     return mask
 
 
+def capture(config, target):
+    subprocess.run([sys.executable, str(HERE / "print-owned.py"), str(config["hwnd"]),
+                    str(config["pid"]), str(target)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def grab(config):
     folder = Path(config["folder"])
     folder.mkdir(parents=True, exist_ok=True)
@@ -39,8 +44,7 @@ def grab(config):
     for i, offset in enumerate(SAMPLES):
         time.sleep(max(0, start + offset - time.monotonic()))
         target = folder / f"{i:02}.png"
-        subprocess.run([sys.executable, str(HERE / "print-owned.py"), str(config["hwnd"]),
-                        str(config["pid"]), str(target)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        capture(config, target)
         with Image.open(target) as image:
             images.append(image.convert("RGB"))
         elapsed.append(round(1000 * (time.monotonic() - start)))
@@ -62,6 +66,35 @@ def grab(config):
               "mostChangedFrames": pair, "elapsedMs": elapsed}
     (folder / "capture.json").write_text(json.dumps({**result, **config}, ensure_ascii=False),
                                          encoding="utf-8")
+    return result
+
+
+def reference(config):
+    assert config["file"] in ("no-effect.png", "no-glyphs.png")
+    capture(config, Path(config["folder"]) / config["file"])
+    return {}
+
+
+def changed_pixels(first, second, threshold):
+    red, green, blue = ImageChops.difference(first, second).split()
+    return ImageChops.lighter(red, ImageChops.lighter(green, blue)).point(lambda v: 255 if v >= threshold else 0)
+
+
+def ink(config):
+    folder = Path(config["folder"])
+    with Image.open(folder / "no-effect.png") as first, Image.open(folder / "no-glyphs.png") as second:
+        base, blank = first.convert("RGB"), second.convert("RGB")
+    assert list(base.size) == list(blank.size) == config["size"]
+    # The two captures differ only in glyph paint. This also covers the browser's own ellipsis.
+    glyphs = ImageChops.multiply(outline(base.size, config, False), changed_pixels(base, blank, 16))
+    glyphs.save(folder / "ink-mask.png")
+    counts = []
+    for index in range(len(SAMPLES)):
+        with Image.open(folder / f"{index:02}.png") as sample:
+            change = changed_pixels(base, sample.convert("RGB"), 12)
+        counts.append(ImageChops.multiply(glyphs, change).histogram()[255])
+    result = {"pixels": glyphs.histogram()[255], "peakChanged": max(counts), "changedByFrame": counts}
+    (folder / "ink.json").write_text(json.dumps(result), encoding="utf-8")
     return result
 
 
@@ -105,5 +138,5 @@ def gallery(config):
 
 if __name__ == "__main__":
     request = json.load(sys.stdin)
-    result = gallery(request) if sys.argv[1] == "gallery" else grab(request)
+    result = {"gallery": gallery, "grab": grab, "reference": reference, "ink": ink}[sys.argv[1]](request)
     print(json.dumps(result, ensure_ascii=True))

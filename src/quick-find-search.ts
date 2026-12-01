@@ -105,6 +105,27 @@ function isLowSurrogate(text: string, index: number) {
   return unit >= 0xDC00 && unit <= 0xDFFF;
 }
 
+/** A short excerpt around a match hidden below the title, or in a tag. */
+export function paperMatchExcerpt(item: Entry, title: string, { term, tagsOnly }: ReturnType<typeof parsePaperQuery>) {
+  if (!term || (!tagsOnly && title.toLowerCase().includes(term))) return;
+  const tag = item.tags?.find(value => value.toLowerCase().includes(term));
+  const text = searchable(tag ? '#' + tag : item.text);
+  const offset = text.lower.indexOf(term);
+  if (offset < 0 || (tagsOnly && !tag)) return;
+  const first = originalOffset(text, offset);
+  const last = originalOffset(text, offset + term.length - 1);
+  const end = last + (text.raw.codePointAt(last)! > 0xffff ? 2 : 1);
+  let start = Math.max(0, first - 8);
+  let stop = Math.min(text.raw.length, end + 36);
+  if (isLowSurrogate(text.raw, start)) start--;
+  if (isLowSurrogate(text.raw, stop)) stop++;
+  return {
+    before: (start ? '…' : '') + text.raw.slice(start, first),
+    hit: text.raw.slice(first, end),
+    after: text.raw.slice(end, stop) + (stop < text.raw.length ? '…' : ''),
+  };
+}
+
 function excerpt(text: SearchText, offset: number, queryLength: number) {
   const match = originalOffset(text, offset);
   let start = Math.max(0, match - 22);

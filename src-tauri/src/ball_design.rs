@@ -1,3 +1,6 @@
+mod builtin_revisions;
+pub(crate) use builtin_revisions::refresh_active;
+
 use crate::storage::{
     BallStandbyMotion, FloatingBallAppearance, FloatingBallEmptyMode, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle,
     SurfaceMaterial, FLOATING_ISLAND_SIZE_RANGE,
@@ -1449,6 +1452,7 @@ pub(crate) async fn export_ball_design(
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use serde_json::{json, Value};
 

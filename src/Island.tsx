@@ -14,7 +14,7 @@ import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { Icon, StitchIcon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
-import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
+import { matchesPaperQuery, paperMatchExcerpt, parsePaperQuery } from './quick-find-search';
 import CategoryDialog from './CategoryDialog';
 import IslandCategoryNav, { panelCategoryShortcuts, showPanelCategoryDirectory } from './IslandCategoryNav';
 import EmptyState from './EmptyState';
@@ -981,6 +981,7 @@ export default function Island() {
   const displayGroups = filteringFeed
     ? feedGroups.map(group => ({ ...group, rows: group.rows.filter(row => matchesPaperQuery(row.item, paperQuery)) }))
     : feedGroups;
+  const matchCount = displayGroups.reduce((count, group) => count + group.rows.length, 0);
   const openFeedSearch = () => {
     closeBodyPreview();
     eventDrag.end();
@@ -1225,7 +1226,7 @@ export default function Island() {
       }}><i className="island-status-dot" aria-hidden="true" /></button>}
     <button type="button" className="island-focus-status" aria-label="纸笺面板工具" aria-expanded={toolsOpen} title="纸笺面板工具" disabled={captureLocked} onClick={() => setToolsOpen(!toolsOpen)}>
       {!floatingPanel && <i className="island-status-dot" aria-hidden="true" />}
-      纸笺面板 <small>{feedCount} 项</small></button>
+      纸笺面板 <small>{filteringFeed ? `匹配 ${matchCount} 项` : `${feedCount} 项`}</small></button>
     {toolsOpen && <div className="island-tool-menu">{focusActive ? <>
       <button type="button" onClick={() => { focusAction(focus?.status === 'running' ? 'pause' : 'resume'); setToolsOpen(false); }}><Icon name={focus?.status === 'running' ? 'pause' : 'play'} size={15} />{focus?.status === 'running' ? '暂停专注' : '继续专注'}</button>
       <button type="button" onClick={() => { focusAction('finish'); setToolsOpen(false); }}><Icon name="stop" size={15} />结束专注</button>
@@ -1334,6 +1335,7 @@ export default function Island() {
     const heading = islandTextTitle(item.text);
     const title = heading.text;
     const excerpt = islandTextExcerpt(item.text, heading.bodyStart)[0];
+    const match = filteringFeed ? paperMatchExcerpt(item, title, paperQuery) : undefined;
     const actual = occurrence ? effectiveReminderAt(item, occurrence, snapshot?.reminders.receipts ?? []) : null;
     const reminderDate = actual ? dateKey(actual) : null;
     const reminderTime = actual?.toTimeString().slice(0, 5);
@@ -1368,7 +1370,7 @@ export default function Island() {
           <Icon name="note" size={15} />
         </button>
       </div>
-      {(label || occurrence || excerpt) && <div className="island-event-detail">
+      {(label || occurrence || excerpt || match) && <div className="island-event-detail">
         {label && <small className={alert ? 'island-deadline-label' : priorityLabel ? 'island-priority' : 'island-event-active'}
           title={alert && priorityLabel ? `${alert} · ${priorityLabel}` : undefined}>
           {label}{alert && priorityLabel && <span className="sr-only">，{priorityLabel}</span>}
@@ -1383,7 +1385,8 @@ export default function Island() {
               下次 {nextOccurrence.date.slice(0, 4) === today.slice(0, 4) ? dateLabel(nextOccurrence.date) : nextOccurrence.date} {nextOccurrence.time ?? '全天'}
             </time>}
           </span>}
-        {excerpt && <span className="island-event-excerpt"><StyledText text={item.text}
+        {match ? <span className="island-event-excerpt">{match.before}<mark>{match.hit}</mark>{match.after}</span>
+          : excerpt && <span className="island-event-excerpt"><StyledText text={item.text}
           textStyles={item.textStyles} start={excerpt.start} end={excerpt.end} /></span>}
       </div>}
     </div>;

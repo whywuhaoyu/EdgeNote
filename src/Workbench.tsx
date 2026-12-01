@@ -19,7 +19,7 @@ import { templateEditIsDirty } from './template-edit';
 import { defaultSavedViewFilters, earliestOpenOccurrence, missingSavedViewCategory, savedViewRows,
   type SavedView, type SavedViewFilters, type SavedViewSort } from './saved-views';
 import { SavedViewConditions, SavedViewFilterButton, SavedViewFilterDialog, SavedViewsManager, SavedViewsRail } from './SavedViews';
-import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
+import { matchesPaperQuery, paperMatchExcerpt, parsePaperQuery } from './quick-find-search';
 import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { SettingsDraftContext, useSettingsDraftStore } from './settings-drafts';
@@ -1504,11 +1504,13 @@ function WorkbenchContent() {
   const categoryTitle = selectedCategory?.name ?? (group === 'uncategorized' ? '未分类' : '全部纸笺');
   const selectedTitle = activeView?.name ?? (criteria ? '筛选结果' : filter === 'agenda' ? '今日与逾期' : filter === 'today' ? '今日纸笺' : filter === 'trash' ? '废纸篓' : filter === 'archive' ? '归档' : categoryTitle);
   const statusScope = filter === 'done' ? '已完成' : filter === 'overdue' ? '逾期' : null;
-  const hasSearch = Boolean(search.trim());
+  const currentKeyword = criteria?.filters.keyword ?? search;
+  const hasSearch = Boolean(currentKeyword.trim());
+  const displayQuery = parsePaperQuery(currentKeyword);
   const emptyList: { icon: Parameters<typeof OutlineIcon>[0]['name']; title: string; hint: string } =
     filtersMissingCategory ? { icon: 'folder', title: '分类已删除', hint: '编辑筛选条件，重新选择这个视图使用的分类。' }
-    : criteria ? { icon: 'filter', title: '没有符合条件的纸笺', hint: '可以调整筛选条件，或等新的纸笺符合条件后再查看。' }
     : hasSearch ? { icon: 'search', title: '没有匹配的纸笺', hint: '试试更短的关键词，或清除搜索查看当前范围。' }
+    : criteria ? { icon: 'filter', title: '没有符合条件的纸笺', hint: '调整分类、状态或截止时间后，再查看当前范围。' }
     : isToday ? { icon: 'calendar', title: group === 'all' ? '今天没有安排' : '这个分类今天没有安排', hint: '今天的纸笺和尚未完成的待办会显示在这里。' }
     : filter === 'agenda' ? { icon: 'clock', title: '没有今日安排或逾期待办', hint: '今天的安排和尚未完成的逾期待办会显示在这里。' }
     : filter === 'done' ? { icon: 'check', title: '当前范围没有已完成纸笺', hint: '勾选待办后，已完成的纸笺会显示在这里。' }
@@ -1520,6 +1522,14 @@ function WorkbenchContent() {
     categoryId: selectedCategory?.id,
     ...(createsToday ? { date: today, kind: 'task' } : {}),
   });
+  const emptyState = !visible.length && <EmptyState className={isToday && view === 'list' ? 'workbench-today-empty' : undefined}
+    icon={<OutlineIcon name={emptyList.icon} size={24} />} title={emptyList.title} hint={emptyList.hint}>
+    {hasSearch && !filtersMissingCategory ? <button type="button" className="plain-button" onClick={clearSearch}>清除搜索</button>
+      : criteria ? <button type="button" className="plain-button" onClick={event => openViewFilters(event.currentTarget)}>编辑筛选条件</button>
+      : isToday ? <button type="button" className="plain-button" onClick={() => openListScope('all')}><Icon name="board" size={14} />查看纸笺看板</button>
+      : filter === 'all' && group !== 'uncategorized' &&
+        <button type="button" className="primary-button" onClick={createEntry}><Icon name="plus" size={14} />新建纸笺</button>}
+  </EmptyState>;
   const settings = snapshot?.data.settings;
   const islandExpandTrigger = settings?.islandExpandTrigger ?? 'hover';
   const floatingDock = settings?.dock === 'float';
@@ -1761,7 +1771,7 @@ function WorkbenchContent() {
         aria-label={calendarOpen ? '搜索日历纸笺' : '搜索纸笺和标签'} aria-keyshortcuts="Control+F"
         title={calendarOpen ? '搜索日历纸笺（Ctrl+F）' : '搜索当前范围（Ctrl+F）'}
         placeholder={calendarOpen ? '搜索日历纸笺…' : '搜索当前范围…'}
-        ref={searchRef} value={calendarOpen ? calendarQuery : criteria?.filters.keyword ?? search} onChange={event => {
+        ref={searchRef} value={calendarOpen ? calendarQuery : currentKeyword} onChange={event => {
           if (calendarOpen) setCalendarQuery(event.target.value);
           else { changeSearch(event.target.value); if (settingsOpen || reviewOpen) navigatePage('list'); }
         }} /></label>
@@ -2198,12 +2208,11 @@ function WorkbenchContent() {
             <SavedViewFilterButton active={Boolean(criteria) || filter === 'done' || filter === 'overdue'} onClick={openViewFilters} />
             <button type="button" className="plain-button" onClick={() => navigatePage('list')}><Icon name="list" size={15} />列表</button>
           </>}
-          onClearSearch={hasSearch ? clearSearch : undefined}
+          emptyState={emptyState}
           snapGrid={settings?.snapGrid ?? true} onSnapGrid={snapGrid => updateSettings({ snapGrid })}
           checklistLocked={checklistLocked}
           onChecklist={(item, checklist) => { void mutate({ type: 'setChecklist', id: item.id, checklist, expectedRevision: item.revision ?? 0 }, snapshot.generation); }}
           editingId={draft?.editingId} onEdit={item => openEditor(item)}
-          onCreate={() => openEditor(undefined, { categoryId: selectedCategory?.id })}
           onOpenDesktop={openBodyEditor}
           onNodes={async nodes => {
             const result = await dispatch({ type: 'setNodes', nodes }, snapshot.generation);
@@ -2220,14 +2229,7 @@ function WorkbenchContent() {
           onGroups={(groups, nodes) => { void mutate({ type: 'setGroups', groups, nodes }, snapshot.generation); }}
           onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /> :
           <section ref={entryList} tabIndex={-1} className="entry-list" aria-label="纸笺列表" data-empty={!visible.length || undefined}>
-            {!visible.length && <EmptyState className={isToday ? 'workbench-today-empty' : undefined}
-              icon={<OutlineIcon name={emptyList.icon} size={24} />} title={emptyList.title} hint={emptyList.hint}>
-              {criteria ? <button type="button" className="plain-button" onClick={event => openViewFilters(event.currentTarget)}>编辑筛选条件</button>
-                : hasSearch ? <button type="button" className="plain-button" onClick={clearSearch}>清除搜索</button>
-                : isToday ? <button type="button" className="plain-button" onClick={() => openListScope('all')}><Icon name="board" size={14} />查看纸笺看板</button>
-                : filter === 'all' && group !== 'uncategorized' &&
-                  <button type="button" className="primary-button" onClick={createEntry}><Icon name="plus" size={14} />新建纸笺</button>}
-            </EmptyState>}
+            {emptyState}
             {list.map(record => {
               const { item, occurrence, upcoming } = record;
               const featured = record === urgent;
@@ -2237,6 +2239,7 @@ function WorkbenchContent() {
               const overdue = !done && isOverdueTask(due, today, localTime);
               const firstBreak = item.text.indexOf('\n');
               const title = firstBreak < 0 ? item.text : item.text.slice(0, firstBreak);
+              const match = hasSearch ? paperMatchExcerpt(item, title, displayQuery) : undefined;
               const summary = firstBreak < 0 ? '' : item.text.slice(firstBreak + 1).trim();
               const summaryStart = summary ? item.text.indexOf(summary, firstBreak + 1) : 0;
               const category = item.archived ? '归档' : item.categoryId && (categoryNames.get(item.categoryId) ?? '未分类');
@@ -2326,7 +2329,8 @@ function WorkbenchContent() {
                   </div>
                 </div>
                 <div className="entry-card-content" data-indented={canOperate || undefined}>
-                {summary && <p className="entry-summary">{item.bodyFormat === 'markdown'
+                {match ? <p className="entry-summary">{match.before}<mark>{match.hit}</mark>{match.after}</p>
+                  : summary && <p className="entry-summary">{item.bodyFormat === 'markdown'
                   ? summary.split('\n').find(line => line.trim() && !line.startsWith('```'))?.replace(/^\s*(?:#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/, '')
                   : <StyledText text={item.text} textStyles={item.textStyles} start={summaryStart} end={summaryStart + summary.length} />}</p>}
                 <EntryReferences references={item.references ?? []}

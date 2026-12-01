@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
-import EmptyState from './EmptyState';
+import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import { canvasBlocks, CanvasNoteBody } from './CanvasNoteBody';
 import { StyledText } from './TextFormatting';
@@ -37,8 +37,7 @@ type Props = {
   onSnapGrid: (enabled: boolean) => void;
   onChecklist: (item: Entry, rows: PaperRows) => void;
   checklistLocked: (id: string) => boolean;
-  onCreate: () => void;
-  onClearSearch?: () => void;
+  emptyState: ReactNode;
   onEdit: (item: Entry) => void;
   onOpenDesktop: (item: Entry) => void;
   onNodes: (nodes: Record<string, CanvasNode>) => Promise<void>;
@@ -48,8 +47,44 @@ type Props = {
   onViewport: (viewport: CanvasViewport) => void;
 };
 
+function CanvasNavigator({ entries, categories, completed, onLocate, onClose }: {
+  entries: Entry[]; categories: Map<string, string>; completed: Set<string>; onLocate: (item: Entry) => void; onClose: () => void;
+}) {
+  const [search, setSearch] = useState('');
+  const field = useRef<HTMLInputElement>(null);
+  const query = parsePaperQuery(search);
+  const matches = search.trim() ? entries.filter(item => matchesPaperQuery(item, query)) : entries;
+  return <section className="canvas-navigator" id="canvas-navigator" aria-label="定位纸笺列表" onKeyDown={event => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
+    if (event.key === 'Enter' && event.target === field.current && matches.length) {
+      event.preventDefault(); onLocate(matches[0]); return;
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('.canvas-location-list button')];
+    const index = buttons.indexOf(event.target as HTMLButtonElement);
+    if (!buttons.length || (index < 0 && event.target !== field.current)) return;
+    event.preventDefault();
+    if (event.key === 'ArrowUp' && index <= 0) field.current?.focus();
+    else buttons[Math.min(buttons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1))].focus();
+  }}>
+    <header><h2>定位纸笺 <small>{matches.length} 项</small></h2>
+      <button type="button" className="icon-button small" aria-label="关闭纸笺定位" onClick={onClose}><Icon name="close" size={15} /></button></header>
+    <label className="canvas-location-search"><OutlineIcon name="search" size={14} />
+      <input ref={field} autoFocus type="text" aria-label="搜索要定位的纸笺" placeholder="搜标题、正文或 #标签"
+        value={search} onChange={event => setSearch(event.target.value)} /></label>
+    <div className="canvas-location-list">
+      {matches.map(item => <button key={item.id} type="button" onClick={() => onLocate(item)}>
+        <OutlineIcon name={completed.has(item.id) ? 'check' : 'note'} size={14} />
+        <span>{item.text.split('\n')[0]}</span><small>{categories.get(item.categoryId ?? '') ?? '未分类'}</small>
+      </button>)}
+      {!matches.length && <p role="status">当前范围没有匹配的纸笺</p>}
+    </div>
+  </section>;
+}
+
 export default function Canvas({ items, visible, workspace, generation, snapGrid, categories, completedIds, toolbarActions,
-  editingId, onSnapGrid, checklistLocked, onChecklist, onCreate, onClearSearch, onEdit, onOpenDesktop, onNodes,
+  editingId, onSnapGrid, checklistLocked, onChecklist, emptyState, onEdit, onOpenDesktop, onNodes,
   onSaveLink, onDeleteLink, onGroups, onViewport }: Props) {
   const [selected, setSelected] = useState<string[]>([]);
   const [groupName, setGroupName] = useState('');
@@ -68,6 +103,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const tools = useRef<HTMLDivElement>(null);
   const selectionTools = useRef<HTMLDivElement>(null);
   const helpButton = useRef<HTMLButtonElement>(null);
+  const navigatorButton = useRef<HTMLButtonElement>(null);
   const closeHelpButton = useRef<HTMLButtonElement>(null);
   const lastLocated = useRef<string>();
   const gesture = useRef<Gesture>();
@@ -418,7 +454,8 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
           </button>
         </div>
         <button type="button" className="plain-button" aria-label="定位纸笺" aria-expanded={navigatorOpen}
-          disabled={!visible.length} onClick={() => { setNavigatorOpen(!navigatorOpen); setRelation(undefined); }}>
+          ref={navigatorButton} aria-controls={navigatorOpen ? 'canvas-navigator' : undefined}
+          disabled={!visible.length || Boolean(relation)} onClick={() => { setNavigatorOpen(!navigatorOpen); setHelpOpen(false); }}>
           <OutlineIcon name="search" size={14} /><span className="canvas-tool-label">定位</span>
         </button>
         <button type="button" className="plain-button" aria-label="纸笺关系" aria-expanded={Boolean(relation)} disabled={visible.length < 2}
@@ -427,7 +464,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
         </button>
         <div className="canvas-navigation-tools">
         <button type="button" className="plain-button canvas-help-button" ref={helpButton} aria-expanded={helpOpen} aria-label="画布用法" title="画布用法"
-          aria-controls={helpOpen ? 'canvas-guide' : undefined} onClick={() => setHelpOpen(!helpOpen)}>
+          disabled={Boolean(relation)} aria-controls={helpOpen ? 'canvas-guide' : undefined} onClick={() => { setHelpOpen(!helpOpen); setNavigatorOpen(false); }}>
           <Icon name="info" size={16} />
         </button>
         {toolbarActions}
@@ -438,13 +475,9 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       {relation && <CanvasRelationEditor key={relation.key} editing={relation.editing}
         entries={visible} links={links} selected={activeSelection} onSave={onSaveLink} onDelete={onDeleteLink}
         onEdit={openRelation} onClose={() => setRelation(current => current === relation ? undefined : current)} />}
-      {navigatorOpen && <section className="canvas-navigator" aria-label="定位纸笺列表">
-        <header><h2>定位纸笺</h2><button type="button" className="icon-button small" aria-label="关闭纸笺定位" onClick={() => setNavigatorOpen(false)}><Icon name="close" size={15} /></button></header>
-        {visible.map(item => <button key={item.id} type="button" onClick={() => {
-          setSelected([item.id]); setNavigatorOpen(false); fit(item);
-        }}><OutlineIcon name={completed.has(item.id) ? 'check' : 'note'} size={14} />
-          <span>{item.text.split('\n')[0]}</span></button>)}
-      </section>}
+      {navigatorOpen && <CanvasNavigator entries={visible} completed={completed} categories={categoryNames}
+        onClose={() => { setNavigatorOpen(false); navigatorButton.current?.focus({ preventScroll: true }); }}
+        onLocate={item => { setSelected([item.id]); setNavigatorOpen(false); fit(item); stage.current?.focus({ preventScroll: true }); }} />}
       {activeSelection.length > 0 && !relation && !navigatorOpen && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中纸笺操作">
         <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
         {desktopSelection && <button type="button" className="plain-button entry-desktop" onClick={() => onOpenDesktop(desktopSelection)}>
@@ -477,12 +510,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       onPointerMove={move} onPointerUp={event => end(event)} onPointerCancel={event => end(event, true)}
       onLostPointerCapture={event => end(event, true)} onKeyDown={keyboard}>
       {!visible.length && <div className="canvas-empty" onPointerDown={event => event.stopPropagation()}>
-        <EmptyState icon={<OutlineIcon name={onClearSearch ? 'search' : 'note'} size={24} />}
-          title={onClearSearch ? '没有匹配的纸笺' : '当前范围没有纸笺'}
-          hint={onClearSearch ? '试试更短的关键词，或清除搜索查看当前范围。' : '在这里新建第一张纸笺，或切换分类。'}>
-          {onClearSearch ? <button type="button" className="plain-button" onClick={onClearSearch}>清除搜索</button>
-            : <button type="button" className="primary-button" onClick={onCreate}><Icon name="plus" size={15} />新建纸笺</button>}
-        </EmptyState>
+        {emptyState}
       </div>}
       {offscreen.length > 0 && <div className="canvas-offscreen" onPointerDown={event => event.stopPropagation()}>
         <span>{offscreen.length} 项在视野外</span>

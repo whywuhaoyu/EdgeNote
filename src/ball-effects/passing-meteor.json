@@ -9,579 +9,881 @@
   },
   "layers": [
     {
-      "id": "meteor",
+      "id": "silver-tail",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 23, "y": 30},
-          {"op": "L", "x": 46, "y": 9},
-          {"op": "L", "x": 41, "y": 19},
-          {"op": "L", "x": 28, "y": 33},
+          {"op": "M", "x": 66, "y": 4},
+          {"op": "Q", "x1": 51, "y1": 9, "x": 35, "y": 18},
+          {"op": "Q", "x1": 40, "y1": 13, "x": 48, "y": 10},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#5689B4"}, {"offset": 1, "color": "#364C91"}]
+        "angle": 28,
+        "stops": [
+          {"offset": 0.0, "color": "#BCD9DD"},
+          {"offset": 0.5, "color": "#8BA8C3"},
+          {"offset": 1.0, "color": "#6B779F"}
+        ]
       }
     },
     {
-      "id": "head",
-      "geometry": {"kind": "ellipse", "cx": 26, "cy": 31, "rx": 4.3, "ry": 3.5},
-      "paint": {"type": "solid", "color": "#D48F36"}
+      "id": "stone",
+      "geometry": {"kind": "ellipse", "cx": 36, "cy": 17.7, "rx": 3.45, "ry": 3.45},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 28,
+        "stops": [{"offset": 0.0, "color": "#CC9474"}, {"offset": 1.0, "color": "#FFE1A6"}]
+      }
     },
     {
-      "id": "star",
+      "id": "fixed-star",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 67.0, "y": 14.9},
-          {"op": "L", "x": 67.93, "y": 18.07},
-          {"op": "L", "x": 71.1, "y": 19.0},
-          {"op": "L", "x": 67.93, "y": 19.93},
-          {"op": "L", "x": 67.0, "y": 23.1},
-          {"op": "L", "x": 66.07, "y": 19.93},
-          {"op": "L", "x": 62.9, "y": 19.0},
-          {"op": "L", "x": 66.07, "y": 18.07},
+          {"op": "M", "x": 72.0, "y": 14.9},
+          {"op": "L", "x": 72.76, "y": 17.74},
+          {"op": "L", "x": 75.6, "y": 18.5},
+          {"op": "L", "x": 72.76, "y": 19.26},
+          {"op": "L", "x": 72.0, "y": 22.1},
+          {"op": "L", "x": 71.24, "y": 19.26},
+          {"op": "L", "x": 68.4, "y": 18.5},
+          {"op": "L", "x": 71.24, "y": 17.74},
+          {"op": "Z"},
+          {"op": "M", "x": 77.0, "y": 22.0},
+          {"op": "L", "x": 77.32, "y": 23.18},
+          {"op": "L", "x": 78.5, "y": 23.5},
+          {"op": "L", "x": 77.32, "y": 23.82},
+          {"op": "L", "x": 77.0, "y": 25.0},
+          {"op": "L", "x": 76.68, "y": 23.82},
+          {"op": "L", "x": 75.5, "y": 23.5},
+          {"op": "L", "x": 76.68, "y": 23.18},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#527EAB"}
+      "paint": {"type": "solid", "color": "#B0C8CD"}
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["meteor", "head", "star"],
+      "layerIds": ["silver-tail", "stone", "fixed-star"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 2400,
+          "durationMs": 3200,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
           ]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 2400,
+          "durationMs": 3200,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
           ]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 2400,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 2400,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 2400,
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 2900,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["meteor", "head", "star"],
+      "layerIds": ["silver-tail", "stone", "fixed-star"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 2784,
+          "durationMs": 3680,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
           ]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 2784,
+          "durationMs": 3680,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
           ]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 2784,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 2784,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 2784,
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 3335,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["meteor", "head", "star"],
+      "layerIds": ["silver-tail", "stone", "fixed-star"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 2184,
+          "durationMs": 3008,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
           ]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 2184,
+          "durationMs": 3008,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
           ]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 2184,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 2184,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 2184,
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 2726,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["meteor", "head", "star"],
+      "layerIds": ["silver-tail", "stone", "fixed-star"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 1824,
+          "durationMs": 2720,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
           ]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 1824,
+          "durationMs": 2720,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
           ]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 1824,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 1824,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 1824,
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 2465,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["meteor", "head", "star"],
+      "layerIds": ["silver-tail", "stone", "fixed-star"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 528,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 1, "value": 12}]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 528,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 1, "value": -5}]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 528,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 528,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 528,
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 1, "value": 0.97}]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 1, "value": 12}]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 1, "value": -5}]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 1, "value": 0.97}]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0, "value": 0.43}, {"offset": 1, "value": 0.93}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["meteor", "head", "star"],
+      "layerIds": ["silver-tail", "stone", "fixed-star"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 3168,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
           ]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 3168,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
           ]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 3168,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 3168,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 3168,
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 3625,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["meteor", "head", "star"],
+      "layerIds": ["silver-tail", "stone", "fixed-star"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 1344,
+          "durationMs": 2112,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
           ]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 1344,
+          "durationMs": 2112,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
           ]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 1344,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 1344,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 1344,
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 1914,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
         }
       ]
     },
     "due": {
-      "layerIds": ["meteor", "head", "star", "past-due"],
+      "layerIds": ["silver-tail", "stone", "fixed-star", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateX",
-          "durationMs": 672,
+          "durationMs": 1184,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
           ]
         },
         {
-          "layerId": "meteor",
+          "layerId": "silver-tail",
           "property": "translateY",
-          "durationMs": 672,
+          "durationMs": 1184,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
           ]
         },
         {
-          "layerId": "head",
-          "property": "translateX",
-          "durationMs": 672,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 13},
-            {"offset": 0.52, "value": -7},
-            {"offset": 0.93, "value": -10},
-            {"offset": 1, "value": 13}
-          ]
-        },
-        {
-          "layerId": "head",
-          "property": "translateY",
-          "durationMs": 672,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -10},
-            {"offset": 0.52, "value": 11},
-            {"offset": 0.93, "value": 16},
-            {"offset": 1, "value": -10}
-          ]
-        },
-        {
-          "layerId": "star",
+          "layerId": "silver-tail",
           "property": "opacity",
-          "durationMs": 672,
+          "durationMs": 1184,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateX",
+          "durationMs": 1184,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 18},
+            {"offset": 0.16, "value": 12},
+            {"offset": 0.59, "value": -10},
+            {"offset": 0.68, "value": -14},
+            {"offset": 0.75, "value": -14},
+            {"offset": 0.82, "value": 18},
+            {"offset": 1, "value": 18}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "translateY",
+          "durationMs": 1184,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -6},
+            {"offset": 0.16, "value": -5},
+            {"offset": 0.59, "value": 5},
+            {"offset": 0.68, "value": 6.5},
+            {"offset": 0.75, "value": 6.5},
+            {"offset": 0.82, "value": -6},
+            {"offset": 1, "value": -6}
+          ]
+        },
+        {
+          "layerId": "stone",
+          "property": "opacity",
+          "durationMs": 1184,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.14},
+            {"offset": 0.16, "value": 0.97},
+            {"offset": 0.51, "value": 1},
+            {"offset": 0.7, "value": 0},
+            {"offset": 0.83, "value": 0},
+            {"offset": 1, "value": 0.14}
+          ]
+        },
+        {
+          "layerId": "fixed-star",
+          "property": "opacity",
+          "durationMs": 1073,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.2}, {"offset": 0.5, "value": 0.85}, {"offset": 1.0, "value": 0.2}]
+          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
         }
       ]
     },
-    "overdue": {"layerIds": ["meteor", "head", "star", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["silver-tail", "stone", "fixed-star", "past-due"], "content": "status", "icon": "alert"}
   }
 }

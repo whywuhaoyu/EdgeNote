@@ -124,10 +124,12 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   const icon = customIcon && customIcon !== 'none' ? customIcon : defaultIcon;
   return <>
     {design && design.layers.length > 0 && <span className="ball-design-backdrop" aria-hidden="true">
-      <BallDesignVisual design={design} scenario={visualScenario} animate={animateDecoration && !effect} playKey={playKey} />
+      <BallDesignVisual design={design} scenario={visualScenario} animate={motionEnabled && !effect}
+        paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} />
     </span>}
     {effect && <span className="ball-effect-overlay" data-effect-id={effect.id} aria-hidden="true">
-      <BallDesignVisual design={effect.design} scenario={effectScenario} animate={animateDecoration} playKey={playKey} overlay />
+      <BallDesignVisual design={effect.design} scenario={effectScenario} animate={motionEnabled}
+        paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
     </span>}
     {defaultFinish && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
       data-animate={motionEnabled || undefined} data-paused={!animateDecoration || undefined} aria-hidden="true" />}

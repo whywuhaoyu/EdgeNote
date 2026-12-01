@@ -9,418 +9,550 @@
   },
   "layers": [
     {
-      "id": "imprint",
-      "geometry": {"kind": "rect", "x": 61.3, "y": 32.05, "width": 17.1, "height": 13.3, "radius": 2},
-      "stroke": {"color": "#B24F3B", "width": 2}
+      "id": "border",
+      "geometry": {"kind": "rect", "x": 65, "y": 21, "width": 15, "height": 10.5, "radius": 1.8},
+      "stroke": {"color": "#B26E55", "width": 1.6}
     },
     {
       "id": "seal-script",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 67.0, "y": 34.9},
-          {"op": "L", "x": 67.0, "y": 40.6},
-          {"op": "M", "x": 69.85, "y": 33.95},
-          {"op": "L", "x": 73.65, "y": 33.95},
-          {"op": "L", "x": 73.65, "y": 38.7},
-          {"op": "M", "x": 69.85, "y": 37.75},
-          {"op": "L", "x": 69.85, "y": 40.6},
-          {"op": "L", "x": 74.6, "y": 40.6}
+          {"op": "M", "x": 68, "y": 24},
+          {"op": "L", "x": 71, "y": 24},
+          {"op": "L", "x": 70.5, "y": 28},
+          {"op": "M", "x": 74, "y": 23.5},
+          {"op": "L", "x": 74, "y": 27.7},
+          {"op": "L", "x": 77.2, "y": 27.7}
         ]
       },
-      "stroke": {"color": "#B14E38", "width": 1.6}
+      "stroke": {"color": "#AA5C46", "width": 1.35}
     },
     {
-      "id": "seal-block",
+      "id": "seal",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 62.25, "y": 32.05},
-          {"op": "L", "x": 64.15, "y": 27.3},
-          {"op": "L", "x": 67.0, "y": 27.3},
-          {"op": "L", "x": 67.0, "y": 22.55},
-          {"op": "Q", "x1": 69.85, "y1": 19.7, "x": 72.7, "y": 22.55},
-          {"op": "L", "x": 72.7, "y": 27.3},
-          {"op": "L", "x": 75.55, "y": 27.3},
-          {"op": "L", "x": 78.4, "y": 32.05},
+          {"op": "M", "x": 67, "y": 17},
+          {"op": "L", "x": 77, "y": 17},
+          {"op": "L", "x": 77, "y": 20.8},
+          {"op": "L", "x": 66, "y": 20.8},
+          {"op": "Z"},
+          {"op": "M", "x": 69.8, "y": 17},
+          {"op": "Q", "x1": 67, "y1": 14, "x": 69.4, "y": 10.4},
+          {"op": "Q", "x1": 72, "y1": 7.8, "x": 74.2, "y": 10.2},
+          {"op": "Q", "x1": 76.5, "y1": 13.4, "x": 73, "y": 17},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
         "angle": 90,
-        "stops": [{"offset": 0, "color": "#8F503C"}, {"offset": 1, "color": "#CA7C52"}]
+        "stops": [
+          {"offset": 0.0, "color": "#92684F"},
+          {"offset": 0.5, "color": "#D7AE80"},
+          {"offset": 1.0, "color": "#A47353"}
+        ]
       }
+    },
+    {
+      "id": "ink-pad",
+      "geometry": {"kind": "rect", "x": 65.6, "y": 20.4, "width": 12.2, "height": 2, "radius": 1},
+      "paint": {"type": "solid", "color": "#AB644E"}
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["imprint", "seal-script", "seal-block"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 2400,
+          "durationMs": 3050,
           "repeat": true,
           "easing": "ease-in-out",
           "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
           ]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 3050,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
+          ]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 2400,
+          "durationMs": 3050,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 2400,
+          "durationMs": 3050,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         }
       ]
     },
     "empty": {
-      "layerIds": ["imprint", "seal-script", "seal-block"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 2784,
+          "durationMs": 3507,
           "repeat": true,
           "easing": "ease-in-out",
           "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
           ]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 3507,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
+          ]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 2784,
+          "durationMs": 3507,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 2784,
+          "durationMs": 3507,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["imprint", "seal-script", "seal-block"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 2184,
+          "durationMs": 2867,
           "repeat": true,
           "easing": "ease-in-out",
           "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
           ]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 2867,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
+          ]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 2184,
+          "durationMs": 2867,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 2184,
+          "durationMs": 2867,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         }
       ]
     },
     "hover": {
-      "layerIds": ["imprint", "seal-script", "seal-block"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 1824,
+          "durationMs": 2592,
           "repeat": true,
           "easing": "ease-in-out",
           "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
           ]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 2592,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
+          ]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 1824,
+          "durationMs": 2592,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 1824,
+          "durationMs": 2592,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["imprint", "seal-script", "seal-block"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 528,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
-          ]
+          "keyframes": [{"offset": 0, "value": -3.5}, {"offset": 1, "value": -3.5}]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -3.5}, {"offset": 1, "value": -3.5}]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 528,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
-          ]
+          "keyframes": [{"offset": 0, "value": 0.25}, {"offset": 1, "value": 0.12}]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 528,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
-          ]
+          "keyframes": [{"offset": 0, "value": 0.25}, {"offset": 1, "value": 0.12}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["imprint", "seal-script", "seal-block"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 3168,
+          "durationMs": 3812,
           "repeat": true,
           "easing": "ease-in-out",
           "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
           ]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 3812,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
+          ]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 3168,
+          "durationMs": 3812,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 3168,
+          "durationMs": 3812,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["imprint", "seal-script", "seal-block"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 1344,
+          "durationMs": 2013,
           "repeat": true,
           "easing": "ease-in-out",
           "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
           ]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 2013,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
+          ]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 1344,
+          "durationMs": 2013,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 1344,
+          "durationMs": 2013,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         }
       ]
     },
     "due": {
-      "layerIds": ["imprint", "seal-script", "seal-block", "past-due"],
+      "layerIds": ["border", "seal-script", "seal", "ink-pad", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "seal-block",
+          "layerId": "seal",
           "property": "translateY",
-          "durationMs": 672,
+          "durationMs": 1128,
           "easing": "ease-in-out",
           "keyframes": [
-            {"offset": 0, "value": -9.5},
-            {"offset": 0.34, "value": 0.95},
-            {"offset": 0.54, "value": 0.95},
-            {"offset": 1, "value": -9.5}
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
           ]
         },
         {
-          "layerId": "imprint",
+          "layerId": "ink-pad",
+          "property": "translateY",
+          "durationMs": 1128,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": -3.5},
+            {"offset": 0.24, "value": -3.5},
+            {"offset": 0.42, "value": 2.1},
+            {"offset": 0.49, "value": 2.1},
+            {"offset": 0.68, "value": -2.6},
+            {"offset": 1, "value": -3.5}
+          ]
+        },
+        {
+          "layerId": "border",
           "property": "opacity",
-          "durationMs": 672,
+          "durationMs": 1128,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
           "layerId": "seal-script",
           "property": "opacity",
-          "durationMs": 672,
+          "durationMs": 1128,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.18},
-            {"offset": 0.27, "value": 0.18},
-            {"offset": 0.38, "value": 1},
-            {"offset": 1, "value": 0.2}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.38, "value": 0.12},
+            {"offset": 0.45, "value": 1},
+            {"offset": 0.76, "value": 0.8},
+            {"offset": 1, "value": 0.25}
           ]
         }
       ]
     },
-    "overdue": {"layerIds": ["imprint", "seal-script", "seal-block", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["border", "seal-script", "seal", "ink-pad", "past-due"], "content": "status", "icon": "alert"}
   }
 }

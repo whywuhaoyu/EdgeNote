@@ -1,0 +1,83 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react';
+
+// The overlay and readout share a surface but can use different SVG view boxes.
+// Reserve the visible text lines, including a little space for antialiasing.
+export default function BallReadoutMask({ svg, id }: { svg: RefObject<SVGSVGElement>; id: string }) {
+  const holes = useRef<SVGGElement>(null);
+  useLayoutEffect(() => {
+    const picture = svg.current ?? holes.current?.ownerSVGElement;
+    const face = picture?.closest('.island-ball-surface')?.querySelector('.island-ball-face');
+    const group = holes.current;
+    if (!picture || !face || !group) return;
+    let signature = '';
+    function update() {
+      if (!picture || !face || !group) return;
+      const box = picture.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      const view = picture.viewBox.baseVal;
+      const sx = view.width / box.width, sy = view.height / box.height;
+      const boxes: number[][] = [];
+      const reserve = (left: number, right: number, top: number, bottom: number) => {
+        if (right <= left || bottom <= top) return;
+        boxes.push([view.x + (left - box.left - 1) * sx, view.y + (top - box.top - 1) * sy,
+          (right - left + 2) * sx, (bottom - top + 2) * sy]);
+      };
+      const text = document.createTreeWalker(face, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        if (!node.textContent?.trim() || !node.parentElement) continue;
+        const clip = node.parentElement.getBoundingClientRect();
+        let x1 = Math.max(clip.left, box.left), x2 = Math.min(clip.right, box.right);
+        let y1 = Math.max(clip.top, box.top), y2 = Math.min(clip.bottom, box.bottom);
+        for (let parent = node.parentElement.parentElement; parent && parent !== face; parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+          const bounds = parent.getBoundingClientRect();
+          if (style.overflowX !== 'visible') { x1 = Math.max(x1, bounds.left); x2 = Math.min(x2, bounds.right); }
+          if (style.overflowY !== 'visible') { y1 = Math.max(y1, bounds.top); y2 = Math.min(y2, bounds.bottom); }
+        }
+        const label = node.parentElement;
+        const css = getComputedStyle(label);
+        // WebView paints the ellipsis itself and omits it from DOM text ranges.
+        // A clamped label reserves its actual on-screen box, including that glyph.
+        if (parseInt(css.webkitLineClamp, 10) > 0 ||
+            (css.textOverflow === 'ellipsis' && label.scrollWidth > label.clientWidth)) {
+          reserve(x1, x2, y1, y2);
+          continue;
+        }
+        range.selectNodeContents(node);
+        for (const line of range.getClientRects()) {
+          const left = Math.max(line.left, x1), right = Math.min(line.right, x2);
+          const top = Math.max(line.top, y1), bottom = Math.min(line.bottom, y2);
+          reserve(left, right, top, bottom);
+        }
+      }
+      const next = JSON.stringify(boxes);
+      if (next === signature) return;
+      signature = next;
+      group.replaceChildren(...boxes.map(([x, y, width, height]) => {
+        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        for (const [key, value] of Object.entries({ x, y, width, height, rx: sx })) rect.setAttribute(key, String(value));
+        return rect;
+      }));
+    }
+    update();
+    const resize = new ResizeObserver(update);
+    resize.observe(face);
+    resize.observe(picture);
+    const changes = new MutationObserver(update);
+    changes.observe(face, { subtree: true, attributes: true, characterData: true, childList: true });
+    changes.observe(picture, { attributes: true, attributeFilter: ['viewBox'] });
+    changes.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-font-en', 'data-font-zh'] });
+    document.fonts.addEventListener('loadingdone', update);
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+      document.fonts.removeEventListener('loadingdone', update);
+    };
+  }, [svg]);
+  return <mask id={id} maskUnits="userSpaceOnUse" x="-100" y="-100" width="400" height="400">
+    <rect x="-100" y="-100" width="400" height="400" fill="white" />
+    <g ref={holes} fill="black" />
+  </mask>;
+}

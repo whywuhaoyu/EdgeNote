@@ -949,6 +949,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
       </section></div>
       <BallPresetSettings key={generation} settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
         themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
+        backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={effectiveMotion !== 'off'}
         previewStage={ballDraft && <div className="ball-preset-preview-stage island-preview appearance-desktop-preview"
           data-theme={theme} data-tone={themeTone} data-backdrop={backdrop} style={{
             ...islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity),

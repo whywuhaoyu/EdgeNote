@@ -9,7 +9,7 @@
   },
   "layers": [
     {
-      "id": "comet-trail",
+      "id": "tapered-tail",
       "geometry": {
         "kind": "path",
         "commands": [
@@ -33,20 +33,26 @@
           {"op": "L", "x": 50.23, "y": 94},
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
-          {"op": "M", "x": 13, "y": 58},
-          {"op": "Q", "x1": 7, "y1": 18, "x": 49, "y": 9},
-          {"op": "Q", "x1": 24, "y1": 17, "x": 13, "y": 58},
+          {"op": "M", "x": 15, "y": 68},
+          {"op": "Q", "x1": 2, "y1": 27, "x": 42, "y": 10},
+          {"op": "Q", "x1": 49, "y1": 7, "x": 53, "y": 10},
+          {"op": "Q", "x1": 21, "y1": 14, "x": 15, "y": 46},
+          {"op": "Q", "x1": 12, "y1": 57, "x": 15, "y": 68},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#CFEFF1"}, {"offset": 1, "color": "#367DB5"}]
+        "angle": 72,
+        "stops": [
+          {"offset": 0.0, "color": "#D5E9EC"},
+          {"offset": 0.5, "color": "#77AEBD"},
+          {"offset": 1.0, "color": "#356C85"}
+        ]
       }
     },
     {
-      "id": "comet-core",
+      "id": "tracer",
       "geometry": {
         "kind": "path",
         "commands": [
@@ -70,40 +76,87 @@
           {"op": "L", "x": 50.23, "y": 94},
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
-          {"op": "M", "x": 50, "y": 5.5},
-          {"op": "C", "x1": 52.49, "y1": 5.5, "x2": 54.5, "y2": 7.51, "x": 54.5, "y": 10},
-          {"op": "C", "x1": 54.5, "y1": 12.49, "x2": 52.49, "y2": 14.5, "x": 50, "y": 14.5},
-          {"op": "C", "x1": 47.51, "y1": 14.5, "x2": 45.5, "y2": 12.49, "x": 45.5, "y": 10},
-          {"op": "C", "x1": 45.5, "y1": 7.51, "x2": 47.51, "y2": 5.5, "x": 50, "y": 5.5},
+          {"op": "M", "x": 13.1, "y": 35.09},
+          {"op": "Q", "x1": 20.05, "y1": 17.88, "x": 37.7, "y": 12.15}
+        ]
+      },
+      "stroke": {"color": "#6F959F", "width": 1.15}
+    },
+    {
+      "id": "ice-head",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 51, "y": 5.45},
+          {"op": "C", "x1": 53.46, "y1": 5.45, "x2": 55.45, "y2": 7.44, "x": 55.45, "y": 9.9},
+          {"op": "C", "x1": 55.45, "y1": 12.36, "x2": 53.46, "y2": 14.35, "x": 51, "y": 14.35},
+          {"op": "C", "x1": 48.54, "y1": 14.35, "x2": 46.55, "y2": 12.36, "x": 46.55, "y": 9.9},
+          {"op": "C", "x1": 46.55, "y1": 7.44, "x2": 48.54, "y2": 5.45, "x": 51, "y": 5.45},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#F2AF57"}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 28,
+        "stops": [
+          {"offset": 0.0, "color": "#946641"},
+          {"offset": 0.5, "color": "#EBC389"},
+          {"offset": 1.0, "color": "#FFF5CF"}
+        ]
+      }
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["comet-trail", "comet-core"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 2850,
+          "durationMs": 3650,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 2850,
+          "durationMs": 3650,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 3650,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
@@ -111,22 +164,30 @@
       ]
     },
     "empty": {
-      "layerIds": ["comet-trail", "comet-core"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 3306,
+          "durationMs": 4198,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 3306,
+          "durationMs": 4198,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 4198,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
@@ -134,22 +195,30 @@
       ]
     },
     "upcoming": {
-      "layerIds": ["comet-trail", "comet-core"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 2594,
+          "durationMs": 3431,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 2594,
+          "durationMs": 3431,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 3431,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
@@ -157,22 +226,30 @@
       ]
     },
     "hover": {
-      "layerIds": ["comet-trail", "comet-core"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 2166,
+          "durationMs": 3102,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 2166,
+          "durationMs": 3102,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 3102,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
@@ -180,43 +257,58 @@
       ]
     },
     "pressed": {
-      "layerIds": ["comet-trail", "comet-core"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 627,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 627,
+          "durationMs": 320,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["comet-trail", "comet-core"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 3762,
+          "durationMs": 4562,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 3762,
+          "durationMs": 4562,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 4562,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
@@ -224,22 +316,30 @@
       ]
     },
     "deadline": {
-      "layerIds": ["comet-trail", "comet-core"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 1596,
+          "durationMs": 2409,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 1596,
+          "durationMs": 2409,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 2409,
           "repeat": true,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
@@ -247,26 +347,33 @@
       ]
     },
     "due": {
-      "layerIds": ["comet-trail", "comet-core", "past-due"],
+      "layerIds": ["tapered-tail", "tracer", "ice-head", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "comet-trail",
+          "layerId": "tapered-tail",
           "property": "rotate",
-          "durationMs": 798,
+          "durationMs": 1350,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         },
         {
-          "layerId": "comet-core",
+          "layerId": "tracer",
           "property": "rotate",
-          "durationMs": 798,
+          "durationMs": 1350,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "ice-head",
+          "property": "rotate",
+          "durationMs": 1350,
           "easing": "linear",
           "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
         }
       ]
     },
-    "overdue": {"layerIds": ["comet-trail", "comet-core", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["tapered-tail", "tracer", "ice-head", "past-due"], "content": "status", "icon": "alert"}
   }
 }

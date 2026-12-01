@@ -53,11 +53,15 @@ function PresetPagination({ label, listId, page, pageCount, onPage }: {
 }
 
 export default function BallPresetSettings({
-  settings, preview, previewStage, themeStyle, tone, appearanceResetKey, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied,
+  settings, preview, previewStage, themeStyle, tone, backdrop, onBackdrop, motionEnabled,
+  appearanceResetKey, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied,
 }: {
   settings: Settings;
   themeStyle: CSSProperties;
   tone: string;
+  backdrop: 'light' | 'dark';
+  onBackdrop: (backdrop: 'light' | 'dark') => void;
+  motionEnabled: boolean;
   preview?: BallDesign;
   previewStage?: ReactNode;
   appearanceResetKey?: number;
@@ -333,7 +337,8 @@ export default function BallPresetSettings({
       <button type="button" className="plain-button" disabled={Boolean(busy)}
         onClick={() => applyBuiltin({ type: 'restoreDefaultBallDesign' })}>恢复默认圆球</button>
     </header>
-    <Suspense fallback={<p role="status">正在载入动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone} busy={Boolean(busy)}
+    <Suspense fallback={<p role="status">正在载入动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
+        backdrop={backdrop} onBackdrop={onBackdrop} motionEnabled={motionEnabled} busy={Boolean(busy)}
       onChange={async action => {
         const snapshot = await onChange(action);
         if (mounted.current && action.type === 'applyBallDesign') {

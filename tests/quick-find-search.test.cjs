@@ -11,13 +11,24 @@ require.extensions['.ts'] = (module, filename) => {
   module._compile(outputText, filename);
 };
 
-const { createQuickFindIndex, searchQuickFind } = require('../src/quick-find-search.ts');
+const { createQuickFindIndex, searchQuickFind, paperMatchExcerpt, parsePaperQuery } = require('../src/quick-find-search.ts');
 const categories = [{ id: 'work', name: '工作' }];
 const entry = (id, text, details = {}) => ({
   id, text, kind: 'note', done: false, archived: false, categoryId: null, completedDates: [],
   createdAt: '2026-11-18T09:00:00Z', updatedAt: '2026-11-19T09:00:00Z', ...details,
 });
 const ids = results => results.map(row => row.id);
+
+test('面板与中心展示深处的命中片段，保留原文大小写、标签和完整表情', () => {
+  const note = entry('excerpt', '样张\n' + '背景。'.repeat(30) + 'İ😀边界 check123。', { tags: ['Report'] });
+  const excerpt = query => paperMatchExcerpt(note, '样张', parsePaperQuery(query));
+  assert.equal(excerpt('i\u0307😀').hit, 'İ😀');
+  assert.equal(excerpt('CHECK123').hit, 'check123');
+  assert.equal(excerpt('CHECK123').before[0], '…');
+  assert.deepEqual(excerpt('＃report'), { before: '#', hit: 'Report', after: '' });
+  assert.equal(excerpt('样张'), undefined);
+  assert.equal(excerpt('#不存在'), undefined);
+});
 
 test('标题精确、前缀、包含、标签、正文依次排序，同档按时间倒序', () => {
   const index = createQuickFindIndex([

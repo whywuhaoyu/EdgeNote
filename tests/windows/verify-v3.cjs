@@ -19,9 +19,11 @@ const islandCategoryTags = process.argv.includes('--island-category-tags');
 const ballEmptyDay = process.argv.includes('--ball-empty-day');
 const islandFloat = ballEmptyDay || process.argv.includes('--island-float');
 const ballTextFit = process.argv.includes('--ball-text-fit');
-const ballEffectFrames = process.argv.includes('--ball-effect-frames');
+const overlayFrames = process.argv.includes('--ball-overlay-frames');
+const ballEffectFrames = overlayFrames || process.argv.includes('--ball-effect-frames');
+const ballPlayback = process.argv.includes('--ball-playback');
 const ballMix = process.argv.includes('--ball-mix');
-const desktopEntry = ballTextFit || ballEffectFrames || ballMix || process.argv.includes('--desktop-entry');
+const desktopEntry = ballTextFit || ballEffectFrames || ballMix || ballPlayback || process.argv.includes('--desktop-entry');
 const realCaptureInput = process.argv.includes('--daily-capture-input');
 const dailyCapture = realCaptureInput || process.argv.includes('--daily-capture');
 if (realCaptureInput) {
@@ -663,11 +665,12 @@ async function verify() {
     if (desktopEntry) {
       if (ballEffectFrames) {
         await require('./verify-ball-effect-frames.cjs')({
-          main, bench, state, change, wait, pass, windowFor, getPid: () => child.pid, day, report, run,
+          main, bench, state, change, wait, pass, windowFor, getPid: () => child.pid, day, report, run, overlayFrames,
         });
         return;
       }
-      const verify = ballTextFit ? require('./verify-ball-text-fit.cjs') : require('./verify-desktop-entry.cjs');
+      const verify = ballPlayback ? require('./verify-ball-playback.cjs')
+        : ballTextFit ? require('./verify-ball-text-fit.cjs') : require('./verify-desktop-entry.cjs');
       await verify({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPid: () => child.pid, restart, getPage, report, sleep, run });
       return;
     }

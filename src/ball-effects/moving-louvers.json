@@ -9,1068 +9,1157 @@
   },
   "layers": [
     {
-      "id": "slat-0",
-      "geometry": {
-        "kind": "path",
-        "commands": [
-          {"op": "M", "x": 19, "y": 28},
-          {"op": "L", "x": 25, "y": 22},
-          {"op": "L", "x": 32, "y": 27},
-          {"op": "L", "x": 23, "y": 36},
-          {"op": "Z"}
-        ]
-      },
-      "paint": {"type": "solid", "color": "#37517F"}
+      "id": "crossbar",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 19, "y": 18}, {"op": "L", "x": 81, "y": 18}]},
+      "stroke": {"color": "#96A49A", "width": 1.25}
     },
     {
-      "id": "slat-1",
+      "id": "louver-0",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 29, "y": 21},
-          {"op": "L", "x": 35, "y": 15},
-          {"op": "L", "x": 42, "y": 20},
-          {"op": "L", "x": 33, "y": 29},
+          {"op": "M", "x": 23, "y": 15.5},
+          {"op": "L", "x": 32, "y": 14.5},
+          {"op": "L", "x": 31, "y": 22.3},
+          {"op": "L", "x": 22, "y": 23.3},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#427FA5"}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 110,
+        "stops": [
+          {"offset": 0.0, "color": "#536975"},
+          {"offset": 0.5, "color": "#9BC2B5"},
+          {"offset": 1.0, "color": "#DAE7D8"}
+        ]
+      }
     },
     {
-      "id": "slat-2",
+      "id": "louver-1",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 40, "y": 17},
-          {"op": "L", "x": 46, "y": 11},
-          {"op": "L", "x": 53, "y": 16},
-          {"op": "L", "x": 44, "y": 25},
+          {"op": "M", "x": 34, "y": 14.75},
+          {"op": "L", "x": 43, "y": 13.75},
+          {"op": "L", "x": 42, "y": 21.55},
+          {"op": "L", "x": 33, "y": 22.55},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#459891"}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 110,
+        "stops": [
+          {"offset": 0.0, "color": "#536975"},
+          {"offset": 0.5, "color": "#9BC2B5"},
+          {"offset": 1.0, "color": "#DAE7D8"}
+        ]
+      }
     },
     {
-      "id": "slat-3",
+      "id": "louver-2",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 52, "y": 17},
-          {"op": "L", "x": 58, "y": 11},
-          {"op": "L", "x": 65, "y": 16},
-          {"op": "L", "x": 56, "y": 25},
+          {"op": "M", "x": 45, "y": 14.0},
+          {"op": "L", "x": 54, "y": 13.0},
+          {"op": "L", "x": 53, "y": 20.8},
+          {"op": "L", "x": 44, "y": 21.8},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#54846B"}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 110,
+        "stops": [
+          {"offset": 0.0, "color": "#536975"},
+          {"offset": 0.5, "color": "#9BC2B5"},
+          {"offset": 1.0, "color": "#DAE7D8"}
+        ]
+      }
     },
     {
-      "id": "slat-4",
+      "id": "louver-3",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 63, "y": 22},
-          {"op": "L", "x": 69, "y": 16},
-          {"op": "L", "x": 76, "y": 21},
-          {"op": "L", "x": 67, "y": 30},
+          {"op": "M", "x": 56, "y": 14.75},
+          {"op": "L", "x": 65, "y": 13.75},
+          {"op": "L", "x": 64, "y": 21.55},
+          {"op": "L", "x": 55, "y": 22.55},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#38677E"}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 110,
+        "stops": [
+          {"offset": 0.0, "color": "#536975"},
+          {"offset": 0.5, "color": "#9BC2B5"},
+          {"offset": 1.0, "color": "#DAE7D8"}
+        ]
+      }
+    },
+    {
+      "id": "louver-4",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 67, "y": 15.5},
+          {"op": "L", "x": 76, "y": 14.5},
+          {"op": "L", "x": 75, "y": 22.3},
+          {"op": "L", "x": 66, "y": 23.3},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 110,
+        "stops": [
+          {"offset": 0.0, "color": "#536975"},
+          {"offset": 0.5, "color": "#9BC2B5"},
+          {"offset": 1.0, "color": "#DAE7D8"}
+        ]
+      }
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 2150,
+          "durationMs": 3200,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.27, "value": 52},
+            {"offset": 0.4, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.27, "value": 0.62},
+            {"offset": 0.4, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 2150,
+          "durationMs": 3200,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.36, "value": 52},
+            {"offset": 0.49, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.36, "value": 0.62},
+            {"offset": 0.49, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 2150,
+          "durationMs": 3200,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.45, "value": 52},
+            {"offset": 0.58, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.45, "value": 0.62},
+            {"offset": 0.58, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 2150,
+          "durationMs": 3200,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.54, "value": 52},
+            {"offset": 0.67, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.54, "value": 0.62},
+            {"offset": 0.67, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 2150,
+          "durationMs": 3200,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.63, "value": 52},
+            {"offset": 0.76, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 2150,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 3200,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 2150,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.63, "value": 0.62},
+            {"offset": 0.76, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
         }
       ]
     },
     "empty": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 2494,
+          "durationMs": 3680,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.27, "value": 52},
+            {"offset": 0.4, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.27, "value": 0.62},
+            {"offset": 0.4, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 2494,
+          "durationMs": 3680,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.36, "value": 52},
+            {"offset": 0.49, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.36, "value": 0.62},
+            {"offset": 0.49, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 2494,
+          "durationMs": 3680,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.45, "value": 52},
+            {"offset": 0.58, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.45, "value": 0.62},
+            {"offset": 0.58, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 2494,
+          "durationMs": 3680,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.54, "value": 52},
+            {"offset": 0.67, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 3680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.54, "value": 0.62},
+            {"offset": 0.67, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 2494,
+          "durationMs": 3680,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.63, "value": 52},
+            {"offset": 0.76, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 2494,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 3680,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 2494,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.63, "value": 0.62},
+            {"offset": 0.76, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 1956,
+          "durationMs": 3008,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.27, "value": 52},
+            {"offset": 0.4, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.27, "value": 0.62},
+            {"offset": 0.4, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 1956,
+          "durationMs": 3008,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.36, "value": 52},
+            {"offset": 0.49, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.36, "value": 0.62},
+            {"offset": 0.49, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 1956,
+          "durationMs": 3008,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.45, "value": 52},
+            {"offset": 0.58, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.45, "value": 0.62},
+            {"offset": 0.58, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 1956,
+          "durationMs": 3008,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.54, "value": 52},
+            {"offset": 0.67, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 3008,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.54, "value": 0.62},
+            {"offset": 0.67, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 1956,
+          "durationMs": 3008,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.63, "value": 52},
+            {"offset": 0.76, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 1956,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 3008,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 1956,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.63, "value": 0.62},
+            {"offset": 0.76, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
         }
       ]
     },
     "hover": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 1634,
+          "durationMs": 2720,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.27, "value": 52},
+            {"offset": 0.4, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.27, "value": 0.62},
+            {"offset": 0.4, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 1634,
+          "durationMs": 2720,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.36, "value": 52},
+            {"offset": 0.49, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.36, "value": 0.62},
+            {"offset": 0.49, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 1634,
+          "durationMs": 2720,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.45, "value": 52},
+            {"offset": 0.58, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.45, "value": 0.62},
+            {"offset": 0.58, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 1634,
+          "durationMs": 2720,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.54, "value": 52},
+            {"offset": 0.67, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 2720,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.54, "value": 0.62},
+            {"offset": 0.67, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 1634,
+          "durationMs": 2720,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.63, "value": 52},
+            {"offset": 0.76, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 1634,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 2720,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 1634,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.63, "value": 0.62},
+            {"offset": 0.76, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 473,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [{"offset": 0, "value": -9}, {"offset": 1, "value": 3}]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 1}, {"offset": 1, "value": 0.62}]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 473,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [{"offset": 0, "value": -9}, {"offset": 1, "value": 3}]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 1}, {"offset": 1, "value": 0.62}]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 473,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [{"offset": 0, "value": -9}, {"offset": 1, "value": 3}]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 1}, {"offset": 1, "value": 0.62}]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 473,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [{"offset": 0, "value": -9}, {"offset": 1, "value": 3}]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 320,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 1}, {"offset": 1, "value": 0.62}]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 473,
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [{"offset": 0, "value": -9}, {"offset": 1, "value": 3}]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 473,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 320,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 473,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [{"offset": 0, "value": 1}, {"offset": 1, "value": 0.62}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 2838,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.27, "value": 52},
+            {"offset": 0.4, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.27, "value": 0.62},
+            {"offset": 0.4, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 2838,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.36, "value": 52},
+            {"offset": 0.49, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.36, "value": 0.62},
+            {"offset": 0.49, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 2838,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.45, "value": 52},
+            {"offset": 0.58, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.45, "value": 0.62},
+            {"offset": 0.58, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 2838,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.54, "value": 52},
+            {"offset": 0.67, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 4000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.54, "value": 0.62},
+            {"offset": 0.67, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 2838,
+          "durationMs": 4000,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.63, "value": 52},
+            {"offset": 0.76, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 2838,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 4000,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 2838,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.63, "value": 0.62},
+            {"offset": 0.76, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 1204,
+          "durationMs": 2112,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.27, "value": 52},
+            {"offset": 0.4, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.27, "value": 0.62},
+            {"offset": 0.4, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 1204,
+          "durationMs": 2112,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.36, "value": 52},
+            {"offset": 0.49, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.36, "value": 0.62},
+            {"offset": 0.49, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 1204,
+          "durationMs": 2112,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.45, "value": 52},
+            {"offset": 0.58, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.45, "value": 0.62},
+            {"offset": 0.58, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 1204,
+          "durationMs": 2112,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.54, "value": 52},
+            {"offset": 0.67, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 2112,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.54, "value": 0.62},
+            {"offset": 0.67, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 1204,
+          "durationMs": 2112,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.63, "value": 52},
+            {"offset": 0.76, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 1204,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 2112,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 1204,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.63, "value": 0.62},
+            {"offset": 0.76, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
         }
       ]
     },
     "due": {
-      "layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4", "past-due"],
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "slat-0",
+          "layerId": "louver-0",
           "property": "rotate",
-          "durationMs": 602,
+          "durationMs": 1184,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 38}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.27, "value": 52},
+            {"offset": 0.4, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-1",
+          "layerId": "louver-0",
+          "property": "scale",
+          "durationMs": 1184,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.27, "value": 0.62},
+            {"offset": 0.4, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-1",
           "property": "rotate",
-          "durationMs": 602,
+          "durationMs": 1184,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 46}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.36, "value": 52},
+            {"offset": 0.49, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-2",
+          "layerId": "louver-1",
+          "property": "scale",
+          "durationMs": 1184,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.36, "value": 0.62},
+            {"offset": 0.49, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-2",
           "property": "rotate",
-          "durationMs": 602,
+          "durationMs": 1184,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 54}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.45, "value": 52},
+            {"offset": 0.58, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-3",
+          "layerId": "louver-2",
+          "property": "scale",
+          "durationMs": 1184,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.45, "value": 0.62},
+            {"offset": 0.58, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-3",
           "property": "rotate",
-          "durationMs": 602,
+          "durationMs": 1184,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 62}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.54, "value": 52},
+            {"offset": 0.67, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-4",
+          "layerId": "louver-3",
+          "property": "scale",
+          "durationMs": 1184,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.54, "value": 0.62},
+            {"offset": 0.67, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "louver-4",
           "property": "rotate",
-          "durationMs": 602,
+          "durationMs": 1184,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -27}, {"offset": 0.5, "value": 70}, {"offset": 1.0, "value": -27}]
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.63, "value": 52},
+            {"offset": 0.76, "value": 48},
+            {"offset": 1, "value": -9}
+          ]
         },
         {
-          "layerId": "slat-0",
-          "property": "opacity",
-          "durationMs": 602,
+          "layerId": "louver-4",
+          "property": "scale",
+          "durationMs": 1184,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.36}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "opacity",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.43}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "opacity",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.5}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "opacity",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.57}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "opacity",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 1}, {"offset": 0.5, "value": 0.64}, {"offset": 1.0, "value": 1}]
-        },
-        {
-          "layerId": "slat-0",
-          "property": "translateY",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-1",
-          "property": "translateY",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-2",
-          "property": "translateY",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-3",
-          "property": "translateY",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "slat-4",
-          "property": "translateY",
-          "durationMs": 602,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 3}, {"offset": 1.0, "value": -2}]
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.63, "value": 0.62},
+            {"offset": 0.76, "value": 0.76},
+            {"offset": 1, "value": 1}
+          ]
         }
       ]
     },
-    "overdue": {"layerIds": ["slat-0", "slat-1", "slat-2", "slat-3", "slat-4", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {
+      "layerIds": ["crossbar", "louver-0", "louver-1", "louver-2", "louver-3", "louver-4", "past-due"],
+      "content": "status",
+      "icon": "alert"
+    }
   }
 }

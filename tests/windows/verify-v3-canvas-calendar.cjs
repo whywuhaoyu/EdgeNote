@@ -266,6 +266,12 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     await bench.locator('.saved-view-conditions').getByText(condition, { exact: true }).waitFor();
     assert.equal(await layoutSwitch.count(), 0);
     assert.match(await bench.locator('.workbench-heading').innerText(), /筛选结果/, label);
+    const scopedSearch = bench.getByRole('searchbox', { name: '搜索纸笺和标签' });
+    await scopedSearch.fill('验收不存在的纸笺');
+    await bench.getByRole('heading', { name: '没有匹配的纸笺', exact: true }).waitFor();
+    await bench.getByRole('button', { name: '清除搜索', exact: true }).click();
+    assert.equal(await scopedSearch.inputValue(), '');
+    await bench.locator('.saved-view-conditions').getByText(condition, { exact: true }).waitFor();
   }
   pass('归档、废纸篓、今日与逾期及状态筛选不显示会跳出原范围的画布入口');
 
@@ -339,6 +345,26 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await shot(bench, 'canvas-usage');
   await help.press('Escape');
   await canvas.getByRole('region', { name: '画布用法' }).waitFor({ state: 'hidden' });
+
+  const navigator = canvas.getByRole('button', { name: '定位纸笺', exact: true });
+  await help.click();
+  await navigator.click();
+  assert.equal(await canvas.getByRole('region', { name: '画布用法' }).count(), 0);
+  const locatorSearch = canvas.getByRole('textbox', { name: '搜索要定位的纸笺' });
+  assert(await locatorSearch.evaluate(node => document.activeElement === node));
+  await locatorSearch.fill('不存在的定位结果');
+  await canvas.getByText('当前范围没有匹配的纸笺', { exact: true }).waitFor();
+  await locatorSearch.press('Escape');
+  assert(await navigator.evaluate(node => document.activeElement === node));
+  await navigator.click();
+  await locatorSearch.fill('确认位置');
+  await shot(bench, 'canvas-locate-by-body');
+  await locatorSearch.press('ArrowDown');
+  await bench.keyboard.press('Enter');
+  await locatorSearch.waitFor({ state: 'hidden' });
+  assert.equal(await search.inputValue(), '');
+  assert(await canvas.locator('.canvas-stage').evaluate(node => document.activeElement === node));
+  pass('定位窗口支持正文搜索、方向键和回车，Esc 还原焦点，更换工具时只打开一处');
 
   const cardTitle = canvas.getByRole('button', { name: title, exact: true });
   const box = await cardTitle.boundingBox();

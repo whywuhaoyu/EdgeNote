@@ -9,7 +9,7 @@
   },
   "layers": [
     {
-      "id": "dry-stroke",
+      "id": "wash",
       "geometry": {
         "kind": "path",
         "commands": [
@@ -33,22 +33,26 @@
           {"op": "L", "x": 50.23, "y": 94},
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
-          {"op": "M", "x": 14, "y": 53},
-          {"op": "Q", "x1": 10, "y1": 25, "x": 36, "y": 15},
-          {"op": "Q", "x1": 42, "y1": 13, "x": 48, "y": 12},
-          {"op": "Q", "x1": 20, "y1": 21, "x": 15, "y": 49},
-          {"op": "L", "x": 14, "y": 53},
+          {"op": "M", "x": 10, "y": 60},
+          {"op": "Q", "x1": 6, "y1": 30, "x": 29, "y": 15},
+          {"op": "Q", "x1": 39, "y1": 9, "x": 51, "y": 9},
+          {"op": "Q", "x1": 47, "y1": 12, "x": 35, "y": 15},
+          {"op": "Q", "x1": 13, "y1": 24, "x": 10, "y": 60},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 90,
-        "stops": [{"offset": 0, "color": "#8A987E"}, {"offset": 1, "color": "#3E5753"}]
+        "angle": 28,
+        "stops": [
+          {"offset": 0.0, "color": "#C0C3B0"},
+          {"offset": 0.5, "color": "#6F8077"},
+          {"offset": 1.0, "color": "#576660"}
+        ]
       }
     },
     {
-      "id": "brush",
+      "id": "dry-line",
       "geometry": {
         "kind": "path",
         "commands": [
@@ -72,283 +76,591 @@
           {"op": "L", "x": 50.23, "y": 94},
           {"op": "L", "x": 50, "y": 94.23},
           {"op": "Z"},
-          {"op": "M", "x": 46, "y": 11},
-          {"op": "L", "x": 52, "y": 8},
-          {"op": "L", "x": 60, "y": 9},
-          {"op": "L", "x": 55, "y": 13},
-          {"op": "L", "x": 50, "y": 14},
+          {"op": "M", "x": 10.69, "y": 34.12},
+          {"op": "Q", "x1": 18.26, "y1": 15.37, "x": 37.6, "y": 9.45}
+        ]
+      },
+      "stroke": {"color": "#9A9982", "width": 1.1}
+    },
+    {
+      "id": "bristles",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 46, "y": 12},
+          {"op": "Q", "x1": 47, "y1": 8, "x": 54, "y": 6},
+          {"op": "L", "x": 57, "y": 9},
+          {"op": "Q", "x1": 51, "y1": 9, "x": 46, "y": 12},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#B7804B"}
+      "paint": {"type": "solid", "color": "#6B5F52"}
+    },
+    {
+      "id": "shaft",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 53, "y": 6.6},
+          {"op": "L", "x": 59.3, "y": 4.7},
+          {"op": "L", "x": 60.3, "y": 6.8},
+          {"op": "L", "x": 55.4, "y": 9.4},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 28,
+        "stops": [{"offset": 0.0, "color": "#A17655"}, {"offset": 1.0, "color": "#D6B27A"}]
+      }
     },
     {
       "id": "past-due",
       "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#BF5139", "width": 4}
+      "stroke": {"color": "#A55450", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["dry-stroke", "brush"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 3600,
+          "durationMs": 4250,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 3600,
+          "durationMs": 4250,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 4250,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 4250,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         }
       ]
     },
     "empty": {
-      "layerIds": ["dry-stroke", "brush"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 4176,
+          "durationMs": 4888,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 4176,
+          "durationMs": 4888,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 4888,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 4888,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["dry-stroke", "brush"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 3276,
+          "durationMs": 3995,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 3276,
+          "durationMs": 3995,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 3995,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 3995,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         }
       ]
     },
     "hover": {
-      "layerIds": ["dry-stroke", "brush"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 2736,
+          "durationMs": 3612,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 2736,
+          "durationMs": 3612,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 3612,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 3612,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["dry-stroke", "brush"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft"],
       "content": "icon",
       "icon": "note",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 792,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
-            {"offset": 1, "value": 360}
-          ]
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 792,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
-            {"offset": 1, "value": 360}
-          ]
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 320,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["dry-stroke", "brush"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 4752,
+          "durationMs": 5312,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 4752,
+          "durationMs": 5312,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 5312,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 5312,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["dry-stroke", "brush"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 2016,
+          "durationMs": 2805,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 2016,
+          "durationMs": 2805,
           "repeat": true,
-          "easing": "ease-in-out",
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 2805,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 2805,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         }
       ]
     },
     "due": {
-      "layerIds": ["dry-stroke", "brush", "past-due"],
+      "layerIds": ["wash", "dry-line", "bristles", "shaft", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "dry-stroke",
+          "layerId": "wash",
           "property": "rotate",
-          "durationMs": 1008,
-          "easing": "ease-in-out",
+          "durationMs": 1572,
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         },
         {
-          "layerId": "brush",
+          "layerId": "dry-line",
           "property": "rotate",
-          "durationMs": 1008,
-          "easing": "ease-in-out",
+          "durationMs": 1572,
+          "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 0},
-            {"offset": 0.49, "value": 195},
-            {"offset": 0.68, "value": 208},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "bristles",
+          "property": "rotate",
+          "durationMs": 1572,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "shaft",
+          "property": "rotate",
+          "durationMs": 1572,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": 76},
+            {"offset": 0.43, "value": 155},
+            {"offset": 0.65, "value": 245},
+            {"offset": 0.8, "value": 300},
             {"offset": 1, "value": 360}
           ]
         }
       ]
     },
-    "overdue": {"layerIds": ["dry-stroke", "brush", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["wash", "dry-line", "bristles", "shaft", "past-due"], "content": "status", "icon": "alert"}
   }
 }
