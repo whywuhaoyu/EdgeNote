@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
-import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
+import { matchesPaperQuery, paperMatchExcerpt, parsePaperQuery } from './quick-find-search';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import { canvasBlocks, CanvasNoteBody } from './CanvasNoteBody';
 import { StyledText } from './TextFormatting';
@@ -54,6 +54,12 @@ function CanvasNavigator({ entries, categories, completed, onLocate, onClose }: 
   const field = useRef<HTMLInputElement>(null);
   const query = parsePaperQuery(search);
   const matches = search.trim() ? entries.filter(item => matchesPaperQuery(item, query)) : entries;
+  const titleCounts = new Map<string, number>();
+  const rows = matches.map(item => {
+    const title = item.text.split('\n', 1)[0];
+    titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+    return { item, title };
+  });
   return <section className="canvas-navigator" id="canvas-navigator" aria-label="定位纸笺列表" onKeyDown={event => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
@@ -74,10 +80,20 @@ function CanvasNavigator({ entries, categories, completed, onLocate, onClose }: 
       <input ref={field} autoFocus type="text" aria-label="搜索要定位的纸笺" placeholder="搜标题、正文或 #标签"
         value={search} onChange={event => setSearch(event.target.value)} /></label>
     <div className="canvas-location-list">
-      {matches.map(item => <button key={item.id} type="button" onClick={() => onLocate(item)}>
-        <OutlineIcon name={completed.has(item.id) ? 'check' : 'note'} size={14} />
-        <span>{item.text.split('\n')[0]}</span><small>{categories.get(item.categoryId ?? '') ?? '未分类'}</small>
-      </button>)}
+      {rows.map(({ item, title }) => {
+        const excerpt = paperMatchExcerpt(item, title, query);
+        const detail = !excerpt && titleCounts.get(title)! > 1
+          ? item.text.slice(title.length).trimStart().split('\n', 1)[0] || item.tags?.map(tag => '#' + tag).join(' ')
+          : undefined;
+        return <button key={item.id} type="button" onClick={() => onLocate(item)}>
+          <OutlineIcon name={completed.has(item.id) ? 'check' : 'note'} size={14} />
+          <span className="canvas-location-copy"><span>{title}</span>
+            {excerpt ? <small>{excerpt.before.split('\n').at(-1)}<mark>{excerpt.hit}</mark>{excerpt.after}</small>
+              : detail && <small>{detail}</small>}
+          </span>
+          <small>{categories.get(item.categoryId ?? '') ?? '未分类'}</small>
+        </button>;
+      })}
       {!matches.length && <p role="status">当前范围没有匹配的纸笺</p>}
     </div>
   </section>;
@@ -273,25 +289,29 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
     const toolbarBottom = (selectionTools.current ?? tools.current)?.getBoundingClientRect().bottom ?? viewportTop;
     const topInset = Math.min(viewport.clientHeight * .45, Math.max(68, toolbarBottom - viewportTop + 16));
     const sideInset = Math.min(24, viewport.clientWidth * .1);
-    const requiredZoom = Math.min(1, (viewport.clientWidth - sideInset * 2) / width,
-      (viewport.clientHeight - topInset - Math.min(24, viewport.clientHeight * .1)) / height);
+    const availableHeight = viewport.clientHeight - topInset - Math.min(24, viewport.clientHeight * .1);
+    const requiredZoom = Math.min(item ? latestCamera.current.zoom : 1,
+      (viewport.clientWidth - sideInset * 2) / width, availableHeight / height);
     if (requiredZoom < minimumZoom && !item) {
       fit(visible[0], positions);
       return;
     }
     const scale = Math.max(minimumZoom, requiredZoom);
     changedCamera({ x: Math.max(sideInset, (viewport.clientWidth - width * scale) / 2) - left * scale,
-      y: topInset - top * scale, zoom: scale }, true);
+      y: topInset + (item ? Math.max(0, (availableHeight - height * scale) / 2) : 0) - top * scale, zoom: scale }, true);
+  };
+  const locateItem = (item: Entry) => {
+    lastLocated.current = item.id;
+    setSelected([item.id]);
+    setNavigatorOpen(false);
+    stage.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => fit(item));
   };
   const locate = () => {
     const previous = visible.findIndex(item => item.id === lastLocated.current);
     const hiddenIds = new Set(offscreen.map(item => item.id));
     const next = visible.slice(previous + 1).find(item => hiddenIds.has(item.id)) ?? offscreen[0];
-    if (!next) return;
-    lastLocated.current = next.id;
-    setSelected([next.id]);
-    stage.current?.focus({ preventScroll: true });
-    requestAnimationFrame(() => fit(next));
+    if (next) locateItem(next);
   };
   const revealKeyboardFocus = (event: FocusEvent<HTMLElement>) => {
     const area = stage.current?.getBoundingClientRect();
@@ -477,7 +497,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
         onEdit={openRelation} onClose={() => setRelation(current => current === relation ? undefined : current)} />}
       {navigatorOpen && <CanvasNavigator entries={visible} completed={completed} categories={categoryNames}
         onClose={() => { setNavigatorOpen(false); navigatorButton.current?.focus({ preventScroll: true }); }}
-        onLocate={item => { setSelected([item.id]); setNavigatorOpen(false); fit(item); stage.current?.focus({ preventScroll: true }); }} />}
+        onLocate={locateItem} />}
       {activeSelection.length > 0 && !relation && !navigatorOpen && <div className="canvas-selection-tools" ref={selectionTools} role="group" aria-label="选中纸笺操作">
         <small>{activeSelection.length} 张已选{hiddenMembers > 0 && ` · 组内另有 ${hiddenMembers} 张隐藏`}</small>
         {desktopSelection && <button type="button" className="plain-button entry-desktop" onClick={() => onOpenDesktop(desktopSelection)}>

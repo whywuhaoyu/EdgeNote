@@ -368,7 +368,8 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
 
   const cardTitle = canvas.getByRole('button', { name: title, exact: true });
   const box = await cardTitle.boundingBox();
-  assert.ok(box && box.x >= 0 && box.y >= 0 && box.y < 260);
+  const locatedArea = await canvas.locator('.canvas-stage').boundingBox();
+  assert.ok(box && box.x >= locatedArea.x && box.y >= locatedArea.y && box.y + box.height <= locatedArea.y + locatedArea.height);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await bench.mouse.move(x, y);
   await bench.mouse.down();
@@ -421,6 +422,74 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
   await wait(async () => (await state()).workspace.viewport.x !== focusCamera.x, '在新的键盘视口定位另一张卡片');
   assert.deepEqual(await stage.evaluate(element => [element.scrollLeft, element.scrollTop]), [0, 0]);
   pass('Tab 聚焦远端卡片时只平移画布，相机缩放不变，定位按钮仍可找到其他卡片');
+
+  for (const [id, text, tag, x] of [
+    ['canvas-locate-east', '下周一盘点东区物料', '待盘点-东区', -2100],
+    ['canvas-locate-west', '下周三盘点西区物料', '待盘点-西区', 2900],
+  ]) {
+    await change(main, { type: 'saveEntry', id, expectedRevision: null, kind: 'note',
+      text: '物料清单\n' + text, tags: [tag], categoryId: category, schedule: null });
+    await change(main, { type: 'setNodes', nodes: { [id]: { x, y: -1300, width: 180, height: 108, groupId: null } } });
+  }
+  const targetCard = canvas.locator('.canvas-note').filter({ hasText: '下周三盘点西区物料' });
+  const originalTarget = (await state()).workspace.nodes['canvas-locate-west'];
+  const navigatorResults = canvas.locator('.canvas-location-list button');
+  await change(main, { type: 'saveEntry', id: 'canvas-locate-tag-only', expectedRevision: null, kind: 'note',
+    text: '物料清单', tags: ['临时清单'], categoryId: category, schedule: null });
+  await navigator.click();
+  for (const term of ['', '物料清单']) {
+    await locatorSearch.fill(term);
+    const duplicates = navigatorResults.filter({ hasText: '物料清单' });
+    await wait(() => duplicates.count().then(count => count === 3), '定位显示三个同名结果');
+    for (const clue of ['下周一盘点东区物料', '下周三盘点西区物料', '#临时清单']) {
+      assert.equal(await duplicates.filter({ hasText: clue }).count(), 1, '搜索同一标题或浏览全部时，可凭正文或标签区分');
+    }
+  }
+  await shot(bench, 'canvas-location-same-title');
+  await locatorSearch.press('Escape');
+  for (const [zoomButton, clicks, query, evidence, screenshot] of [
+    ['放大画布', 1, '下周', '下周三盘点西区物料', 'canvas-location-matching-body'],
+    ['缩小画布', 4, '#待盘点', '#待盘点-西区', 'canvas-location-matching-tags'],
+  ]) {
+    for (let i = 0; i < clicks; i++) await canvas.getByRole('button', { name: zoomButton, exact: true }).click();
+    const zoomPercent = await canvas.getByRole('status', { name: '画布缩放' }).textContent();
+    await navigator.click();
+    // 标题完全相同，正文和标签的信息必须能单独辨认。
+    await locatorSearch.fill(query);
+    await wait(() => navigatorResults.count().then(count => count === 2), '定位显示两张同名纸笺');
+    const result = navigatorResults.filter({ hasText: evidence });
+    assert.equal(await result.count(), 1, '正文或标签摘要能区分同名纸笺');
+    assert.equal(await result.locator('mark').textContent(), query.replace(/^#/, ''));
+    await shot(bench, screenshot);
+    await result.focus();
+    await result.press('Enter');
+    await locatorSearch.waitFor({ state: 'hidden' });
+    await wait(() => targetCard.locator('.canvas-title').getAttribute('aria-pressed').then(value => value === 'true'), '西区纸笺已选中');
+    const geometry = await targetCard.evaluate(card => {
+      const rect = card.getBoundingClientRect(), stage = card.closest('.canvas-stage').getBoundingClientRect();
+      const toolbar = document.querySelector('.canvas-selection-tools').getBoundingClientRect();
+      return { belowTools: rect.top > toolbar.bottom, centeredX: Math.abs((rect.left + rect.right - stage.left - stage.right) / 2),
+        centerY: (rect.top + rect.bottom) / 2, stageCenterY: (stage.top + stage.bottom) / 2, safeBottom: rect.bottom < stage.bottom };
+    });
+    assert.equal(await canvas.getByRole('status', { name: '画布缩放' }).textContent(), zoomPercent, '定位能完整放下的纸笺时保留当前缩放');
+    assert.ok(geometry.belowTools && geometry.safeBottom && geometry.centeredX < 2 &&
+      Math.abs(geometry.centerY - geometry.stageCenterY) < 55, '定位后卡片在可用区域居中，工具条避让正文');
+    assert.deepEqual((await state()).workspace.nodes['canvas-locate-west'], originalTarget);
+  }
+  const readingZoom = (await state()).workspace.viewport.zoom;
+  const largeTarget = { ...originalTarget, width: 2150, height: 820 };
+  await change(main, { type: 'setNodes', nodes: { 'canvas-locate-west': largeTarget } });
+  await navigator.click();
+  await locatorSearch.fill('#待盘点-西区');
+  await locatorSearch.press('Enter');
+  await wait(async () => (await state()).workspace.viewport.zoom < readingZoom, '超出视口的纸笺按需要缩小');
+  const largeBox = await targetCard.boundingBox();
+  const viewportBox = await stage.boundingBox();
+  assert.ok(largeBox.x >= viewportBox.x && largeBox.y >= viewportBox.y &&
+    largeBox.x + largeBox.width <= viewportBox.x + viewportBox.width + 1 &&
+    largeBox.y + largeBox.height <= viewportBox.y + viewportBox.height + 1, '大纸笺定位后四边可见');
+  assert.deepEqual((await state()).workspace.nodes['canvas-locate-west'], largeTarget);
+  pass('两张同名纸笺可凭高亮正文或标签定位，跳转保留缩放并将卡片居中，纸笺坐标未改写');
 
   const savedSettings = (await state()).data.settings;
   await change(main, { type: 'setSettings', settings: { ...savedSettings, islandTheme: 'aurora' } });

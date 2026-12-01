@@ -6,7 +6,7 @@ require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, file);
 
-const { resolveBallInteraction, changeBallEffect } = require('../src/ball-design.ts');
+const { resolveBallInteraction, changeBallEffect, clearBallStateEffect, sceneEffect } = require('../src/ball-design.ts');
 const base = { name: '原图', states: { focus: { icon: 'clock', content: 'timer', layerIds: ['focus'] } } };
 const source = { id: 'orbit', design: require('../src/ball-effects/cinnabar-orbit.json') };
 
@@ -32,6 +32,19 @@ test('装饰独立响应悬停和按下，原方案仍显示专注计时与相�
     assert.equal(frame.effect.id, source.id);
     assert.equal(frame.pauseDecoration, false);
     assert.equal(resolveBallInteraction(base, 'focus', pointer).pauseDecoration, true);
+  }
+});
+
+test('单状态恢复后继承默认，保留其他状态共用的插件；最后一个例外清除后使用原球面', () => {
+  const also = { id: 'custom', design: { ...source.design, name: '自选动效' } };
+  for (const original of [base, changeBallEffect(base, source, 'all')]) {
+    const both = changeBallEffect(changeBallEffect(original, also, 'due'), also, 'deadline');
+    const inherited = clearBallStateEffect(both, 'deadline');
+    assert.equal(sceneEffect(inherited, 'deadline')?.id, original.motionMix?.defaultEffect);
+    assert.equal(sceneEffect(inherited, 'due').id, also.id);
+    assert.equal(clearBallStateEffect(inherited, 'empty'), inherited);
+    assert.equal(both.motionMix.states.deadline, also.id);
+    assert.deepEqual(clearBallStateEffect(inherited, 'due'), original);
   }
 });
 

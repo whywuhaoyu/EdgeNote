@@ -116,6 +116,20 @@ module.exports = async function verifySettingsPolish(kit) {
     await appearance();
     await object('悬笺球');
     const plugin = bench.getByRole('region', {name:'动态插件',exact:true});
+    const cards = plugin.locator('[data-effect-choice]');
+    await cards.first().focus();
+    await cards.first().press('Home');
+    const columns = await cards.evaluateAll(nodes => nodes.filter(node => node.offsetTop === nodes[0].offsetTop).length);
+    assert.ok(width === 700 ? columns > 1 && columns < await cards.count() : columns === 1, '窄窗多列，宽窗单列');
+    if (columns > 1) {
+      await cards.first().press('ArrowRight');
+      assert.equal(await cards.nth(1).getAttribute('aria-pressed'), 'true');
+      await cards.nth(1).press('ArrowLeft');
+    }
+    await cards.first().press('ArrowDown');
+    assert.equal(await cards.nth(columns).getAttribute('aria-pressed'), 'true');
+    await cards.nth(columns).press('ArrowUp');
+    assert.equal(await cards.first().evaluate(node => document.activeElement === node && node.tabIndex === 0), true);
     await plugin.locator('.ball-effect-detail').scrollIntoViewIfNeeded();
     await wait(async () => plugin.evaluate(element => {
       const edge = element.getBoundingClientRect();
@@ -300,6 +314,13 @@ module.exports = async function verifySettingsPolish(kit) {
   await mixAndRestore();
   assert.equal((await settings()).activeBallDesign, undefined, '默认底图恢复后移除临时包装');
   await glaze.waitFor();
+  await effects.getByLabel('应用范围').selectOption('deadline');
+  await button(effects, '只用动效').click();
+  await wait(async () => Boolean((await settings()).activeBallDesign?.design.motionMix?.states?.deadline), '只为临期配置动效');
+  await button(effects, '恢复此状态').click();
+  await wait(async () => !(await settings()).activeBallDesign, '移除唯一例外后还原默认球面');
+  await glaze.waitFor();
+  await effects.getByLabel('应用范围').selectOption('all');
   const blank = { format: 'edgenote.ball-design', version: 1, name: '当前球面', layers: [] };
   await change(bench, { type: 'saveBallDesign', id: 'qa-plain', design: blank, activate: true });
   await glaze.waitFor({ state: 'detached' });

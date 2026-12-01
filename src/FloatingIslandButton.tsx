@@ -266,12 +266,31 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     const element = button.current;
     if (!isDesktop || !element) return;
     let steps = 0;
+    let remainder = 0;
+    let lastWheel = -Infinity;
     let adjustment: ReturnType<typeof setTimeout> | undefined;
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || !event.deltaY || drag.isActive()) return;
+      const mode = event.deltaMode;
+      const { deltaX, deltaY } = event;
+      if (event.ctrlKey || !deltaY || Math.abs(deltaX) > Math.abs(deltaY) || drag.isActive()) {
+        remainder = 0;
+        return;
+      }
       event.preventDefault();
-      steps = Math.max(-12, Math.min(12, steps - Math.sign(event.deltaY)));
-      if (adjustment !== undefined) return;
+      const now = performance.now();
+      if (now - lastWheel > 300) remainder = 0;
+      lastWheel = now;
+      // WebView can send either one wheel notch or many small touchpad deltas.
+      // Normalize common Windows pixel notches (100/120), lines and pages.
+      let distance = deltaY;
+      if (mode === WheelEvent.DOM_DELTA_LINE) distance *= 100 / 3;
+      else if (mode === WheelEvent.DOM_DELTA_PAGE) distance *= 100;
+      else if (distance % 120 === 0) distance = distance / 120 * 100;
+      remainder -= distance;
+      const whole = Math.trunc(remainder / 100);
+      remainder -= whole * 100;
+      steps = Math.max(-12, Math.min(12, steps + whole));
+      if (!steps || adjustment !== undefined) return;
       adjustment = setTimeout(() => {
         const change = steps;
         adjustment = undefined;

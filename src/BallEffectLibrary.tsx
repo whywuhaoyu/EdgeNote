@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ballEffectCatalog } from './ball-effects';
-import { ballScenarios, ballTimerLabel, changeBallEffect, exportBallDesign, importBallDesign, sameBallDesign, sceneEffect } from './ball-design';
+import { ballScenarios, ballTimerLabel, changeBallEffect, clearBallStateEffect, exportBallDesign, importBallDesign, sameBallDesign } from './ball-design';
 import type { BallDesign, BallDesignAction, BallEffect, BallScenario } from './ball-design';
 import { FloatingBallFace } from './FloatingIslandButton';
 import BallDesignVisual from './BallDesignVisual';
@@ -28,6 +28,8 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
   const [replay, setReplay] = useState(0);
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
+  const choices = useRef<HTMLDivElement>(null);
+  const applyControls = useRef<HTMLDivElement>(null);
   const [previewMix, setPreviewMix] = useState(true);
   const [imported, setImported] = useState<LibraryItem>();
   const [copyName, setCopyName] = useState<string>();
@@ -119,10 +121,25 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
       display: settings.floatingIslandDisplay ?? 'smart', emptyMode: settings.floatingBallEmptyMode ?? 'next',
       autoShape: settings.floatingIslandAutoShape ?? false } };
   }
-  const currentEffect = (id?: string) => selectedMix?.effects.find(item => item.id === id)?.design.name ?? '原动效';
   function choose(item: LibraryItem) {
     setChoice({ category: item.category, id: item.id });
     setFeedback(undefined);
+  }
+  function bindingButton(target: Scope, id?: string) {
+    const effect = selectedMix?.effects.find(item => item.id === id);
+    if (!effect) return <span className="ball-effect-inherited">默认 · 原动效</span>;
+    const label = (target === 'all' ? '默认' : sceneNames[target]) + ' · ' + effect.design.name;
+    return <button type="button" key={target} className="plain-button" disabled={locked} title={'查看' + label}
+      onClick={() => {
+        const item = available.find(item => item.id === effect.id && sameBallDesign(item.design, effect.design));
+        if (!item) return;
+        setQuery('');
+        choose(item);
+        setScope(target);
+        setScenario(target === 'all' ? 'idle' : target);
+        setPreviewMix(true);
+        requestAnimationFrame(() => choices.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus());
+      }}>{label}</button>;
   }
   return <section className="ball-effect-library" aria-label="动态插件">
     <header className="ball-preset-library-title"><div className="ball-preset-library-name"><h3>动态插件</h3><small>{ballEffectCatalog.length} 款内置</small></div>
@@ -146,14 +163,21 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
     {visible.length === 0 ? <div className="ball-effect-empty"><span role="status">找不到匹配的动效</span>
       <button type="button" className="plain-button" onClick={() => { setQuery(''); search.current?.focus(); }}>清除搜索</button>
     </div> : <div className="ball-effect-browser">
-      <div className="ball-effect-choices" role="group" aria-label="选择动效" onKeyDown={event => {
+      <div ref={choices} className="ball-effect-choices" role="group" aria-label="选择动效" onKeyDown={event => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) ||
+          locked || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const buttons = [...event.currentTarget.querySelectorAll('button')];
         const index = visible.indexOf(selected);
-        const next = ({ ArrowUp: Math.max(index - 1, 0), ArrowDown: Math.min(index + 1, visible.length - 1),
-          Home: 0, End: visible.length - 1 } as Record<string, number>)[event.key];
-        if (next === undefined || locked || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const nextRow = buttons.findIndex(button => button.offsetTop !== buttons[0].offsetTop);
+        const columns = nextRow > 0 ? nextRow : buttons.length;
+        const rowStart = index - index % columns;
+        const next = ({ ArrowLeft: Math.max(index - 1, rowStart), ArrowRight: Math.min(index + 1, rowStart + columns - 1, buttons.length - 1),
+          ArrowUp: rowStart > 0 ? index - columns : index,
+          ArrowDown: rowStart + columns < buttons.length ? Math.min(index + columns, buttons.length - 1) : index,
+          Home: 0, End: buttons.length - 1 } as Record<string, number>)[event.key];
         event.preventDefault();
         choose(visible[next]);
-        event.currentTarget.querySelectorAll('button')[next]?.focus();
+        buttons[next].focus();
       }}>{visible.map(item => <button
         type="button" key={item.category + ':' + item.id} aria-pressed={item === selected} tabIndex={item === selected ? 0 : -1}
         data-effect-choice={item.id} disabled={locked} aria-label={item.design.name} onClick={() => choose(item)}>
@@ -195,12 +219,21 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
             <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => onBackdrop('dark')}>深色</button>
           </div>
         </div>
-        <div className="ball-effect-apply">
-          <label>应用范围 <PaperSelect value={scope} disabled={locked} onChange={event => {
-            const next = event.currentTarget.value as Scope;
-            setScope(next); if (next !== 'all') setScenario(next); setFeedback(undefined);
-          }}><option value="all">全部状态</option>{ballScenarios.map(scene =>
-            <option key={scene} value={scene}>{sceneNames[scene]}</option>)}</PaperSelect></label>
+        <div ref={applyControls} className="ball-effect-apply">
+          <div className="ball-effect-target">
+            <label>应用范围 <PaperSelect value={scope} disabled={locked} onChange={event => {
+              const next = event.currentTarget.value as Scope;
+              setScope(next); if (next !== 'all') setScenario(next); setFeedback(undefined);
+            }}><option value="all">全部状态</option>{ballScenarios.map(scene =>
+              <option key={scene} value={scene}>{sceneNames[scene]}</option>)}</PaperSelect></label>
+            {scope !== 'all' && selectedMix?.states?.[scope] && <button type="button" className="plain-button" disabled={locked}
+              title={'恢复' + sceneNames[scope] + '使用的默认动效'} onClick={() => void run(async () => {
+                await onChange({ type: 'applyBallDesign', design: clearBallStateEffect(base, scope), motionOnly: true });
+                requestAnimationFrame(() => applyControls.current?.querySelector('select')?.focus());
+                const fallback = selectedMix.effects.find(item => item.id === selectedMix.defaultEffect);
+                return sceneNames[scope] + '已恢复为' + (fallback ? '「' + fallback.design.name + '」' : '球面原动效') + '。';
+              })}>恢复此状态</button>}
+          </div>
           <div className="ball-preset-actions">
             <button type="button" className="plain-button" title="应用此球面及其全部状态" disabled={locked} onClick={() => void run(async () => {
               await onChange({ type: 'applyBallDesign', design: selected.design }); setPreviewMix(false);
@@ -214,9 +247,9 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
         </div>
       </div>
     </div>}
-    {selectedMix && <div className="ball-effect-current"><p>当前搭配 · {currentEffect(selectedMix.defaultEffect)}
-      {ballScenarios.filter(scene => selectedMix.states?.[scene]).map(scene =>
-        <span key={scene}> · {sceneNames[scene]}：{sceneEffect(active, scene)?.design.name}</span>)}</p>
+    {selectedMix && <div className="ball-effect-current"><div className="ball-effect-bindings" role="group" aria-label="当前搭配">
+      <strong>当前搭配</strong>{bindingButton('all', selectedMix.defaultEffect)}
+      {ballScenarios.filter(scene => selectedMix.states?.[scene]).map(scene => bindingButton(scene, selectedMix.states?.[scene]))}</div>
       <div className="ball-preset-actions">
         <button type="button" className="plain-button" disabled={locked} onClick={() => void run(async () => {
           const { motionMix: _mix, ...original } = base;

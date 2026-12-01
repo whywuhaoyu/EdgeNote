@@ -40,10 +40,12 @@
 .ball-effect-controls label, .ball-effect-apply label { display: inline-flex; align-items: center; gap: 7px; }
 .ball-effect-controls > .plain-button { display: inline-flex; align-items: center; gap: 3px; }
 .ball-effect-apply { border-block-start: 1px solid var(--settings-line); padding-block-start: 8px; justify-content: space-between; }
-.ball-effect-current { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
-.ball-effect-current p { margin: 0; font: var(--workbench-hint-font); color: var(--settings-muted); }
+.ball-effect-target, .ball-effect-bindings { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
+.ball-effect-current { border-block-start: 1px solid var(--settings-line); padding-block-start: 9px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.ball-effect-bindings strong, .ball-effect-inherited { font: var(--workbench-hint-font); color: var(--settings-muted); }
+.ball-effect-bindings .plain-button { max-width: 100%; min-height: 26px; height: auto; white-space: normal; overflow-wrap: anywhere; }
 .ball-effect-save-copy { display: flex; flex: 1 0 100%; justify-content: end; align-items: center; flex-wrap: wrap; gap: 6px; }
-@container (max-width: 540px) {
+@container (max-width: 610px) {
   .ball-effect-browser { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .ball-effect-choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); max-height: 136px; }
   .ball-effect-controls > .island-settings-segments { margin-inline-start: 0; }

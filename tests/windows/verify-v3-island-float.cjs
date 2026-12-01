@@ -256,7 +256,7 @@ module.exports = async function verifyFloatingIsland({ main, bench, invoke, stat
   await shot(bench, 'floating-island-preview');
   await bench.getByRole('button', { name: '预览快记', exact: true }).click();
   assert.equal(await preview.locator('.island-preview-agenda').count(), 0);
-  assert.equal(await preview.locator('header > span:not(.glyph)').textContent(), '快记');
+  assert.equal(await preview.locator('header .island-preview-title').textContent(), '快记');
   assert.equal(await preview.locator('.island-preview-capture-actions > b').textContent(), '存入纸笺');
   await shot(bench, 'floating-island-capture-preview');
   await bench.getByRole('tab', { name: '停靠', exact: true }).click();

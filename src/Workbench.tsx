@@ -1709,14 +1709,18 @@ function WorkbenchContent() {
   const reviewOpen = view === 'review';
   useEffect(() => {
     // 切换视图时原按钮可能卸载，焦点会临时落在 body 上。
+    const selectSearch = () => {
+      searchRef.current?.focus({ preventScroll: true });
+      searchRef.current?.select();
+    };
     const focusSearch = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
           event.defaultPrevented || event.isComposing || editorModal || document.querySelector('dialog[open]')) return;
       event.preventDefault();
       if (settingsOpen || reviewOpen) {
         navigatePage('list');
-        requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
-      } else searchRef.current?.focus({ preventScroll: true });
+        requestAnimationFrame(selectSearch);
+      } else selectSearch();
     };
     document.addEventListener('keydown', focusSearch);
     return () => document.removeEventListener('keydown', focusSearch);

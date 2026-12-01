@@ -901,11 +901,12 @@
 .canvas-location-search input { min-width: 0; flex: 1; min-height: 30px; padding: 0; border: 0; background: transparent; color: var(--canvas-ink); font: inherit; }
 .canvas-location-list { min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .canvas-location-list button { display: grid; grid-template-columns: 14px minmax(0,1fr) minmax(0,max-content); align-items: center; gap: 8px; width: 100%; padding: 7px 6px; text-align: start; border-radius: 4px; }
-.canvas-location-list button > :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-location-list small { max-width: 6em; }
+.canvas-location-copy { display: grid; min-width: 0; gap: 2px; }
+.canvas-location-copy > *, .canvas-location-list button > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-location-list button > small { max-width: 6em; }
 .canvas-location-list button:is(:hover,:focus-visible) { background: var(--soft); }
 .canvas-location-list p { margin: 8px; color: var(--canvas-muted); }
-.entry-summary mark { color: inherit; background: color-mix(in srgb, var(--accent) 20%, transparent); font-weight: 650; }
+:is(.entry-summary, .canvas-location-copy) mark { color: inherit; background: color-mix(in srgb, var(--accent) 20%, transparent); font-weight: 650; }
 .canvas-guide {
   width: min(355px, 100%); max-height: max(100px, calc(100dvh - 180px)); overflow: auto; overscroll-behavior: contain;
   padding: 10px 12px; border: 1px solid var(--canvas-rule); border-radius: 8px; background: var(--paper);

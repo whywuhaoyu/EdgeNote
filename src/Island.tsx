@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { categoryNameLengthRange, defaultPanelWidth, entryPriority, floatingIslandShapes, floatingIslandSizeRange, islandPanelHeightRange, priorityLabels, priorityLevels } from './types';
 import type { CaptureReference, Draft, Entry, Schedule } from './types';
 import { ballDeadlineScenario, ballDueFeedbackMs, ballTimerLabel } from './ball-design';
@@ -985,13 +985,35 @@ export default function Island() {
   const openFeedSearch = () => {
     closeBodyPreview();
     eventDrag.end();
+    const selectSearch = () => {
+      searchField.current?.focus();
+      searchField.current?.select();
+    };
+    if (searchField.current) { selectSearch(); return; }
     switchMode('peek', true);
-    setFeedSearch(previous => previous ?? '');
-    requestAnimationFrame(() => searchField.current?.focus());
+    setFeedSearch('');
+    requestAnimationFrame(selectSearch);
   };
   const closeFeedSearch = () => {
     setFeedSearch(null);
     requestAnimationFrame(() => searchTrigger.current?.focus());
+  };
+  const navigateFeedMatches = (event: KeyboardEvent<HTMLInputElement | HTMLButtonElement>) => {
+    if (!filteringFeed || previewTrigger || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const fromSearch = event.currentTarget === searchField.current;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && !(fromSearch && event.key === 'Enter')) return;
+    const readers = [...(islandSurface.current?.querySelectorAll<HTMLButtonElement>('#island-feed-results [data-island-reader-target]') ?? [])];
+    if (!readers.length) return;
+    event.preventDefault();
+    if (event.key === 'Enter') {
+      readers[0].focus();
+      readers[0].click();
+      return;
+    }
+    const index = readers.findIndex(button => button === event.currentTarget);
+    const next = event.key === 'ArrowDown' ? Math.min(index + 1, readers.length - 1) : index - 1;
+    (readers[next] ?? searchField.current)?.focus();
   };
   const peekLayout = feedCount > 3 ? 'current' : peekSubject || feedCount ? 'list' : 'empty';
   const focusStatus = focus?.status === 'paused' ? '已暂停' : '专注中';
@@ -1366,6 +1388,7 @@ export default function Island() {
           after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
         <button type="button" className="island-event-preview" title="查看正文" aria-label={`查看正文：${title}`}
           data-island-reader-target={rowKey} aria-haspopup="dialog"
+          onKeyDown={navigateFeedMatches}
           onClick={event => showBodyPreview(event.currentTarget, item, occurrence, true)}>
           <Icon name="note" size={15} />
         </button>
@@ -1439,13 +1462,14 @@ export default function Island() {
       if (!eventDrag.active) schedulePeekCollapse();
     }}
     onKeyDown={event => {
-      if (mode === 'peek' && event.ctrlKey && event.key.toLowerCase() === 'f' && !event.nativeEvent.isComposing &&
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (mode === 'peek' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === 'f' &&
           !captureInPanel && !categoryDirectoryOpen && !categoryForm && !previewTrigger && feedCount > 0) {
         event.preventDefault();
         openFeedSearch();
         return;
       }
-      if (event.key === 'Escape' && !event.nativeEvent.isComposing && !categoryForm) {
+      if (event.key === 'Escape' && !categoryForm) {
         event.preventDefault();
         if (panelDrag.cancel()) return;
         if (captureSavePending) { report(pendingCaptureMessage); return; }
@@ -1807,6 +1831,8 @@ export default function Island() {
       {mode === 'peek' && !captureInPanel && feedSearch !== null && <div className="island-feed-search" id="island-feed-search">
         <div className="island-directory-search"><Icon name="search" size={14} />
           <input ref={searchField} aria-label="查找纸笺" aria-controls="island-feed-results" value={feedSearch}
+            onKeyDown={navigateFeedMatches}
+            aria-description="向下键浏览匹配纸笺，回车查看正文" title="向下键浏览匹配纸笺，回车查看正文"
             placeholder="搜索标题、正文或 #标签" onChange={event => { closeBodyPreview(); setFeedSearch(event.target.value); }} />
           {feedSearch && <button type="button" className="icon-button small" aria-label="清除关键词" title="清除关键词"
             onClick={() => { setFeedSearch(''); searchField.current?.focus(); }}><Icon name="close" size={13} /></button>}

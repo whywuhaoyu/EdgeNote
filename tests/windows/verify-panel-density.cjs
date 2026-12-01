@@ -226,6 +226,30 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   assert.equal(await main.locator('.island-event-excerpt mark').allTextContents().then(words => words.join(',')), 'Q42,Q42');
   assert.match(await main.locator('.island-focus-status').innerText(), /匹配 2 项/);
   await capture(main, 'panel-density-search');
+  const readers = main.locator('#island-feed-results [data-island-reader-target]');
+  const focused = target => target.evaluate(node => node === document.activeElement);
+  await lookup.press('ArrowDown');
+  assert(await focused(readers.first()), '向下键应从查找框进入首条匹配纸笺');
+  await main.keyboard.press('ArrowDown');
+  assert(await focused(readers.last()), '向下键应跨过分组到下一条匹配');
+  await main.keyboard.press('Enter');
+  const matchedReader = main.getByRole('dialog', { name: /核对交付清单/ });
+  await matchedReader.waitFor();
+  await capture(main, 'panel-density-read-match');
+  await main.keyboard.press('Escape');
+  await matchedReader.waitFor({ state: 'hidden' });
+  assert(await focused(readers.last()), '退出正文后回到刚读过的纸笺');
+  await main.keyboard.press('ArrowUp');
+  await main.keyboard.press('ArrowUp');
+  assert(await focused(lookup), '首条结果向上返回关键词');
+  await lookup.press('Enter');
+  await main.getByRole('dialog', { name: /跨部门设计验收/ }).waitFor();
+  await main.keyboard.press('Escape');
+  await main.keyboard.press('Control+f');
+  await wait(async () => lookup.evaluate(node => document.activeElement === node &&
+    node.selectionStart === 0 && node.selectionEnd === node.value.length), '再次查找选中现有关键词');
+  await main.keyboard.type('Q');
+  assert.equal(await lookup.inputValue(), 'Q', '直接输入会替换之前的完整查找词');
   await lookup.fill('#交接图纸');
   await main.locator('.island-event-excerpt mark').filter({ hasText: /^交接图纸$/ }).waitFor();
   assert.match(await main.locator('.island-event-excerpt').innerText(), /#交接图纸/);
@@ -233,10 +257,14 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   await wait(async () => await main.locator('.island-event:visible').count() === 1, '以标题查找');
   await lookup.fill('没有匹配的事项');
   await main.getByText('没有找到纸笺', { exact: true }).waitFor();
+  await lookup.press('ArrowDown');
+  await lookup.press('Enter');
+  assert(await focused(lookup), '没有匹配时保持查找框焦点');
   await button(main, '清除关键词').click();
   await wait(async () => await lookup.inputValue() === '' && await group('pending').locator('.island-event').count() === 17, '清空后恢复当前分类的待办');
   await lookup.press('Escape');
   await lookup.waitFor({ state: 'hidden' });
+  await wait(async () => focused(searchButton()), '结束查找返回面板查找按钮');
   assert.equal(await group('pending').locator('.order-grip').count(), 17);
   await searchButton().press('Control+f');
   await lookup.fill('Q42');
@@ -245,8 +273,16 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   assert.equal(await group('pending').locator('.island-event').count(), 72 - completedCount);
   pass('当前分类内可按标题、正文查找，自动打开匹配的已完成分组；查找时隐藏排序手柄，清空或退出后恢复列表');
 
-  await invoke(main, 'open_workbench', { section: 'settings' });
+  await invoke(main, 'open_workbench', { section: 'all' });
   const bench = await getPage('workbench');
+  const listSearch = bench.getByRole('searchbox', { name: '搜索纸笺和标签' });
+  await listSearch.fill('旧关键词');
+  await listSearch.press('Control+f');
+  await bench.keyboard.type('Q42');
+  assert.equal(await listSearch.inputValue(), 'Q42', '纸笺中心再次查找也会替换旧关键词');
+  await listSearch.fill('');
+  pass('键盘可跨分组逐条读正文并返回原结果，在面板和中心按 Ctrl+F 都能直接替换关键词');
+  await invoke(main, 'open_workbench', { section: 'settings' });
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
   await button(bench.getByRole('group', { name: '外观对象' }), '纸笺面板').click();
   for (const [label, key, value] of [['纸笺面板宽度数值', 'islandPanelWidth', 360], ['纸笺面板高度数值', 'islandPanelHeight', 320]]) {

@@ -121,6 +121,18 @@ export function changeBallEffect(base: BallDesign, source: BallEffect, scope: Ba
   return { ...artwork, motionMix: { defaultEffect: previous?.defaultEffect, states, effects } };
 }
 
+export function clearBallStateEffect(base: BallDesign, scene: BallScenario): BallDesign {
+  const { motionMix, ...artwork } = base;
+  if (!motionMix?.states?.[scene]) return base;
+  const { [scene]: _removed, ...states } = motionMix.states;
+  const remaining = Object.values(states);
+  if (!motionMix.defaultEffect && !remaining.length) return artwork;
+  const used = new Set([motionMix.defaultEffect, ...remaining]);
+  const { states: _previous, ...rest } = motionMix;
+  return { ...artwork, motionMix: { ...rest, ...(remaining.length ? { states } : {}),
+    effects: motionMix.effects.filter(effect => used.has(effect.id)) } };
+}
+
 export function ballScene(design: BallDesign | undefined, scenario: BallScenario) {
   const states = design?.states;
   return states?.[scenario] ?? (scenario === 'empty' || scenario === 'upcoming' || scenario === 'due' || scenario === 'overdue'

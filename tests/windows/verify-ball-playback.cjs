@@ -47,4 +47,31 @@ module.exports = async ({ main, bench, change, state, wait, sleep, pass, restart
   await update({ reducedMotion: true });
   await wait(() => svg.evaluate(n => n.getAnimations({ subtree: true }).length === 0), '减少动效清除动画');
   pass('保存无关纸笺保持当前动画对象，悬停原位暂停，移开连续播放，减少动效停止');
+
+  const wheel = (count, deltaY, options = {}) => ball.evaluate((node, data) => {
+    for (let i = 0; i < data.count; i++) {
+      node.dispatchEvent(new WheelEvent('wheel', { cancelable: true, bubbles: true, deltaY: data.deltaY, ...data.options }));
+    }
+  }, { count, deltaY, options });
+  const size = async () => (await state()).data.settings.floatingIslandSize;
+  await update({ floatingIslandSize: 72 });
+  await wheel(12, -1);
+  await sleep(100);
+  assert.equal(await size(), 72, '触控板微量滚动不应把球放到最大');
+  await wheel(11, -8);
+  await wait(async () => await size() === 76, '累计一格像素滚动，尺寸只增加一步');
+  await wheel(3, 1, { deltaMode: 1 });
+  await wait(async () => await size() === 72, '三行滚动还原一步');
+  await wheel(1, -240);
+  await wait(async () => await size() === 80, '合并的两格鼠标滚动增加两步');
+  await wheel(1, 1, { deltaMode: 2 });
+  await wait(async () => await size() === 76, '一页滚动只调整一步');
+  await wheel(2, -120, { ctrlKey: true });
+  await wheel(20, 10, { deltaX: 90 });
+  await wheel(1, 60);
+  await sleep(350);
+  await wheel(1, 60);
+  await sleep(120);
+  assert.equal(await size(), 76, '横扫、捏合和分开的半格滚动不改变尺寸');
+  pass('精细滚动按距离累积，普通滚轮保留逐格和多格缩放，横扫和捏合不会误改球体');
 };
