@@ -14,6 +14,25 @@
 
 .ball-preset-current { overflow-wrap: anywhere; }
 
+.ball-effect-library { display: grid; gap: 10px; padding-block: 10px 14px; border-block-end: 1px solid var(--settings-line); }
+.ball-effect-library .ball-effect-categories { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; }
+.ball-effect-browser { display: grid; grid-template-columns: minmax(98px, .7fr) minmax(0, 2.6fr); gap: 12px; }
+.ball-effect-choices { display: grid; align-content: start; gap: 3px; max-height: 180px; overflow-y: auto; }
+.ball-effect-choices button { color: var(--settings-ink); border: 1px solid transparent; border-radius: 4px; text-align: start; padding: 5px 9px; background: transparent; }
+.ball-effect-choices button:is(:hover, [aria-pressed=true]) { background: var(--settings-tint, var(--workbench-chrome)); border-color: var(--settings-line); }
+.ball-effect-choices button[aria-pressed=true] { font-weight: 650; }
+.ball-effect-detail { display: grid; grid-template-columns: minmax(100px, 1fr) auto; gap: 12px; align-items: center; }
+.ball-effect-detail .ball-effect-preview { display: grid; place-items: center; position: relative; min-height: 136px; aspect-ratio: auto; padding: 6px; margin: 0; align-self: stretch; }
+.ball-effect-controls { display: grid; gap: 12px; justify-items: end; }
+.ball-effect-controls label { display: flex; align-items: center; gap: 7px; }
+.ball-effect-current { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.ball-effect-current p { margin: 0; font: var(--workbench-hint-font); color: var(--settings-muted); }
+.ball-effect-save-copy { display: flex; flex: 1 0 100%; justify-content: end; align-items: center; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 740px) {
+  .ball-effect-detail { grid-template-columns: 1fr; gap: 8px; }
+  .ball-effect-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+}
+
 .ball-preset-builtins {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));

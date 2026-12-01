@@ -1,9 +1,9 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { AiComposer } from './AiComposer';
 import { generateBallDesign, type AiRequest } from './ai-client';
 import { useAppConfirmation } from './AppConfirmation';
-import { ballDesignExample, exportBallDesign, importBallDesign, legacyBallDesign, validateBallDesign } from './ball-design';
+import { ballDesignExample, exportBallDesign, importBallDesign, legacyBallDesign, sameBallDesign as sameDesign, validateBallDesign } from './ball-design';
 import type { BallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
 import { StitchIcon as Icon } from './icons';
 import { ballPresetLimit, floatingIslandShapes, floatingIslandStyles } from './types';
@@ -13,9 +13,10 @@ import './ball-presets.css';
 import './named-palette-library.css';
 
 const noPresets: BallDesignPreset[] = [];
+const BallEffectLibrary = lazy(() => import('./BallEffectLibrary'));
 const presetsPerPage = 5;
 const designNameLimit = 32;
-const designFileLimit = 64 * 1024;
+const designFileLimit = 1024 * 1024;
 const jsonEncoder = new TextEncoder();
 
 type BusyAction = 'validate' | 'import' | 'export' | 'save' | 'apply' | 'rename' | 'remove' | 'builtin' | 'restore';
@@ -27,14 +28,8 @@ function isValidDesignName(name: string) {
 
 function readDesignText(design: BallDesign) {
   const formatted = JSON.stringify(design, null, 2);
-  return jsonEncoder.encode(formatted).length <= designFileLimit ? formatted : JSON.stringify(design);
-}
-
-function sameDesign(left: BallDesign, right: BallDesign) {
-  // 资料库的字段顺序可能与原始 JSON 不同。
-  const sorted = (_key: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value;
-  return left === right || JSON.stringify(left, sorted) === JSON.stringify(right, sorted);
+  const limit = design.motionMix ? designFileLimit : 64 * 1024;
+  return jsonEncoder.encode(formatted).length <= limit ? formatted : JSON.stringify(design);
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -58,9 +53,11 @@ function PresetPagination({ label, listId, page, pageCount, onPage }: {
 }
 
 export default function BallPresetSettings({
-  settings, preview, previewStage, appearanceResetKey, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied,
+  settings, preview, previewStage, themeStyle, tone, appearanceResetKey, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied,
 }: {
   settings: Settings;
+  themeStyle: CSSProperties;
+  tone: string;
   preview?: BallDesign;
   previewStage?: ReactNode;
   appearanceResetKey?: number;
@@ -336,6 +333,15 @@ export default function BallPresetSettings({
       <button type="button" className="plain-button" disabled={Boolean(busy)}
         onClick={() => applyBuiltin({ type: 'restoreDefaultBallDesign' })}>恢复默认圆球</button>
     </header>
+    <Suspense fallback={<p role="status">正在载入动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone} busy={Boolean(busy)}
+      onChange={async action => {
+        const snapshot = await onChange(action);
+        if (mounted.current && action.type === 'applyBallDesign') {
+          if (slot?.preview) setDraft('ball', current => current && ({ ...current, preview: undefined }));
+          onPreview(undefined);
+        }
+        return snapshot;
+      }} /></Suspense>
     <div className="ball-preset-builtins">
       <fieldset className="island-appearance-row" disabled={Boolean(busy)}>
         <legend>内置形态</legend>
@@ -494,7 +500,7 @@ export default function BallPresetSettings({
               {busy === 'validate' ? '正在验证…' : '验证并预览'}
             </button>
           </div>
-          {!canValidate && Boolean(json.trim()) && <p className="island-setting-hint">方案 JSON 不可超过 64 KB。</p>}
+          {!canValidate && Boolean(json.trim()) && <p className="island-setting-hint">搭配文件最大 1 MiB，每个独立方案最大 64 KiB。</p>}
         </div>}
 
         {(candidate || uncheckedJson) && <div className="ball-preset-result" aria-label="方案预览与保存" role="group">

@@ -1,0 +1,452 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "翻页计时",
+  "base": {"shape": "capsule", "style": "paper", "material": "paper"},
+  "layout": {
+    "progress": {"color": "#7D7197", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#E7E2EE"}
+  },
+  "layers": [
+    {
+      "id": "calendar-back",
+      "geometry": {"kind": "rect", "x": 56, "y": 17, "width": 24, "height": 23, "radius": 3},
+      "paint": {"type": "solid", "color": "#4E586C"}
+    },
+    {
+      "id": "calendar-page",
+      "geometry": {"kind": "rect", "x": 58, "y": 19, "width": 20, "height": 19, "radius": 1.4},
+      "paint": {"type": "solid", "color": "#EEE3CA"}
+    },
+    {
+      "id": "ink-dashes",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 61, "y": 22},
+          {"op": "L", "x": 75, "y": 22},
+          {"op": "M", "x": 61, "y": 26},
+          {"op": "L", "x": 69, "y": 26}
+        ]
+      },
+      "stroke": {"color": "#565F77", "width": 2}
+    },
+    {
+      "id": "turning-page",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 57, "y": 27},
+          {"op": "L", "x": 79, "y": 27},
+          {"op": "L", "x": 79, "y": 35},
+          {"op": "L", "x": 75, "y": 39},
+          {"op": "L", "x": 57, "y": 39},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#99606A"}, {"offset": 1, "color": "#C78D84"}]
+      }
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 1850,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 2300,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 2300,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page"],
+      "content": "icon",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 2146,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 2668,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 2668,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 1684,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 2093,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 2093,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 1406,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 1748,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 1748,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page"],
+      "content": "icon",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 407,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 506,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 506,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 2442,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 3036,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 3036,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 1036,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 1288,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 1288,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "turning-page",
+          "property": "translateY",
+          "durationMs": 518,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.25, "value": 1},
+            {"offset": 0.6, "value": -9},
+            {"offset": 0.82, "value": -10},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "scale",
+          "durationMs": 644,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.37, "value": 1},
+            {"offset": 0.65, "value": 0.54},
+            {"offset": 0.83, "value": 0.68},
+            {"offset": 1, "value": 1}
+          ]
+        },
+        {
+          "layerId": "turning-page",
+          "property": "opacity",
+          "durationMs": 644,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.38, "value": 1},
+            {"offset": 0.65, "value": 0.52},
+            {"offset": 0.88, "value": 1},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "overdue": {
+      "layerIds": ["calendar-back", "calendar-page", "ink-dashes", "turning-page", "past-due"],
+      "content": "status",
+      "icon": "alert"
+    }
+  }
+}

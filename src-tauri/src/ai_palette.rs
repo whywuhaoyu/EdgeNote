@@ -969,7 +969,7 @@ paint 为 {type:"solid",color}、{type:"linearGradient",angle,stops} 或 {type:"
 states 只可包含 idle(日常)、empty(空闲)、upcoming(下一件)、hover(悬停)、pressed(按下)、focus(专注)、deadline(临近截止五分钟内)、due(到期后六秒)、overdue(逾期)。每个状态可包含 content(auto 自动、icon 仅图标、count 数量、title 标题、timer 倒计时、status 状态)、icon(auto/none/note/clock/hourglass/alarm/calendar/check/spark/alert/bell)、layerIds（展示的图层 id，缺省显示全部）和 tracks（最多16轨）。未设置对应可读字段时由应用回退，不可指定任意文字或伪造数据。可用文字或计时旁的内置小图标表达状态。每轨 {layerId,property,durationMs,repeat?,easing?,keyframes}，layerId 必须是该状态显示的图层，同层同属性只有一轨。property 取 opacity(0–1)、scale(0.5–1.5)、rotate(-360–360)、translateX/translateY(-25–25) 或 color(仅用于 solid 填色，值为颜色)。durationMs 是 300–20000 的整数，repeat 是布尔值，easing 取 linear/ease-in/ease-out/ease-in-out。keyframes 是 2 到 12 个 {offset,value}，第一 offset=0，最后 offset=1，严格递增。输出前核对每个引用、首尾和取值。视觉元素与需求对应，避免高频闪烁。
 
 动态状态搭配示意，复用同一外围有效图层，按用户实际设计调整颜色与节奏：
-"idle":{"icon":"note","tracks":[{"layerId":"rim","property":"opacity","durationMs":4500,"repeat":true,"keyframes":[{"offset":0,"value":0.45},{"offset":0.5,"value":0.9},{"offset":1,"value":0.45}]}]}，
+"idle":{"icon":"note","tracks":[{"layerId":"spark","property":"translateX","durationMs":2800,"repeat":true,"keyframes":[{"offset":0,"value":-12},{"offset":0.5,"value":12},{"offset":1,"value":-12}]}]}，spark 可为靠近上缘、半径 4、有填色的光点。未单独声明 empty/upcoming 时两态沿用这条循环。若声明了这两态，分别保留实际可见的循环。
 "deadline":{"content":"timer","icon":"clock","tracks":[{"layerId":"rim","property":"opacity","durationMs":2000,"repeat":true,"keyframes":[{"offset":0,"value":0.4},{"offset":0.5,"value":1},{"offset":1,"value":0.4}]}]}，
 "due":{"content":"status","icon":"alarm","tracks":[{"layerId":"rim","property":"opacity","durationMs":1200,"keyframes":[{"offset":0,"value":0.3},{"offset":0.4,"value":1},{"offset":1,"value":0.8}]}]}，
 "overdue":{"content":"status","icon":"alert"}。
@@ -1128,7 +1128,7 @@ pub(crate) async fn generate_ball_design(
     let profile = if static_only {
         "本次使用静态档。所有状态省略 tracks，以图层、图标和真实读数变化区分状态。"
     } else {
-        "本次使用动态档。必须给 idle 一条实际变化并循环的装饰轨道，给 deadline 一条临近动效，给 due 一条 6 秒以内的单次动效，并用 overdue 的状态读数、图标或图层区别逾期。建议 deadline.content=timer、due.content=status、overdue.content=status，并在三态选择不同图标。其他状态按用户需要丰富。"
+        "本次使用动态档。鼠标移开后，idle、empty、upcoming 均须有肉眼可辨的循环。优先使用可见色块或非对称弧线，给光点位置变化；完全透明的图层、正圆原地自转、细线轻微变暗都无法体现运动。空闲与下一件可省略状态以沿用日常循环。给 deadline 一条临近动效，给 due 一条 6 秒以内的单次动效，用 overdue 的状态读数、图标或图层区别逾期。建议 deadline.content=timer、due.content=status、overdue.content=status。"
     };
     generate_design_with_correction(description, |design| design.validate_generated_motion(static_only), |input| async move {
         let prompt = format!("{profile}\n\n{input}");
@@ -1748,6 +1748,32 @@ mod tests {
         example["states"]["due"]["tracks"][0]["durationMs"] = json!(1_400);
         example["states"]["overdue"] = json!({});
         assert!(validate(&example).unwrap_err().contains("overdue"));
+    }
+
+    #[test]
+    fn everyday_motion_must_be_visible_on_the_rendered_layer() {
+        let template: Value = serde_json::from_str(include_str!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
+        let check = |value: &Value| parse_design_response(&response(&value.to_string()))
+            .and_then(|design| design.validate_generated_motion(false));
+        for state in ["idle", "empty", "upcoming"] {
+            let mut missing = template.clone();
+            missing["states"][state]["tracks"] = json!([]);
+            assert!(check(&missing).unwrap_err().contains(state));
+        }
+        let mut symmetric = template.clone();
+        symmetric["states"]["upcoming"]["tracks"][0]["layerId"] = json!("track");
+        assert!(check(&symmetric).unwrap_err().contains("upcoming"), "纯色正圆围绕自身旋转不可见");
+        symmetric["layers"][2]["opacity"] = json!(0);
+        symmetric["states"]["upcoming"]["tracks"][0] = json!({"layerId":"track","property":"translateX",
+            "durationMs":2000,"repeat":true,"keyframes":[{"offset":0,"value":-12},{"offset":1,"value":12}]});
+        assert!(check(&symmetric).unwrap_err().contains("upcoming"), "透明层的平移不可见");
+        symmetric["states"]["upcoming"]["tracks"][0] = json!({"layerId":"track","property":"opacity",
+            "durationMs":4500,"repeat":true,"keyframes":[{"offset":0,"value":0.42},{"offset":0.5,"value":0.72},{"offset":1,"value":0.42}]});
+        assert!(check(&symmetric).unwrap_err().contains("upcoming"), "单根细边的微弱变暗不足以作主要动效");
+        let mut inherited = template;
+        inherited["states"].as_object_mut().unwrap().remove("empty");
+        inherited["states"].as_object_mut().unwrap().remove("upcoming");
+        assert!(check(&inherited).is_ok());
     }
 
     fn response(content: &str) -> Vec<u8> {

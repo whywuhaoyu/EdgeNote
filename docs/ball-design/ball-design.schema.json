@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "悬笺球方案 v1",
-  "description": "UTF-8 JSON，最大 64 KiB。图层 ID 需唯一，状态中的引用需存在，同一状态下同一图层的同一属性只能有一条轨道。关键帧与渐变偏移须严格递增。悬笺额外检查这些跨字段约束。",
+  "description": "普通方案上限 64 KiB，含 motionMix 的独立文件上限 1 MiB。图层 ID 需唯一，状态中的引用需存在，同一状态下同一图层的同一属性只能有一条轨道。关键帧与渐变偏移须严格递增。悬笺额外检查这些跨字段约束。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -42,6 +42,29 @@
     },
     "states": {
       "$ref": "#/$defs/states"
+    },
+    "motionMix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effects"],
+      "properties": {
+        "effects": {
+          "type": "array", "minItems": 1, "maxItems": 10,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "design"],
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "design": {"$ref": "#", "not": {"required": ["motionMix"]}}
+            }
+          }
+        },
+        "defaultEffect": {"$ref": "#/$defs/id"},
+        "states": {
+          "type": "object",
+          "propertyNames": {"enum": ["idle", "empty", "upcoming", "hover", "pressed", "focus", "deadline", "due", "overdue"]},
+          "additionalProperties": {"$ref": "#/$defs/id"}
+        }
+      }
     }
   },
   "$defs": {

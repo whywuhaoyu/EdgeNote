@@ -113,10 +113,11 @@ function trackFrames(track: Track): Keyframe[] {
   });
 }
 
-export default function BallDesignVisual({ design, scenario, animate, playKey }: {
+export default function BallDesignVisual({ design, scenario, animate, playKey, overlay = false }: {
   design: BallDesign;
   scenario: BallScenario;
   animate: boolean;
+  overlay?: boolean;
   playKey?: number;
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -124,7 +125,8 @@ export default function BallDesignVisual({ design, scenario, animate, playKey }:
   const viewBox = useMemo(() => designViewBox(design), [design]);
   const scene = ballScene(design, scenario);
   const layers = design.layers.map((layer, index) => ({ layer, index }))
-    .filter(({ layer }) => !scene?.layerIds || scene.layerIds.includes(layer.id));
+    .filter(({ layer }) => (!scene?.layerIds || scene.layerIds.includes(layer.id)) &&
+      !(overlay && layer.paint && covers(layer.geometry, { left: 34, right: 66, top: 34, bottom: 66 }, 0)));
 
   useLayoutEffect(() => {
     const node = svg.current;
@@ -156,7 +158,7 @@ export default function BallDesignVisual({ design, scenario, animate, playKey }:
       forced.removeEventListener('change', sync);
       animations.forEach(animation => animation.cancel());
     };
-  }, [animate, design, scene, playKey]);
+  }, [animate, design, scene, playKey, overlay]);
 
   if (!layers.length) return null;
   return <span className="ball-design-visual" aria-hidden="true">
@@ -286,8 +288,8 @@ function paintedCenter(design: BallDesign, scenario: BallScenario, shape: Floati
     top: top + height * .23, bottom: top + height * .77,
   };
   const layers = design.layers.filter(layer => !scene?.layerIds || scene.layerIds.includes(layer.id));
-  const mainPaint = layers.find(layer => layer.paint && (layer.opacity ?? 1) >= .35 && covers(layer.geometry, region, 0))?.paint ??
-    layers.find(layer => layer.paint && (layer.opacity ?? 1) >= .35)?.paint;
+  const centerFill = layers.find(layer => layer.paint && (layer.opacity ?? 1) >= .35 && covers(layer.geometry, region, 0))?.paint;
+  const mainPaint = centerFill ?? layers.find(layer => layer.paint && (layer.opacity ?? 1) >= .35)?.paint;
   const accent = layers.find(layer => layer.stroke)?.stroke?.color ?? design.layout?.badge?.background ?? '#5C655E';
   const pigment = mainPaint ? readPaint(mainPaint) : rgb(accent);
 
@@ -318,7 +320,7 @@ function paintedCenter(design: BallDesign, scenario: BallScenario, shape: Floati
     if (trim.length) range = blendRange(range, colorRange(trim.map(rgb)), 0, upper);
   }
   const opacity = surfaceOpacity / 100;
-  return { pigment, range: blendRange(desktops, range, opacity, opacity) };
+  return { pigment, range: blendRange(desktops, range, opacity, opacity), centerFill };
 }
 
 function readableCenter(pigment: Rgb, range: ColorRange, preferred: string | undefined) {
@@ -338,24 +340,44 @@ function readableCenter(pigment: Rgb, range: ColorRange, preferred: string | und
   return { ink: standard, tint: hex(paper), range: { low: paper, high: paper } };
 }
 
+// Measure the central chord inside the painted silhouette at the top and bottom of the text block.
+function safeCopyWidth(design: BallDesign, scenario: BallScenario, shape: FloatingIslandShape) {
+  const limit = shape === 'circle' ? 70 : 82;
+  if (design.base?.showSurface !== false) return limit;
+  const scene = ballScene(design, scenario);
+  const fills = design.layers.filter(layer => layer.paint && (layer.opacity ?? 1) >= .35 &&
+    (!scene?.layerIds || scene.layerIds.includes(layer.id)));
+  const [x, y, w, h] = designViewBox(design).split(' ').map(Number);
+  for (let width = limit; width >= 46; width -= 2) {
+    const side = (100 - width) / 200;
+    const box = { left: x + side * w, right: x + (1 - side) * w, top: y + .23 * h, bottom: y + .77 * h };
+    if (fills.some(layer => covers(layer.geometry, box, 2))) return width;
+  }
+  // Artwork made entirely of strokes has no measurable fill enclosing the readout.
+  return Math.min(56, limit);
+}
+
 export function ballLayoutStyle(design: BallDesign | undefined, scenario: BallScenario, shape: FloatingIslandShape,
   surfaceOpacity: number): CSSProperties | undefined {
   if (!design) return undefined;
   const layout = design.layout;
-  const { pigment, range } = paintedCenter(design, scenario, shape, surfaceOpacity);
+  const { pigment, range, centerFill } = paintedCenter(design, scenario, shape, surfaceOpacity);
   const center = readableCenter(pigment, range, layout?.readout?.color ?? layout?.icon?.color);
   const icon = layout?.icon?.color;
+  // With a system-drawn surface and peripheral artwork the existing theme already supplies the readout contrast.
+  const themeInk = design.base?.showSurface !== false && !centerFill && !layout?.readout?.color && !icon;
   const badge = layout?.badge;
   const badgePigment = badge?.background ? rgb(badge.background) : blend(pigment, rgb(center.ink), .16);
   const badgePaper = hex(badgePigment);
   const badgeRange = { low: rgb(badgePaper), high: rgb(badgePaper) };
   const variables: Record<string, string | number> = {
-    '--design-readout-ink': center.ink,
-    '--design-icon-ink': icon && contrastWithRange(icon, center.range, 3) ? icon : center.ink,
+    '--ball-safe-copy': `${safeCopyWidth(design, scenario, shape)}%`,
+    '--design-readout-ink': themeInk ? 'var(--ball-readout)' : center.ink,
+    '--design-icon-ink': themeInk ? 'var(--ball-readout)' : icon && contrastWithRange(icon, center.range, 3) ? icon : center.ink,
     '--design-badge-paper': badgePaper,
     '--design-badge-ink': badge?.color && contrastWithRange(badge.color, badgeRange) ? badge.color : legibleInk(rgb(badgePaper)),
   };
-  if (center.tint) {
+  if (center.tint && !themeInk) {
     variables['--design-readout-tint'] = center.tint;
     variables['--design-readout-tint-strength'] = `${centerTintOpacity * 100}%`;
   }

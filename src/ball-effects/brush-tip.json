@@ -1,0 +1,354 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "笔锋绕边",
+  "base": {"shape": "circle", "style": "paper", "material": "paper"},
+  "layout": {
+    "progress": {"color": "#435955", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#E5E8D9"}
+  },
+  "layers": [
+    {
+      "id": "dry-stroke",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 14, "y": 53},
+          {"op": "Q", "x1": 10, "y1": 25, "x": 36, "y": 15},
+          {"op": "Q", "x1": 42, "y1": 13, "x": 48, "y": 12},
+          {"op": "Q", "x1": 20, "y1": 21, "x": 15, "y": 49},
+          {"op": "L", "x": 14, "y": 53},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#8A987E"}, {"offset": 1, "color": "#3E5753"}]
+      }
+    },
+    {
+      "id": "brush",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 46, "y": 11},
+          {"op": "L", "x": 52, "y": 8},
+          {"op": "L", "x": 60, "y": 9},
+          {"op": "L", "x": 55, "y": 13},
+          {"op": "L", "x": 50, "y": 14},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#B7804B"}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["dry-stroke", "brush"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 3600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 3600,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["dry-stroke", "brush"],
+      "content": "icon",
+      "icon": "note",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 4176,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 4176,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["dry-stroke", "brush"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 3276,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 3276,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["dry-stroke", "brush"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 2736,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 2736,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["dry-stroke", "brush"],
+      "content": "icon",
+      "icon": "note",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 792,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 792,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["dry-stroke", "brush"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 4752,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 4752,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["dry-stroke", "brush"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 2016,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 2016,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["dry-stroke", "brush", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "dry-stroke",
+          "property": "rotate",
+          "durationMs": 1008,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        },
+        {
+          "layerId": "brush",
+          "property": "rotate",
+          "durationMs": 1008,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0, "value": 0},
+            {"offset": 0.49, "value": 195},
+            {"offset": 0.68, "value": 208},
+            {"offset": 1, "value": 360}
+          ]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["dry-stroke", "brush", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

@@ -162,7 +162,7 @@ fn checked(slot: DraftSlot, value: Value) -> Result<Value, String> {
             let draft: BallDraft = serde_json::from_value(value).map_err(format_error)?;
             if let Some(composer) = &draft.composer { composer.validate(800)?; }
             if draft.source.as_deref().is_some_and(|mode| !matches!(mode, "ai" | "json"))
-                || !within(&draft.name, 64) || !within(&draft.raw_json, ball_design::FILE_LIMIT)
+                || !within(&draft.name, 64) || draft.raw_json.as_ref().is_some_and(|raw| raw.len() > ball_design::MIX_FILE_LIMIT)
             { return Err("球面草稿的模式或文本长度无效。".into()); }
             if let Some(candidate) = &draft.candidate { candidate.validate()?; }
             if let Some(selected) = &draft.selected {

@@ -83,6 +83,42 @@ export interface BallDesign {
   states?: Partial<Record<BallScenario, { layerIds?: string[]; tracks?: BallTrack[];
     content?: BallSceneContent; icon?: BallSceneIcon }>>;
   legacyAppearance?: FloatingBallAppearance;
+  motionMix?: BallMotionMix;
+}
+
+export type BallEffect = { id: string; design: BallDesign };
+export interface BallMotionMix {
+  effects: BallEffect[];
+  defaultEffect?: string;
+  states?: Partial<Record<BallScenario, string>>;
+}
+
+export function sameBallDesign(left: BallDesign, right: BallDesign) {
+  const sorted = (_key: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value;
+  return left === right || JSON.stringify(left, sorted) === JSON.stringify(right, sorted);
+}
+
+export function sceneEffect(design: BallDesign | undefined, scenario: BallScenario) {
+  const mix = design?.motionMix;
+  const id = mix?.states?.[scenario] ?? mix?.defaultEffect;
+  return id ? mix?.effects.find(effect => effect.id === id) : undefined;
+}
+
+export function changeBallEffect(base: BallDesign, source: BallEffect, scope: BallScenario | 'all'): BallDesign {
+  const { motionMix: previous, ...artwork } = base;
+  const { motionMix: _nested, ...design } = source.design;
+  if (scope === 'all') return { ...artwork, motionMix: { defaultEffect: source.id, effects: [{ id: source.id, design }] } };
+  let id = source.id;
+  let suffix = 1;
+  while (previous?.effects.some(item => item.id === id && !sameBallDesign(item.design, design))) {
+    id = source.id.slice(0, 59) + '-' + ++suffix;
+  }
+  const states = { ...previous?.states, [scope]: id };
+  const used = new Set([previous?.defaultEffect, ...Object.values(states)]);
+  const effects = (previous?.effects ?? []).filter(effect => used.has(effect.id) && effect.id !== id);
+  effects.push({ id, design });
+  return { ...artwork, motionMix: { defaultEffect: previous?.defaultEffect, states, effects } };
 }
 
 export function ballScene(design: BallDesign | undefined, scenario: BallScenario) {
@@ -92,9 +128,20 @@ export function ballScene(design: BallDesign | undefined, scenario: BallScenario
 }
 
 export function resolveBallInteraction(design: BallDesign | undefined, scenario: BallScenario, interaction?: 'hover' | 'pressed') {
-  const dueFeedback = scenario === 'due' && Boolean(design?.states?.due);
-  const interactionScene = !dueFeedback && interaction && design?.states?.[interaction] ? interaction : undefined;
-  return { scenario: interactionScene ?? scenario, pauseDecoration: Boolean(interaction && !interactionScene && !dueFeedback) };
+  // A decorative plugin may react to the pointer even when the original face keeps its focus timer or title.
+  const baseDue = scenario === 'due' && Boolean(design?.states?.due);
+  const baseInteraction = interaction && !baseDue && design?.states?.[interaction] ? interaction : undefined;
+  const ordinaryEffect = sceneEffect(design, scenario);
+  const effectDue = scenario === 'due' && Boolean(ordinaryEffect && (ordinaryEffect.design.states?.due || baseDue));
+  const candidate = interaction && !effectDue ? sceneEffect(design, interaction) : undefined;
+  const pointerEffect = interaction && candidate?.design.states?.[interaction] ? candidate : undefined;
+  const effect = pointerEffect ?? (baseInteraction && !effectDue ? undefined : ordinaryEffect);
+  return {
+    scenario: baseInteraction ?? scenario,
+    effectScenario: pointerEffect && interaction ? interaction : scenario,
+    effect,
+    pauseDecoration: Boolean(interaction && (effect ? !pointerEffect && !effectDue : !baseInteraction && !baseDue)),
+  };
 }
 
 export type BallDesignPreset = { id: string; design: BallDesign };
@@ -102,7 +149,7 @@ export type ActiveBallDesign = { id?: string; design: BallDesign };
 export type BallDesignAction =
   | { type: 'saveBallDesign'; id: string; design: BallDesign; finishDraft?: boolean; activate?: boolean }
   | { type: 'renameBallDesign'; id: string; name: string }
-  | { type: 'applyBallDesign'; id?: string; design?: BallDesign }
+  | { type: 'applyBallDesign'; id?: string; design?: BallDesign; motionOnly?: boolean }
   | { type: 'applyBuiltinBallDesign'; shape: FloatingIslandShape; style: FloatingIslandStyle }
   | { type: 'restoreDefaultBallDesign' }
   | { type: 'deleteBallDesign'; id: string };

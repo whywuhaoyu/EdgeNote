@@ -4,7 +4,7 @@ use crate::storage::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs::File,
     io::{Read, Write},
 };
@@ -12,6 +12,7 @@ use tauri::WebviewWindow;
 
 pub(crate) const FORMAT: &str = "edgenote.ball-design";
 pub(crate) const FILE_LIMIT: usize = 64 * 1024;
+pub(crate) const MIX_FILE_LIMIT: usize = 1024 * 1024;
 pub(crate) const LIBRARY_LIMIT: usize = 24;
 const LAYER_LIMIT: usize = 16;
 const PATH_LIMIT: usize = 64;
@@ -20,6 +21,7 @@ const KEYFRAME_LIMIT: usize = 12;
 const NORMAL_TEXT_CONTRAST: f64 = 4.5;
 const FORMAT_ERROR: &str = "球面方案格式无效，请检查字段或参考示例。";
 const FILE_SIZE_ERROR: &str = "球面方案最大为 64 KiB。";
+const MIX_SIZE_ERROR: &str = "混搭球面方案最大为 1 MiB。";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -36,6 +38,50 @@ pub struct BallDesign {
     layers: Vec<Layer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     states: Option<States>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    motion_mix: Option<MotionMix>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MotionMix {
+    effects: Vec<EmbeddedEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    default_effect: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    states: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmbeddedEffect {
+    id: String,
+    design: BallDesign,
+}
+
+impl MotionMix {
+    fn validate(&self) -> Result<(), String> {
+        // Nine states plus an independently selectable default. Exports carry each effect only once.
+        if self.effects.is_empty() || self.effects.len() > 10 {
+            return Err("混搭方案须包含 1 至 10 款动效。".into());
+        }
+        let mut ids = HashSet::new();
+        for effect in &self.effects {
+            if !id_is_valid(&effect.id) || !ids.insert(&effect.id) || effect.design.motion_mix.is_some() {
+                return Err("混搭动效标识无效、重复，或动效中又嵌套了混搭方案。".into());
+            }
+            effect.design.validate()?;
+        }
+        let template = States::default();
+        if self.states.keys().any(|key| !template.scenes().iter().any(|(state, _, _)| *state == key)) {
+            return Err("混搭方案含未知的球面状态。".into());
+        }
+        let referenced: HashSet<_> = self.states.values().chain(&self.default_effect).collect();
+        if referenced != ids {
+            return Err("混搭方案引用的动效必须恰好对应文件中包含的动效。".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -636,6 +682,14 @@ impl AnimatedProperty {
 }
 
 impl Track {
+    fn number_range(&self) -> Option<(f64, f64)> {
+        let mut values = self.keyframes.iter().filter_map(|frame| match frame.value {
+            KeyframeValue::Number(value) => Some(value), _ => None,
+        });
+        let first = values.next()?;
+        Some(values.fold((first, first), |(lo, hi), value| (lo.min(value), hi.max(value))))
+    }
+
     fn check_surface_motion(&self, layer: &Layer, pressed: bool) -> Result<(), &'static str> {
         match self.property {
             AnimatedProperty::Color => Ok(()),
@@ -825,38 +879,24 @@ impl BallDesign {
             }
             return Ok(());
         }
-        let active_track = |track: &Track| {
-            let layer = self.layers.iter().find(|layer| layer.id == track.layer_id);
-            if track.property != AnimatedProperty::Opacity && layer.is_none_or(|layer| layer.opacity.unwrap_or(1.0) <= 0.05) {
-                return false;
+        let idle = states.and_then(|states| states.idle.as_ref());
+        for (name, scene) in [
+            ("idle", idle),
+            ("empty", states.and_then(|states| states.empty.as_ref()).or(idle)),
+            ("upcoming", states.and_then(|states| states.upcoming.as_ref()).or(idle)),
+        ] {
+            if !scene.is_some_and(|scene| scene.tracks.iter().any(|track|
+                track.repeat == Some(true) && self.has_visible_motion(scene, track))) {
+                return Err(format!("生成方案的 {name} 需要关键帧实际变化的可见循环轨道。请用有填色的光点平移或不对称的外圈扫过，避免透明图层、正圆原地自转及细线轻微变暗。"));
             }
-            let threshold = match track.property {
-                AnimatedProperty::Opacity => 0.02,
-                AnimatedProperty::Scale => 0.01,
-                AnimatedProperty::Rotate => 2.0,
-                AnimatedProperty::TranslateX | AnimatedProperty::TranslateY => 1.0,
-                AnimatedProperty::Color => 0.0,
-            };
-            if track.property == AnimatedProperty::Opacity && !track.keyframes.iter().any(|frame|
-                matches!(frame.value, KeyframeValue::Number(value) if value >= 0.10)) {
-                return false;
-            }
-            let first = &track.keyframes[0].value;
-            track.keyframes.iter().skip(1).any(|frame| match (first, &frame.value) {
-                (KeyframeValue::Number(a), KeyframeValue::Number(b)) => (a - b).abs() >= threshold,
-                (KeyframeValue::Color(a), KeyframeValue::Color(b)) => !a.eq_ignore_ascii_case(b),
-                _ => false,
-            })
-        };
-        if !states.and_then(|states| states.idle.as_ref()).is_some_and(|scene|
-            scene.tracks.iter().any(|track| track.repeat == Some(true) && active_track(track))) {
-            return Err("生成方案的 idle 需要至少一条关键帧实际变化的可见循环轨道。".into());
         }
-        if !states.and_then(|states| states.deadline.as_ref()).is_some_and(|scene| scene.tracks.iter().any(&active_track)) {
+        if !states.and_then(|states| states.deadline.as_ref()).is_some_and(|scene|
+            scene.tracks.iter().any(|track| self.has_visible_motion(scene, track))) {
             return Err("生成方案的 deadline 需要至少一条可见的临近截止动效轨道。".into());
         }
         if !states.and_then(|states| states.due.as_ref()).is_some_and(|scene|
-            scene.tracks.iter().any(|track| track.repeat != Some(true) && track.duration_ms <= 6_000 && active_track(track))) {
+            scene.tracks.iter().any(|track| track.repeat != Some(true) && track.duration_ms <= 6_000
+                && self.has_visible_motion(scene, track))) {
             return Err("生成方案的 due 需要至少一条 6 秒内完成、关键帧实际变化的单次到期动效轨道。".into());
         }
         if !states.and_then(|states| states.overdue.as_ref()).is_some_and(|scene|
@@ -864,6 +904,52 @@ impl BallDesign {
             return Err("生成方案的 overdue 需要声明逾期时的状态读数、图标或强调图层。".into());
         }
         Ok(())
+    }
+
+    fn has_visible_motion(&self, scene: &Scene, track: &Track) -> bool {
+        let Some(layer) = self.layers.iter().find(|layer| layer.id == track.layer_id) else { return false; };
+        let alpha = scene.tracks.iter()
+            .find(|other| other.layer_id == track.layer_id && other.property == AnimatedProperty::Opacity)
+            .and_then(Track::number_range).map_or(layer.opacity.unwrap_or(1.0), |(_, high)| high);
+        if alpha < 0.18 { return false; }
+
+        let (left, top, right, bottom) = layer.geometry.bounds();
+        let span = (right - left).max(bottom - top);
+        if span + layer.stroke.as_ref().map_or(0.0, |stroke| stroke.width) < 3.0 { return false; }
+        if track.property == AnimatedProperty::Color {
+            let colors: Vec<_> = track.keyframes.iter().filter_map(|frame| match &frame.value {
+                KeyframeValue::Color(color) => Some(rgb(color)), _ => None,
+            }).collect();
+            return colors.iter().enumerate().any(|(i, first)| colors[i + 1..].iter().any(|second|
+                (0..3).any(|c| (first[c] - second[c]).abs() * alpha >= 0.14)));
+        }
+        let Some((lo, hi)) = track.number_range() else { return false; };
+        let delta = hi - lo;
+        match track.property {
+            AnimatedProperty::Opacity => {
+                let thin_outline = layer.paint.is_none() && layer.stroke.as_ref().is_some_and(|stroke| stroke.width < 2.0);
+                delta >= if thin_outline { 0.48 } else { 0.20 }
+            }
+            AnimatedProperty::Scale => span * delta >= 3.0,
+            AnimatedProperty::TranslateX | AnimatedProperty::TranslateY => delta >= 3.0,
+            AnimatedProperty::Rotate => {
+                // SVG rotates about this layer's own centre, even when its centre is off the ball axis.
+                let round = match layer.geometry {
+                    Geometry::Ellipse { rx, ry, .. } => (rx - ry).abs() < 0.75,
+                    Geometry::Rect { width, height, radius: Some(radius), .. } =>
+                        (width - height).abs() < 1.5 && radius >= width.max(height) / 2.0 - 0.75,
+                    _ => false,
+                };
+                let directional = matches!(&layer.paint, Some(Paint::LinearGradient { stops, .. })
+                    if stops.windows(2).any(|pair| {
+                        let a = rgb(&pair[0].color);
+                        let b = rgb(&pair[1].color);
+                        (0..3).any(|c| (a[c] - b[c]).abs() * alpha >= 0.14)
+                    }));
+                (!round || directional) && span * delta.to_radians() >= 6.0
+            }
+            AnimatedProperty::Color => false,
+        }
     }
 
     fn known_backdrop_at(&self, scene: Option<&Scene>, x: f64, y: f64) -> Option<[f64; 3]> {
@@ -1002,18 +1088,45 @@ impl BallDesign {
                 }
             }
         }
-        if serde_json::to_vec(self).map_err(|_| FORMAT_ERROR)?.len() > FILE_LIMIT {
-            return Err(FILE_SIZE_ERROR.into());
+        if let Some(mix) = &self.motion_mix {
+            mix.validate()?;
+        }
+        if serde_json::to_vec(self).map_err(|_| FORMAT_ERROR)?.len() > self.file_limit() {
+            return Err(if self.motion_mix.is_some() { MIX_SIZE_ERROR } else { FILE_SIZE_ERROR }.into());
         }
         Ok(())
+    }
+
+    fn file_limit(&self) -> usize {
+        if self.motion_mix.is_some() { MIX_FILE_LIMIT } else { FILE_LIMIT }
+    }
+
+    pub(super) fn with_install_orbit(mut self) -> Result<Self, String> {
+        let id = "cinnabar-orbit".to_owned();
+        let effect = parse(include_bytes!("../../src/ball-effects/cinnabar-orbit.json"))?;
+        let next = MotionMix {
+            effects: vec![EmbeddedEffect { id: id.clone(), design: effect }],
+            default_effect: Some(id),
+            states: BTreeMap::new(),
+        };
+        if self.motion_mix.as_ref().is_some_and(|existing| existing != &next) {
+            return Err("当前球面已经使用其他混搭，请在设置中选择动效。".into());
+        }
+        self.motion_mix = Some(next);
+        self.validate()?;
+        Ok(self)
     }
 }
 
 fn decode(bytes: &[u8]) -> Result<BallDesign, String> {
-    if bytes.len() > FILE_LIMIT {
+    if bytes.len() > MIX_FILE_LIMIT {
+        return Err(MIX_SIZE_ERROR.into());
+    }
+    let value: BallDesign = serde_json::from_slice(bytes).map_err(|error| format!("{FORMAT_ERROR} {error}"))?;
+    if bytes.len() > value.file_limit() {
         return Err(FILE_SIZE_ERROR.into());
     }
-    serde_json::from_slice(bytes).map_err(|error| format!("{FORMAT_ERROR} {error}"))
+    Ok(value)
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<BallDesign, String> {
@@ -1023,7 +1136,11 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<BallDesign, String> {
 }
 
 pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallDesign, String> {
+    if bytes.len() > FILE_LIMIT { return Err(FILE_SIZE_ERROR.into()); }
     let mut design = decode(bytes)?;
+    if design.motion_mix.is_some() {
+        return Err("生成方案的图层与状态请直接写入 layers、states；混搭在设置中组合。".into());
+    }
     if let Some(states) = &mut design.states {
         for scene in [
             &mut states.idle,
@@ -1183,6 +1300,32 @@ pub(crate) fn apply_to_settings(
     Ok(true)
 }
 
+pub(crate) fn apply_motion_only(
+    settings: &mut crate::storage::Settings,
+    id: Option<String>,
+    design: Option<BallDesign>,
+) -> Result<bool, String> {
+    let mut design = design.filter(|_| id.is_none()).ok_or("只用动效时请提交当前球面的完整方案。")?;
+    design.validate()?;
+    let mix = design.motion_mix.take();
+    let builtin = BallDesign {
+        format: FORMAT.into(), version: 1, name: "当前球面".into(),
+        base: None, layout: None, layers: vec![], states: None,
+        legacy_appearance: settings.floating_ball_appearance.clone(), motion_mix: None,
+    };
+    let mut baseline = settings.active_ball_design.as_ref().map_or_else(|| builtin.clone(), |active| active.design.clone());
+    baseline.motion_mix = None;
+    if baseline != design {
+        return Err("当前球面已经更换，请重新预览动效。".into());
+    }
+    design.motion_mix = mix;
+    let linked = settings.ball_designs.iter().find(|preset| preset.design == design).map(|preset| preset.id.clone());
+    let next = (linked.is_some() || design != builtin).then_some(ActiveBallDesign { id: linked, design });
+    if settings.active_ball_design == next { return Ok(false); }
+    settings.active_ball_design = next;
+    Ok(true)
+}
+
 pub(crate) fn delete_from_library(
     settings: &mut crate::storage::Settings,
     id: &str,
@@ -1234,7 +1377,7 @@ pub(crate) async fn import_ball_design(
             return Err("请选择球面方案文件。".into());
         }
         let mut bytes = Vec::new();
-        file.take((FILE_LIMIT + 1) as u64)
+        file.take((MIX_FILE_LIMIT + 1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|_| "无法读取所选球面方案。")?;
         parse(&bytes).map(Some)
@@ -1252,7 +1395,7 @@ pub(crate) async fn export_ball_design(
         let owner = owner(&window)?;
         design.validate()?;
         let formatted = serde_json::to_vec_pretty(&design).map_err(|_| FORMAT_ERROR)?;
-        let bytes = if formatted.len() <= FILE_LIMIT {
+        let bytes = if formatted.len() <= design.file_limit() {
             formatted
         } else {
             serde_json::to_vec(&design).map_err(|_| FORMAT_ERROR)?
@@ -1332,10 +1475,45 @@ mod tests {
         let mut bad_gradient = jade;
         bad_gradient["layers"][0]["paint"]["stops"][1]["offset"] = json!(0);
         assert!(reject(&bad_gradient).contains("图层"));
-        assert_eq!(
-            parse(&vec![b' '; FILE_LIMIT + 1]).unwrap_err(),
-            FILE_SIZE_ERROR
-        );
+        let mut oversized = JADE.to_vec();
+        oversized.resize(FILE_LIMIT + 1, b' ');
+        assert_eq!(parse(&oversized).unwrap_err(), FILE_SIZE_ERROR);
+        assert_eq!(parse(&vec![b' '; MIX_FILE_LIMIT + 1]).unwrap_err(), MIX_SIZE_ERROR);
+    }
+
+    #[test]
+    fn mixed_design_round_trips_and_checks_embedded_state_references() {
+        let original = parse(JADE).unwrap();
+        let mixed = original.clone().with_install_orbit().unwrap();
+        let bytes = serde_json::to_vec_pretty(&mixed).unwrap();
+        assert_eq!(parse(&bytes).unwrap(), mixed);
+        let mut large = bytes;
+        large.resize(FILE_LIMIT + 1, b' ');
+        assert_eq!(parse(&large).unwrap(), mixed);
+        let mut document = serde_json::to_value(&mixed).unwrap();
+        document["motionMix"]["states"] = json!({"deadline":"cinnabar-orbit"});
+        assert!(parse(&serde_json::to_vec(&document).unwrap()).is_ok());
+        for (key, value) in [("unknown", "cinnabar-orbit"), ("due", "missing")] {
+            let mut invalid = document.clone();
+            invalid["motionMix"]["states"] = json!({key: value});
+            assert!(parse(&serde_json::to_vec(&invalid).unwrap()).is_err());
+        }
+        document["motionMix"]["effects"][0]["design"] = serde_json::to_value(&mixed).unwrap();
+        assert!(parse(&serde_json::to_vec(&document).unwrap()).unwrap_err().contains("嵌套"));
+        assert!(parse_generated(&serde_json::to_vec(&mixed).unwrap()).is_err());
+    }
+
+    #[test]
+    fn all_shipped_effect_files_are_standalone_v1_plugins() {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/ball-effects");
+        let mut names = HashSet::new();
+        for entry in std::fs::read_dir(directory).unwrap().flatten() {
+            if entry.path().extension().and_then(|ext| ext.to_str()) != Some("json") { continue; }
+            let design = parse(&std::fs::read(entry.path()).unwrap())
+                .unwrap_or_else(|error| panic!("{}: {error}", entry.path().display()));
+            assert!(design.motion_mix.is_none() && names.insert(design.name));
+        }
+        assert_eq!(names.len(), 30);
     }
 
     #[test]

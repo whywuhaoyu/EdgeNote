@@ -1,0 +1,433 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "光栅下行",
+  "base": {"shape": "rounded", "style": "outline", "material": "acrylic"},
+  "layout": {
+    "progress": {"color": "#547EB3", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#DEEBF5"}
+  },
+  "layers": [
+    {
+      "id": "guide-bars",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 14, "y": 29},
+          {"op": "L", "x": 14, "y": 70},
+          {"op": "M", "x": 86, "y": 29},
+          {"op": "L", "x": 86, "y": 70}
+        ]
+      },
+      "stroke": {"color": "#8EABC1", "width": 1.2}
+    },
+    {
+      "id": "scan-pair",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 9, "y": 36},
+          {"op": "L", "x": 21, "y": 36},
+          {"op": "L", "x": 19, "y": 40},
+          {"op": "L", "x": 11, "y": 40},
+          {"op": "Z"},
+          {"op": "M", "x": 79, "y": 36},
+          {"op": "L", "x": 91, "y": 36},
+          {"op": "L", "x": 89, "y": 40},
+          {"op": "L", "x": 81, "y": 40},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#3973B4"}
+    },
+    {
+      "id": "afterglow",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 10, "y": 33},
+          {"op": "L", "x": 20, "y": 33},
+          {"op": "L", "x": 19, "y": 35},
+          {"op": "L", "x": 11, "y": 35},
+          {"op": "Z"},
+          {"op": "M", "x": 80, "y": 33},
+          {"op": "L", "x": 90, "y": 33},
+          {"op": "L", "x": 89, "y": 35},
+          {"op": "L", "x": 81, "y": 35},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#68AFBB"}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 2200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 2200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 2200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 2552,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 2552,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 2552,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 2002,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 2002,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 2002,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 1672,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 1672,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 1672,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 484,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 484,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 484,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 2904,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 2904,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 2904,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 1232,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 1232,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 1232,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["guide-bars", "scan-pair", "afterglow", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "scan-pair",
+          "property": "translateY",
+          "durationMs": 616,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "afterglow",
+          "property": "translateY",
+          "durationMs": 616,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.8, "value": 21},
+            {"offset": 0.93, "value": 24},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "scan-pair",
+          "property": "opacity",
+          "durationMs": 616,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1},
+            {"offset": 0.78, "value": 1},
+            {"offset": 0.92, "value": 0.15},
+            {"offset": 1, "value": 1}
+          ]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["guide-bars", "scan-pair", "afterglow", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

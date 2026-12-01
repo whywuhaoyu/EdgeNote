@@ -501,6 +501,8 @@ pub enum Operation {
         id: Option<String>,
         #[serde(default)]
         design: Option<ball_design::BallDesign>,
+        #[serde(default)]
+        motion_only: bool,
     },
     ApplyBuiltinBallDesign {
         shape: FloatingIslandShape,
@@ -1844,6 +1846,14 @@ fn change(
         Operation::SaveBallDesign { id, design, finish_draft, activate } => {
             if finish_draft {
                 let existing = snapshot.data.settings.ball_designs.iter().find(|preset| preset.id == id);
+                // An acknowledged write may lose its IPC response. A retry after the draft was finished is a no-op.
+                let finished = snapshot.workspace.settings_drafts.get(&DraftSlot::Ball).is_none_or(|draft|
+                    draft.as_object().is_some_and(|fields| fields.keys().all(|key| matches!(key.as_str(), "composer" | "source"))));
+                let active_matches = snapshot.data.settings.active_ball_design.as_ref()
+                    .is_some_and(|active| active.id.as_ref() == Some(&id) && active.design == design);
+                if finished && existing.is_some_and(|preset| preset.design == design) && (!activate || active_matches) {
+                    return Ok(false);
+                }
                 settings_drafts::finish_ball(&mut snapshot.workspace.settings_drafts, &id, &design, existing.map(|preset| &preset.design))?;
             }
             let settings = &mut snapshot.data.settings;
@@ -1854,7 +1864,8 @@ fn change(
         Operation::RenameBallDesign { id, name } => {
             return ball_design::rename_in_library(&mut snapshot.data.settings, &id, name);
         }
-        Operation::ApplyBallDesign { id, design } => {
+        Operation::ApplyBallDesign { id, design, motion_only } => {
+            if motion_only { return ball_design::apply_motion_only(&mut snapshot.data.settings, id, design); }
             return ball_design::apply_to_settings(&mut snapshot.data.settings, id, design);
         }
         Operation::ApplyBuiltinBallDesign { shape, style } => {
@@ -2637,7 +2648,7 @@ mod tests {
         custom["base"]["display"] = "title".into();
         let design = serde_json::from_value(custom).unwrap();
         apply(Operation::SaveBallDesign { id: "jade".into(), design, finish_draft: false, activate: false });
-        let choose_custom = || Operation::ApplyBallDesign { id: Some("jade".into()), design: None };
+        let choose_custom = || Operation::ApplyBallDesign { id: Some("jade".into()), design: None, motion_only: false };
         apply(choose_custom());
 
         let choose_builtin = serde_json::from_value(serde_json::json!({
@@ -2699,7 +2710,7 @@ mod tests {
         let save = |id: &str, design: &ball_design::BallDesign| Operation::SaveBallDesign {
             id: id.into(), design: design.clone(), finish_draft: false, activate: false,
         };
-        let select = |id: &str| Operation::ApplyBallDesign { id: Some(id.into()), design: None };
+        let select = |id: &str| Operation::ApplyBallDesign { id: Some(id.into()), design: None, motion_only: false };
         let remove = |id: &str| Operation::DeleteBallDesign { id: id.into() };
 
         assert!(apply(save("jade", &jade)).applied);
@@ -2909,7 +2920,7 @@ mod tests {
         let generation = store.load_snapshot().unwrap().generation;
         let design = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
         let apply = |op| store.apply(generation, op).unwrap();
-        assert!(apply(Operation::ApplyBallDesign { id: None, design: Some(design.clone()) }).applied);
+        assert!(apply(Operation::ApplyBallDesign { id: None, design: Some(design.clone()), motion_only: false }).applied);
         let draft = json!({"candidate":design, "composer":{"description":"玉石"}, "preview":true, "name":"手改名称"});
         assert!(apply(Operation::SetSettingsDraft {slot: DraftSlot::Ball, draft:Some(draft.clone())}).applied);
         let mut renamed = design.clone();
@@ -2938,6 +2949,49 @@ mod tests {
         assert_eq!(stored.data.settings.ball_designs, result.snapshot.data.settings.ball_designs);
         assert_eq!(stored.data.settings.active_ball_design, result.snapshot.data.settings.active_ball_design);
         assert_eq!(stored.workspace.settings_drafts, result.snapshot.workspace.settings_drafts);
+        let retry = apply(save());
+        assert!(retry.applied && retry.error.is_none());
+        assert_eq!(retry.snapshot.revision, result.snapshot.revision);
+    }
+
+    #[test]
+    fn motion_only_keeps_library_and_overrides_and_rejects_stale_or_failed_changes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let directory = c2_test_directory("ball-motion-only");
+        let store = Repository::new(directory.clone());
+        let generation = store.load_snapshot().unwrap().generation;
+        let original = ball_design::parse(include_bytes!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
+        let apply = |op| store.apply(generation, op).unwrap();
+        let mix = |design| Operation::ApplyBallDesign { id: None, design: Some(design), motion_only: true };
+        let linked = apply(Operation::SaveBallDesign {
+            id: "old".into(), design: original.clone(), activate: true, finish_draft: false,
+        });
+        let mut settings = linked.snapshot.data.settings;
+        settings.floating_island_size = 96;
+        let before = apply(Operation::SetSettings { settings }).snapshot;
+        let enhanced = original.clone().with_install_orbit().unwrap();
+        let lock = OpenOptions::new().read(true).share_mode(0).open(store.file()).unwrap();
+        let rejected = apply(mix(enhanced.clone()));
+        assert!(!rejected.applied && rejected.error.is_some());
+        assert_eq!(rejected.snapshot.revision, before.revision);
+        drop(lock);
+        let changed = apply(mix(enhanced.clone())).snapshot;
+        let active = changed.data.settings.active_ball_design.as_ref().unwrap();
+        assert_eq!(active.design, enhanced);
+        assert!(active.id.is_none());
+        assert_eq!(changed.data.settings.ball_designs, before.data.settings.ball_designs);
+        assert_eq!(changed.data.settings.floating_island_size, 96);
+        assert_eq!(changed.saved_revision, before.revision + 1);
+        assert_eq!(apply(mix(enhanced)).snapshot.revision, changed.revision);
+        let other = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
+        assert!(!apply(mix(other)).applied);
+        drop(store);
+        let reopened = Repository::new(directory);
+        assert_eq!(reopened.load_snapshot().unwrap().data.settings.active_ball_design.as_ref(), Some(active));
+        let restored = reopened.apply(generation, mix(original)).unwrap().snapshot.data.settings;
+        assert_eq!(restored.active_ball_design, before.data.settings.active_ball_design);
+        assert_eq!(restored.ball_designs, before.data.settings.ball_designs);
+        assert_eq!(restored.floating_island_size, 96);
     }
 
     #[test]

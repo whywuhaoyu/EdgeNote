@@ -394,6 +394,61 @@
 }
 .island-ball-surface[data-shape=capsule][data-urgent=true] .island-ball-face > span { color: var(--ball-accent); }
 .island-ball-surface[data-shape=capsule][data-display=count] .island-ball-face > span { --ball-value-size: clamp(14px, 20cqw, 26px); }
+
+/* The title and icon share an inscribed block. The corner of the native HWND is outside the visible disk. */
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy] {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+}
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy] > :is(.island-ball-caption, .island-ball-upcoming) {
+  width: var(--ball-safe-copy, 70%); max-width: 100%; min-width: 0; margin: 0;
+  left: clamp(-1cqw, var(--design-readout-dx, 0px), 1cqw); top: 0;
+  font-size: clamp(10px, 14cqw, 13px); line-height: 1.15; text-align: center;
+}
+.island-ball-surface[data-shape=rounded] .island-ball-face[data-fit-copy] { --ball-shape-copy: 82%; }
+.island-ball-surface[data-shape=rounded] .island-ball-face[data-fit-copy] > :is(.island-ball-caption, .island-ball-upcoming) {
+  width: var(--ball-safe-copy, var(--ball-shape-copy));
+}
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy] > .glyph {
+  --ball-glyph-render-size: clamp(12px, 20cqw, 18px); flex: none;
+  top: 0; left: clamp(-1cqw, var(--design-icon-dx, 0px), 1cqw);
+}
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy] .island-ball-caption > small { display: none; }
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy] :is(.island-ball-caption, .island-ball-upcoming) > b {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; margin: 0;
+  overflow: hidden; overflow-wrap: anywhere; white-space: normal;
+}
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy]:not([data-has-badge]) > .island-ball-value {
+  top: 0; left: 0;
+}
+@container (max-width: 65px) {
+  .island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy][data-design-title-timer] > .glyph { display: none; }
+}
+@container (min-width: 68px) {
+  .island-ball-surface:not([data-shape=capsule]) .island-ball-face[data-fit-copy] :is(.island-ball-caption, .island-ball-upcoming) > b {
+    -webkit-line-clamp: 2;
+  }
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-fit-copy] > :is(.island-ball-caption, .island-ball-value, .glyph) {
+  top: 0; left: 0;
+}
+.island-ball-surface[data-shape=capsule] .island-ball-face[data-fit-copy][data-design-readout] {
+  padding-inline: max(9%, calc((100% - var(--ball-safe-copy, 82%)) / 2));
+}
+.island-ball-surface:not([data-shape=capsule])[data-display=count] .island-ball-face:not([data-empty]),
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face:is([data-ball-content=count], [data-ball-content=timer], [data-ball-content=status]) {
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px;
+}
+.island-ball-surface:not([data-shape=capsule])[data-display=count] .island-ball-face:not([data-empty]) > :is(.island-ball-value, .island-ball-count-label),
+.island-ball-surface:not([data-shape=capsule]) .island-ball-face:is([data-ball-content=count], [data-ball-content=timer], [data-ball-content=status]) > :is(.glyph, .island-ball-value, .island-ball-count-label) {
+  flex: none; top: 0; left: 0; margin: 0; line-height: 1.1;
+}
+.island-preview .island-preview-ball-frame { position: relative; }
+.island-preview .island-preview-ball-frame[title]:focus-visible::after {
+  content: attr(title); position: absolute; z-index: 2; inset-block-start: calc(100% + 6px);
+  width: max-content; max-width: min(240px, 75vw); padding: 4px 8px; border-radius: 4px;
+  background: var(--island-paper); color: var(--island-ink); border: 1px solid var(--island-line);
+  font: 500 12px/1.4 var(--stitch-sans); overflow-wrap: anywhere; pointer-events: none;
+}
 @media (forced-colors: active) {
   .island-floating-ball > .island-ball-surface { border-color: ButtonText; }
   .island-floating-ball:focus-visible > .island-ball-surface { outline-color: Highlight; }

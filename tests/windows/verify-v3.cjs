@@ -18,7 +18,10 @@ const islandContent = process.argv.includes('--island-content');
 const islandCategoryTags = process.argv.includes('--island-category-tags');
 const ballEmptyDay = process.argv.includes('--ball-empty-day');
 const islandFloat = ballEmptyDay || process.argv.includes('--island-float');
-const desktopEntry = process.argv.includes('--desktop-entry');
+const ballTextFit = process.argv.includes('--ball-text-fit');
+const ballEffectFrames = process.argv.includes('--ball-effect-frames');
+const ballMix = process.argv.includes('--ball-mix');
+const desktopEntry = ballTextFit || ballEffectFrames || ballMix || process.argv.includes('--desktop-entry');
 const realCaptureInput = process.argv.includes('--daily-capture-input');
 const dailyCapture = realCaptureInput || process.argv.includes('--daily-capture');
 if (realCaptureInput) {
@@ -247,6 +250,9 @@ function seed() {
     items.splice(0, items.length, ...require('./verify-paper-reading.cjs').fixtures(item, rule, day));
   } else if (dailyFlow || desktopEntry || islandContent || ballEmptyDay) {
     items.length = 0;
+    if (ballTextFit) {
+      for (let i = 0; i < 100; i++) items.push(item('ball-count-' + i, '后续事项 ' + i, 'task', rule(12, '18:00')));
+    }
   } else if (islandAppearance) {
     items.push(item('appearance-reminder','仅用于验收的后续提醒','task',rule(1,'08:30','none',true)));
   } else if (!fontSize && !surfaceMaterial && !quickCapture && !libraryHistory && !workbenchEdit && !islandTiming) {
@@ -500,7 +506,7 @@ async function verify() {
   assert.equal(digest(tested), report.sha256);
   await launch(tested, env);
   let restartCount = 0;
-  const restart = async (beforeLaunch) => {
+  const restart = async (beforeLaunch, launchEnvironment = {}) => {
     void invoke(main, 'exit_app').catch(() => {});
     await wait(()=>hasExited(child),'保存后正常退出以验证重启');
     assert.equal(child.exitCode,0);
@@ -509,11 +515,17 @@ async function verify() {
     if (beforeLaunch) await beforeLaunch();
     const restartPort = port + ++restartCount;
     return launch(tested,{
-      ...env,
+      ...env, ...launchEnvironment,
       WEBVIEW2_USER_DATA_FOLDER:path.join(scratchDirectory,'webview-restart-' + restartCount),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+restartPort,
     },'http://127.0.0.1:'+restartPort);
   };
+  if (ballMix) {
+    report.scope = 'windows-ball-mix';
+    await invoke(main,'open_workbench',{section:'settings'});
+    await require('./verify-ball-mix.cjs')({main, bench:await getPage('workbench'), invoke, state, change, wait, shot, pass, restart, getPage, report, getPid:()=>child.pid, day, run});
+    return;
+  }
   if (panelDensity) {
     report.scope = 'windows-panel-density';
     await require('./verify-panel-density.cjs').verify({ main, invoke, state, change, wait, shot, pass, restart, getPage, report, probe, windowFor });
@@ -649,7 +661,14 @@ async function verify() {
     await invoke(main,'open_workbench',{section:'settings'});
     const bench=await getPage('workbench');
     if (desktopEntry) {
-      await require('./verify-desktop-entry.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPid: () => child.pid, restart, getPage, report, sleep });
+      if (ballEffectFrames) {
+        await require('./verify-ball-effect-frames.cjs')({
+          main, bench, state, change, wait, pass, windowFor, getPid: () => child.pid, day, report, run,
+        });
+        return;
+      }
+      const verify = ballTextFit ? require('./verify-ball-text-fit.cjs') : require('./verify-desktop-entry.cjs');
+      await verify({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPid: () => child.pid, restart, getPage, report, sleep, run });
       return;
     }
     if (fontSize || surfaceMaterial) {

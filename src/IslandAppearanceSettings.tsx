@@ -378,9 +378,10 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const basePreviewScene = previewBallDisplay === 'count' && (ballPreviewState === 'focus' || previewDeadline || ballPreviewState === 'upcoming' || ballPreviewScene === 'noTasks')
     ? 'idle' : previewDeadline && !ballPreviewPhase ? 'idle' : ballPreviewState;
   const ballInteraction = basePreviewScene === 'hover' || basePreviewScene === 'pressed' ? basePreviewScene : undefined;
-  const { scenario: faceScene, pauseDecoration } = resolveBallInteraction(ballDesign, ballInteraction ? 'idle' : basePreviewScene, ballInteraction);
+  const resolvedScene = resolveBallInteraction(ballDesign, ballInteraction ? 'idle' : basePreviewScene, ballInteraction);
+  const { scenario: faceScene, effect, effectScenario, pauseDecoration } = resolvedScene;
   const canPlayBall = pauseDecoration ? ballDesign?.base?.showSurface !== false :
-    Boolean(ballScene(ballDesign, faceScene)?.tracks?.length ||
+    Boolean(ballScene(effect?.design ?? ballDesign, effect ? effectScenario : faceScene)?.tracks?.length ||
       ((faceScene === 'idle' || ballPreviewNoToday) && legacyBallAppearance && legacyBallAppearance.motion !== 'none'));
   const previewBallSize = draftBase?.size ?? ballSize;
   const previewBallShapeBase = draftBase?.shape ?? ballShape;
@@ -531,7 +532,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <FloatingBallFace shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
           count={previewBallCount} totalCount={previewBallTotal}
           timerAvailable={ballPreviewActivity === 'focus' || ballPreviewPhase === 'deadline'}
-          appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} decorationPaused={pauseDecoration}
+          appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} resolvedScene={resolvedScene}
           design={ballDesign} scenario={faceScene} playKey={ballPlayKey} surfaceOpacity={opacity}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
           motionEnabled={effectiveMotion !== 'off'}
@@ -947,6 +948,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <div className="island-preview-footer">{previewBackdrop}<small>桌面背景示意</small></div>
       </section></div>
       <BallPresetSettings key={generation} settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
+        themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
         previewStage={ballDraft && <div className="ball-preset-preview-stage island-preview appearance-desktop-preview"
           data-theme={theme} data-tone={themeTone} data-backdrop={backdrop} style={{
             ...islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity),

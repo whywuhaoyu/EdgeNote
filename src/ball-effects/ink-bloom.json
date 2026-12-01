@@ -1,0 +1,300 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "墨迹洇开",
+  "base": {"shape": "circle", "style": "paper", "material": "paper"},
+  "layout": {
+    "progress": {"color": "#506B64", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#E1E8D7"}
+  },
+  "layers": [
+    {
+      "id": "diluted-ink",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 44, "y": 84.1},
+          {"op": "Q", "x1": 39, "y1": 78.5, "x": 42, "y": 77.1},
+          {"op": "Q", "x1": 40, "y1": 71.5, "x": 46, "y": 71.5},
+          {"op": "Q", "x1": 50, "y1": 68.7, "x": 53, "y": 73.6},
+          {"op": "Q", "x1": 60, "y1": 73.6, "x": 57, "y": 78.5},
+          {"op": "Q", "x1": 61, "y1": 82.0, "x": 53, "y": 84.1},
+          {"op": "Q", "x1": 51, "y1": 88.3, "x": 47, "y": 84.8},
+          {"op": "Q", "x1": 44, "y1": 87.6, "x": 44, "y": 84.1},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#8FA39A"},
+      "opacity": 0.7
+    },
+    {
+      "id": "ink-heart",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 42, "y": 77.8},
+          {"op": "Q", "x1": 44, "y1": 71.5, "x": 52, "y": 74.3},
+          {"op": "Q", "x1": 58, "y1": 81.3, "x": 47, "y": 83.4},
+          {"op": "Q", "x1": 41, "y1": 83.4, "x": 42, "y": 77.8},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#4C6B65"}
+    },
+    {
+      "id": "wet-satellite",
+      "geometry": {"kind": "ellipse", "cx": 40, "cy": 85.5, "rx": 2.7, "ry": 1.47},
+      "paint": {"type": "solid", "color": "#729084"}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 3000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 3000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 3000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite"],
+      "content": "icon",
+      "icon": "note",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 3480,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 3480,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 3480,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 2730,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 2730,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 2730,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 2280,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 2280,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 2280,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite"],
+      "content": "icon",
+      "icon": "note",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 660,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 660,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 660,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 3960,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 3960,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 3960,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 1680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 1680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 1680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["diluted-ink", "ink-heart", "wet-satellite", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "diluted-ink",
+          "property": "scale",
+          "durationMs": 840,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.56}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.56}]
+        },
+        {
+          "layerId": "ink-heart",
+          "property": "scale",
+          "durationMs": 840,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.65}, {"offset": 0.5, "value": 1.22}, {"offset": 1.0, "value": 0.65}]
+        },
+        {
+          "layerId": "wet-satellite",
+          "property": "opacity",
+          "durationMs": 840,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.18}, {"offset": 0.5, "value": 0.95}, {"offset": 1.0, "value": 0.18}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["diluted-ink", "ink-heart", "wet-satellite", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

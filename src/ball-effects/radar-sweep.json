@@ -1,0 +1,278 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "雷达扇扫",
+  "base": {"shape": "circle", "style": "outline", "material": "paper"},
+  "layout": {
+    "progress": {"color": "#2F8C78", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#D2EBE0"}
+  },
+  "layers": [
+    {
+      "id": "orbit-line",
+      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 39, "ry": 39},
+      "stroke": {"color": "#71AA94", "width": 1.1},
+      "opacity": 0.62
+    },
+    {
+      "id": "sweep",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 13, "y": 51},
+          {"op": "Q", "x1": 12, "y1": 16, "x": 48, "y": 10},
+          {"op": "L", "x": 48, "y": 20},
+          {"op": "Q", "x1": 23, "y1": 24, "x": 21, "y": 49},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#BDDDAD"}, {"offset": 1, "color": "#36967F"}]
+      }
+    },
+    {
+      "id": "beam-tip",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 50, "y": 6},
+          {"op": "L", "x": 53, "y": 8},
+          {"op": "L", "x": 53, "y": 21},
+          {"op": "L", "x": 50, "y": 22},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#227A63"}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 3200,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 3712,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 3712,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 2912,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 2912,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 2432,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 2432,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 704,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 704,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 4224,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 4224,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 1792,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 1792,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["orbit-line", "sweep", "beam-tip", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "sweep",
+          "property": "rotate",
+          "durationMs": 896,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "beam-tip",
+          "property": "rotate",
+          "durationMs": 896,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["orbit-line", "sweep", "beam-tip", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

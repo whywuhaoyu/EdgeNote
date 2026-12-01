@@ -1,0 +1,48 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { test } = require('node:test');
+const ts = require('typescript');
+require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(readFileSync(file, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, file);
+
+const { resolveBallInteraction, changeBallEffect } = require('../src/ball-design.ts');
+const base = { name: '原图', states: { focus: { icon: 'clock', content: 'timer', layerIds: ['focus'] } } };
+const source = { id: 'orbit', design: require('../src/ball-effects/cinnabar-orbit.json') };
+
+test('导入插件与内置插件同标识时，替换一个状态保留其他状态原有的嵌入快照', () => {
+  const imported = { id: source.id, design: { ...source.design, name: '另一个版本' } };
+  const initial = changeBallEffect(base, imported, 'all');
+  const next = changeBallEffect(initial, source, 'deadline');
+  assert.equal(next.motionMix.defaultEffect, 'orbit');
+  assert.equal(next.motionMix.states.deadline, 'orbit-2');
+  assert.equal(next.motionMix.effects.find(effect => effect.id === 'orbit').design.name, '另一个版本');
+  const retry = changeBallEffect(next, source, 'due');
+  assert.equal(retry.motionMix.effects.length, 2);
+  assert.equal(retry.motionMix.states.due, 'orbit-2');
+});
+
+test('装饰独立响应悬停和按下，原方案仍显示专注计时与相应的底图层', () => {
+  const mixed = changeBallEffect(base, source, 'all');
+  for (const pointer of ['hover', 'pressed']) {
+    const frame = resolveBallInteraction(mixed, 'focus', pointer);
+    assert.equal(frame.scenario, 'focus');
+    assert.deepEqual(mixed.states[frame.scenario], base.states.focus);
+    assert.equal(frame.effectScenario, pointer);
+    assert.equal(frame.effect.id, source.id);
+    assert.equal(frame.pauseDecoration, false);
+    assert.equal(resolveBallInteraction(base, 'focus', pointer).pauseDecoration, true);
+  }
+});
+
+test('到期短动效保留自身优先级，单独设置日常动效仍允许原球面播放悬停', () => {
+  const withHover = { ...base, states: { ...base.states, hover: { icon: 'note' } } };
+  const due = resolveBallInteraction(changeBallEffect(withHover, source, 'due'), 'due', 'hover');
+  assert.equal(due.scenario, 'hover');
+  assert.equal(due.effectScenario, 'due');
+  assert.equal(due.effect.id, source.id);
+  const unmapped = resolveBallInteraction(changeBallEffect(withHover, source, 'idle'), 'idle', 'hover');
+  assert.equal(unmapped.scenario, 'hover');
+  assert.equal(unmapped.effect, undefined);
+  assert.equal(unmapped.pauseDecoration, false);
+});

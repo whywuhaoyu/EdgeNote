@@ -1,0 +1,188 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ballEffectCatalog } from './ball-effects';
+import { ballScenarios, ballTimerLabel, changeBallEffect, exportBallDesign, importBallDesign, sameBallDesign, sceneEffect } from './ball-design';
+import type { BallDesign, BallDesignAction, BallEffect, BallScenario } from './ball-design';
+import { FloatingBallFace } from './FloatingIslandButton';
+import { getSurfaceAppearance } from './island-appearance';
+import PaperSelect from './PaperSelect';
+import type { Settings, Snapshot } from './types';
+
+const categories = [...new Set(ballEffectCatalog.map(item => item.category))];
+const sceneNames: Record<BallScenario, string> = {
+  idle: '日常', empty: '空闲', upcoming: '下一件', hover: '悬停', pressed: '按下', focus: '专注',
+  deadline: '临近截止', due: '到期', overdue: '逾期',
+};
+
+type Scope = BallScenario | 'all';
+type LibraryItem = BallEffect & { category: string };
+
+export default function BallEffectLibrary({ settings, themeStyle, tone, busy, onChange }: {
+  settings: Settings; themeStyle: CSSProperties; tone: string; busy: boolean;
+  onChange: (action: BallDesignAction) => Promise<Snapshot>;
+}) {
+  const [category, setCategory] = useState(categories[0]);
+  const [selection, setSelection] = useState(ballEffectCatalog[0].id);
+  const [scope, setScope] = useState<Scope>('all');
+  const [previewMix, setPreviewMix] = useState(true);
+  const [imported, setImported] = useState<LibraryItem>();
+  const [copyName, setCopyName] = useState<string>();
+  const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
+  const pending = useRef(false);
+  const [working, setWorking] = useState(false);
+  const active = settings.activeBallDesign?.design;
+  const base = useMemo<BallDesign>(() => active ?? { format: 'edgenote.ball-design', version: 1,
+    name: '当前球面', layers: [], legacyAppearance: settings.floatingBallAppearance }, [active, settings.floatingBallAppearance]);
+  const personal = useMemo(() => {
+    const items = new Map<string, LibraryItem>();
+    for (const preset of settings.ballDesigns ?? []) {
+      if (!preset.design.motionMix && Object.values(preset.design.states ?? {}).some(scene => scene?.tracks?.length))
+        items.set(preset.id, { ...preset, category: '我的动效' });
+    }
+    for (const effect of active?.motionMix?.effects ?? []) {
+      if (!ballEffectCatalog.some(item => item.id === effect.id && sameBallDesign(item.design, effect.design)))
+        items.set(effect.id, { ...effect, category: '我的动效' });
+    }
+    if (imported) items.set(imported.id, imported);
+    return [...items.values()];
+  }, [settings.ballDesigns, active, imported]);
+  const available = [...ballEffectCatalog, ...personal];
+  const visible = available.filter(item => item.category === category);
+  const selected = visible.find(item => item.id === selection) ?? visible[0] ?? ballEffectCatalog[0];
+  const mixed = useMemo(() => changeBallEffect(base, selected, scope), [base, selected, scope]);
+  const design = previewMix ? mixed : selected.design;
+  const scenario = scope === 'all' ? 'idle' : scope;
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (scenario !== 'deadline' && scenario !== 'focus') return;
+    const period = scenario === 'deadline' ? 300 : 1500;
+    const started = Date.now();
+    const tick = () => setSeconds(period - Math.floor((Date.now() - started) / 1000) % period);
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [scenario]);
+  const shape = (previewMix ? settings.floatingIslandShape : design.base?.shape ?? settings.floatingIslandShape) ?? 'circle';
+  const appearance = getSurfaceAppearance(settings, 'ball');
+  const material = previewMix ? appearance.material : design.base?.material ?? appearance.material;
+  const opacity = previewMix ? appearance.opacity : design.base?.opacity ?? appearance.opacity;
+  const phase = scenario === 'deadline' || scenario === 'due' || scenario === 'overdue' ? scenario : undefined;
+  const locked = busy || working;
+  async function run(task: () => Promise<string | void>) {
+    if (pending.current || busy) return;
+    pending.current = true;
+    setWorking(true);
+    setFeedback(undefined);
+    try {
+      const message = await task();
+      if (message) setFeedback({ message });
+    } catch (error) {
+      setFeedback({ message: error instanceof Error ? error.message : String(error), error: true });
+    } finally {
+      pending.current = false;
+      setWorking(false);
+    }
+  }
+  function importEffect() {
+    void run(async () => {
+      const design = await importBallDesign();
+      if (!design) return;
+      if (design.motionMix || !Object.values(design.states ?? {}).some(scene => scene?.tracks?.length))
+        throw new Error('请选择包含动画轨道的独立动效。完整搭配可在「自定义方案」中导入。');
+      const id = crypto.randomUUID();
+      setImported({ id, design, category: '我的动效' });
+      setCategory('我的动效');
+      setSelection(id);
+    });
+  }
+  const selectedMix = active?.motionMix;
+  function portableMix(): BallDesign {
+    return { ...base, base: { ...base.base, ...appearance, size: settings.floatingIslandSize ?? 56,
+      shape: settings.floatingIslandShape ?? 'circle', style: settings.floatingIslandStyle ?? 'paper',
+      display: settings.floatingIslandDisplay ?? 'smart', emptyMode: settings.floatingBallEmptyMode ?? 'next',
+      autoShape: settings.floatingIslandAutoShape ?? false } };
+  }
+  const currentEffect = (id?: string) => selectedMix?.effects.find(item => item.id === id)?.design.name ?? '原动效';
+  return <section className="ball-effect-library" aria-label="动态插件">
+    <header className="ball-preset-library-title"><div className="ball-preset-library-name"><h3>动态插件</h3><small>{ballEffectCatalog.length} 款内置</small></div>
+      <button type="button" className="plain-button" disabled={locked} onClick={importEffect}>导入动效</button></header>
+    <div className="island-settings-segments ball-effect-categories" role="group" aria-label="动效类别">
+      {[...categories, ...(personal.length ? ['我的动效'] : [])].map(name => <button type="button" key={name}
+        aria-pressed={name === category} disabled={locked} onClick={() => { setCategory(name); setFeedback(undefined); }}>{name}</button>)}
+    </div>
+    <div className="ball-effect-browser">
+      <div className="ball-effect-choices" role="group" aria-label="选择动效">{visible.map(item => <button
+        type="button" key={item.id} aria-pressed={item.id === selected.id} data-effect-choice={item.id} disabled={locked}
+        onClick={() => { setSelection(item.id); setFeedback(undefined); }}>{item.design.name}</button>)}</div>
+      <div className="ball-effect-detail">
+        <div className="ball-effect-preview island-preview appearance-desktop-preview" data-tone={tone} data-backdrop="dark"
+          data-preview-effect={selected.id} style={{ ...themeStyle, '--island-ball-size': (previewMix ? settings.floatingIslandSize ?? 56 : design.base?.size ?? settings.floatingIslandSize ?? 56) + 'px',
+            '--material-alpha': opacity + '%' } as CSSProperties}>
+          <div className="island-ball-frame island-preview-ball-frame" data-shape={shape} role="img" aria-label={selected.design.name + '动效预览'}>
+            <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface={material}
+              data-ball-style={previewMix ? settings.floatingIslandStyle ?? 'paper' : design.base?.style ?? 'paper'}
+              data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}
+              data-activity={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}>
+              <FloatingBallFace design={design} shape={shape} scenario={scenario} kind={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}
+                display={(previewMix ? settings.floatingIslandDisplay : design.base?.display ?? settings.floatingIslandDisplay) ?? 'smart'}
+                deadlinePhase={phase} timerAvailable={scenario === 'focus' || phase === 'deadline'} label={sceneNames[scenario]}
+                value={phase === 'deadline' || scenario === 'focus' ? ballTimerLabel(seconds) : phase ? sceneNames[phase] : 3}
+                progress={scenario === 'deadline' ? seconds / 300 : scenario === 'focus' ? seconds / 1500 : 0}
+                count={scenario === 'empty' ? 0 : 3} totalCount={3} subject={scenario === 'empty' ? undefined : '整理本周工作'}
+                surfaceOpacity={opacity} motionEnabled={!settings.reducedMotion && settings.islandMotion !== 'off'} />
+            </span>
+          </div>
+        </div>
+        <div className="ball-effect-controls">
+          <div className="island-settings-segments" role="group" aria-label="动效预览方式">
+            <button type="button" aria-pressed={!previewMix} onClick={() => setPreviewMix(false)}>整套预览</button>
+            <button type="button" aria-pressed={previewMix} onClick={() => setPreviewMix(true)}>叠在当前球面</button>
+          </div>
+          <label>动效状态 <PaperSelect aria-label="动效状态" value={scope} disabled={locked} onChange={event => {
+            setScope(event.currentTarget.value as Scope); setFeedback(undefined);
+          }}><option value="all">全部状态</option>{ballScenarios.map(scene =>
+            <option key={scene} value={scene}>{sceneNames[scene]}</option>)}</PaperSelect></label>
+          <div className="ball-preset-actions">
+            <button type="button" className="plain-button" disabled={locked} onClick={() => void run(async () => {
+              await onChange({ type: 'applyBallDesign', design: selected.design }); setPreviewMix(false);
+              return '已应用整套「' + selected.design.name + '」。';
+            })}>应用整套</button>
+            <button type="button" className="primary-button" disabled={locked} onClick={() => void run(async () => {
+              await onChange({ type: 'applyBallDesign', design: mixed, motionOnly: true }); setPreviewMix(true);
+              return '已将「' + selected.design.name + '」用于' + (scope === 'all' ? '全部状态' : sceneNames[scope]) + '。';
+            })}>只用动效</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    {selectedMix && <div className="ball-effect-current"><p>当前搭配 · {currentEffect(selectedMix.defaultEffect)}
+      {ballScenarios.filter(scene => selectedMix.states?.[scene]).map(scene =>
+        <span key={scene}> · {sceneNames[scene]}：{sceneEffect(active, scene)?.design.name}</span>)}</p>
+      <div className="ball-preset-actions">
+        <button type="button" className="plain-button" disabled={locked} onClick={() => void run(async () => {
+          const { motionMix: _mix, ...original } = base;
+          await onChange({ type: 'applyBallDesign', design: original, motionOnly: true });
+          return '已恢复当前球面的原动效。';
+        })}>恢复原动效</button>
+        <button type="button" className="plain-button" disabled={locked} onClick={() =>
+          setCopyName([...base.name].slice(0, 27).join('') + ' · 混搭')}>另存为个人方案</button>
+        <button type="button" className="plain-button" disabled={locked} onClick={() => void run(async () =>
+          await exportBallDesign(portableMix()) ? '当前搭配已导出。' : undefined)}>导出当前搭配</button>
+      </div>
+      {copyName !== undefined && <form className="ball-effect-save-copy" onSubmit={event => {
+        event.preventDefault();
+        void run(async () => {
+          await onChange({ type: 'saveBallDesign', id: crypto.randomUUID(), design: { ...portableMix(), name: copyName.trim() } });
+          setCopyName(undefined);
+          return '搭配已存入我的球面方案。';
+        });
+      }}>
+        <label>搭配名称 <input autoFocus maxLength={64} value={copyName} disabled={locked}
+          onChange={event => setCopyName(event.currentTarget.value)} /></label>
+        <button type="button" className="plain-button" disabled={locked} onClick={() => setCopyName(undefined)}>取消</button>
+        <button className="primary-button" disabled={locked || !copyName.trim() || [...copyName.trim()].length > 32}>保存副本</button>
+      </form>}
+    </div>}
+    {feedback && <p className="ball-preset-feedback" data-error={feedback.error || undefined}
+      role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+  </section>;
+}

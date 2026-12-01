@@ -46,6 +46,19 @@ def windows(pid):
 cmd = sys.argv[1]
 if cmd == 'query':
     print(json.dumps({"windows": windows(int(sys.argv[2])), "foreground": u.GetForegroundWindow()}, ensure_ascii=False))
+elif cmd == 'ball-title-tip':
+    result = []
+    for frame in windows(int(sys.argv[2])):
+        handle = w.HWND(frame['hwnd'])
+        name = ctypes.create_unicode_buffer(128)
+        u.GetClassNameW(handle, name, len(name))
+        if name.value != 'tooltips_class32':
+            continue
+        text = ctypes.create_unicode_buffer(21000)
+        received = ctypes.c_size_t()
+        u.SendMessageTimeoutW(handle, 13, len(text), ctypes.byref(text), 2, 500, ctypes.byref(received))
+        result.append(dict(frame, title=text.value))
+    print(json.dumps(result, ensure_ascii=False))
 elif cmd == 'window-state':
     hwnd = w.HWND(int(sys.argv[2]))
     rect = w.RECT()

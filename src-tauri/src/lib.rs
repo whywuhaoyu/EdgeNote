@@ -1,4 +1,5 @@
 mod aux_windows;
+mod ball_tip;
 mod ai_palette;
 mod ball_design;
 mod auxiliary;
@@ -251,7 +252,7 @@ async fn apply_operation(
     app: tauri::AppHandle,
 ) -> Result<Mutation, String> {
     let switch_ball = source.label() == "main" && matches!(
-        &operation, Operation::ApplyBallDesign { id: Some(_), design: None }
+        &operation, Operation::ApplyBallDesign { id: Some(_), design: None, motion_only: false }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
     );
     if source.label() != "workbench" && !switch_ball && matches!(
@@ -1574,6 +1575,7 @@ pub fn run() {
             ai_palette::generate_ball_preset,
             ai_palette::generate_ball_design,
             ball_design::validate_ball_design,
+            ball_tip::set_ball_title_tip,
             ball_design::import_ball_design,
             ball_design::export_ball_design,
             load_snapshot,
@@ -1630,8 +1632,21 @@ pub fn run() {
         ])
         .setup(move |app| {
             // 单实例拦截完成后才读取库。损坏时仍可进入设置进行回退或恢复。
-            let initial_snapshot = app.state::<Runtime>().store.load_snapshot();
+            let store = &app.state::<Runtime>().store;
+            let mut initial_snapshot = store.load_snapshot();
             if deployment_receipt.is_some() {
+                if let Ok(name) = std::env::var("EDGENOTE_UPGRADE_BALL_ORBIT_FOR") {
+                    initial_snapshot = initial_snapshot.and_then(|snapshot| {
+                        let active = snapshot.data.settings.active_ball_design.as_ref()
+                            .filter(|active| active.design.name == name)
+                            .ok_or("当前使用的球面与更新时选定的方案不同，请重新核对。")?;
+                        let result = store.apply(snapshot.generation, Operation::ApplyBallDesign {
+                            id: None, design: Some(active.design.clone().with_install_orbit()?), motion_only: true,
+                        })?;
+                        if let Some(error) = result.error { return Err(error); }
+                        Ok(result.snapshot)
+                    });
+                }
                 let snapshot = initial_snapshot.as_ref().map_err(|message| std::io::Error::other(message.clone()))?;
                 if let Some(message) = &snapshot.save_error {
                     return Err(std::io::Error::other(message.clone()).into());

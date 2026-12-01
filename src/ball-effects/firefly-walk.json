@@ -1,0 +1,571 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "萤火游走",
+  "base": {"shape": "circle", "style": "glow", "material": "frosted"},
+  "layout": {
+    "progress": {"color": "#878D43", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#E5E7C8"}
+  },
+  "layers": [
+    {
+      "id": "firefly",
+      "geometry": {"kind": "ellipse", "cx": 21, "cy": 32, "rx": 4.4, "ry": 4.4},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#75892E"}, {"offset": 1, "color": "#D6B446"}]
+      },
+      "stroke": {"color": "#798227", "width": 0.8}
+    },
+    {
+      "id": "companion",
+      "geometry": {"kind": "ellipse", "cx": 79, "cy": 34, "rx": 3.6, "ry": 3.6},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#A97032"}, {"offset": 1, "color": "#DBC25A"}]
+      },
+      "stroke": {"color": "#AD873D", "width": 0.8}
+    },
+    {
+      "id": "distant-lamp",
+      "geometry": {"kind": "ellipse", "cx": 31, "cy": 76, "rx": 1.8, "ry": 1.8},
+      "paint": {"type": "solid", "color": "#829D4A"}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["firefly", "companion", "distant-lamp"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 3000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 3000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 2800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 2800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 2200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["firefly", "companion", "distant-lamp"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 3480,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 3480,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 3248,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 3248,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 2552,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["firefly", "companion", "distant-lamp"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 2730,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 2730,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 2548,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 2548,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 2002,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["firefly", "companion", "distant-lamp"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 2280,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 2280,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 2128,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 2128,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 1672,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["firefly", "companion", "distant-lamp"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 660,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 660,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 616,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 616,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 484,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["firefly", "companion", "distant-lamp"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 3960,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 3960,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 3696,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 3696,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 2904,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["firefly", "companion", "distant-lamp"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 1680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 1680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 1568,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 1568,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 1232,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["firefly", "companion", "distant-lamp", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "firefly",
+          "property": "translateX",
+          "durationMs": 840,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 0},
+            {"offset": 0.3333, "value": 4},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 0}
+          ]
+        },
+        {
+          "layerId": "firefly",
+          "property": "translateY",
+          "durationMs": 840,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 7},
+            {"offset": 0.3333, "value": -8},
+            {"offset": 0.6667, "value": -2},
+            {"offset": 1.0, "value": 7}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateX",
+          "durationMs": 784,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": 3},
+            {"offset": 0.3333, "value": -2},
+            {"offset": 0.6667, "value": 2},
+            {"offset": 1.0, "value": 3}
+          ]
+        },
+        {
+          "layerId": "companion",
+          "property": "translateY",
+          "durationMs": 784,
+          "easing": "ease-in-out",
+          "keyframes": [
+            {"offset": 0.0, "value": -8},
+            {"offset": 0.3333, "value": 6},
+            {"offset": 0.6667, "value": -1},
+            {"offset": 1.0, "value": -8}
+          ]
+        },
+        {
+          "layerId": "distant-lamp",
+          "property": "opacity",
+          "durationMs": 616,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.13}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.13}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["firefly", "companion", "distant-lamp", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

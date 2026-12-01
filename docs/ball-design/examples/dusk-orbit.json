@@ -347,12 +347,20 @@
     "empty": {
       "content": "icon",
       "icon": "spark",
-      "layerIds": ["silhouette", "arc"]
+      "layerIds": ["silhouette", "arc"],
+      "tracks": [{
+        "layerId": "arc", "property": "rotate", "durationMs": 9400, "repeat": true, "easing": "linear",
+        "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+      }]
     },
     "upcoming": {
       "content": "title",
       "icon": "calendar",
-      "layerIds": ["silhouette", "track"]
+      "layerIds": ["silhouette", "track", "arc"],
+      "tracks": [{
+        "layerId": "arc", "property": "rotate", "durationMs": 6400, "repeat": true, "easing": "linear",
+        "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+      }]
     }
   }
 }

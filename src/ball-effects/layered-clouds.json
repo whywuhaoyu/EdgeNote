@@ -1,0 +1,241 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "云层错行",
+  "base": {"shape": "capsule", "style": "glow", "material": "gradient"},
+  "layout": {
+    "progress": {"color": "#7394A9", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#E1EBEF"}
+  },
+  "layers": [
+    {
+      "id": "distant-bank",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 44, "y": 20},
+          {"op": "Q", "x1": 43, "y1": 16, "x": 48, "y": 16},
+          {"op": "Q", "x1": 51, "y1": 9, "x": 56, "y": 14},
+          {"op": "Q", "x1": 61, "y1": 11, "x": 64, "y": 17},
+          {"op": "Q", "x1": 70, "y1": 16, "x": 70, "y": 20},
+          {"op": "Q", "x1": 70, "y1": 22, "x": 67, "y": 22},
+          {"op": "L", "x": 47, "y": 22},
+          {"op": "Q", "x1": 44, "y1": 22, "x": 44, "y": 20},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#9FADC3"},
+      "opacity": 0.83
+    },
+    {
+      "id": "near-bank",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 29, "y": 27},
+          {"op": "Q", "x1": 28, "y1": 23, "x": 33, "y": 23},
+          {"op": "Q", "x1": 36, "y1": 16, "x": 41, "y": 21},
+          {"op": "Q", "x1": 46, "y1": 18, "x": 49, "y": 24},
+          {"op": "Q", "x1": 58, "y1": 23, "x": 58, "y": 27},
+          {"op": "Q", "x1": 58, "y1": 29, "x": 55, "y": 29},
+          {"op": "L", "x": 32, "y": 29},
+          {"op": "Q", "x1": 29, "y1": 29, "x": 29, "y": 27},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#90B4C1"}, {"offset": 1, "color": "#5B8196"}]
+      }
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["distant-bank", "near-bank"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 4500,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 3700,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["distant-bank", "near-bank"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 5220,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 4292,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["distant-bank", "near-bank"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 4095,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 3367,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["distant-bank", "near-bank"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 3420,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 2812,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["distant-bank", "near-bank"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 990,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 814,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["distant-bank", "near-bank"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 5940,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 4884,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["distant-bank", "near-bank"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 2520,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 2072,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["distant-bank", "near-bank", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "distant-bank",
+          "property": "translateX",
+          "durationMs": 1260,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 0.5, "value": -7}, {"offset": 1.0, "value": 7}]
+        },
+        {
+          "layerId": "near-bank",
+          "property": "translateX",
+          "durationMs": 1036,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -8}, {"offset": 0.5, "value": 8}, {"offset": 1.0, "value": -8}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["distant-bank", "near-bank", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

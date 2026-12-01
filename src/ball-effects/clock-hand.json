@@ -1,0 +1,301 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "指针走时",
+  "base": {"shape": "circle", "style": "outline", "material": "paper"},
+  "layout": {
+    "progress": {"color": "#AF7042", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#F1E0C9"}
+  },
+  "layers": [
+    {
+      "id": "dial-minutes",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 50.0, "y": 7.0},
+          {"op": "L", "x": 50.0, "y": 12.0},
+          {"op": "M", "x": 71.5, "y": 12.76},
+          {"op": "L", "x": 70.0, "y": 15.36},
+          {"op": "M", "x": 87.24, "y": 28.5},
+          {"op": "L", "x": 84.64, "y": 30.0},
+          {"op": "M", "x": 93.0, "y": 50.0},
+          {"op": "L", "x": 88.0, "y": 50.0},
+          {"op": "M", "x": 87.24, "y": 71.5},
+          {"op": "L", "x": 84.64, "y": 70.0},
+          {"op": "M", "x": 71.5, "y": 87.24},
+          {"op": "L", "x": 70.0, "y": 84.64},
+          {"op": "M", "x": 50.0, "y": 93.0},
+          {"op": "L", "x": 50.0, "y": 88.0},
+          {"op": "M", "x": 28.5, "y": 87.24},
+          {"op": "L", "x": 30.0, "y": 84.64},
+          {"op": "M", "x": 12.76, "y": 71.5},
+          {"op": "L", "x": 15.36, "y": 70.0},
+          {"op": "M", "x": 7.0, "y": 50.0},
+          {"op": "L", "x": 12.0, "y": 50.0},
+          {"op": "M", "x": 12.76, "y": 28.5},
+          {"op": "L", "x": 15.36, "y": 30.0},
+          {"op": "M", "x": 28.5, "y": 12.76},
+          {"op": "L", "x": 30.0, "y": 15.36}
+        ]
+      },
+      "stroke": {"color": "#957A61", "width": 2.3}
+    },
+    {
+      "id": "long-hand",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 47, "y": 10},
+          {"op": "L", "x": 51, "y": 8},
+          {"op": "L", "x": 52, "y": 18},
+          {"op": "L", "x": 49, "y": 20},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#A75936"}
+    },
+    {
+      "id": "short-hand",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 51, "y": 77},
+          {"op": "L", "x": 54, "y": 78},
+          {"op": "L", "x": 54, "y": 86},
+          {"op": "L", "x": 51, "y": 88},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#4D7180"}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 5400,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 14500,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand"],
+      "content": "icon",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 6264,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 16820,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 4914,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 13195,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 4104,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 11020,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand"],
+      "content": "icon",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 1188,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 3190,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 7128,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 19140,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 3024,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["dial-minutes", "long-hand", "short-hand", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "long-hand",
+          "property": "rotate",
+          "durationMs": 1512,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "short-hand",
+          "property": "rotate",
+          "durationMs": 4060,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["dial-minutes", "long-hand", "short-hand", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

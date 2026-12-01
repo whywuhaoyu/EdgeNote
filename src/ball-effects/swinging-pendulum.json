@@ -1,0 +1,356 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "摆锤往返",
+  "base": {"shape": "rounded", "style": "outline", "material": "paper"},
+  "layout": {
+    "progress": {"color": "#94733E", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#EADDC5"}
+  },
+  "layers": [
+    {
+      "id": "anchor",
+      "geometry": {"kind": "rect", "x": 21.94, "y": 16.24, "width": 14.96, "height": 3.28, "radius": 2},
+      "paint": {"type": "solid", "color": "#9A804C"}
+    },
+    {
+      "id": "brass-arm",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 28.98, "y": 18.7},
+          {"op": "L", "x": 26.34, "y": 37.56},
+          {"op": "L", "x": 28.98, "y": 42.48},
+          {"op": "L", "x": 31.62, "y": 37.56},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#BE9355"}, {"offset": 1, "color": "#69583E"}]
+      }
+    },
+    {
+      "id": "brass-bob",
+      "geometry": {"kind": "ellipse", "cx": 28.98, "cy": 41.66, "rx": 4.84, "ry": 4.51},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#CFAC67"}, {"offset": 1, "color": "#97763D"}]
+      }
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 2200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 2200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 2200,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 1100,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob"],
+      "content": "icon",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 2552,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 2552,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 2552,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 1276,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 2002,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 2002,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 2002,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 1001,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 1672,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 1672,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 1672,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 836,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob"],
+      "content": "icon",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 484,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 484,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 484,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 300,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 2904,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 2904,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 2904,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 1452,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 1232,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 1232,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 1232,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 616,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["anchor", "brass-arm", "brass-bob", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "brass-arm",
+          "property": "rotate",
+          "durationMs": 616,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 18}, {"offset": 0.5, "value": -18}, {"offset": 1.0, "value": 18}]
+        },
+        {
+          "layerId": "brass-arm",
+          "property": "translateX",
+          "durationMs": 616,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -3.52}, {"offset": 0.5, "value": 3.52}, {"offset": 1.0, "value": -3.52}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateX",
+          "durationMs": 616,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -7.48}, {"offset": 0.5, "value": 7.48}, {"offset": 1.0, "value": -7.48}]
+        },
+        {
+          "layerId": "brass-bob",
+          "property": "translateY",
+          "durationMs": 308,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": -0.66}, {"offset": 0.5, "value": 0.82}, {"offset": 1.0, "value": -0.66}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["anchor", "brass-arm", "brass-bob", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

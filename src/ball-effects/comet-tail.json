@@ -1,0 +1,272 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "彗尾巡边",
+  "base": {"shape": "circle", "style": "outline", "material": "clear"},
+  "layout": {
+    "progress": {"color": "#4378A7", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#DBEDF7"}
+  },
+  "layers": [
+    {
+      "id": "comet-trail",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 13, "y": 58},
+          {"op": "Q", "x1": 7, "y1": 18, "x": 49, "y": 9},
+          {"op": "Q", "x1": 24, "y1": 17, "x": 13, "y": 58},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 90,
+        "stops": [{"offset": 0, "color": "#CFEFF1"}, {"offset": 1, "color": "#367DB5"}]
+      }
+    },
+    {
+      "id": "comet-core",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 5.77, "y": 50},
+          {"op": "L", "x": 6, "y": 49.77},
+          {"op": "L", "x": 6.23, "y": 50},
+          {"op": "L", "x": 6, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 6},
+          {"op": "L", "x": 50, "y": 5.77},
+          {"op": "L", "x": 50.23, "y": 6},
+          {"op": "L", "x": 50, "y": 6.23},
+          {"op": "Z"},
+          {"op": "M", "x": 93.77, "y": 50},
+          {"op": "L", "x": 94, "y": 49.77},
+          {"op": "L", "x": 94.23, "y": 50},
+          {"op": "L", "x": 94, "y": 50.23},
+          {"op": "Z"},
+          {"op": "M", "x": 49.77, "y": 94},
+          {"op": "L", "x": 50, "y": 93.77},
+          {"op": "L", "x": 50.23, "y": 94},
+          {"op": "L", "x": 50, "y": 94.23},
+          {"op": "Z"},
+          {"op": "M", "x": 50, "y": 5.5},
+          {"op": "C", "x1": 52.49, "y1": 5.5, "x2": 54.5, "y2": 7.51, "x": 54.5, "y": 10},
+          {"op": "C", "x1": 54.5, "y1": 12.49, "x2": 52.49, "y2": 14.5, "x": 50, "y": 14.5},
+          {"op": "C", "x1": 47.51, "y1": 14.5, "x2": 45.5, "y2": 12.49, "x": 45.5, "y": 10},
+          {"op": "C", "x1": 45.5, "y1": 7.51, "x2": 47.51, "y2": 5.5, "x": 50, "y": 5.5},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#F2AF57"}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["comet-trail", "comet-core"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 2850,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 2850,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["comet-trail", "comet-core"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 3306,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 3306,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["comet-trail", "comet-core"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 2594,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 2594,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["comet-trail", "comet-core"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 2166,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 2166,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["comet-trail", "comet-core"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 627,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 627,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["comet-trail", "comet-core"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 3762,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 3762,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["comet-trail", "comet-core"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 1596,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 1596,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["comet-trail", "comet-core", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "comet-trail",
+          "property": "rotate",
+          "durationMs": 798,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        },
+        {
+          "layerId": "comet-core",
+          "property": "rotate",
+          "durationMs": 798,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["comet-trail", "comet-core", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

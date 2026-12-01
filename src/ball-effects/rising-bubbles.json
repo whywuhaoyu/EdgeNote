@@ -1,0 +1,401 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "气泡浮升",
+  "base": {"shape": "circle", "style": "glow", "material": "clear"},
+  "layout": {
+    "progress": {"color": "#468A97", "width": 2.8},
+    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#D6EBEC"}
+  },
+  "layers": [
+    {
+      "id": "bubble-0",
+      "geometry": {"kind": "ellipse", "cx": 25, "cy": 29, "rx": 5, "ry": 5},
+      "stroke": {"color": "#3B8797", "width": 2.2}
+    },
+    {
+      "id": "bubble-1",
+      "geometry": {"kind": "ellipse", "cx": 36, "cy": 19, "rx": 3, "ry": 3},
+      "stroke": {"color": "#70B6BC", "width": 2.2}
+    },
+    {
+      "id": "bubble-2",
+      "geometry": {"kind": "ellipse", "cx": 77, "cy": 31, "rx": 4.6, "ry": 4.6},
+      "stroke": {"color": "#638CBC", "width": 2.2}
+    },
+    {
+      "id": "past-due",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
+      "stroke": {"color": "#BF5139", "width": 4}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 2350,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 1900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 2500,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 2350,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 3000,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 2726,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 2204,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 2900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 2726,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 3480,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 2138,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 1729,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 2275,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 2138,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 2730,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 1786,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 1444,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 1900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 1786,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 2280,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 517,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 418,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 550,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 517,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 660,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 3102,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 2508,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 3300,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 3102,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 3960,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 1316,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 1064,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 1400,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 1316,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 1680,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["bubble-0", "bubble-1", "bubble-2", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "bubble-0",
+          "property": "translateY",
+          "durationMs": 658,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-1",
+          "property": "translateY",
+          "durationMs": 532,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 7}, {"offset": 1.0, "value": -4}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "translateY",
+          "durationMs": 700,
+          "easing": "linear",
+          "keyframes": [{"offset": 0.0, "value": 9}, {"offset": 1.0, "value": -10}]
+        },
+        {
+          "layerId": "bubble-0",
+          "property": "translateX",
+          "durationMs": 658,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 2}, {"offset": 0.5, "value": -3}, {"offset": 1.0, "value": 2}]
+        },
+        {
+          "layerId": "bubble-2",
+          "property": "opacity",
+          "durationMs": 840,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0.0, "value": 0.34}, {"offset": 0.5, "value": 1}, {"offset": 1.0, "value": 0.4}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["bubble-0", "bubble-1", "bubble-2", "past-due"], "content": "status", "icon": "alert"}
+  }
+}
