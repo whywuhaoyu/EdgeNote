@@ -454,6 +454,17 @@ impl Geometry {
             (bottom.min(100.0) - top.max(0.0)) * scale >= 70.0
     }
 
+    fn fits_breathing_surface(&self, scale: f64, stroke_width: f64) -> bool {
+        // SVG 的 transform-box:fill-box 以本层几何的中心缩放，描边随几何一起缩放。
+        let (left, top, right, bottom) = self.bounds();
+        let axis_fits = |start: f64, end: f64| {
+            let center = (start + end) / 2.0;
+            let half = (end - start + stroke_width) * scale.max(1.0) / 2.0;
+            center - half >= 0.0 && center + half <= 100.0
+        };
+        self.has_main_surface_span(scale) && axis_fits(left, right) && axis_fits(top, bottom)
+    }
+
     fn contains_inner_point(&self, x: f64, y: f64) -> bool {
         match self {
             Self::Ellipse { cx, cy, rx, ry } => ((x - cx) / rx).hypot((y - cy) / ry) <= 0.8,
@@ -545,20 +556,29 @@ fn contrast(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl Layer {
-    fn is_valid(&self) -> bool {
-        id_is_valid(&self.id)
-            && self.geometry.is_valid()
-            && (self.paint.is_some() || self.stroke.is_some())
-            && self.paint.as_ref().is_none_or(Paint::is_valid)
-            && self
-                .stroke
-                .as_ref()
-                .is_none_or(|s| color_is_valid(&s.color) && between(s.width, 0.1, 8.0))
-            && self
-                .glow
-                .as_ref()
-                .is_none_or(|g| color_is_valid(&g.color) && between(g.blur, 0.0, 10.0))
-            && self.opacity.is_none_or(|value| between(value, 0.0, 1.0))
+    fn validate(&self) -> Result<(), &'static str> {
+        if !id_is_valid(&self.id) {
+            return Err("id 须为 1–64 个 ASCII 字母、数字、_ 或 -。");
+        }
+        if !self.geometry.is_valid() {
+            return Err("geometry 无效。坐标须在 0–100；椭圆半径取 0.1–50；矩形宽高取 0.1–100、圆角取 0–50；路径须以 M 开始、包含 L/Q/C 且共有 2–64 个命令。");
+        }
+        if self.paint.is_none() && self.stroke.is_none() {
+            return Err("paint 或 stroke 至少提供一个，glow 不能单独组成图层。");
+        }
+        if self.paint.as_ref().is_some_and(|paint| !paint.is_valid()) {
+            return Err("paint 无效。颜色须为 #RRGGBB；渐变角度取 0–360，stops 为 2–8 个，offset 在 0–1 严格递增。");
+        }
+        if self.stroke.as_ref().is_some_and(|stroke| !color_is_valid(&stroke.color) || !between(stroke.width, 0.1, 8.0)) {
+            return Err("stroke.color 须为 #RRGGBB，stroke.width 须为 0.1–8。");
+        }
+        if self.glow.as_ref().is_some_and(|glow| !color_is_valid(&glow.color) || !between(glow.blur, 0.0, 10.0)) {
+            return Err("glow.color 须为 #RRGGBB，glow.blur 须为 0–10。");
+        }
+        if self.opacity.is_some_and(|opacity| !between(opacity, 0.0, 1.0)) {
+            return Err("opacity 须为 0–1。");
+        }
+        Ok(())
     }
 }
 
@@ -578,6 +598,28 @@ impl AnimatedProperty {
 }
 
 impl Track {
+    fn check_surface_motion(&self, layer: &Layer, pressed: bool) -> Result<(), &'static str> {
+        match self.property {
+            AnimatedProperty::Color => Ok(()),
+            AnimatedProperty::Opacity => {
+                self.keyframes.iter().all(|frame| matches!(frame.value, KeyframeValue::Number(v) if v >= 0.25))
+                    .then_some(()).ok_or("opacity 的每一帧须至少为 0.25。")
+            }
+            AnimatedProperty::Scale => {
+                let short_press = pressed && self.duration_ms <= 600 && self.repeat != Some(true)
+                    && self.keyframes.iter().all(|frame| matches!(frame.value, KeyframeValue::Number(v)
+                        if (0.94..=1.0).contains(&v) && layer.geometry.has_main_surface_span(v)));
+                let stroke = layer.stroke.as_ref().map_or(0.0, |s| s.width);
+                let gentle = self.keyframes.iter().all(|frame| matches!(frame.value, KeyframeValue::Number(v)
+                    if (0.98..=1.02).contains(&v) && layer.geometry.fits_breathing_surface(v, stroke)));
+                (short_press || gentle).then_some(()).ok_or(
+                    "主体 scale 取 0.98–1.02，缩放后横纵覆盖各至少 70%，主体与描边须留在画布内。更强缩放可移到装饰层。")
+            }
+            AnimatedProperty::Rotate => Err("请将 rotate 轨道移到装饰层，让填色主体保持稳定。"),
+            AnimatedProperty::TranslateX | AnimatedProperty::TranslateY => Err("请将平移轨道移到装饰层，保留填色主体的位置。"),
+        }
+    }
+
     fn validate(&self, layer: &Layer) -> Result<(), &'static str> {
         if !(300..=20_000).contains(&self.duration_ms) {
             return Err("durationMs 须为 300 至 20000 毫秒。");
@@ -610,7 +652,13 @@ impl Track {
     }
 
     fn normalize_generated_keyframes(&mut self) {
-        // Keep authored values and timing. Sorting and holding the closest endpoint need no guess.
+        // Models often use a 150–250 ms hover/press transition. Preserve that transition
+        // at the v1 minimum duration rather than rejecting the entire generated design.
+        // Zero and out-of-range long durations still need an explicit correction.
+        if (1..300).contains(&self.duration_ms) {
+            self.duration_ms = 300;
+        }
+        // Keep authored values and relative timing. Sorting and holding an endpoint need no guess.
         if !(2..=KEYFRAME_LIMIT).contains(&self.keyframes.len())
             || !self
                 .keyframes
@@ -676,59 +724,51 @@ impl Scene {
 }
 
 // Model output gets composition limits. Files and previously saved designs keep the v1 bounds.
-fn centered_placement(x: f64, y: f64, scale: f64, min_scale: f64, max_scale: f64) -> bool {
-    between(x, 44.0, 56.0) && between(y, 44.0, 56.0) && between(scale, min_scale, max_scale)
-}
-
 impl BallDesign {
-    pub(crate) fn check_generated_quality(&self) -> Result<(), String> {
+    fn prepare_generated(mut self) -> Result<Self, String> {
         self.check_generated_surface()?;
-        let Some(layout) = &self.layout else {
-            return Ok(());
+        let Some(mut layout) = self.layout.take() else {
+            return Ok(self);
         };
-        if let Some(readout) = &layout.readout {
-            if !centered_placement(readout.x, readout.y, readout.scale, 0.88, 1.12) {
-                return Err("生成方案的文字挤到了边缘或比例不合适。请将读数放在球面中部，缩放取 0.88 至 1.12。".into());
+        // 真实读数由应用排版。只整理 AI 返回的可选布局，文件导入继续保留 v1 原值。
+        if let Some(readout) = &mut layout.readout {
+            readout.x = readout.x.clamp(44.0, 56.0);
+            readout.y = readout.y.clamp(44.0, 56.0);
+            readout.scale = readout.scale.clamp(0.88, 1.12);
+            if self.unreadable_generated_ink(readout.color.as_deref(), readout.x, readout.y) {
+                readout.color = None;
             }
-            self.check_generated_ink("文字", readout.color.as_deref(), readout.x, readout.y)?;
         }
         if let Some(icon) = layout
             .icon
-            .as_ref()
+            .as_mut()
             .filter(|icon| icon.visible != Some(false))
         {
-            if !centered_placement(icon.x, icon.y, icon.scale, 0.8, 1.2) {
-                return Err("生成方案的图标挤到了边缘或比例不合适。请将图标放在球面中部，缩放取 0.8 至 1.2。".into());
+            icon.x = icon.x.clamp(44.0, 56.0);
+            icon.y = icon.y.clamp(44.0, 56.0);
+            icon.scale = icon.scale.clamp(0.8, 1.2);
+            if self.unreadable_generated_ink(icon.color.as_deref(), icon.x, icon.y) {
+                icon.color = None;
             }
-            self.check_generated_ink("图标", icon.color.as_deref(), icon.x, icon.y)?;
         }
-        if let Some(badge) = &layout.badge {
-            if !between(badge.x, 64.0, 77.0)
-                || !between(badge.y, 22.0, 34.0)
-                || !between(badge.scale, 0.8, 1.15)
-            {
-                return Err("生成方案的数量徽标离边缘太近或比例不合适。请为右上角留出空隙，缩放取 0.8 至 1.15。".into());
-            }
+        if let Some(badge) = &mut layout.badge {
+            badge.x = badge.x.clamp(64.0, 77.0);
+            badge.y = badge.y.clamp(22.0, 34.0);
+            badge.scale = badge.scale.clamp(0.8, 1.15);
             if let (Some(ink), Some(paper)) = (&badge.color, &badge.background) {
                 if contrast(rgb(ink), rgb(paper)) < NORMAL_TEXT_CONTRAST {
-                    return Err(
-                        "生成方案的徽标数字与底色对比不足 4.5:1。请调整用色，或由应用配色。".into(),
-                    );
+                    // 保留模型选的徽标底色，数字交给渲染器按实际底色计算，导出后同样有效。
+                    badge.color = None;
                 }
             }
         }
-        Ok(())
+        self.layout = Some(layout);
+        Ok(self)
     }
 
-    fn check_generated_ink(
-        &self,
-        label: &str,
-        ink: Option<&str>,
-        x: f64,
-        y: f64,
-    ) -> Result<(), String> {
+    fn unreadable_generated_ink(&self, ink: Option<&str>, x: f64, y: f64) -> bool {
         let Some(ink) = ink.map(rgb) else {
-            return Ok(());
+            return false;
         };
         let scenes = self.states.as_ref().map_or([None; 5], |states| {
             [
@@ -739,17 +779,8 @@ impl BallDesign {
                 states.deadline.as_ref(),
             ]
         });
-        for scene in scenes {
-            if self
-                .known_backdrop_at(scene, x, y)
-                .is_some_and(|paper| contrast(ink, paper) < NORMAL_TEXT_CONTRAST)
-            {
-                return Err(format!(
-                    "生成方案的{label}与球面中心对比不足 4.5:1。请调整用色，或由应用配色。"
-                ));
-            }
-        }
-        Ok(())
+        scenes.into_iter().any(|scene| self.known_backdrop_at(scene, x, y)
+            .is_some_and(|paper| contrast(ink, paper) < NORMAL_TEXT_CONTRAST))
     }
 
     fn known_backdrop_at(&self, scene: Option<&Scene>, x: f64, y: f64) -> Option<[f64; 3]> {
@@ -807,37 +838,37 @@ impl BallDesign {
             return Ok(());
         }
         let states = self.states.as_ref();
-        for (label, scene, pressing) in [
-            ("待机", states.and_then(|states| states.idle.as_ref()), false),
-            ("悬停", states.and_then(|states| states.hover.as_ref()), false),
-            ("按下", states.and_then(|states| states.pressed.as_ref()), true),
-            ("专注", states.and_then(|states| states.focus.as_ref()), false),
-            ("临近截止", states.and_then(|states| states.deadline.as_ref()), false),
+        let subjects: Vec<_> = self.layers.iter().filter(|layer|
+            layer.paint.is_some() && layer.geometry.has_main_surface_span(1.0)).collect();
+        if subjects.is_empty() {
+            return Err("自绘球面的主体太小或没有填色。请在 layers 中保留一个横纵覆盖各至少 70% 的填色主体。".into());
+        }
+        for (label, state, scene) in [
+            ("待机", "idle", states.and_then(|s| s.idle.as_ref())),
+            ("悬停", "hover", states.and_then(|s| s.hover.as_ref())),
+            ("按下", "pressed", states.and_then(|s| s.pressed.as_ref())),
+            ("专注", "focus", states.and_then(|s| s.focus.as_ref())),
+            ("临近截止", "deadline", states.and_then(|s| s.deadline.as_ref())),
         ] {
             let visible = scene.and_then(|scene| scene.layer_ids.as_ref());
-            if !self.layers.iter().any(|layer| {
-                visible.is_none_or(|ids| ids.contains(&layer.id))
-                    && layer.paint.is_some()
-                    && layer.opacity.unwrap_or(1.0) >= 0.25
-                    && layer.geometry.has_main_surface_span(1.0)
-                    && scene.into_iter().flat_map(|scene| &scene.tracks)
-                        .filter(|track| track.layer_id == layer.id)
-                        .all(|track| match track.property {
-                            AnimatedProperty::Color => true,
-                            AnimatedProperty::Opacity => track.keyframes.iter().all(|frame| {
-                                matches!(frame.value, KeyframeValue::Number(value) if value >= 0.25)
-                            }),
-                            AnimatedProperty::Scale if pressing && track.duration_ms <= 600 && track.repeat != Some(true) =>
-                                track.keyframes.iter().all(|frame| {
-                                    matches!(frame.value, KeyframeValue::Number(value)
-                                        if (0.94..=1.0).contains(&value) && layer.geometry.has_main_surface_span(value))
-                                }),
-                            _ => false,
-                        })
-            }) {
-                return Err(format!(
-                    "自绘球面的主体太小或在{label}时不可见或不稳定。请让每种状态保留完整主体，动效用在描边、反光或装饰上。"
-                ));
+            let mut issue = format!("states.{state}.layerIds 应包含填色主体，或省略此字段以显示全部图层。");
+            let has_surface = subjects.iter().filter(|layer| visible.is_none_or(|ids| ids.contains(&layer.id))).any(|layer| {
+                if layer.opacity.unwrap_or(1.0) < 0.25 {
+                    issue = "主体层的 opacity 至少为 0.25。".into();
+                    return false;
+                }
+                for (index, track) in scene.into_iter().flat_map(|s| &s.tracks).enumerate()
+                    .filter(|(_, track)| track.layer_id == layer.id)
+                {
+                    if let Err(reason) = track.check_surface_motion(layer, state == "pressed") {
+                        issue = format!("states.{state}.tracks[{index}]：{reason}");
+                        return false;
+                    }
+                }
+                true
+            });
+            if !has_surface {
+                return Err(format!("自绘球面在{label}时不可见或不稳定。{issue}"));
             }
         }
         Ok(())
@@ -874,13 +905,14 @@ impl BallDesign {
             return Err("球面方案的读数布局或兼容装饰参数无效。".into());
         }
         let mut layer_ids = HashSet::new();
-        if self.layers.len() > LAYER_LIMIT
-            || self
-                .layers
-                .iter()
-                .any(|layer| !layer.is_valid() || !layer_ids.insert(&layer.id))
-        {
+        if self.layers.len() > LAYER_LIMIT {
             return Err("球面图层无效或重复。每套最多 16 层，图层颜色仅支持 #RRGGBB。".into());
+        }
+        for (index, layer) in self.layers.iter().enumerate() {
+            layer.validate().map_err(|reason| format!("球面图层 layers[{index}].{reason}"))?;
+            if !layer_ids.insert(&layer.id) {
+                return Err(format!("球面图层 layers[{index}].id 重复，每个图层须使用唯一 id。"));
+            }
         }
         if let Some(states) = &self.states {
             for (name, state) in [
@@ -935,8 +967,7 @@ pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallDesign, String> {
         }
     }
     design.validate()?;
-    design.check_generated_quality()?;
-    Ok(design)
+    design.prepare_generated()
 }
 
 pub(crate) fn validate_library(settings: &crate::storage::Settings) -> Result<(), String> {

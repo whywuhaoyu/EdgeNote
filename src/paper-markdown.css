@@ -12,7 +12,7 @@
 .paper-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1em 0 .45em; color: inherit; font-weight: 650; line-height: 1.35; }
 .paper-markdown :is(h1, h2) { font-size: 1.22em; }
 .paper-markdown :is(h3, h4, h5, h6) { font-size: 1.06em; }
-.paper-markdown p { margin: .6em 0; white-space: pre-line; }
+.paper-markdown p { margin: .6em 0; white-space: normal; }
 .paper-markdown :is(ul, ol) { margin: .55em 0; padding-inline-start: 1.5em; }
 .paper-markdown li > :is(ul, ol) { margin-block: .16em; }
 .paper-markdown li > p { margin-block: .2em; }

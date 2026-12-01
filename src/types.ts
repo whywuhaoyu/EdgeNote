@@ -82,6 +82,10 @@ export type IslandContent = typeof islandContentIds[number];
 export const islandWidthRange = { min: 320, max: 1000, default: 576 } as const;
 export const islandSideLengthRange = { min: 88, max: 360, default: 112 } as const;
 export const islandPanelHeightRange = { min: 320, max: 900, default: 510 } as const;
+export const islandPanelWidthRange = { min: 360, max: 960, default: 576 } as const;
+export function defaultPanelWidth(dock: Dock) {
+  return dock === 'left' || dock === 'right' ? islandPanelWidthRange.min : islandPanelWidthRange.default;
+}
 export const islandOpacityRange = { min: 80, max: 100, default: 100 } as const;
 export const floatingIslandSizeRange = { min: 48, max: 96, default: 56 } as const;
 export const floatingIslandStyles = [['paper', '纸签'], ['glow', '微光'], ['outline', '轮廓']] as const;
@@ -150,6 +154,7 @@ export interface Settings {
   islandWidth?: number;
   islandSideLength?: number;
   islandPanelHeight?: number;
+  islandPanelWidth?: number;
   islandCompactOpacity?: number;
   islandPanelOpacity?: number;
   islandSurface?: SurfaceMaterial;
@@ -340,6 +345,7 @@ export type V2Operation = BallDesignAction
   | { type: 'setSettings'; settings: Settings }
   | { type: 'resetAppearance'; settings: Settings }
   | { type: 'resizeFloatingIsland'; steps: number }
+  | { type: 'resizePaperPanel'; width: number; height: number }
   | { type: 'setOccurrence'; expectedOccurrenceRevision?: number; id: string; date: string; override: OccurrenceOverride | null }
   | { type: 'setCurrent'; id: string | null }
   | { type: 'setNodes'; nodes: Record<string, CanvasNode> }
@@ -431,6 +437,8 @@ export function validateData(value: unknown): AppData {
       data.settings.islandWidth < islandWidthRange.min || data.settings.islandWidth > islandWidthRange.max)) ||
     (data.settings.islandSideLength !== undefined && (!Number.isInteger(data.settings.islandSideLength) ||
       data.settings.islandSideLength < islandSideLengthRange.min || data.settings.islandSideLength > islandSideLengthRange.max)) ||
+    (data.settings.islandPanelWidth !== undefined && (!Number.isInteger(data.settings.islandPanelWidth) ||
+      data.settings.islandPanelWidth < islandPanelWidthRange.min || data.settings.islandPanelWidth > islandPanelWidthRange.max)) ||
     (data.settings.islandPanelHeight !== undefined && (!Number.isInteger(data.settings.islandPanelHeight) ||
       data.settings.islandPanelHeight < islandPanelHeightRange.min || data.settings.islandPanelHeight > islandPanelHeightRange.max)) ||
     [data.settings.islandCompactOpacity, data.settings.islandPanelOpacity].some(value => value !== undefined &&

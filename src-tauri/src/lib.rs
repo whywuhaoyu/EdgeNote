@@ -43,6 +43,7 @@ struct WindowState {
     island_width: u16,
     island_side_length: u16,
     island_panel_height: u16,
+    island_panel_width: Option<u16>,
     paper_panel_position: Option<FloatingIslandPosition>,
     paper_panel_detached: bool,
     floating_position: Option<FloatingIslandPosition>,
@@ -114,6 +115,7 @@ impl WindowState {
             self.placement_monitors(),
             self.island_width,
             self.island_side_length,
+            self.island_panel_width.unwrap_or_else(|| storage::default_panel_width(&self.dock)),
             self.island_panel_height,
             self.paper_panel_position.filter(|_| self.paper_panel_detached),
             self.floating_position,
@@ -265,7 +267,7 @@ async fn apply_operation(
     let apply_window_settings = matches!(
         &operation,
         Operation::SetSettings { .. } | Operation::ResetAppearance { .. } | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }
-            | Operation::ResizeFloatingIsland { .. } | Operation::ApplyBallDesign { .. }
+            | Operation::ResizeFloatingIsland { .. } | Operation::ResizePaperPanel { .. } | Operation::ApplyBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
     );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
@@ -298,7 +300,7 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     let size_changed = match window.mode {
         IslandMode::Compact if settings.dock == "top" => window.island_width != settings.island_width,
         IslandMode::Compact if settings.dock != "float" => window.island_side_length != settings.island_side_length,
-        IslandMode::Peek => window.island_panel_height != settings.island_panel_height,
+        IslandMode::Peek => window.island_panel_height != settings.island_panel_height || window.island_panel_width != settings.island_panel_width,
         _ => false,
     };
     let edge_changed = window.dock != settings.dock || window.monitor != settings.monitor
@@ -340,6 +342,7 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     window.island_width = settings.island_width;
     window.island_side_length = settings.island_side_length;
     window.island_panel_height = settings.island_panel_height;
+    window.island_panel_width = settings.island_panel_width;
     window.generation = Some(snapshot.generation);
     window.floating_position = snapshot.workspace.floating_island_position;
     window.floating_size = settings.floating_island_size;
@@ -663,6 +666,26 @@ async fn drag_floating_island(
 }
 
 #[tauri::command]
+async fn preview_paper_panel_size(
+    size: Option<[u16; 2]>, dock: String, generation: u64,
+    source: tauri::WebviewWindow, runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    let mut current = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?.clone();
+    if source.label() != "main" || current.mode != IslandMode::Peek || current.dock != dock
+        || current.generation != Some(generation) || current.suppressed {
+        return Err("纸笺面板已切换，请重新调整尺寸。".into());
+    }
+    if let Some([width, height]) = size {
+        if !storage::ISLAND_PANEL_WIDTH_RANGE.contains(&width) || !storage::ISLAND_PANEL_HEIGHT_RANGE.contains(&height) {
+            return Err("纸笺面板尺寸超出范围。".into());
+        }
+        current.island_panel_width = Some(width);
+        current.island_panel_height = height;
+    }
+    current.arrange(&source, false)
+}
+
+#[tauri::command]
 async fn drag_paper_panel(
     dx: f64,
     dy: f64,
@@ -714,6 +737,7 @@ fn drag_desktop_surface(
     }
     let drag = windowing::FloatingDrag {
         mode, selected: current.placement_monitors(), cross_monitor: current.floating_cross_monitor,
+        panel_width: current.island_panel_width.unwrap_or_else(|| storage::default_panel_width(&current.dock)),
         panel_height: current.island_panel_height, panel_position: current.paper_panel_position.filter(|_| current.paper_panel_detached),
         ball_position: current.floating_position, ball_size: current.floating_size, shape: current.active_floating_shape(),
         cursor_start,
@@ -1517,6 +1541,7 @@ pub fn run() {
                 island_width: DEFAULT_ISLAND_WIDTH,
                 island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
+                island_panel_width: None,
                 paper_panel_position: None,
                 paper_panel_detached: false,
                 floating_position: None,
@@ -1562,6 +1587,7 @@ pub fn run() {
             is_top_peek_pointer_outside,
             drag_floating_island,
             drag_paper_panel,
+            preview_paper_panel_size,
             get_monitors,
             choose_capture_file,
             open_entry_reference,
@@ -1624,6 +1650,7 @@ pub fn run() {
                     window.island_width = settings.island_width;
                     window.island_side_length = settings.island_side_length;
                     window.island_panel_height = settings.island_panel_height;
+                    window.island_panel_width = settings.island_panel_width;
                     window.generation = Some(snapshot.generation);
                     window.paper_panel_position = snapshot.workspace.paper_panel_position;
                     window.floating_position = snapshot.workspace.floating_island_position;

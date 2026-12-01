@@ -441,10 +441,10 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   const previewTabs = bench.locator('.island-preview-tab-list');
   const measureTabs = tabs => {
     const rows = [...tabs.children];
-    return rows.length >= 9 && tabs.scrollHeight > tabs.clientHeight && rows.every(row =>
+    return rows.length >= 7 && rows.length <= 8 && rows.at(-1).matches('.island-preview-directory') && rows.every(row =>
       row.offsetHeight >= parseFloat(getComputedStyle(row).lineHeight));
   };
-  await wait(() => previewTabs.evaluate(measureTabs), '多分类时预览行保持整行高度，内部滚动');
+  await wait(() => previewTabs.evaluate(measureTabs), '多分类时预览保留分类快捷入口、完整行高及全部分类');
   await shot(bench, 'desktop-entry-panel-categories');
   await bench.getByRole('button', { name: '纸笺岛', exact: true }).click();
   const summaryToggle = bench.getByText('仅显示概况', { exact: true });

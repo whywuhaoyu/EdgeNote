@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import type { CSSProperties } from 'react';
-import { categoryNameLengthRange, entryPriority, floatingIslandShapes, floatingIslandSizeRange, priorityLabels, priorityLevels } from './types';
+import type { CSSProperties, ReactNode } from 'react';
+import { categoryNameLengthRange, defaultPanelWidth, entryPriority, floatingIslandShapes, floatingIslandSizeRange, islandPanelHeightRange, priorityLabels, priorityLevels } from './types';
 import type { CaptureReference, Draft, Entry, Schedule } from './types';
 import type { BallDesignAction } from './ball-design';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, upcomingOccurrence } from './calendar-utils';
@@ -13,7 +13,9 @@ import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { Icon, StitchIcon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
+import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 import CategoryDialog from './CategoryDialog';
+import IslandCategoryNav from './IslandCategoryNav';
 import EmptyState from './EmptyState';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
@@ -30,6 +32,7 @@ import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
 import { useFloatingEntryMotion } from './floating-entry-motion';
 import { useIslandWindowDrag } from './island-window-drag';
+import PanelResizeGrip from './PanelResizeGrip';
 import type { NativeDragPointer } from './island-window-drag';
 import PaperSelect from './PaperSelect';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
@@ -53,6 +56,23 @@ type PreviewRow = {
 };
 
 function readerAnchorKey(id: string, originalDate?: string) { return `${id}:${originalDate ?? ''}`; }
+
+function FeedGroup({ id, label, count, defaultOpen, filtering, action, renderRows }: {
+  id: string; label: string; count: number; defaultOpen: boolean; filtering: boolean; action?: ReactNode; renderRows: () => ReactNode;
+}) {
+  const [userChoice, setOpen] = useState<boolean>();
+  const open = filtering || (userChoice ?? defaultOpen);
+  const listId = `island-feed-${id}-rows`;
+  if (!count) return null;
+  const heading = <><span>{label}</span><small>{count} 项</small></>;
+  return <section className="island-feed-group" data-feed-group={id} aria-label={label}>
+    <header className="island-group-heading"><h2>{filtering ? <span className="island-group-results">{heading}</span> :
+      <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        {heading}<Icon name="down" size={14} />
+      </button>}</h2>{action}</header>
+    <div className="island-events" id={listId} hidden={!open}>{open && renderRows()}</div>
+  </section>;
+}
 
 function byDeadline(a: FeedRow, b: FeedRow) {
   const deadline = (row: FeedRow) => row.occurrence ? `${row.occurrence.date}T${row.occurrence.time ?? '23:59'}` : '';
@@ -137,6 +157,9 @@ export default function Island() {
   const [applyingFloatDesign, setApplyingFloatDesign] = useState(false);
   const floatDesignPending = useRef(false);
   const [feedCategory, setFeedCategory] = useState<string | null>();
+  const [feedSearch, setFeedSearch] = useState<string | null>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
   const [orderSaving, setOrderSaving] = useState(false);
   const [captureInPanel, setCaptureInPanel] = useState(false);
   const [bodyPreview, setBodyPreview] = useState<PreviewRow | null>(null);
@@ -146,6 +169,7 @@ export default function Island() {
   const [tagsOpen, setTagsOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
   const [categoryPanel, setCategoryPanel] = useState(false);
+  const [categoryDirectoryOpen, setCategoryDirectoryOpen] = useState(false);
   const [categoryForm, setCategoryForm] = useState<{ id: string; name: string; trigger: HTMLButtonElement; fromCapture: boolean } | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
   const [review, setReview] = useState<ReminderReview | null>(null);
@@ -165,7 +189,6 @@ export default function Island() {
   const retryCaptureButton = useRef<HTMLButtonElement>(null);
   const [reminders, setReminders] = useState<DueReminder[]>([]);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const feedTablist = useRef<HTMLDivElement>(null);
   const firstFloatAction = useRef<HTMLButtonElement>(null);
   const restoreBallFocus = useRef(false);
   const composing = useRef(false);
@@ -257,9 +280,7 @@ export default function Island() {
   const activeCategory = categories.find(category => category.id === requestedCategory)?.id ?? null;
   const feedTabs = [{ id: null, name: '全部' }, ...categories];
   const activeCategoryIndex = feedTabs.findIndex(tab => tab.id === activeCategory);
-  useLayoutEffect(() => {
-    if (mode === 'peek') feedTablist.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [mode, activeCategory]);
+  useEffect(() => { setFeedSearch(null); }, [activeCategory, snapshot?.generation]);
   useLayoutEffect(() => {
     if (mode === 'peek' && captureInPanel) editor.current?.focus({ preventScroll: true });
   }, [mode, captureInPanel]);
@@ -347,6 +368,8 @@ export default function Island() {
       if (next !== modeRef.current) setCategoryForm(null);
       if (next !== 'peek') {
         setCaptureInPanel(false);
+        setCategoryDirectoryOpen(false);
+        setFeedSearch(null);
       }
       clearTimeout(previewTimer.current);
       setBodyPreview(null);
@@ -366,7 +389,7 @@ export default function Island() {
   captureRequestBlock.current = () => {
     if (captureSavePending) return pendingCaptureMessage;
     if (saving || savingCategory) return '正在保存，请稍候。';
-    if (composing.current || categoryForm || openingWindow.current) return '请先结束当前操作，再打开快记。';
+    if (composing.current || categoryForm || categoryDirectoryOpen || openingWindow.current) return '请先结束当前操作，再打开快记。';
     return '';
   };
   const openRequestedCapture = useRef<() => void>();
@@ -570,6 +593,7 @@ export default function Island() {
   };
   const openInlineCapture = () => {
     if (captureLocked || savingCategory || composing.current) return;
+    setFeedSearch(null);
     closeBodyPreview();
     cancelLeave();
     setStatus('');
@@ -887,6 +911,7 @@ export default function Island() {
   };
   const movePanel = (x: number, y: number, commit: boolean, nativePointer?: NativeDragPointer) => api.dragPaperPanel(x, y, commit, dock, snapshot?.generation, nativePointer);
   const floatingPanel = api.isDesktop && dock === 'float';
+  const resizingPanel = useRef(false);
   const panelDraggable = floatingPanel && snapshot?.generation !== undefined && !captureLocked && !categoryForm;
   const panelDrag = useIslandWindowDrag(mode === 'peek' && panelDraggable, movePanel, report, active => {
     if (active) {
@@ -898,8 +923,8 @@ export default function Island() {
     }
   });
   const canCollapsePeek = useRef<() => boolean>(() => false);
-  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !captureInPanel && !captureLocked && !panelDrag.isActive() &&
-    !waitingForPanelPointer.current && !categoryForm && !openingWindow.current && !previewTrigger;
+  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !captureInPanel && !captureLocked && !panelDrag.isActive() && !resizingPanel.current &&
+    !waitingForPanelPointer.current && !categoryForm && !categoryDirectoryOpen && feedSearch === null && !openingWindow.current && !previewTrigger;
   const schedulePeekCollapse = (checkPointer = false) => {
     if (!canCollapsePeek.current()) return;
     cancelLeave();
@@ -934,7 +959,7 @@ export default function Island() {
     if (surface && !surface.matches(':hover')) schedulePeekCollapse();
   });
   useEffect(() => { eventDrag.end(); }, [activeCategory, captureInPanel, mode, snapshot?.generation, eventDrag.end]);
-  const canDragOrder = api.isDesktop && !captureInPanel && visiblePendingIds.length > 1;
+  const canDragOrder = api.isDesktop && !captureInPanel && feedSearch === null && visiblePendingIds.length > 1;
   const feedGroups = [
     { id: 'pending', label: '未完成', rows: visiblePending },
     { id: 'completed', label: '已完成', rows: doneRows.filter(inFeed).sort(byDeadline) },
@@ -942,6 +967,23 @@ export default function Island() {
   const peekSubject = subject && (!activeCategory || subject.categoryId === activeCategory) ? subject : undefined;
   const focusVisible = isFocused && Boolean(peekSubject);
   const feedCount = feedGroups.reduce((count, group) => count + group.rows.length, 0);
+  const filteringFeed = Boolean(feedSearch?.trim());
+  const paperQuery = parsePaperQuery(feedSearch ?? '');
+  const displayGroups = filteringFeed
+    ? feedGroups.map(group => ({ ...group, rows: group.rows.filter(row => matchesPaperQuery(row.item, paperQuery)) }))
+    : feedGroups;
+  const firstGroup = displayGroups.find(group => group.rows.length)?.id;
+  const openFeedSearch = () => {
+    closeBodyPreview();
+    eventDrag.end();
+    switchMode('peek', true);
+    setFeedSearch(previous => previous ?? '');
+    requestAnimationFrame(() => searchField.current?.focus());
+  };
+  const closeFeedSearch = () => {
+    setFeedSearch(null);
+    requestAnimationFrame(() => searchTrigger.current?.focus());
+  };
   const peekLayout = feedCount > 3 ? 'current' : peekSubject || feedCount ? 'list' : 'empty';
   const focusStatus = focus?.status === 'paused' ? '已暂停' : '专注中';
   const summary = summaryCompact && isFocused ? focusStatus : !snapshot ? error ? '读取失败' : '正在读取' :
@@ -1174,7 +1216,7 @@ export default function Island() {
       <button type="button" onClick={() => { focusAction('finish'); setToolsOpen(false); }}><Icon name="stop" size={15} />结束专注</button>
     </> : focusTarget && <button type="button" onClick={() => { focusAction('start'); setToolsOpen(false); }}><Icon name="focus" size={15} />开始专注</button>}
     <button type="button" onClick={() => openInlineCapture()}><Icon name="edit" size={16} />快记</button>
-    {api.isDesktop && !captureInPanel && savedOrder.length > 0 && <button type="button" disabled={orderSaving}
+    {api.isDesktop && !captureInPanel && feedSearch === null && savedOrder.length > 0 && <button type="button" disabled={orderSaving}
       title="清除所有手动纸笺位置，按截止时间排序"
       onClick={event => {
         event.currentTarget.closest('.island-tools')?.querySelector<HTMLButtonElement>('.island-focus-status')?.focus({ preventScroll: true });
@@ -1303,17 +1345,19 @@ export default function Island() {
         {heading.end ? <StyledText text={item.text} textStyles={item.textStyles} start={heading.start} end={heading.end} /> : title}
       </button>
       <div className="island-event-labels">
-        {label && <small className={alert ? 'island-deadline-label' : priorityLabel ? 'island-priority' : 'island-event-active'}
-          title={alert && priorityLabel ? `${alert} · ${priorityLabel}` : undefined}>
-          {label}{alert && priorityLabel && <span className="sr-only">，{priorityLabel}</span>}
-        </small>}
+        {orderIndex !== undefined && <OrderGrip id={item.id} name={title} before={visiblePendingIds[orderIndex - 1]}
+          after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
         <button type="button" className="island-event-preview" title="查看正文" aria-label={`查看正文：${title}`}
           data-island-reader-target={rowKey} aria-haspopup="dialog"
           onClick={event => showBodyPreview(event.currentTarget, item, occurrence, true)}>
           <Icon name="note" size={15} />
         </button>
       </div>
-      {(occurrence || excerpt) && <div className="island-event-detail">
+      {(label || occurrence || excerpt) && <div className="island-event-detail">
+        {label && <small className={alert ? 'island-deadline-label' : priorityLabel ? 'island-priority' : 'island-event-active'}
+          title={alert && priorityLabel ? `${alert} · ${priorityLabel}` : undefined}>
+          {label}{alert && priorityLabel && <span className="sr-only">，{priorityLabel}</span>}
+        </small>}
         {occurrence && <span className="island-event-time">
             <time dateTime={occurrence.time ? `${occurrence.date}T${occurrence.time}` : occurrence.date}>
               <span>{dateLabel(occurrence.date)}</span> {occurrence.time ?? '全天'}
@@ -1327,8 +1371,6 @@ export default function Island() {
         {excerpt && <span className="island-event-excerpt"><StyledText text={item.text}
           textStyles={item.textStyles} start={excerpt.start} end={excerpt.end} /></span>}
       </div>}
-      {orderIndex !== undefined && <OrderGrip id={item.id} name={title} before={visiblePendingIds[orderIndex - 1]}
-        after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
     </div>;
   }
   const panelBackground = mode === 'peek' ? settings?.backgroundImage : undefined;
@@ -1370,6 +1412,12 @@ export default function Island() {
       if (!eventDrag.active) schedulePeekCollapse();
     }}
     onKeyDown={event => {
+      if (mode === 'peek' && event.ctrlKey && event.key.toLowerCase() === 'f' && !event.nativeEvent.isComposing &&
+          !captureInPanel && !categoryDirectoryOpen && !categoryForm && !previewTrigger && feedCount > 0) {
+        event.preventDefault();
+        openFeedSearch();
+        return;
+      }
       if (event.key === 'Escape' && !event.nativeEvent.isComposing && !categoryForm) {
         event.preventDefault();
         if (panelDrag.cancel()) return;
@@ -1377,6 +1425,7 @@ export default function Island() {
         if (eventDrag.active) { eventDrag.end(); return; }
         if (toolsOpen) { setToolsOpen(false); return; }
         if (bodyPreview) { dismissBodyPreview(); return; }
+        if (feedSearch !== null) { closeFeedSearch(); return; }
         if (categoryPanel && !savingCategory) { closeCategory(); return; }
         if (captureInPanel) { void closeInlineCapture(); return; }
         if (mode === 'floatMenu') {
@@ -1515,25 +1564,18 @@ export default function Island() {
           {foldAction}
         </header>}
       <div className={mode === 'peek' ? 'island-feed-layout' : 'island-capture-layout'} data-category-placement={mode === 'peek' ? categoryPlacement : undefined}>
-      {mode === 'peek' && <div className="island-feed-nav" data-island-motion-part><span className="island-feed-nav-title">分类</span><div className="island-feed-tabs" ref={feedTablist} role="tablist" aria-orientation={categoryPlacement === 'top' ? 'horizontal' : 'vertical'} aria-label="纸笺面板分类"
-          onKeyDown={event => {
-            const [previous, next] = categoryPlacement === 'top' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
-            if (![previous, next, 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const last = feedTabs.length - 1;
-            const index = event.key === 'Home' ? 0 : event.key === 'End' ? last :
-              (activeCategoryIndex + (event.key === next ? 1 : last)) % feedTabs.length;
-            selectFeed(feedTabs[index].id);
-            event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[index]?.focus();
-          }}>
-          {feedTabs.map(({ id, name }, index) => <button key={id ?? ''} type="button" role="tab" id={`island-feed-tab-${index}`}
-            aria-controls="island-feed-panel" aria-selected={activeCategory === id} aria-label={name} tabIndex={activeCategory === id ? 0 : -1}
-            disabled={captureInPanel && (captureLocked || savingCategory)} onClick={() => selectFeed(id)}>
-            <Icon name={id ? categoryIcons.get(id) ?? 'folder' : 'board'} size={13} />
-            <span className="island-category-name">{name}</span><small aria-hidden="true">{id ? categoryCounts.get(id) ?? 0 : totalRows}</small>
-          </button>)}
-        </div><button type="button" className="island-feed-add-category" aria-label="新建分类" disabled={!snapshot || captureLocked}
-          onClick={event => openCategoryDialog(event.currentTarget, captureInPanel)}><Icon name="plus" size={13} /><span>新建分类</span></button></div>}
+      {mode === 'peek' && <IslandCategoryNav tabs={feedTabs} icons={categoryIcons} counts={categoryCounts} total={totalRows}
+        active={activeCategory} placement={categoryPlacement} locked={captureInPanel && (captureLocked || savingCategory)}
+        canCreate={Boolean(snapshot) && !captureLocked} directoryOpen={categoryDirectoryOpen}
+        onDirectory={open => {
+          if (open) {
+            if (captureLocked || composing.current || savingCategory) return;
+            closeBodyPreview();
+            switchMode('peek', true);
+          }
+          setCategoryDirectoryOpen(open);
+        }}
+        onSelect={selectFeed} onCreate={trigger => openCategoryDialog(trigger, captureInPanel)} />}
       <div className={mode === 'peek' ? 'island-feed-content' : 'island-capture-content'}
         {...(mode === 'peek' ? { role: 'tabpanel', id: 'island-feed-panel', 'aria-labelledby': `island-feed-tab-${activeCategoryIndex}` } : {})}>
       {(mode === 'capture' || captureInPanel) && <section className={`island-capture-editor${captureInPanel ? ' inline' : ''}`} aria-label="快记编辑器">
@@ -1720,8 +1762,17 @@ export default function Island() {
           </div>
         </div>
       </section>}
+      {mode === 'peek' && !captureInPanel && feedSearch !== null && <div className="island-feed-search">
+        <div className="island-directory-search"><Icon name="search" size={14} />
+          <input ref={searchField} aria-label="查找纸笺" aria-controls="island-feed-results" value={feedSearch}
+            placeholder="搜索标题、正文或 #标签" onChange={event => { closeBodyPreview(); setFeedSearch(event.target.value); }} />
+          {feedSearch && <button type="button" className="icon-button small" aria-label="清除关键词" title="清除关键词"
+            onClick={() => { setFeedSearch(''); searchField.current?.focus(); }}><Icon name="close" size={13} /></button>}
+        </div>
+        <button type="button" className="text-button" aria-label="结束查找" onClick={closeFeedSearch}>完成</button>
+      </div>}
       {mode === 'peek' &&
-        <section key={activeCategory ?? ''} className={peekLayout === 'empty' ? 'island-feed-empty' : 'island-feed-scroll'}
+        <section id="island-feed-results" key={activeCategory ?? ''} className={peekLayout === 'empty' ? 'island-feed-empty' : 'island-feed-scroll'}
           onScroll={() => { if (bodyPreview && !previewTrigger) closeBodyPreview(); }}
           hidden={captureInPanel} aria-live={!snapshot ? 'polite' : undefined} data-island-motion-part>
           {peekLayout === 'empty' ? <EmptyState icon={<Icon name={!snapshot && showFeedback ? 'alert' : 'note'} size={23} />}
@@ -1730,16 +1781,18 @@ export default function Island() {
             {snapshot && <button type="button" className="primary-button" disabled={captureLocked} onClick={openInlineCapture}>
               <Icon name="plus" size={14} />新建纸笺
             </button>}
-          </EmptyState> : <>{currentBody}{reminderBody}{feedGroups.filter(group => group.rows.length > 0).map(({ id, label, rows }) =>
-            <section key={id} className="island-feed-group" data-feed-group={id} aria-label={label}>
-              <h2><span>{label}</span><small>{rows.length} 项</small></h2>
-              <div className="island-events">{rows.map(row => {
+          </EmptyState> : <>{!filteringFeed && <>{currentBody}{reminderBody}</>}{displayGroups.map(({ id, label, rows }) =>
+            <FeedGroup key={id} id={id} label={label} count={rows.length} filtering={filteringFeed}
+              defaultOpen={id === 'pending' || !visiblePending.length || rows.length < 4}
+              action={feedSearch === null && id === firstGroup && <button ref={searchTrigger} type="button"
+                className="icon-button small island-feed-find" aria-label="查找纸笺" title="查找纸笺 (Ctrl+F)"
+                onClick={openFeedSearch}><Icon name="search" size={14} /></button>}
+              renderRows={() => rows.map(row => {
                 const sortable = id === 'pending' && canDragOrder;
                 const orderIndex = sortable && firstRowById.get(row.item.id) === row ? visiblePositions.get(row.item.id) : undefined;
                 return renderFeedRow(row, sortable, orderIndex);
-              })}</div>
-            </section>
-          )}</>}
+              })} />
+          )}{filteringFeed && !firstGroup && <p className="island-feed-no-matches" role="status">没有找到纸笺</p>}</>}
         </section>}
       {mode === 'capture' && showFeedback && <p role={feedbackRole} title={snapshot?.saveError ?? undefined} className="island-message">{showFeedback}</p>}
       </div>
@@ -1747,6 +1800,15 @@ export default function Island() {
       {mode === 'peek' && !captureInPanel && snapshot && showFeedback && !readerWrite.feedback?.onRetry && <footer className="island-feed-footer">
           <span className="island-message" role={feedbackRole} title={showFeedback}>{showFeedback}</span>
         </footer>}
+      {api.isDesktop && mode === 'peek' && snapshot && !captureInPanel && !categoryForm && !categoryDirectoryOpen && !previewTrigger &&
+        <PanelResizeGrip key={`${snapshot.generation}:${dock}`} dock={dock} generation={snapshot.generation} workspace={snapshot.workspace}
+          preferred={[settings?.islandPanelWidth ?? defaultPanelWidth(dock), settings?.islandPanelHeight ?? islandPanelHeightRange.default]}
+          onSave={async ([width, height]) => { await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation); }}
+          onError={report} onActivity={active => {
+            resizingPanel.current = active;
+            if (active) { closeBodyPreview(); cancelLeave(); }
+            else if (islandSurface.current && !islandSurface.current.matches(':hover')) schedulePeekCollapse();
+          }} />}
       {mode === 'peek' && bodyPreview && previewItem && previewValid && <aside ref={previewSurface} className="island-body-preview"
         role={previewTrigger ? 'dialog' : undefined} aria-labelledby={previewTrigger ? 'island-paper-reader-title' : undefined}
         aria-label={previewTrigger ? undefined : '纸笺正文预览'} data-active={Boolean(previewTrigger) || undefined}

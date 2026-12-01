@@ -44,7 +44,8 @@ export function AiComposer<T>({
   const { current, connection, loading } = useAiServices();
   const { drafts, setDraft } = useSettingsDrafts();
   const { confirm } = useAppConfirmation();
-  const composer = drafts[target]?.composer;
+  const draft = drafts[target];
+  const composer = draft?.composer;
   const { description = '', suggestion = '', direction = '', authoredDirection = '' } = composer ?? {};
   const [busy, setBusy] = useState<'suggest' | 'generate'>();
   const [error, setError] = useState('');
@@ -58,14 +59,23 @@ export function AiComposer<T>({
   const preference = direction ? '。偏好：' + direction : '';
   const withPreference = (text: string) => text + preference;
   const requestDescription = withPreference(description);
-  function editComposer(patch: Partial<AiComposerDraft>) {
-    setDraft(target, current => ({ ...current, composer: { ...current?.composer, ...patch } }));
+  function editComposer(patch: Partial<AiComposerDraft>, requireExisting = false) {
+    setDraft(target, current => !current && requireExisting ? undefined
+      : { ...current, composer: { ...current?.composer, ...patch } });
   }
 
   useLayoutEffect(() => {
     setBusy(undefined);
     return () => { activeRequest.current = undefined; };
   }, [disabled, requestEpoch]);
+
+  const hasDraft = Boolean(draft);
+  useLayoutEffect(() => {
+    if (hasDraft) return;
+    activeRequest.current = undefined;
+    setBusy(undefined);
+    setError('');
+  }, [hasDraft]);
 
   function invalidatePrompt() {
     activeRequest.current = undefined;
@@ -133,7 +143,8 @@ export function AiComposer<T>({
       if (hasSeen(received.description)) throw '模型给出了相同的建议，请换个方向再试。';
       recent.current = [...recent.current.slice(-7), received];
       onPromptInvalidated();
-      editComposer({ suggestion: received.description });
+      // 从空白表单也能请求建议；已有草稿在等待时被清理后，旧响应不能把它写回来。
+      editComposer({ suggestion: received.description }, Boolean(draft));
       if (document.activeElement === trigger) input.current?.focus({ preventScroll: true });
     } catch (cause) {
       if (request === activeRequest.current) setError(aiError(cause, '没有生成描述，请重试。'));

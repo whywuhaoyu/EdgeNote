@@ -82,6 +82,10 @@ export async function dragPaperPanel(dx: number, dy: number, commit: boolean, do
   if (isDesktop && generation !== undefined) await invoke('drag_paper_panel', { dx, dy, commit, dock, generation, nativePointer });
 }
 
+export function previewPaperPanelSize(size: [number, number] | null, dock: Dock, generation: number): Promise<void> {
+  return invoke('preview_paper_panel_size', { size, dock, generation });
+}
+
 export async function openWorkbench(entryId?: string, date?: string, occurrenceDate?: string, entryHandoff?: WorkbenchEntryHandoff): Promise<void> {
   if (isDesktop) await invoke('open_workbench', { entryId, date, occurrenceDate, entryHandoff });
   else window.open(`${location.pathname}?view=workbench`, 'edgenote-workbench');

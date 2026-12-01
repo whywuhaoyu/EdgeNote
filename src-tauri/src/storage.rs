@@ -18,7 +18,12 @@ const DEFAULT_ISLAND_OPACITY: u8 = 100;
 const DEFAULT_CATEGORY_NAME_LIMIT: u16 = 16;
 const ISLAND_WIDTH_RANGE: std::ops::RangeInclusive<u16> = 320..=1000;
 const ISLAND_SIDE_LENGTH_RANGE: std::ops::RangeInclusive<u16> = 88..=360;
-const ISLAND_PANEL_HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 320..=900;
+pub const ISLAND_PANEL_HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 320..=900;
+pub const ISLAND_PANEL_WIDTH_RANGE: std::ops::RangeInclusive<u16> = 360..=960;
+
+pub fn default_panel_width(dock: &str) -> u16 {
+    if matches!(dock, "left" | "right") { 360 } else { 576 }
+}
 const ISLAND_OPACITY_RANGE: std::ops::RangeInclusive<u8> = 80..=100;
 const DEFAULT_NOTE_CATEGORY_ID: &str = "default-note";
 const DEFAULT_TASK_CATEGORY_ID: &str = "default-task";
@@ -559,6 +564,8 @@ pub struct Settings {
     pub island_side_length: u16,
     #[serde(default = "default_island_panel_height")]
     pub island_panel_height: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_panel_width: Option<u16>,
     #[serde(default = "default_island_opacity")]
     pub island_compact_opacity: u8,
     #[serde(default = "default_island_opacity")]
@@ -954,6 +961,7 @@ impl Default for AppData {
                 island_width: DEFAULT_ISLAND_WIDTH,
                 island_side_length: DEFAULT_ISLAND_SIDE_LENGTH,
                 island_panel_height: DEFAULT_ISLAND_PANEL_HEIGHT,
+                island_panel_width: None,
                 island_compact_opacity: DEFAULT_ISLAND_OPACITY,
                 island_panel_opacity: DEFAULT_ISLAND_OPACITY,
                 island_surface: SurfaceMaterial::Paper,
@@ -1095,6 +1103,9 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     }
     if !ISLAND_SIDE_LENGTH_RANGE.contains(&data.settings.island_side_length) {
         return Err("侧边收起条长度应为 88 至 360 像素。".into());
+    }
+    if data.settings.island_panel_width.is_some_and(|width| !ISLAND_PANEL_WIDTH_RANGE.contains(&width)) {
+        return Err("纸笺面板宽度应为 360 至 960 像素。".into());
     }
     if !ISLAND_PANEL_HEIGHT_RANGE.contains(&data.settings.island_panel_height) {
         return Err("纸笺面板高度应为 320 至 900 像素。".into());

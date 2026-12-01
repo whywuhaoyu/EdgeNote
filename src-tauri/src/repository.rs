@@ -462,6 +462,10 @@ pub enum Operation {
     ResizeFloatingIsland {
         steps: i16,
     },
+    ResizePaperPanel {
+        width: u16,
+        height: u16,
+    },
     SetSettings {
         settings: Settings,
     },
@@ -727,7 +731,7 @@ impl Repository {
         let save_atomically = matches!(operation,
             Operation::SaveView { .. } | Operation::DeleteView { .. } | Operation::ReorderViews { .. }
             | Operation::SetSettingsDraft { .. } | Operation::SaveTemplate { finish_draft: true, .. }
-            | Operation::DeleteTemplate { finish_draft: true, .. }
+            | Operation::DeleteTemplate { finish_draft: true, .. } | Operation::ResizePaperPanel { .. }
             | Operation::SaveBallDesign { .. } | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
         );
@@ -1775,6 +1779,15 @@ fn change(
             snapshot.workspace.paper_panel_position = Some(position);
             snapshot.workspace.paper_panel_monitor = monitor;
         }
+        Operation::ResizePaperPanel { width, height } => {
+            let settings = &mut snapshot.data.settings;
+            if width != settings.island_panel_width.unwrap_or_else(|| crate::storage::default_panel_width(&settings.dock)) {
+                settings.island_panel_width = Some(width);
+            } else if settings.island_panel_height == height {
+                return Ok(false);
+            }
+            settings.island_panel_height = height;
+        }
         Operation::SetSettings { mut settings } => {
             // 常规设置覆盖不能绕过方案事务，也不能用旧快照替换方案库。
             settings.ball_designs = std::mem::take(&mut snapshot.data.settings.ball_designs);
@@ -2733,6 +2746,39 @@ mod tests {
         assert!(result.applied && result.error.is_none());
         assert_eq!(result.snapshot.data.settings.ball_designs.len(), 1);
         assert_eq!(result.snapshot.workspace.settings_drafts[&DraftSlot::Ball].as_ref(), &json!({"composer":{"description":"玉石"}}));
+    }
+
+    #[test]
+    fn paper_panel_resize_preserves_legacy_defaults_and_commits_dimensions_together() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = c2_test_directory("panel-size");
+        let store = Repository::new(dir.clone());
+        let initial = store.load_snapshot().unwrap();
+        let mut legacy = serde_json::to_value(&initial.data.settings).unwrap();
+        assert!(legacy.get("islandPanelWidth").is_none());
+        legacy["islandPanelHeight"] = serde_json::json!(620);
+        let old: Settings = serde_json::from_value(legacy).unwrap();
+        assert_eq!((old.island_panel_width, old.island_panel_height), (None, 620));
+        let apply = |width, height| store.apply(initial.generation, Operation::ResizePaperPanel { width, height }).unwrap();
+        let height_only = apply(crate::storage::default_panel_width(&old.dock), 620);
+        assert!(height_only.applied && height_only.snapshot.data.settings.island_panel_width.is_none());
+        let smallest = apply(360, 320);
+        assert!(smallest.applied);
+        let largest = apply(960, 900);
+        assert!(largest.applied);
+        for (w, h) in [(359, 320), (961, 900), (360, 319), (960, 901)] {
+            let rejected = apply(w, h);
+            assert!(!rejected.applied && rejected.error.is_some());
+            assert_eq!(rejected.snapshot.revision, largest.snapshot.revision);
+        }
+        let lock = OpenOptions::new().read(true).share_mode(0).open(store.file()).unwrap();
+        let failed = apply(640, 540);
+        assert!(!failed.applied && failed.error.is_some());
+        assert_eq!(failed.snapshot.revision, largest.snapshot.revision);
+        drop(lock);
+        drop(store);
+        let reopened = Repository::new(dir).load_snapshot().unwrap();
+        assert_eq!((reopened.data.settings.island_panel_width, reopened.data.settings.island_panel_height), (Some(960), 900));
     }
 
     #[test]

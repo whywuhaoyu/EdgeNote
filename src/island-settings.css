@@ -339,12 +339,12 @@
 .quick-panel-controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .quick-panel-category-placement { align-content: center; }
 .quick-panel-category-placement .island-settings-segments { align-items: center; min-height: 36px; }
-.quick-panel-category-placement .island-width-setting {
+.quick-panel-dimensions .island-width-setting {
   grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px;
   border-top: 1px solid var(--settings-line); padding-block-start: 7px;
 }
-.quick-panel-category-placement .island-width-track { grid-column: 1 / -1; grid-row: 2; }
-.quick-panel-category-placement .island-width-actions { grid-column: 2; grid-row: 1; }
+.quick-panel-dimensions .island-width-track { grid-column: 1 / -1; grid-row: 2; }
+.quick-panel-dimensions .island-width-actions { grid-column: 2; grid-row: 1; }
 .island-display-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr)); }
 .island-display-options > section { align-content: start; }
 .island-appearance-preview-row { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); align-items: start; }
@@ -506,6 +506,10 @@
 .quick-panel-appearance .island-preview[data-dock] > .island-preview-expanded {
   width: min(88%, 540px); top: 50%; left: 50%; right: auto;
   transform: translate(-50%, -50%); border-radius: 5px;
+}
+.quick-panel-appearance .island-preview[data-state=peek] > .island-preview-expanded {
+  width: auto; height: min(90%, var(--preview-panel-height), calc(92cqw / var(--preview-panel-ratio)));
+  aspect-ratio: var(--preview-panel-ratio);
 }
 .island-preview :is(.island-preview-capsule, .island-preview-expanded) {
   position: absolute; z-index: 1; overflow: hidden; box-sizing: border-box;
@@ -680,6 +684,9 @@
 .island-preview-tab-list > span[data-selected=true] {
   background: var(--palette-selected, color-mix(in srgb, var(--island-brass) 12%, var(--island-field-paper))); color: var(--island-brass); font-weight: 600;
 }
+.island-preview-tab-list > .island-preview-directory { display: flex; align-items: center; gap: .25em; color: var(--island-brass); }
+.island-preview-group-heading { color: var(--island-ink); font-weight: 600; }
+.island-preview-group-heading small { margin-inline-start: .4em; color: var(--island-muted); font-weight: 400; }
 .island-preview-list {
   display: grid; align-content: start; flex: 1; gap: .45em; padding: .65em; min-width: 0; min-height: 0;
   overflow: hidden auto; scrollbar-width: thin;

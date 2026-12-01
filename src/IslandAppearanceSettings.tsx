@@ -4,10 +4,11 @@ import {
   activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone,
   playIslandMotion, readWorkbenchThemeColors, surfaceMaterials, workbenchThemeColorSamples,
 } from './island-appearance';
-import { appearancePageIds, floatingBallEmptyModes, floatingIslandDisplays, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
+import { appearancePageIds, defaultPanelWidth, floatingBallEmptyModes, floatingIslandDisplays, floatingIslandSizeRange, islandPanelHeightRange, islandPanelWidthRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, NamedPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
 import BallPresetSettings from './BallPresetSettings';
+import { panelCategoryShortcuts } from './IslandCategoryNav';
 import type { BallDesign, BallDesignAction, BallScenario } from './ball-design';
 import type { Snapshot } from './types';
 import { floatingCapsuleDuration } from './floating-entry-motion';
@@ -103,9 +104,9 @@ function MaterialControl({ target, selection, onMaterial, onOpenOpacity }: {
   </section>;
 }
 
-function IslandSizeSetting({ id, label, visibleLabel = label, resetLabel, range, value, unit = '像素', onPreview, onSave }: {
+function IslandSizeSetting({ id, label, visibleLabel = label, resetLabel, range, value, unit = '像素', onPreview, onSave, onReset }: {
   id: string; label: string; visibleLabel?: string; resetLabel: string; range: { min: number; max: number; default: number };
-  value: number; unit?: '像素' | '%'; onPreview: (value: number) => void; onSave: (value: number) => void;
+  value: number; unit?: '像素' | '%'; onPreview: (value: number) => void; onSave: (value: number) => void; onReset?: () => void;
 }) {
   const slider = useRef<HTMLInputElement>(null);
   const beforeInput = useRef(value);
@@ -155,7 +156,7 @@ function IslandSizeSetting({ id, label, visibleLabel = label, resetLabel, range,
         </label>
         <button type="button" className="plain-button" aria-label={resetLabel} onClick={() => {
           onPreview(range.default);
-          onSave(range.default);
+          if (onReset) onReset(); else onSave(range.default);
         }}>恢复</button>
     </div>
   </div>;
@@ -255,6 +256,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const savedWidth = settings.islandWidth ?? islandWidthRange.default;
   const savedSideLength = settings.islandSideLength ?? islandSideLengthRange.default;
   const savedPanelHeight = settings.islandPanelHeight ?? islandPanelHeightRange.default;
+  const panelDefault = defaultPanelWidth(settings.dock);
+  const savedPanelWidth = settings.islandPanelWidth ?? panelDefault;
   const savedBallSize = settings.floatingIslandSize ?? floatingIslandSizeRange.default;
   const ballStyle = settings.floatingIslandStyle ?? 'paper';
   const ballShape = settings.floatingIslandShape ?? 'circle';
@@ -263,6 +266,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [width, setWidth] = useState<number>(savedWidth);
   const [sideLength, setSideLength] = useState<number>(savedSideLength);
   const [panelHeight, setPanelHeight] = useState<number>(savedPanelHeight);
+  const [panelWidth, setPanelWidth] = useState<number>(savedPanelWidth);
   const [ballSize, setBallSize] = useState<number>(savedBallSize);
   const preview = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -332,6 +336,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const previewSummary = selectedCategory?.name ?? `今日 ${exampleAgenda.length} 件待办`;
   const previewRows = categoryIsNotes ? exampleNotes : exampleAgenda;
   const panelRows = isBall ? previewRows.slice(0, 2) : previewRows;
+  const previewCategories = panelCategoryShortcuts(categories, selectedCategory?.id ?? null);
   const compactCaption = summary ? (focusedPreview ? '专注中' : previewSummary) : previewRows[0].title;
   const compactTimer = (summary ? focusedPreview : Boolean(previewRows[0].time)) ? '24:15' : undefined;
   const ballDesign = ballDraft ?? settings.activeBallDesign?.design;
@@ -390,7 +395,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
     '--material-alpha': `${previewOpacity}%`,
     '--preview-capsule-width': `${width / islandWidthRange.max * 96}%`,
     '--preview-side-length': `${sideLength / islandSideLengthRange.max * 60}%`,
-    '--preview-panel-height': `${48 + (panelHeight - islandPanelHeightRange.min) / (islandPanelHeightRange.max - islandPanelHeightRange.min) * 46}%`,
+    '--preview-panel-ratio': panelWidth / panelHeight,
+    '--preview-panel-height': isQuickPanel && mode === 'peek' ? `${panelHeight * 0.7}px` :
+      `${48 + (panelHeight - islandPanelHeightRange.min) / (islandPanelHeightRange.max - islandPanelHeightRange.min) * 46}%`,
     '--island-ball-size': `${fittedBallSize}px`,
   } as CSSProperties;
 
@@ -443,6 +450,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   useEffect(() => setWidth(savedWidth), [savedWidth]);
   useEffect(() => setSideLength(savedSideLength), [savedSideLength]);
   useEffect(() => setPanelHeight(savedPanelHeight), [savedPanelHeight]);
+  useEffect(() => setPanelWidth(savedPanelWidth), [savedPanelWidth]);
   useEffect(() => setBallSize(savedBallSize), [savedBallSize]);
   useEffect(() => {
     if (!canPlayMorph) {
@@ -514,7 +522,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {mode === 'peek' && <div className="island-preview-tabs" data-island-motion-part>
           <div className="island-preview-tab-list" tabIndex={-1}>
             <span data-selected={!selectedCategory || undefined}>全部</span>
-            {categories.map(category => <span key={category.id} data-selected={category === selectedCategory || undefined}>{category.name}</span>)}
+            {previewCategories.map(category => <span key={category.id} data-selected={category === selectedCategory || undefined}>{category.name}</span>)}
+            {previewCategories.length < categories.length && <span className="island-preview-directory"><Icon name="search" size={11} />全部分类</span>}
           </div>
         </div>}
         <div className="island-preview-list" tabIndex={-1}>
@@ -524,6 +533,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           </div> : focusedPreview && <div className="island-preview-current" data-island-motion-part>
             <div><strong>{exampleTitle}</strong><time>24:15</time></div><i />
           </div>}
+          {isQuickPanel && mode === 'peek' && <div className="island-preview-group-heading">未完成 <small>{panelRows.length} 项</small></div>}
           {mode === 'peek' && <div className="island-preview-agenda" data-island-motion-part>
             {panelRows.map(({ time, title, status }) => <div key={title}>
               {time ? <time className="island-preview-row-meta">{time}</time> : <Icon name="note" size={11} />}
@@ -666,7 +676,15 @@ export default function IslandAppearanceSettings({ settings, categories, default
       <section className="island-appearance-options quick-panel-category-placement" aria-label="分类栏设置">
         <AppearanceOptions legend="分类栏位置" options={[[ 'left', '左侧' ], [ 'top', '顶部' ], [ 'right', '右侧' ]]}
           value={placement} onChange={islandCategoryPlacement => { setQuickPanelMode('peek'); update({ islandCategoryPlacement }); }} />
+      </section>
+      <section className="island-appearance-options quick-panel-dimensions" aria-label="纸笺面板尺寸">
+        <h2>面板尺寸</h2>
+        <IslandSizeSetting id="island-panel-width" label="纸笺面板宽度" resetLabel="恢复纸笺面板默认宽度" visibleLabel="宽度"
+          range={{ ...islandPanelWidthRange, default: panelDefault }} value={panelWidth}
+          onPreview={value => { setPanelWidth(value); setQuickPanelMode('peek'); }}
+          onSave={islandPanelWidth => update({ islandPanelWidth })} onReset={() => update({ islandPanelWidth: undefined })} />
         <IslandSizeSetting id="island-panel-height" label="纸笺面板高度" resetLabel="恢复纸笺面板默认高度" range={islandPanelHeightRange} value={panelHeight}
+          visibleLabel="高度"
           onPreview={value => { setPanelHeight(value); setQuickPanelMode('peek'); }}
           onSave={islandPanelHeight => update({ islandPanelHeight })} />
       </section>

@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { generateThemePalette } from './ai-client';
 import { AiComposer } from './AiComposer';
 import { Icon } from './icons';
 import { islandThemeStyle, readablePalette } from './island-appearance';
 import { namedPaletteLimit, paletteNameLimit } from './types';
-import type { NamedPalette, PaletteColors } from './types';
+import type { NamedPalette, PaletteColors, PaletteEditorDraft } from './types';
 import { useSettingsDrafts } from './settings-drafts';
 import './palette-preview.css';
 
@@ -70,11 +70,12 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
   onOpenServices: () => void;
 }) {
   const id = useId();
-  const { drafts, setDraft, flush } = useSettingsDrafts();
+  const { drafts, setDraft, flush, error: draftError } = useSettingsDrafts();
   const [open, setOpen] = useState(() => Boolean(drafts.palette));
-  const result = drafts.palette?.candidate;
+  const draft = drafts.palette;
+  const result = draft?.candidate;
   function setResult(candidate?: NamedPalette) {
-    setDraft('palette', current => ({ ...current, candidate }));
+    setDraft('palette', current => current && ({ ...current, candidate }));
   }
   const submitting = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -84,27 +85,45 @@ export default function PaletteGenerator({ palettes, settingsOnDisk, onApply, on
   const inLibrary = Boolean(saved && result && sameNamedPalette(saved, result));
   const atLimit = !inLibrary && palettes.length >= namedPaletteLimit;
   const duplicate = Boolean(name.trim() && !paletteNameAvailable(name, palettes, result?.id));
+  const finishDraft = useCallback(async (completed: PaletteEditorDraft) => {
+    let cleared = false;
+    setDraft('palette', current => {
+      if (current !== completed) return current;
+      cleared = true;
+      return undefined;
+    });
+    if (!cleared) return;
+    try {
+      await flush();
+    }
+    catch (reason) {
+      // 配色已入库，清理草稿失败时仍可重试；用户新写的草稿优先。
+      setDraft('palette', current => current ?? completed);
+      throw reason;
+    }
+  }, [flush, setDraft]);
   // 资料库顶部的“重试保存”也能完成当前这套方案。
   useEffect(() => {
-    if (!result || !saved || saving) return;
+    if (!draft || !result || !saved || saving) return;
     if (!inLibrary) {
       setDraft('palette', current => current?.candidate === result
         ? { ...current, candidate: { ...current.candidate, id: crypto.randomUUID() } } : current);
-    } else if (settingsOnDisk) {
-      setDraft('palette', current => current?.candidate === result ? { ...current, candidate: undefined } : current);
-      if (error) { setError(''); onSaved(result.id); }
+    } else if (settingsOnDisk && !draftError) {
+      void finishDraft(draft).then(() => {
+        if (error) { setError(''); onSaved(result.id); }
+      }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
     }
-  }, [saved, error, result, saving, inLibrary, settingsOnDisk, onSaved, setDraft]);
+  }, [draft, saved, error, result, saving, inLibrary, settingsOnDisk, draftError, onSaved, setDraft, finishDraft]);
 
   async function save() {
-    if (!result || submitting.current) return;
+    if (!draft || !result || submitting.current) return;
     submitting.current = true;
     setSaving(true);
     setError('');
     try {
       await flush();
       await onSave({ ...result, name: name.trim() });
-      setDraft('palette', current => current?.candidate === result ? { ...current, candidate: undefined } : current);
+      await finishDraft(draft);
       onSaved(result.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));

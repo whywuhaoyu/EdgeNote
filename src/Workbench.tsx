@@ -14,6 +14,7 @@ import type { WeeklyReviewPeriod } from './weekly-review';
 import TemplateLibrary, { newTemplateEdit } from './TemplateLibrary';
 import TemplatePicker from './TemplatePicker';
 import { applyTemplate, templateInsertsText } from './templates';
+import { templateEditIsDirty } from './template-edit';
 import { defaultSavedViewFilters, earliestOpenOccurrence, missingSavedViewCategory, savedViewRows,
   type SavedView, type SavedViewFilters, type SavedViewSort } from './saved-views';
 import { SavedViewConditions, SavedViewFilterButton, SavedViewFilterDialog, SavedViewsManager, SavedViewsRail } from './SavedViews';
@@ -304,6 +305,7 @@ function WorkbenchContent() {
     setIslandSettingsSection(section);
   };
   const templateEdit = settingsDrafts.drafts.template;
+  const hasTemplateChanges = () => templateEditIsDirty(templateEdit, snapshot?.data.templates ?? []);
   const setTemplateEdit = (edit: TemplateEditorDraft | undefined) => settingsDrafts.setDraft('template', edit);
   const [systemReduced, setSystemReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [settingsWrites, setSettingsWrites] = useState(0);
@@ -780,7 +782,7 @@ function WorkbenchContent() {
       if (document.querySelector('dialog[open]') || busy || editorSavePending || composing.current ||
         openingEditor.current || attachmentPickerOpen.current || (active && draftIsDirty(active)) ||
         (active && view === 'calendar' && calendarEditorVisible) ||
-        (view === 'settings' && islandSettingsSection === 'templates' && templateEdit)) {
+        (view === 'settings' && islandSettingsSection === 'templates' && hasTemplateChanges())) {
         setPendingLocation({ request, generation, fromReview });
         return;
       }
@@ -1295,7 +1297,7 @@ function WorkbenchContent() {
     await updateSettings(current => ({ islandTheme: 'warm', activeNamedPalette: undefined, islandPalette: {}, appearancePageOrder: undefined,
       islandCategoryPlacement: 'left', solidIslandFallback: false,
       islandCompactContent: 'detail', islandContent: 'auto', islandCategoryId: null, islandWidth: islandWidthRange.default,
-      islandSideLength: islandSideLengthRange.default, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
+      islandSideLength: islandSideLengthRange.default, islandPanelWidth: undefined, islandPanelHeight: islandPanelHeightRange.default, islandMotion: 'system',
       islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: 'paper', quickPanelSurface: undefined,
       surfaceOpacities: { ...current.surfaceOpacities, ball: surfaceOpacityRange.default },
       floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
@@ -2251,9 +2253,12 @@ function WorkbenchContent() {
                             onClick={() => openEditor(item, { occurrenceDate: occurrence?.originalDate, adjustOccurrence: true })}>调整本次排期</button>}
                           {api.isDesktop && <button type="button" onClick={() => setHistory({ entry: item, generation: snapshot.generation })}>修改历史</button>}
                           <button type="button" onClick={async () => {
-                            if (templateEdit && !await confirm({ title: '替换尚未保存的模板草稿？',
+                            let next: TemplateEditorDraft;
+                            try { next = newTemplateEdit(item); }
+                            catch (reason) { setNotice(reason instanceof Error ? reason.message : String(reason)); return; }
+                            if (hasTemplateChanges() && !await confirm({ title: '替换尚未保存的模板草稿？',
                               message: '继续后，这条纸笺会填入新的模板草稿。', action: '替换草稿' })) return;
-                            setTemplateEdit(newTemplateEdit(item));
+                            setTemplateEdit(next);
                             setNotice('');
                             setIslandSettingsSection('templates');
                             navigatePage('settings');

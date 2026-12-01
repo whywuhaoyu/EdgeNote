@@ -680,7 +680,7 @@ module.exports = async function verifyIslandContent({
     };
     return Math.abs(middle('.island-event-labels') - middle('.order-grip'));
   });
-  assert(aligned <= 2, '截止状态徽标和排序手柄在同一水平线');
+  assert(aligned <= 2, '事项操作区与排序手柄垂直居中');
   await shot(main,'island-content-21b-order-alignment');
   await beginEventDrag(timedTitle,inlineTitle);
   await main.mouse.up();
@@ -820,7 +820,7 @@ module.exports = async function verifyIslandContent({
   await deleteCategory.click();
   await bench.getByRole('dialog',{name:'删除分类「研测分类」',exact:true}).getByRole('button',{name:'删除分类',exact:true}).click();
   await wait(async () => !(await categoryOrder()).includes(createdCategory.id),'分类已删除');
-  await bench.locator('.rail-bottom').getByRole('button',{name:'归档',exact:true}).click();
+  await category('归档').click();
   const archivedEntry = bench.locator('[data-entry-id=archived-category-entry]');
   assert.equal(await archivedEntry.locator('.entry-category').textContent(),'归档');
   await archivedEntry.locator('.entry-open').click();
@@ -830,6 +830,23 @@ module.exports = async function verifyIslandContent({
   await change(main,{type:'setArchived',id:'archived-category-entry',archived:false});
   assert.equal((await state()).data.items.find(item => item.id === 'archived-category-entry').categoryId,defaults.note);
   pass('分类设置名称长度、长名称单行省略、删除空分类与归档归属固定均验证');
+
+  const dailyTitle = '核对每日交接表';
+  await seedEntry('panel-recurring',dailyTitle,'task',{date:day(1), time:'10:00', repeat:'daily', remind:true}, projectCategory);
+  await peek();
+  await selectFeed('项目跟进');
+  const recurring = deadlineRow(dailyTitle);
+  assert.equal(await recurring.locator('time').getAttribute('datetime'), day(1) + 'T10:00');
+  await recurring.getByRole('checkbox').click();
+  await wait(async () => {
+    const item = (await state()).data.items.find(entry => entry.id === 'panel-recurring');
+    return !item.done && item.completedDates.includes(day(1)) &&
+      await recurring.locator('time').getAttribute('datetime') === day(2) + 'T10:00';
+  }, '重复事项仅完成当前期，列表显示下一期');
+  const nextReminder = feed().locator('.island-reminder-preview');
+  await nextReminder.getByText(dailyTitle, {exact:true}).waitFor();
+  assert.equal(await nextReminder.locator('time').getAttribute('datetime'), new Date(day(2) + 'T10:00').toISOString());
+  pass('纸笺面板完成重复事项的一期后，列表和下个提醒都转到下一天同一时刻');
 };
 
 module.exports.verifyCategoryTags = async function verifyCategoryTags(context) {

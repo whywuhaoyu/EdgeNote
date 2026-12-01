@@ -12,6 +12,7 @@ const surfaceMaterial = process.argv.includes('--surface-material');
 const wallpaper = process.argv.includes('--wallpaper');
 const settingsPolish = process.argv.includes('--settings-polish');
 const layoutPolish = process.argv.includes('--layout-polish');
+const panelDensity = process.argv.includes('--panel-density');
 const fontSize = process.argv.includes('--font-size');
 const islandContent = process.argv.includes('--island-content');
 const islandCategoryTags = process.argv.includes('--island-category-tags');
@@ -49,6 +50,7 @@ const typography = visual && process.argv.includes('--island-typography');
 const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
+if (panelDensity && (!process.env.EDGENOTE_QA_EXE || !/^EdgeNoteQA\d+$/.test(process.env.EDGENOTE_QA_DESKTOP))) throw Error('面板验收须指定当前候选并使用后台隔离桌面');
 if ((popupTheme || dailyFlow || desktopEntry || wallpaper || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('纸笺岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.join(nativeBuildRoot, releaseFolder, 'EdgeNote.exe'));
@@ -221,6 +223,11 @@ function seed() {
   const stamp = new Date().toISOString();
   const item = (id,text,kind,schedule=null,extra={}) => ({id,text,kind,schedule,createdAt:stamp,updatedAt:stamp,archived:false,done:false,categoryId:'work',completedDates:[],...extra});
   const rule = (n,time,repeat='none',remind=false) => ({date:day(n),time,repeat,remind});
+  if (panelDensity) {
+    const file = path.join(dataDir, 'edgenote-v3.json');
+    fs.writeFileSync(file, JSON.stringify(require('./verify-panel-density.cjs').seed(item, rule)));
+    return digest(file);
+  }
   if (weeklyReview) {
     const file = path.join(dataDir, 'edgenote-v3.json');
     fs.writeFileSync(file, JSON.stringify(require('./verify-weekly-review.cjs').seed(item, rule, day)));
@@ -507,6 +514,11 @@ async function verify() {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+restartPort,
     },'http://127.0.0.1:'+restartPort);
   };
+  if (panelDensity) {
+    report.scope = 'windows-panel-density';
+    await require('./verify-panel-density.cjs').verify({ main, invoke, state, change, wait, shot, pass, restart, getPage, report, probe, windowFor });
+    return;
+  }
   if (popupTheme) {
     report.scope = 'windows-popup-theme';
     await require('./verify-popup-theme.cjs')({ main, invoke, state, change, wait, shot, pass, windowFor, getPage, day, report });

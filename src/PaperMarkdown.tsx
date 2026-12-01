@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import * as api from './api';
-import { Icon } from './icons';
+import { Icon, StitchIcon } from './icons';
 import { FormattedTextarea, StyledText } from './TextFormatting';
 import { remapTextStyles, textareaDocument, type TextStyleSpan } from './text-styles';
 import type { BodyFormat } from './types';
@@ -111,7 +111,7 @@ export function PaperBody({ text, textStyles, bodyFormat, className }: {
   </div>;
 }
 
-type MarkdownAction = 'heading' | 'bold' | 'italic' | 'list' | 'ordered' | 'task' | 'quote' | 'code' | 'link';
+type MarkdownAction = 'heading' | 'bold' | 'italic' | 'list' | 'ordered' | 'task' | 'quote' | 'code' | 'link' | 'table';
 
 const markdownActions: { action: MarkdownAction; label: string; mark: ReactNode }[] = [
   { action: 'heading', label: '小标题', mark: <strong>#</strong> },
@@ -123,10 +123,23 @@ const markdownActions: { action: MarkdownAction; label: string; mark: ReactNode 
   { action: 'quote', label: '引用', mark: <span>❞</span> },
   { action: 'code', label: '代码', mark: <span>&lt;/&gt;</span> },
   { action: 'link', label: '链接', mark: <Icon name="link" size={16} /> },
+  { action: 'table', label: '插入表格', mark: <StitchIcon name="grid" size={16} /> },
 ];
 
 function markdownEdit(value: string, start: number, end: number, action: MarkdownAction) {
   const selection = value.slice(start, end);
+  if (action === 'table') {
+    // 表格是独立段落，插在当前行（或选区末行）之后，保留原文并选中新表头。
+    const lineEnd = value.indexOf('\n', end > start && value[end - 1] === '\n' ? end - 1 : end);
+    const position = lineEnd < 0 ? value.length : lineEnd;
+    const before = value.slice(0, position);
+    const after = value.slice(position);
+    const prefix = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+    const suffix = after && !after.startsWith('\n\n') ? (after.startsWith('\n') ? '\n' : '\n\n') : '';
+    const table = '| 项目 | 说明 |\n| --- | --- |\n| 待填写 | 待填写 |';
+    const headerStart = position + prefix.length + 2;
+    return { start: position, end: position, replacement: prefix + table + suffix, selectionStart: headerStart, selectionEnd: headerStart + 2 };
+  }
   if (action === 'link') {
     const label = selection || '链接文字';
     const replacement = `[${label}](https://)`;

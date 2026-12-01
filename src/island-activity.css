@@ -23,10 +23,12 @@
   flex: none; padding: 1px 4px; border-radius: 3px; color: var(--island-brass); background: var(--island-tint);
   font: 600 1.1rem/1.6rem var(--island-mono); white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.island-side-peek .island-reminder-preview { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 6px; }
-.island-side-peek .island-reminder-preview-title { grid-row: 2; grid-column: 1 / 3; }
-.island-side-peek .island-reminder-preview > time { grid-row: 2; grid-column: 3; text-align: right; }
-.island-side-peek .island-reminder-preview > strong { grid-row: 1; grid-column: 3; }
+@container panel-feed (max-width: 40rem) {
+  .island-reminder-preview { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 6px; }
+  .island-reminder-preview-title { grid-row: 2; grid-column: 1 / 3; }
+  .island-reminder-preview > time { grid-row: 2; grid-column: 3; text-align: right; }
+  .island-reminder-preview > strong { grid-row: 1; grid-column: 3; justify-self: end; }
+}
 
 .island-progress[aria-label="专注进度"] { background: var(--island-line); }
 .island-progress[aria-label="专注进度"] > span { transform-origin: left; background: var(--island-green); transition: transform .3s linear; }

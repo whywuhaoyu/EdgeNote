@@ -32,7 +32,8 @@ function createStore(initial: SettingsDrafts, generation: number | undefined, di
   };
   const flush = (): Promise<void> => {
     clearTimeout(timer);
-    if (writing) return writing;
+    // 旧队列清错反馈时可能排入清草稿；等待它结束后，还须落盘新排入的内容。
+    if (writing) return writing.then(() => flush());
     if (!active || generation === undefined || !pending.size) return Promise.resolve();
     const drain = async () => {
       while (active && pending.size) {

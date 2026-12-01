@@ -398,6 +398,7 @@ pub struct FloatingDrag<'a> {
     pub mode: IslandMode,
     pub selected: [Option<&'a str>; 3],
     pub cross_monitor: bool,
+    pub panel_width: u16,
     pub panel_height: u16,
     pub panel_position: Option<FloatingIslandPosition>,
     pub ball_position: Option<FloatingIslandPosition>,
@@ -406,8 +407,8 @@ pub struct FloatingDrag<'a> {
     pub cursor_start: Option<(i32, i32)>,
 }
 
-fn fit_panel(area: RECT, scale: f64, height: u16) -> (i32, i32) {
-    (((576.0 * scale).round() as i32).clamp(1, (area.right - area.left).max(1)),
+fn fit_panel(area: RECT, scale: f64, width: u16, height: u16) -> (i32, i32) {
+    (((f64::from(width) * scale).round() as i32).clamp(1, (area.right - area.left).max(1)),
      ((f64::from(height) * scale).round() as i32).clamp(1, (area.bottom - area.top).max(1)))
 }
 
@@ -434,7 +435,7 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
     let scale = from.scale_factor();
     let ball = drag.mode == IslandMode::Compact;
     let frame = FloatingFrame::new(area, scale, drag.ball_size, drag.shape);
-    let (width, height) = if ball { (frame.width, frame.height) } else { fit_panel(area, scale, drag.panel_height) };
+    let (width, height) = if ball { (frame.width, frame.height) } else { fit_panel(area, scale, drag.panel_width, drag.panel_height) };
     let origin = if ball {
         frame.origin(drag.ball_position)
     } else if drag.panel_position.is_some() {
@@ -479,13 +480,13 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
         let next = clamped_drag_origin(requested, target.bounds);
         target.saved_position(next)
     } else {
-        let (w, h) = fit_panel(target_area, target_scale, drag.panel_height);
+        let (w, h) = fit_panel(target_area, target_scale, drag.panel_width, drag.panel_height);
         let bounds = panel_bounds(target_area, w, h);
         relative_position(clamped_drag_origin(requested, bounds), bounds)
     };
     arrange(
         window, drag.mode, false, "float", [screen.as_deref(), None, None], 0, 0,
-        drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape,
+        drag.panel_width, drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape,
     )?;
     Ok((saved, screen))
 }
@@ -498,6 +499,7 @@ pub fn arrange(
     selected: [Option<&str>; 3],
     island_width: u16,
     island_side_length: u16,
+    island_panel_width: u16,
     island_panel_height: u16,
     paper_panel_position: Option<FloatingIslandPosition>,
     floating_position: Option<FloatingIslandPosition>,
@@ -513,7 +515,7 @@ pub fn arrange(
     window.run_on_main_thread(move || {
         let _ = send.send(arrange_island_on_ui(
             &target, mode, activate, &dock, &monitor, island_width, island_side_length,
-            island_panel_height, paper_panel_position, floating_position, floating_size, floating_shape,
+            island_panel_width, island_panel_height, paper_panel_position, floating_position, floating_size, floating_shape,
         ));
     }).map_err(|error| error.to_string())?;
     receive.recv().map_err(|_| "纸笺岛窗口已关闭。".to_string())?
@@ -527,6 +529,7 @@ fn arrange_island_on_ui(
     monitor: &Monitor,
     island_width: u16,
     island_side_length: u16,
+    island_panel_width: u16,
     island_panel_height: u16,
     paper_panel_position: Option<FloatingIslandPosition>,
     floating_position: Option<FloatingIslandPosition>,
@@ -538,8 +541,7 @@ fn arrange_island_on_ui(
     let float_compact = mode == IslandMode::Compact && dock == "float";
     let floating_frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
     let (width, height) = match mode {
-        IslandMode::Peek if matches!(dock, "top" | "float") => (576.0, f64::from(island_panel_height)),
-        IslandMode::Peek => (360.0, f64::from(island_panel_height)),
+        IslandMode::Peek => (f64::from(island_panel_width), f64::from(island_panel_height)),
         IslandMode::FloatMenu => (216.0, 120.0),
         IslandMode::Capture | IslandMode::CaptureSchedule | IslandMode::CaptureReferences
         | IslandMode::CaptureReview | IslandMode::CaptureDetails => (576.0, 320.0),
@@ -760,7 +762,10 @@ mod edge_tests {
 
         let (corner, _) = frame.drag(Some(saved), scale, -8000.0, -8000.0);
         assert_eq!((corner.x, corner.y), (-1620, -100));
-        let (width, height) = (720, 638);
+        let (width, height) = fit_panel(area, scale, 576, 510);
+        assert_eq!((width, height), (720, 638));
+        assert_eq!(fit_panel(area, scale, 960, 900), (1200, 820));
+        assert_eq!(fit_panel(area, 2.0, 960, 900), (1640, 820));
         for anchor in [start, restored, corner] {
             let (x, y) = floating_panel_origin(area, anchor, &frame, width, height);
             assert!(x >= area.left && x + width <= area.right);

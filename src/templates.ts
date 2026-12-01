@@ -2,6 +2,7 @@ import { entryPriority } from './types';
 import type { AppData, Draft, Entry, EntryTemplate, TemplateContent } from './types';
 import { islandTextTitle } from './island-text';
 import { textareaDocument, type TextStyleSpan } from './text-styles';
+import { legacyBodyToMarkdown, readableMarkdown } from './template-markdown';
 import presets from './template-presets.json';
 
 export const builtInTemplates: EntryTemplate[] = presets.map(preset => ({
@@ -40,8 +41,16 @@ export function writeTemplateDocument(document: ReturnType<typeof templateDocume
   };
 }
 
+export function toMarkdownTemplate(content: TemplateContent): TemplateContent {
+  if (content.bodyFormat === 'markdown') return { ...content, textStyles: undefined };
+  const { title, body, bodyStyles } = templateDocument(content);
+  const text = body ? `${title}\n${legacyBodyToMarkdown(body, bodyStyles)}` : title;
+  if (text.length > 20_000) throw new Error('转换后的标题和正文超过模板草稿的 20000 字符上限。请分段复制正文，新建 Markdown 模板。');
+  return { ...content, text, textStyles: undefined, bodyFormat: 'markdown' };
+}
+
 export function templateContent(entry?: Entry): TemplateContent {
-  return {
+  return toMarkdownTemplate({
     text: entry?.text ?? '',
     textStyles: entry?.textStyles,
     bodyFormat: entry ? entry.bodyFormat : 'markdown',
@@ -50,7 +59,7 @@ export function templateContent(entry?: Entry): TemplateContent {
     tags: entry?.tags ?? [],
     priorityLevel: entryPriority(entry),
     checklist: (entry?.checklist ?? []).map(row => ({ ...row, done: false })),
-  };
+  });
 }
 
 export function searchTemplates(templates: readonly EntryTemplate[], query: string) {
@@ -79,7 +88,7 @@ export function applyTemplate(template: EntryTemplate, draft: Draft, data: AppDa
       cursor: section.text.length,
     };
   }
-  const { body, bodyStyles } = templateDocument(template);
+  let { body, bodyStyles } = templateDocument(template);
   if (!body.trim()) throw new Error('这个模板只有标题，可在空白纸笺中套用。');
   const { text, styles } = textareaDocument(draft.text, draft.textStyles ?? [], 0);
   const offset = Math.max(0, Math.min(text.length, cursor ?? text.length));
@@ -90,6 +99,14 @@ export function applyTemplate(template: EntryTemplate, draft: Draft, data: AppDa
   const position = inTitle ? text.length : selected;
   const markdown = draft.bodyFormat === 'markdown' || (template.bodyFormat === 'markdown' &&
     !text.slice(title.bodyStart).trim() && !styles.some(span => span.end > title.bodyStart));
+  if (markdown && template.bodyFormat !== 'markdown') {
+    body = legacyBodyToMarkdown(body, bodyStyles);
+    bodyStyles = [];
+  } else if (!markdown && template.bodyFormat === 'markdown') {
+    body = readableMarkdown(body);
+    if (!body.trim()) throw new Error('这个模板没有可插入的可见正文。');
+    bodyStyles = [];
+  }
   const beforeText = text.slice(0, position);
   const afterText = text.slice(position);
   const gap = markdown && beforeText.slice(title.bodyStart).trim()
