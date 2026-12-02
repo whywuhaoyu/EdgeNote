@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 
-const localRoot = process.platform === 'win32' && existsSync('F:/10_AI/Cache/PersonalBuilds')
+const localRoot = process.platform === 'win32' && existsSync(new URL('./.cargo/config.toml', import.meta.url))
+  && existsSync('F:/10_AI/Cache/PersonalBuilds')
   ? 'F:/10_AI/Cache/PersonalBuilds/EdgeNote'
   : undefined;
 

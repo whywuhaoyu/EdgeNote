@@ -1,0 +1,147 @@
+{
+  "format": "edgenote.content-pack",
+  "version": 1,
+  "id": "launch-office",
+  "items": [
+    {
+      "id": "launch-template-weekly-delivery",
+      "kind": "template",
+      "template": {
+        "id": "launch-template-weekly-delivery",
+        "name": "周报交付",
+        "kind": "task",
+        "bodyFormat": "markdown",
+        "favorite": false,
+        "categoryId": null,
+        "text": "周报交付\n## 本周交付\n| 承诺 | 已完成内容 | 核对位置 |\n| --- | --- | --- |\n| 待填 | 待填 | 待填 |\n\n## 需要协助\n- 卡点与影响：\n- 希望谁在何时答复：\n\n## 下周承诺\n- 计划交付：\n- 可验收结果：",
+        "tags": [],
+        "priorityLevel": "normal",
+        "checklist": [
+          {
+            "id": "weekly-delivery-1",
+            "text": "确认交付凭证",
+            "done": false
+          },
+          {
+            "id": "weekly-delivery-2",
+            "text": "核对发送名单",
+            "done": false
+          }
+        ]
+      },
+      "example": "## 虚构示例\n| 承诺 | 已完成内容 | 核对位置 |\n| --- | --- | --- |\n| 整理门店反馈 | 合并 17 条问题并标级 | 示例表第 2 页 |\n\n- 卡点：缺东区样本，周二前请许宁补齐。\n- 下周承诺：交付包含四个区域的对照表。"
+    },
+    {
+      "id": "launch-template-project-risk",
+      "kind": "template",
+      "template": {
+        "id": "launch-template-project-risk",
+        "name": "项目风险登记",
+        "kind": "task",
+        "bodyFormat": "markdown",
+        "favorite": false,
+        "categoryId": null,
+        "text": "项目风险登记\n## 风险信号\n- 当前现象：\n- 触发阈值：\n- 受影响交付：\n\n## 应对\n- 第一负责人：\n- 预防动作：\n- 触发后改用：\n\n## 复核\n- 日期与证据：\n- 升级给谁：",
+        "tags": [],
+        "priorityLevel": "normal",
+        "checklist": [
+          {
+            "id": "project-risk-1",
+            "text": "确认风险负责人",
+            "done": false
+          },
+          {
+            "id": "project-risk-2",
+            "text": "设置复核提醒",
+            "done": false
+          }
+        ]
+      },
+      "example": "## 虚构示例\n- 现象：测试样机仅有一台。\n- 阈值：周三前仍未收到第二台。\n- 应对：蒋文保留一套模拟环境，触发后先验证数据迁移。\n- 复核：周三 10:00 查看签收记录。"
+    },
+    {
+      "id": "launch-template-client-follow-up",
+      "kind": "template",
+      "template": {
+        "id": "launch-template-client-follow-up",
+        "name": "客户回访",
+        "kind": "task",
+        "bodyFormat": "markdown",
+        "favorite": false,
+        "categoryId": null,
+        "text": "客户回访\n## 回访目的\n- 相关单号或产品版本：\n- 用户描述：\n\n## 本次结论\n- 已核实：\n- 仍需确认：\n- 对外承诺与时间：\n\n## 下次回访\n- 联系方式来源：\n- 可用证据：",
+        "tags": [],
+        "priorityLevel": "normal",
+        "checklist": [
+          {
+            "id": "client-follow-up-1",
+            "text": "同步确认时间",
+            "done": false
+          },
+          {
+            "id": "client-follow-up-2",
+            "text": "回填客户反馈",
+            "done": false
+          }
+        ]
+      },
+      "example": "## 虚构示例\n- 相关单号：演示-013。\n- 用户描述：重装后想找回旧模板。\n- 已核实：旧盘可读，已让客户保留原目录。\n- 对外承诺：明天 14:00 前反馈恢复步骤。"
+    },
+    {
+      "id": "launch-template-handoff-acceptance",
+      "kind": "template",
+      "template": {
+        "id": "launch-template-handoff-acceptance",
+        "name": "交付验收",
+        "kind": "task",
+        "bodyFormat": "markdown",
+        "favorite": false,
+        "categoryId": null,
+        "text": "交付验收\n## 交付物\n- 版本与存放位置：\n\n## 核验步骤\n| 检查点 | 预期 | 实测 |\n| --- | --- | --- |\n| 待填 | 待填 | 待填 |\n\n## 未通过项\n- 阻断原因：\n- 复验条件：\n\n## 签收\n- 签收人及日期：",
+        "tags": [],
+        "priorityLevel": "normal",
+        "checklist": [
+          {
+            "id": "handoff-acceptance-1",
+            "text": "核对交付版本",
+            "done": false
+          },
+          {
+            "id": "handoff-acceptance-2",
+            "text": "记录复验结果",
+            "done": false
+          }
+        ]
+      },
+      "example": "## 虚构示例\n- 交付物：库房清单演示包第 2 版。\n\n| 检查点 | 预期 | 实测 |\n| --- | --- | --- |\n| 旧表迁移 | 24 行都可核对 | 24 行齐全 |\n\n- 复验条件：补验断网时的打开动作。"
+    },
+    {
+      "id": "launch-template-personal-week",
+      "kind": "template",
+      "template": {
+        "id": "launch-template-personal-week",
+        "name": "个人周计划",
+        "kind": "note",
+        "bodyFormat": "markdown",
+        "favorite": false,
+        "categoryId": null,
+        "text": "个人周计划\n## 这周三个结果\n1. \n2. \n3. \n\n## 时间分配\n| 时段 | 事项 | 可否移动 |\n| --- | --- | --- |\n| 待填 | 待填 | 待填 |\n\n## 可以延后\n- \n\n## 周末检查\n- 完成依据：\n- 下周继续：",
+        "tags": [],
+        "priorityLevel": "normal",
+        "checklist": [
+          {
+            "id": "personal-week-1",
+            "text": "给第一件要事留时间",
+            "done": false
+          },
+          {
+            "id": "personal-week-2",
+            "text": "周末复盘三个结果",
+            "done": false
+          }
+        ]
+      },
+      "example": "## 虚构示例\n1. 做完示例项目的安装实录。\n2. 发一次账单复核给同伴。\n3. 留半天陪家人。\n\n| 时段 | 事项 | 可否移动 |\n| --- | --- | --- |\n| 周二 19:30 | 录制安装流程 | 可移到周三 |\n\n- 可以延后：整理去年照片。"
+    }
+  ]
+}

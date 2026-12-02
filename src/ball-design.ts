@@ -159,7 +159,7 @@ export function resolveBallInteraction(design: BallDesign | undefined, scenario:
 export type BallDesignPreset = { id: string; design: BallDesign };
 export type ActiveBallDesign = { id?: string; design: BallDesign };
 export type BallDesignAction =
-  | { type: 'saveBallDesign'; id: string; design: BallDesign; finishDraft?: boolean; activate?: boolean }
+  | { type: 'saveBallDesign'; id: string; design: BallDesign; finishDraft?: boolean; activate?: boolean; createOnly?: boolean }
   | { type: 'renameBallDesign'; id: string; name: string }
   | { type: 'applyBallDesign'; id?: string; design?: BallDesign; motionOnly?: boolean }
   | { type: 'applyBuiltinBallDesign'; shape: FloatingIslandShape; style: FloatingIslandStyle }
@@ -170,27 +170,38 @@ export const validateBallDesign = (json: string) => invoke<BallDesign>('validate
 export const importBallDesign = () => invoke<BallDesign | null>('import_ball_design');
 export const exportBallDesign = (design: BallDesign) => invoke<string | null>('export_ball_design', { design });
 
+const jadeWake = (durationMs: number): BallTrack[] => [
+  { layerId: 'wake', property: 'scale', durationMs, repeat: true, easing: 'ease-out',
+    keyframes: [{ offset: 0, value: .87 }, { offset: .59, value: 1 }, { offset: 1, value: 1 }] },
+  { layerId: 'wake', property: 'opacity', durationMs, repeat: true,
+    keyframes: [{ offset: 0, value: 0 }, { offset: .16, value: .72 }, { offset: .59, value: 0 }, { offset: 1, value: 0 }] },
+];
+
 export const ballDesignExample: BallDesign = {
   format: 'edgenote.ball-design',
   version: 1,
   name: '青瓷涟漪',
+  base: { shape: 'circle', style: 'paper', material: 'frosted' },
   layers: [
-    { id: 'ring', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 41, ry: 41 },
-      stroke: { color: '#359686', width: 3 } },
-    { id: 'arrival', geometry: { kind: 'ellipse', cx: 50, cy: 50, rx: 44, ry: 44 },
-      stroke: { color: '#B95E36', width: 3 } },
+    { id: 'waterline', geometry: { kind: 'path', commands: [
+      { op: 'M', x: 13, y: 70 },
+      { op: 'C', x1: 27, y1: 89, x2: 70, y2: 92, x: 85, y: 73 },
+    ] }, stroke: { color: '#6B9C90', width: 1.4 }, opacity: .58 },
+    { id: 'wake', geometry: { kind: 'path', commands: [
+      { op: 'M', x: 17, y: 75 },
+      { op: 'C', x1: 36, y1: 98, x2: 71, y2: 97, x: 84, y: 77 },
+    ] }, stroke: { color: '#4D877A', width: 2 } },
+    { id: 'arrival', geometry: { kind: 'path', commands: [
+      { op: 'M', x: 30, y: 86 },
+      { op: 'Q', x1: 50, y1: 95, x: 70, y: 86 },
+    ] }, stroke: { color: '#A96847', width: 2.6 } },
   ],
   states: {
-    idle: { layerIds: ['ring'], tracks: [
-      { layerId: 'ring', property: 'scale', durationMs: 2500, repeat: true, easing: 'ease-in-out',
-        keyframes: [{ offset: 0, value: .8 }, { offset: .55, value: 1 }, { offset: 1, value: .8 }] },
-    ] },
-    empty: { layerIds: ['ring'], content: 'icon', icon: 'spark' },
-    upcoming: { layerIds: ['ring'], content: 'title', icon: 'calendar' },
-    deadline: { layerIds: ['ring'], content: 'timer', icon: 'clock', tracks: [
-      { layerId: 'ring', property: 'opacity', durationMs: 1900, repeat: true,
-        keyframes: [{ offset: 0, value: .45 }, { offset: .5, value: 1 }, { offset: 1, value: .45 }] },
-    ] },
+    idle: { layerIds: ['waterline', 'wake'], tracks: jadeWake(6300) },
+    empty: { layerIds: ['waterline', 'wake'], content: 'icon', icon: 'spark', tracks: jadeWake(7900) },
+    upcoming: { layerIds: ['waterline', 'wake'], content: 'title', icon: 'calendar', tracks: jadeWake(5400) },
+    focus: { layerIds: ['waterline'], content: 'timer' },
+    deadline: { layerIds: ['waterline', 'wake', 'arrival'], content: 'timer', icon: 'clock', tracks: jadeWake(4700) },
     due: { layerIds: ['arrival'], content: 'status', icon: 'alarm', tracks: [
       { layerId: 'arrival', property: 'opacity', durationMs: 1200,
         keyframes: [{ offset: 0, value: .3 }, { offset: .4, value: 1 }, { offset: 1, value: .8 }] },

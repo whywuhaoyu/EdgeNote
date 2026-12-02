@@ -801,6 +801,7 @@ async fn model_response(
     format: CompletionFormat,
     format_error: &str,
 ) -> Result<Vec<u8>, String> {
+    window.state::<crate::Runtime>().sales_license.require_write()?;
     let model = model.trim();
     if !valid_model_name(model) {
         return Err("请填写模型服务提供的有效模型名称。".into());

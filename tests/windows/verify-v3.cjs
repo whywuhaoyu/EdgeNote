@@ -11,6 +11,10 @@ const islandAppearance = process.argv.includes('--island-appearance');
 const surfaceMaterial = process.argv.includes('--surface-material');
 const wallpaper = process.argv.includes('--wallpaper');
 const settingsPolish = process.argv.includes('--settings-polish');
+const salesContent = process.argv.includes('--sales-content');
+const firstRunPath = ['write', 'ball', 'skip', 'existing'].find(value => process.argv.includes('--first-run-' + value));
+const perfScale = [100, 1000, 10000].find(value => process.argv.includes('--desktop-perf-' + value));
+const firstSaleReminders = process.argv.includes('--first-sale-reminders');
 const layoutPolish = process.argv.includes('--layout-polish');
 const panelDensity = process.argv.includes('--panel-density');
 const fontSize = process.argv.includes('--font-size');
@@ -20,7 +24,8 @@ const ballEmptyDay = process.argv.includes('--ball-empty-day');
 const islandFloat = ballEmptyDay || process.argv.includes('--island-float');
 const ballTextFit = process.argv.includes('--ball-text-fit');
 const overlayFrames = process.argv.includes('--ball-overlay-frames');
-const ballEffectFrames = overlayFrames || process.argv.includes('--ball-effect-frames');
+const ballEffectFrames = overlayFrames || process.argv.includes('--ball-effect-frames') || process.argv.includes('--ball-full-cycle') ||
+  process.argv.includes('--ball-deadline-frames');
 const ballPlayback = process.argv.includes('--ball-playback');
 const ballMix = process.argv.includes('--ball-mix');
 const desktopEntry = ballTextFit || ballEffectFrames || ballMix || ballPlayback || process.argv.includes('--desktop-entry');
@@ -40,7 +45,7 @@ const quickCapture = process.argv.includes('--quick-capture');
 const caretMotion = process.argv.includes('--caret-motion');
 const libraryRecovery = process.argv.includes('--library-recovery');
 const rescheduledReminder = process.argv.includes('--rescheduled-reminder');
-const libraryHistory = process.argv.includes('--library-history') || libraryRecovery || rescheduledReminder || settingsPolish || layoutPolish;
+const libraryHistory = process.argv.includes('--library-history') || libraryRecovery || rescheduledReminder || settingsPolish || layoutPolish || salesContent;
 const workbenchEdit = process.argv.includes('--workbench-edit');
 const paperReading = process.argv.includes('--paper-reading');
 const templates = process.argv.includes('--templates');
@@ -56,6 +61,8 @@ const pageStitch = typography && process.argv.includes('--page-stitch');
 const candidateVersion = require('../../package.json').version;
 const releaseFolder = visual ? `EdgeNote-Windows-${candidateVersion}-视觉复验` : `EdgeNote-Windows-${candidateVersion}`;
 if (panelDensity && (!process.env.EDGENOTE_QA_EXE || !/^EdgeNoteQA\d+$/.test(process.env.EDGENOTE_QA_DESKTOP))) throw Error('面板验收须指定当前候选并使用后台隔离桌面');
+if ((firstRunPath || perfScale || firstSaleReminders) && (!process.env.EDGENOTE_QA_EXE || !/^EdgeNoteQA\d+$/.test(process.env.EDGENOTE_QA_DESKTOP)))
+  throw Error('首售验收须指定候选程序并使用后台隔离桌面');
 if ((popupTheme || dailyFlow || desktopEntry || wallpaper || islandAppearance || surfaceMaterial || fontSize || islandContent || islandCategoryTags || islandFloat || islandTiming || quickCapture || quickFind || savedViews || weeklyReview || caretMotion || libraryHistory || workbenchEdit || paperReading || canvasCalendar || rules) && !process.env.EDGENOTE_QA_EXE) throw Error('定向验收请用 EDGENOTE_QA_EXE 指定本次构建');
 if (islandContent && !process.env.EDGENOTE_QA_DESKTOP) throw Error('纸笺岛内容验收须由 isolated-v3.py 启动');
 const exe = path.resolve(process.env.EDGENOTE_QA_EXE || path.join(nativeBuildRoot, releaseFolder, 'EdgeNote.exe'));
@@ -225,6 +232,8 @@ async function shot(page, name, animations = 'disabled') {
 }
 function seed() {
   fs.mkdirSync(dataDir);
+  if (salesContent) return;
+  if (firstRunPath && firstRunPath !== 'existing') return;
   const stamp = new Date().toISOString();
   const item = (id,text,kind,schedule=null,extra={}) => ({id,text,kind,schedule,createdAt:stamp,updatedAt:stamp,archived:false,done:false,categoryId:'work',completedDates:[],...extra});
   const rule = (n,time,repeat='none',remind=false) => ({date:day(n),time,repeat,remind});
@@ -242,7 +251,15 @@ function seed() {
     item('repeat-two','校对设计样张','task',rule(-1,'14:30','daily'),{overrides:{[day(-1)]:{date:day(),time:'13:00',skipped:false}}}),
     item('pending','准备周五需求评审\n核对本周里程碑。','task',rule(0,'00:00','none',!fontSize && !surfaceMaterial && !islandAppearance && !islandTiming && !quickCapture && !libraryHistory && !workbenchEdit && !canvasCalendar)),
     item('agenda-four','寄出样品','task',rule(0,'15:00'))];
-  if (popupTheme) {
+  if (perfScale) {
+    items.length = 0;
+    for (let i = 0; i < perfScale; i++) {
+      const text = '待跟进事项 ' + i + '\n' + '核对进度、负责人、沟通记录和下次约定。'.repeat(12);
+      items.push(item('perf-' + i, text, 'task', rule(i % 20 + 1, '15:00', 'none', i % 3 === 0)));
+    }
+  } else if (firstSaleReminders) {
+    items.length = 0;
+  } else if (popupTheme) {
     items.splice(0, items.length, item('pending', '弹窗配色验收\n检查首帧与读取完成后的纸面。', 'note'));
   } else if (quickFind) {
     items.splice(0, items.length, ...require('./verify-v4-quick-find.cjs').fixtures(item, 1000));
@@ -263,7 +280,7 @@ function seed() {
   }
   const seed = {version:2,generation:1,revision:1,data:{version:1,items,
     settings:{dock:'top',monitor:null,hideFullscreen:true,...(islandAppearance ? {paperPreset:'rice',reducedMotion:true,solidIslandFallback:true} : quickFind ? {paperPreset:'rice',islandTheme:'rice'} : savedViews ? {paperPreset:'warm',islandTheme:'warm'} : islandContent || quickCapture ? {solidIslandFallback:true} : {})},draft:{text:'',kind:'task',categoryId:null},categories:islandContent ? [] : [{id:'work',name:'工作台账'}, ...(savedViews ? require('./verify-saved-views.cjs').extraCategories : [])]},
-    workspace:{currentEntryId:dailyFlow || desktopEntry || islandContent || ballEmptyDay ? null : quickFind ? 'find-active' : savedViews ? 'c2-single' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
+    workspace:{currentEntryId:perfScale ? 'perf-0' : dailyFlow || desktopEntry || islandContent || ballEmptyDay || firstSaleReminders ? null : quickFind ? 'find-active' : savedViews ? 'c2-single' : 'pending',nodes:{},groups:{},windows:{},viewport:{x:0,y:0,zoom:1}},
     calendarPreferences:{opacity:1,embedded:false,topmost:false,showLunar:true,weekStart:'sunday'},reminders:{receipts:[]},focus:null};
   const oldFile = path.join(dataDir,'edgenote-v2.json');
   fs.writeFileSync(oldFile,JSON.stringify(seed));
@@ -522,6 +539,42 @@ async function verify() {
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:'--remote-debugging-port='+restartPort,
     },'http://127.0.0.1:'+restartPort);
   };
+  if (salesContent) {
+    report.scope = 'windows-sales-content';
+    await main.getByRole('button', { name: '跳过', exact: true }).click();
+    await wait(async () => !(await state()).workspace.firstRun, '结束新库引导后测试套装');
+    await invoke(main, 'open_workbench', { section: 'settings' });
+    await require('./verify-sales-content.cjs')({
+      main, bench: await getPage('workbench'), state, invoke, change, wait, pass, shot, day, windowFor, getPid: () => child.pid, run, report, restart, getPage,
+    });
+    return;
+  }
+  if (firstRunPath) {
+    report.scope = 'windows-first-run-' + firstRunPath;
+    await require('./verify-first-run.cjs')({
+      main, state, wait, shot, pass, restart, day, profile: firstRunPath,
+    });
+    return;
+  }
+  if (process.argv.includes('--first-sale')) {
+    report.scope = 'windows-first-sale-license';
+    await require('./verify-first-sale.cjs')({
+      main, state, invoke, change, getPage, wait, shot, pass, restart, dataDir, getPid: () => child.pid, run,
+    });
+    return;
+  }
+  if (perfScale) {
+    report.scope = 'windows-desktop-performance';
+    await require('./verify-desktop-performance.cjs')({
+      main, state, invoke, change, getPage, wait, pass, sleep, run, dataDir, report, count: perfScale, pid: child.pid,
+    });
+    return;
+  }
+  if (firstSaleReminders) {
+    report.scope = 'windows-first-sale-reminders';
+    await require('./verify-first-sale-reminders.cjs')({ main, state, invoke, change, wait, shot, pass, restart, getPage, day, sleep });
+    return;
+  }
   if (ballMix) {
     report.scope = 'windows-ball-mix';
     await invoke(main,'open_workbench',{section:'settings'});
@@ -665,7 +718,7 @@ async function verify() {
     if (desktopEntry) {
       if (ballEffectFrames) {
         await require('./verify-ball-effect-frames.cjs')({
-          main, bench, state, change, wait, pass, windowFor, getPid: () => child.pid, day, report, run, overlayFrames,
+          main, bench, state, change, wait, pass, shot, windowFor, getPid: () => child.pid, day, report, run, overlayFrames,
         });
         return;
       }

@@ -2,487 +2,315 @@
   "format": "edgenote.ball-design",
   "version": 1,
   "name": "潮线涨落",
-  "base": {"shape": "circle", "style": "glow", "material": "gradient"},
-  "layout": {
-    "progress": {"color": "#347F92", "width": 2.8},
-    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#CFE8EB"}
-  },
+  "base": {"shape": "circle", "style": "glow", "material": "gradient", "showSurface": false},
+  "layout": {"progress": {"color": "#2D6770", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#CFE8EB"}},
   "layers": [
     {
-      "id": "waterline",
+      "id": "material",
+      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 49.5, "ry": 49.5},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#EBF5EC"}, {"offset": 0.5, "color": "#C3DACE"}, {"offset": 1.0, "color": "#84B5B7"}]
+      }
+    },
+    {
+      "id": "stone-shelf",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 20, "y": 80},
-          {"op": "Q", "x1": 33, "y1": 74, "x": 47, "y": 80},
-          {"op": "Q", "x1": 64, "y1": 87, "x": 79, "y": 75},
-          {"op": "Q", "x1": 69, "y1": 87, "x": 54, "y": 87},
-          {"op": "Q", "x1": 36, "y1": 82, "x": 20, "y": 80},
+          {"op": "M", "x": 10.0, "y": 71.0},
+          {"op": "Q", "x1": 35.0, "y1": 80.0, "x": 59.0, "y": 72.0},
+          {"op": "Q", "x1": 75.0, "y1": 66.0, "x": 88.0, "y": 73.0},
+          {"op": "Q", "x1": 80.0, "y1": 99.0, "x": 42.0, "y": 95.0},
+          {"op": "Q", "x1": 20.0, "y1": 92.0, "x": 10.0, "y": 71.0},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 80,
-        "stops": [
-          {"offset": 0.0, "color": "#659BA9"},
-          {"offset": 0.5, "color": "#4C879C"},
-          {"offset": 1.0, "color": "#92CDBC"}
-        ]
+        "angle": 150,
+        "stops": [{"offset": 0.0, "color": "#518589"}, {"offset": 0.5, "color": "#9CBFB2"}, {"offset": 1.0, "color": "#C8D0A9"}]
       }
     },
     {
-      "id": "foam-crest",
+      "id": "tide-body",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 32, "y": 79},
-          {"op": "Q", "x1": 40, "y1": 77, "x": 46, "y": 80},
-          {"op": "Q", "x1": 50, "y1": 82, "x": 54, "y": 82}
+          {"op": "M", "x": 9.0, "y": 78.0},
+          {"op": "Q", "x1": 26.0, "y1": 63.0, "x": 42.0, "y": 77.0},
+          {"op": "Q", "x1": 58.0, "y1": 88.0, "x": 76.0, "y": 77.0},
+          {"op": "Q", "x1": 82.0, "y1": 73.0, "x": 89.0, "y": 76.0},
+          {"op": "Q", "x1": 77.0, "y1": 89.0, "x": 60.0, "y": 91.0},
+          {"op": "Q", "x1": 35.0, "y1": 86.0, "x": 9.0, "y": 92.0},
+          {"op": "Z"}
         ]
       },
-      "stroke": {"color": "#C2DED1", "width": 1.65}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 8,
+        "stops": [{"offset": 0.0, "color": "#277580"}, {"offset": 0.5, "color": "#55ADAA"}, {"offset": 1.0, "color": "#95D2BD"}]
+      },
+      "opacity": 0.93
     },
     {
-      "id": "backwash",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 35, "y": 88}, {"op": "Q", "x1": 49, "y1": 92, "x": 62, "y": 87}]},
-      "stroke": {"color": "#8EACAF", "width": 1.55}
+      "id": "foam-surface",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 10.0, "y": 78.0},
+          {"op": "Q", "x1": 27.0, "y1": 66.0, "x": 43.0, "y": 79.0},
+          {"op": "Q", "x1": 58.0, "y1": 87.0, "x": 76.0, "y": 77.0},
+          {"op": "Q", "x1": 83.0, "y1": 74.0, "x": 89.0, "y": 76.0},
+          {"op": "Q", "x1": 85.0, "y1": 77.0, "x": 77.0, "y": 81.0},
+          {"op": "Q", "x1": 56.0, "y1": 94.0, "x": 41.0, "y": 82.0},
+          {"op": "Q", "x1": 25.0, "y1": 70.0, "x": 10.0, "y": 80.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#DDF8DA"},
+      "opacity": 0.82
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#A55450", "width": 2.5}
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 38.0, "y": 88.0}, {"op": "L", "x": 62.0, "y": 88.0}]},
+      "stroke": {"color": "#995842", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["waterline", "foam-crest", "backwash"],
+      "layerIds": ["material", "stone-shelf", "tide-body", "foam-surface"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 4200,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -4}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -4}]
-        },
-        {
-          "layerId": "waterline",
+          "layerId": "tide-body",
           "property": "translateY",
-          "durationMs": 4200,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 4200,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "foam-crest",
+          "layerId": "foam-surface",
           "property": "translateY",
-          "durationMs": 4200,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 4200,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.78}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.78}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "foam-surface",
           "property": "opacity",
-          "durationMs": 4200,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.92}, {"offset": 0.5, "value": 0.4}, {"offset": 1.0, "value": 0.92}]
+          "keyframes": [{"offset": 0, "value": 0.52}, {"offset": 0.5, "value": 0.89}, {"offset": 1, "value": 0.52}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["waterline", "foam-crest", "backwash"],
+      "layerIds": ["material", "stone-shelf", "tide-body", "foam-surface"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 4830,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -4}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -4}]
-        },
-        {
-          "layerId": "waterline",
+          "layerId": "tide-body",
           "property": "translateY",
-          "durationMs": 4830,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 4830,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "foam-crest",
+          "layerId": "foam-surface",
           "property": "translateY",
-          "durationMs": 4830,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 4830,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.78}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.78}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "foam-surface",
           "property": "opacity",
-          "durationMs": 4830,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.92}, {"offset": 0.5, "value": 0.4}, {"offset": 1.0, "value": 0.92}]
+          "keyframes": [{"offset": 0, "value": 0.52}, {"offset": 0.5, "value": 0.89}, {"offset": 1, "value": 0.52}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["waterline", "foam-crest", "backwash"],
+      "layerIds": ["material", "stone-shelf", "tide-body", "foam-surface"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 3948,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -4}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -4}]
-        },
-        {
-          "layerId": "waterline",
+          "layerId": "tide-body",
           "property": "translateY",
-          "durationMs": 3948,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 3948,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "foam-crest",
+          "layerId": "foam-surface",
           "property": "translateY",
-          "durationMs": 3948,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 3948,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.78}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.78}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "foam-surface",
           "property": "opacity",
-          "durationMs": 3948,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.92}, {"offset": 0.5, "value": 0.4}, {"offset": 1.0, "value": 0.92}]
+          "keyframes": [{"offset": 0, "value": 0.52}, {"offset": 0.5, "value": 0.89}, {"offset": 1, "value": 0.52}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["waterline", "foam-crest", "backwash"],
+      "layerIds": ["material", "stone-shelf", "tide-body", "foam-surface"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 3570,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -4}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -4}]
-        },
-        {
-          "layerId": "waterline",
+          "layerId": "tide-body",
           "property": "translateY",
-          "durationMs": 3570,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 3570,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "foam-crest",
+          "layerId": "foam-surface",
           "property": "translateY",
-          "durationMs": 3570,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 3570,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.78}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.78}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "foam-surface",
           "property": "opacity",
-          "durationMs": 3570,
+          "durationMs": 6650,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.92}, {"offset": 0.5, "value": 0.4}, {"offset": 1.0, "value": 0.92}]
+          "keyframes": [{"offset": 0, "value": 0.52}, {"offset": 0.5, "value": 0.89}, {"offset": 1, "value": 0.52}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["waterline", "foam-crest", "backwash"],
+      "layerIds": ["material", "stone-shelf", "tide-body", "foam-surface"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": -4}, {"offset": 1, "value": 4}]
-        },
-        {
-          "layerId": "waterline",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": -2.8}, {"offset": 1, "value": 2.8}]
-        },
-        {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": -2}, {"offset": 1, "value": 6}]
-        },
-        {
-          "layerId": "foam-crest",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": -2.8}, {"offset": 1, "value": 2.8}]
-        },
-        {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0.78}, {"offset": 1, "value": 1.35}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "tide-body",
           "property": "opacity",
           "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0.92}, {"offset": 1, "value": 0.4}]
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["waterline", "foam-crest", "backwash"],
+      "layerIds": ["material", "stone-shelf", "tide-body", "foam-surface"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 5250,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -4}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -4}]
-        },
-        {
-          "layerId": "waterline",
+          "layerId": "tide-body",
           "property": "translateY",
-          "durationMs": 5250,
+          "durationMs": 9642,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 5250,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "foam-crest",
+          "layerId": "foam-surface",
           "property": "translateY",
-          "durationMs": 5250,
+          "durationMs": 9642,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.5, "value": -9}, {"offset": 1, "value": 7}]
         },
         {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 5250,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.78}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.78}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "foam-surface",
           "property": "opacity",
-          "durationMs": 5250,
+          "durationMs": 9642,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.92}, {"offset": 0.5, "value": 0.4}, {"offset": 1.0, "value": 0.92}]
+          "keyframes": [{"offset": 0, "value": 0.52}, {"offset": 0.5, "value": 0.89}, {"offset": 1, "value": 0.52}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["waterline", "foam-crest", "backwash"],
+      "layerIds": ["material", "stone-shelf", "tide-body", "foam-surface"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 2772,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -4}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -4}]
-        },
-        {
-          "layerId": "waterline",
+          "layerId": "tide-body",
           "property": "translateY",
-          "durationMs": 2772,
+          "durationMs": 4500,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 4}, {"offset": 0.5, "value": -11}, {"offset": 1, "value": 4}]
         },
         {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 2772,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "foam-crest",
+          "layerId": "foam-surface",
           "property": "translateY",
-          "durationMs": 2772,
+          "durationMs": 4500,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "keyframes": [{"offset": 0, "value": 4}, {"offset": 0.5, "value": -11}, {"offset": 1, "value": 4}]
         },
         {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 2772,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.78}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.78}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "foam-surface",
           "property": "opacity",
-          "durationMs": 2772,
+          "durationMs": 4500,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.92}, {"offset": 0.5, "value": 0.4}, {"offset": 1.0, "value": 0.92}]
+          "keyframes": [{"offset": 0, "value": 0.78}, {"offset": 0.5, "value": 1}, {"offset": 1, "value": 0.78}]
         }
       ]
     },
     "due": {
-      "layerIds": ["waterline", "foam-crest", "backwash", "past-due"],
+      "layerIds": ["material", "tide-body", "foam-surface", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "waterline",
-          "property": "translateX",
-          "durationMs": 1554,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -4}, {"offset": 0.5, "value": 4}, {"offset": 1.0, "value": -4}]
-        },
-        {
-          "layerId": "waterline",
+          "layerId": "tide-body",
           "property": "translateY",
-          "durationMs": 1554,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 8}, {"offset": 0.71, "value": -6}, {"offset": 1, "value": -4}]
         },
         {
-          "layerId": "foam-crest",
-          "property": "translateX",
-          "durationMs": 1554,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1.0, "value": -2}]
-        },
-        {
-          "layerId": "foam-crest",
+          "layerId": "foam-surface",
           "property": "translateY",
-          "durationMs": 1554,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -2.8}, {"offset": 0.5, "value": 2.8}, {"offset": 1.0, "value": -2.8}]
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 8}, {"offset": 0.71, "value": -6}, {"offset": 1, "value": -4}]
         },
         {
-          "layerId": "backwash",
-          "property": "scale",
-          "durationMs": 1554,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.78}, {"offset": 0.5, "value": 1.35}, {"offset": 1.0, "value": 0.78}]
-        },
-        {
-          "layerId": "backwash",
+          "layerId": "foam-surface",
           "property": "opacity",
-          "durationMs": 1554,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.92}, {"offset": 0.5, "value": 0.4}, {"offset": 1.0, "value": 0.92}]
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.58}, {"offset": 0.67, "value": 1}, {"offset": 1, "value": 0.74}]
         }
       ]
     },
-    "overdue": {"layerIds": ["waterline", "foam-crest", "backwash", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["material", "stone-shelf", "past-due"], "content": "status", "icon": "alert"}
   }
 }

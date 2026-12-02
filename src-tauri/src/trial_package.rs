@@ -7,7 +7,8 @@ use zip::ZipWriter;
 
 const PACKAGE_FILES: &[(&str, &[u8])] = &[
     ("部署悬笺.ps1", include_bytes!("../package-share/部署悬笺.ps1")),
-    ("试用说明.txt", include_bytes!("../package-share/试用说明.txt")),
+    ("使用说明.txt", include_bytes!("../package-share/试用说明.txt")),
+    ("LICENSE", include_bytes!("../../LICENSE")),
     ("第三方许可/组件说明.md", include_bytes!("../../docs/third-party/README.md")),
     ("第三方许可/chrono-LICENSE.txt", include_bytes!("../../docs/third-party/chrono-LICENSE.txt")),
     ("第三方许可/jetbrains-mono-OFL.txt", include_bytes!("../../docs/third-party/jetbrains-mono-OFL.txt")),

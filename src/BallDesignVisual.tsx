@@ -193,7 +193,8 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
 
   if (!layers.length) return null;
   return <span className="ball-design-visual" aria-hidden="true">
-    <svg ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false" data-ball-scenario={scenario}>
+    <svg ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false"
+      data-ball-scenario={scenario} data-ball-artwork={design.name}>
       <defs>
         {layers.map(({ layer, index }) => layer.paint && gradient(layer.paint, `${paintPrefix}-${index}`))}
         {overlay && <BallReadoutMask svg={svg} id={`${paintPrefix}-readout`} />}

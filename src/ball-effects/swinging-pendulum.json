@@ -2,258 +2,333 @@
   "format": "edgenote.ball-design",
   "version": 1,
   "name": "摆锤往返",
-  "base": {"shape": "rounded", "style": "outline", "material": "paper"},
-  "layout": {
-    "progress": {"color": "#94733E", "width": 2.8},
-    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#EADDC5"}
-  },
+  "base": {"shape": "rounded", "style": "outline", "material": "paper", "showSurface": false},
+  "layout": {"progress": {"color": "#FBE2A7", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#EADDC5"}},
   "layers": [
     {
-      "id": "travel",
-      "geometry": {
-        "kind": "path",
-        "commands": [
-          {"op": "M", "x": 59.32, "y": 85.74},
-          {"op": "Q", "x1": 54.68, "y1": 89.0, "x": 49.0, "y": 89.0},
-          {"op": "Q", "x1": 43.32, "y1": 89.0, "x": 38.68, "y": 85.74}
-        ]
-      },
-      "stroke": {"color": "#ADA084", "width": 1.3}
+      "id": "material",
+      "geometry": {"kind": "rect", "x": 0.5, "y": 0.5, "width": 99, "height": 99, "radius": 24},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#6B463E"}, {"offset": 0.5, "color": "#50383C"}, {"offset": 1.0, "color": "#302F3F"}]
+      }
     },
     {
-      "id": "pendulum-stem",
+      "id": "bracket",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 48.96, "y": 51},
-          {"op": "L", "x": 49.04, "y": 51},
-          {"op": "M", "x": 48.96, "y": 91},
-          {"op": "L", "x": 49.04, "y": 91},
-          {"op": "M", "x": 49, "y": 71},
-          {"op": "L", "x": 49, "y": 87}
+          {"op": "M", "x": 9.0, "y": 22.0},
+          {"op": "L", "x": 31.0, "y": 22.0},
+          {"op": "M", "x": 12.0, "y": 23.0},
+          {"op": "L", "x": 20.0, "y": 30.0},
+          {"op": "L", "x": 29.0, "y": 23.0}
         ]
       },
-      "stroke": {"color": "#AA835C", "width": 2.5}
+      "stroke": {"color": "#D49B63", "width": 1.7}
     },
     {
-      "id": "lens",
+      "id": "pendulum-arm",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 48.96, "y": 51},
-          {"op": "L", "x": 49.04, "y": 51},
-          {"op": "M", "x": 48.96, "y": 91},
-          {"op": "L", "x": 49.04, "y": 91},
-          {"op": "M", "x": 49, "y": 81.2},
-          {"op": "C", "x1": 51.65, "y1": 81.2, "x2": 53.8, "y2": 83.35, "x": 53.8, "y": 86},
-          {"op": "C", "x1": 53.8, "y1": 88.65, "x2": 51.65, "y2": 90.8, "x": 49, "y": 90.8},
-          {"op": "C", "x1": 46.35, "y1": 90.8, "x2": 44.2, "y2": 88.65, "x": 44.2, "y": 86},
-          {"op": "C", "x1": 44.2, "y1": 83.35, "x2": 46.35, "y2": 81.2, "x": 49, "y": 81.2},
+          {"op": "M", "x": 7.0, "y": 30.0},
+          {"op": "L", "x": 33.0, "y": 30.0},
+          {"op": "M", "x": 20.0, "y": 4.0},
+          {"op": "L", "x": 20.0, "y": 56.0},
+          {"op": "M", "x": 19.0, "y": 28.0},
+          {"op": "L", "x": 22.0, "y": 28.0},
+          {"op": "L", "x": 22.0, "y": 44.0},
+          {"op": "C", "x1": 27.0, "y1": 46.0, "x2": 27.0, "y2": 51.0, "x": 23.0, "y": 54.0},
+          {"op": "Q", "x1": 20.0, "y1": 56.0, "x": 16.0, "y": 53.0},
+          {"op": "Q", "x1": 13.0, "y1": 49.0, "x": 16.0, "y": 45.0},
+          {"op": "L", "x": 19.0, "y": 43.0},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 28,
-        "stops": [
-          {"offset": 0.0, "color": "#85674B"},
-          {"offset": 0.5, "color": "#E7BF83"},
-          {"offset": 1.0, "color": "#BF9764"}
-        ]
+        "angle": 34,
+        "stops": [{"offset": 0.0, "color": "#BA8649"}, {"offset": 0.5, "color": "#BC8053"}, {"offset": 1.0, "color": "#F1CF80"}]
       }
     },
     {
-      "id": "bearing",
-      "geometry": {"kind": "ellipse", "cx": 49, "cy": 71, "rx": 2.8, "ry": 2.8},
-      "paint": {"type": "solid", "color": "#806854"}
+      "id": "swing-limits",
+      "geometry": {
+        "kind": "path",
+        "commands": [{"op": "M", "x": 9.0, "y": 49.0}, {"op": "Q", "x1": 19.0, "y1": 60.0, "x": 32.0, "y": 48.0}]
+      },
+      "stroke": {"color": "#876B63", "width": 1.05}
+    },
+    {
+      "id": "pivot-cap",
+      "geometry": {"kind": "ellipse", "cx": 20, "cy": 30, "rx": 3.1, "ry": 2.6},
+      "paint": {"type": "solid", "color": "#F4DBAD"}
+    },
+    {
+      "id": "braided-weight",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 45.0, "y": 86.0},
+          {"op": "Q", "x1": 50.0, "y1": 82.0, "x": 55.0, "y": 86.0},
+          {"op": "L", "x": 53.0, "y": 91.0},
+          {"op": "L", "x": 47.0, "y": 91.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 34,
+        "stops": [{"offset": 0.0, "color": "#A86F4C"}, {"offset": 1.0, "color": "#D9A971"}]
+      },
+      "opacity": 0.82
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#A55450", "width": 2.5}
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 50.0, "y": 86.0},
+          {"op": "L", "x": 50.0, "y": 92.0},
+          {"op": "M", "x": 45.0, "y": 89.0},
+          {"op": "L", "x": 55.0, "y": 89.0}
+        ]
+      },
+      "stroke": {"color": "#FFD0A1", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing"],
+      "layerIds": ["material", "bracket", "pendulum-arm", "swing-limits", "pivot-cap", "braided-weight"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
+          "layerId": "pendulum-arm",
           "property": "rotate",
-          "durationMs": 2450,
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": -27}, {"offset": 0.5, "value": 27}, {"offset": 1, "value": -27}]
         },
         {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 2450,
+          "layerId": "swing-limits",
+          "property": "opacity",
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": 0.45}, {"offset": 0.5, "value": 0.82}, {"offset": 1, "value": 0.45}]
+        },
+        {
+          "layerId": "braided-weight",
+          "property": "translateX",
+          "durationMs": 3800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 0.5, "value": 13}, {"offset": 1, "value": -13}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing"],
+      "layerIds": ["material", "bracket", "pendulum-arm", "swing-limits", "pivot-cap", "braided-weight"],
       "content": "icon",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
+          "layerId": "pendulum-arm",
           "property": "rotate",
-          "durationMs": 2818,
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": -27}, {"offset": 0.5, "value": 27}, {"offset": 1, "value": -27}]
         },
         {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 2818,
+          "layerId": "swing-limits",
+          "property": "opacity",
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": 0.45}, {"offset": 0.5, "value": 0.82}, {"offset": 1, "value": 0.45}]
+        },
+        {
+          "layerId": "braided-weight",
+          "property": "translateX",
+          "durationMs": 3800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 0.5, "value": 13}, {"offset": 1, "value": -13}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing"],
+      "layerIds": ["material", "bracket", "pendulum-arm", "swing-limits", "pivot-cap", "braided-weight"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
+          "layerId": "pendulum-arm",
           "property": "rotate",
-          "durationMs": 2303,
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": -27}, {"offset": 0.5, "value": 27}, {"offset": 1, "value": -27}]
         },
         {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 2303,
+          "layerId": "swing-limits",
+          "property": "opacity",
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": 0.45}, {"offset": 0.5, "value": 0.82}, {"offset": 1, "value": 0.45}]
+        },
+        {
+          "layerId": "braided-weight",
+          "property": "translateX",
+          "durationMs": 3800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 0.5, "value": 13}, {"offset": 1, "value": -13}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing"],
+      "layerIds": ["material", "bracket", "pendulum-arm", "swing-limits", "pivot-cap", "braided-weight"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
+          "layerId": "pendulum-arm",
           "property": "rotate",
-          "durationMs": 2082,
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": -27}, {"offset": 0.5, "value": 27}, {"offset": 1, "value": -27}]
         },
         {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 2082,
+          "layerId": "swing-limits",
+          "property": "opacity",
+          "durationMs": 3850,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": 0.45}, {"offset": 0.5, "value": 0.82}, {"offset": 1, "value": 0.45}]
+        },
+        {
+          "layerId": "braided-weight",
+          "property": "translateX",
+          "durationMs": 3800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 0.5, "value": 13}, {"offset": 1, "value": -13}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing"],
+      "layerIds": ["material", "bracket", "pendulum-arm", "swing-limits", "pivot-cap", "braided-weight"],
       "content": "icon",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
-          "property": "rotate",
+          "layerId": "pendulum-arm",
+          "property": "opacity",
           "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": -37}, {"offset": 1, "value": -25}]
-        },
-        {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": -37}, {"offset": 1, "value": -25}]
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing"],
+      "layerIds": ["material", "bracket", "pendulum-arm", "swing-limits", "pivot-cap", "braided-weight"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
+          "layerId": "pendulum-arm",
           "property": "rotate",
-          "durationMs": 3062,
+          "durationMs": 5582,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": -27}, {"offset": 0.5, "value": 27}, {"offset": 1, "value": -27}]
         },
         {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 3062,
+          "layerId": "swing-limits",
+          "property": "opacity",
+          "durationMs": 5582,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": 0.45}, {"offset": 0.5, "value": 0.82}, {"offset": 1, "value": 0.45}]
+        },
+        {
+          "layerId": "braided-weight",
+          "property": "translateX",
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 0.5, "value": 13}, {"offset": 1, "value": -13}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing"],
+      "layerIds": ["material", "bracket", "pendulum-arm", "swing-limits", "pivot-cap", "braided-weight"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
+          "layerId": "pendulum-arm",
           "property": "rotate",
-          "durationMs": 1617,
+          "durationMs": 2800,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": -24}, {"offset": 0.5, "value": 24}, {"offset": 1, "value": -24}]
         },
         {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 1617,
+          "layerId": "swing-limits",
+          "property": "opacity",
+          "durationMs": 2800,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "keyframes": [{"offset": 0, "value": 0.6}, {"offset": 0.5, "value": 0.98}, {"offset": 1, "value": 0.6}]
+        },
+        {
+          "layerId": "braided-weight",
+          "property": "translateX",
+          "durationMs": 3800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": -13}, {"offset": 0.5, "value": 13}, {"offset": 1, "value": -13}]
         }
       ]
     },
     "due": {
-      "layerIds": ["travel", "pendulum-stem", "lens", "bearing", "past-due"],
+      "layerIds": ["material", "pendulum-arm", "pivot-cap", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "pendulum-stem",
+          "layerId": "pendulum-arm",
           "property": "rotate",
-          "durationMs": 906,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "durationMs": 1450,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [
+            {"offset": 0, "value": 25},
+            {"offset": 0.38, "value": -16},
+            {"offset": 0.68, "value": 7},
+            {"offset": 1, "value": 0}
+          ]
         },
         {
-          "layerId": "lens",
-          "property": "rotate",
-          "durationMs": 906,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": -37}, {"offset": 0.5, "value": 37}, {"offset": 1.0, "value": -37}]
+          "layerId": "pivot-cap",
+          "property": "opacity",
+          "durationMs": 950,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.6}, {"offset": 1, "value": 1}]
         }
       ]
     },
-    "overdue": {"layerIds": ["travel", "pendulum-stem", "lens", "bearing", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["material", "bracket", "pivot-cap", "past-due"], "content": "status", "icon": "alert"}
   }
 }

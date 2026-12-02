@@ -189,6 +189,16 @@ try {
     }
     $sourceHash = Get-Digest $source
     if ($sourceHash -cne $payload.sha256) { throw '包内程序 SHA-256 与部署清单不一致，请重新获取部署包。' }
+    $channel = $payload.PSObject.Properties['channel']
+    if ($channel -and $channel.Value -cin @('sale', 'public')) {
+        $signed = Get-AuthenticodeSignature -LiteralPath $source
+        $publisher = [Security.Cryptography.X509Certificates.X509NameType]::SimpleName
+        if ($signed.Status -ne 'Valid' -or !$signed.TimeStamperCertificate -or
+            $signed.SignerCertificate.Thumbprint -ne $payload.signer -or
+            $signed.SignerCertificate.GetNameInfo($publisher, $false) -ne $payload.publisher) {
+            throw '无法验证部署包发行者，请从原发行入口重新获取。'
+        }
+    }
     $sourceVersion = Read-ProgramVersion $source
     if ($sourceVersion -ne [version]$payload.version -or $sourceVersion -lt [version]'0.4.0') { throw '包内程序版本与部署清单不符。' }
 

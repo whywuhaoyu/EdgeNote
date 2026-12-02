@@ -364,4 +364,19 @@ module.exports = async function verifyBallEmptyDay({ main, bench, state, change,
   assert.doesNotMatch(await ball().getAttribute('aria-label'), /04:00|午夜交接|距截止/);
   await shot(main, 'ball-content-count-near-midnight');
   pass('仅在隔离 WebView 固定到 23:58，次日 00:02 的临期提醒沿用用户模式，数量稳定，智能摘要显示四分钟倒计时');
+
+  await change(main, { type: 'restoreDefaultBallDesign' });
+  await settings({ floatingIslandDisplay: 'smart', floatingIslandAutoShape: false });
+  const arrival = ball().locator('.ball-glaze-rim[data-scene="due"]');
+  const cutoff = new Date(justBeforeMidnight.getTime() + 4 * 60_000);
+  await ball().hover();
+  await main.clock.setFixedTime(cutoff);
+  await arrival.waitFor();
+  const css = await arrival.evaluate(node => {
+    const style = getComputedStyle(node, '::before');
+    return { name: style.animationName, state: style.animationPlayState, iterations: style.animationIterationCount };
+  });
+  assert.deepEqual(css, { name: 'ball-glaze-arrival', state: 'running', iterations: '1' });
+  await shot(main, 'ball-default-due-while-hovered');
+  pass('默认球在鼠标仍悬停时播放一次到期反馈');
 };

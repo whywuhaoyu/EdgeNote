@@ -2,10 +2,72 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+
+async function digest(file) {
+  const hash = createHash('sha256');
+  for await (const bytes of fs.createReadStream(file)) hash.update(bytes);
+  return hash.digest('hex');
+}
+
+async function verifyCapacity({ main, invoke, state, wait, pass, restart, dataDir, getPid }) {
+  const pathToLibrary = path.join(dataDir, 'edgenote-v3.json');
+  const limit = 256 * 1024 * 1024;
+  const padding = Buffer.alloc(1024 * 1024, ' ');
+  const original = await state();
+  const baseline = process.env.EDGENOTE_QA_LIBRARY_CAPACITY === 'baseline';
+  for (const bytes of [limit - 1, limit, limit + 1]) {
+    main = await restart(() => {
+      const handle = fs.openSync(pathToLibrary, 'a');
+      try {
+        let remaining = bytes - fs.fstatSync(handle).size;
+        while (remaining) remaining -= fs.writeSync(handle, padding, 0, Math.min(remaining, padding.length));
+      } finally {
+        fs.closeSync(handle);
+      }
+      assert.equal(fs.statSync(pathToLibrary).size, bytes);
+    });
+    if (baseline && bytes > limit) {
+      await assert.rejects(() => state(), /备份超过 256 MB/);
+      pass(`0.4.25 拒绝合法但超过旧字节上限的主资料库（${bytes} 字节），原件保留`);
+    } else {
+      const reopened = await state();
+      assert.deepEqual(reopened.data, original.data);
+      pass(`${bytes} 字节的合法资料库能在真实 Windows 进程重开，全部纸笺与设置保持`);
+    }
+  }
+  if (baseline) return;
+
+  const originalIdentity = path.join(dataDir, 'large-source.json');
+  fs.copyFileSync(pathToLibrary, originalIdentity, fs.constants.COPYFILE_EXCL);
+  const savedSource = await digest(originalIdentity);
+  const opening = invoke(main, 'preview_backup');
+  await wait(() => {
+    const selected = spawnSync('python', [path.join(__dirname, 'select-owned-file.py'),
+      String(getPid()), '选择悬笺备份', originalIdentity], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+    if (selected.status === 2) return false;
+    assert.equal(selected.status, 0, selected.stderr);
+    return true;
+  }, '原生大库选取对话框');
+  const preview = await opening;
+  assert.equal(preview.itemCount, original.data.items.length);
+  assert.equal(preview.fileReferenceCount, 0);
+  const restored = await invoke(main, 'restore_backup', {
+    path: originalIdentity, generation: preview.generation, expectedRevision: preview.revision,
+  });
+  assert.equal(restored.applied, true);
+  assert.deepEqual(restored.snapshot.data, original.data);
+  assert.equal(await digest(originalIdentity), savedSource, '源资料库不被覆盖');
+  await restart();
+  assert.deepEqual((await state()).data, original.data);
+  pass('超过旧上限的源库可以预览恢复并再次重开，纸笺和设置完整，原件 SHA-256 不变');
+}
 
 // restart(beforeLaunch) 在隔离进程正常退出后、再次启动前布置只属于本轮的故障。
-module.exports = async function verifyLibraryRecovery({ main, invoke, state, wait, shot, pass, restart,
-  getPage, getPid, run, dataDir }) {
+module.exports = async function verifyLibraryRecovery(context) {
+  if (process.env.EDGENOTE_QA_LIBRARY_CAPACITY) return verifyCapacity(context);
+  let { main } = context;
+  const { invoke, state, wait, shot, pass, restart, getPage, getPid, run, dataDir } = context;
   const file = path.join(dataDir, 'edgenote-v3.json');
   const backup = file + '.bak';
   const stored = await state();

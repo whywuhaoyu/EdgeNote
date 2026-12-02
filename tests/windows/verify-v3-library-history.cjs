@@ -119,11 +119,11 @@ module.exports = async function verifyLibraryHistory({
   await (await openPaletteDraft()).fill(draftMarker);
   await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
   const privateBackup = path.join(run, '完整资料含设置草稿.json');
-  await chooseFile('导出完整备份', '保存悬笺备份', privateBackup, true);
+  await chooseFile('导出资料库备份', '保存悬笺备份', privateBackup, true);
   await wait(() => fs.existsSync(privateBackup), '个人完整备份生成');
   assert(JSON.stringify(readJson(privateBackup).workspace.settingsDrafts).includes(draftMarker));
   const exportPackage = file => chooseFile('导出一键部署包', '导出一键部署包', file, true);
-  const share = bench.getByRole('region', { name: '分享试用' });
+  const share = bench.getByRole('region', { name: '分享悬笺' });
   const trialZip = path.join(run, '悬笺 试用包.zip');
   assert(fs.readFileSync(snapshotFile(dataDir), 'utf8').includes(privacyMarker), '隔离纸笺标记必须已经落盘');
   const dataHash = digest(snapshotFile(dataDir));
@@ -162,7 +162,7 @@ pdb_path = re.compile(r'''(?i)(?:[a-z]:[\\/]+|[\\/]{2,}(?:[\w.-]+[\\/]+|\?[\\/]+
 with zipfile.ZipFile(archive) as package:
     names = package.namelist()
     notices = {"第三方许可/" + ("组件说明.md" if p.name == "README.md" else p.name) for p in pathlib.Path(licenses).iterdir() if p.is_file()}
-    require(set(names) == {"EdgeNote.exe", "一键部署.cmd", "部署悬笺.ps1", "部署清单.json", "试用说明.txt"} | notices and len(names) == len(set(names)), "核对包内文件清单")
+    require(set(names) == {"EdgeNote.exe", "一键部署.cmd", "部署悬笺.ps1", "部署清单.json", "使用说明.txt", "LICENSE"} | notices and len(names) == len(set(names)), "核对包内文件清单")
     require(package.testzip() is None, "核对 ZIP 校验和")
     executable_sha = hashlib.sha256(package.read("EdgeNote.exe")).hexdigest()
     require(executable_sha == expected_sha.lower(), "核对程序 SHA-256")

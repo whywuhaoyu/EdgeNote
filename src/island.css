@@ -249,7 +249,15 @@
   stroke-width: var(--ball-ring-width); shape-rendering: geometricPrecision;
 }
 .island-ball-ring .island-ball-progress { stroke: var(--ball-accent); }
-.island-ball-feedback { position: absolute; inset: 2px; border-radius: inherit; background: var(--ball-accent); opacity: 0; pointer-events: none; }
+.island-ball-feedback {
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ball-accent) 72%, transparent),
+    inset 0 0 5px color-mix(in srgb, var(--ball-accent) 35%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
 .island-ball-surface[data-ball-style=glow] {
   --ball-ring-width: 4.5;
   --ball-track: color-mix(in srgb, var(--ball-accent) 38%, var(--ball-paper));
@@ -822,6 +830,7 @@
   border: 1px solid var(--island-button); color: var(--island-on-accent, #fff); background: var(--island-button);
 }
 .island-feed-group { flex: none; min-width: 0; }
+.island-feed-group > .island-feed-more { display: block; margin: 6px auto 0; }
 .island-feed-group h2 { min-width: 0; margin: 0; border: 0; padding: 0; }
 .island-feed-group h2 > :is(button, .island-group-results) {
   display: flex; width: 100%; align-items: center; gap: 7px; min-height: 30px; padding: 3px 8px;
@@ -896,6 +905,32 @@
   --paper: var(--island-field-paper); --ink: var(--island-ink); --accent: var(--island-brass);
   --muted: var(--island-muted); --soft: var(--island-hover, var(--island-tint));
   flex: 1; min-height: 0; display: flex; align-items: flex-start; padding: 10px; overflow: auto;
+}
+.island-first-run {
+  width: 100%;
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px;
+}
+.island-first-run > svg { color: var(--accent); }
+.island-first-run h2 { margin: 0; font-size: 1.7rem; }
+.island-first-run h2:focus { outline: none; }
+.island-first-run-actions, .island-guide-return {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px;
+}
+.island-guide-hint {
+  margin: 0;
+  color: var(--island-muted);
+  font-size: 1.2rem;
+  line-height: 1.55;
+}
+.island-guide-return {
+  justify-content: space-between;
+  padding: 4px 8px;
+  margin-block-end: 8px;
+  border: 1px solid var(--island-feed-divider);
+  border-radius: 4px;
 }
 .island-feed-footer .island-message { margin: 0; overflow-wrap: anywhere; }
 .panel-resize-rail {

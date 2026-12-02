@@ -1,6 +1,6 @@
 use serde::{de::DeserializeOwned, Serialize};
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{BufWriter, ErrorKind, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -30,16 +30,18 @@ pub fn write<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
         std::process::id(),
         SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)
         .map_err(|e| format!("无法创建保存文件：{e}"))?;
-    let bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
-    file.write_all(&bytes)
-        .and_then(|_| file.sync_all())
+    let mut output = BufWriter::new(file);
+    serde_json::to_writer_pretty(&mut output, value)
         .map_err(|e| format!("无法保存：{e}"))?;
-    drop(file);
+    output.flush()
+        .and_then(|_| output.get_ref().sync_all())
+        .map_err(|e| format!("无法保存：{e}"))?;
+    drop(output);
     crate::storage::replace_atomically(&temporary, path, &path.with_extension("json.bak"))
         .map_err(|e| format!("保存未完成，原数据和临时文件已保留：{e}"))
 }

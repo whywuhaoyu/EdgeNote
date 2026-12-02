@@ -1460,6 +1460,26 @@ mod tests {
     const DUSK: &[u8] = include_bytes!("../../docs/ball-design/examples/dusk-orbit.json");
 
     #[test]
+    fn launch_content_pack_designs_round_trip_and_cover_reminders() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sales/桌面效率套装.edgenote-pack.json");
+        let (items, count) = match std::fs::read_to_string(path) {
+            Ok(pack) => (serde_json::from_str::<Value>(&pack).unwrap()["items"].clone(), 6),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+                serde_json::from_str(include_str!("../../src/sales-pack/samples.json")).unwrap(), 1),
+            Err(error) => panic!("无法读取成品套装: {error}"),
+        };
+        let designs: Vec<_> = items.as_array().unwrap().iter()
+            .filter(|item| item["kind"] == "ball").collect();
+        assert_eq!(designs.len(), count);
+        for item in designs {
+            let name = item["design"]["name"].as_str().unwrap();
+            let document = parse(&serde_json::to_vec(&item["design"]).unwrap()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            document.validate_generated_motion(false).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(parse(&serde_json::to_vec(&document).unwrap()).unwrap(), document);
+        }
+    }
+
+    #[test]
     fn ball_design_examples_and_converted_legacy_shape_round_trip() {
         for (bytes, name) in [(JADE, "静玉流光"), (DUSK, "暮色环线")] {
             let document = parse(bytes).unwrap();

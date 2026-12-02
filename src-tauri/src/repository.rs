@@ -3,7 +3,7 @@ use crate::{
     calendar_window::CalendarPreferences,
     reminders::{rule_for_date, DueReminder, ReminderLedger},
     storage::{
-        create_unique, parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
+        parse_date, parse_time, read_legacy, validate, validate_text_styles, AppData, Category,
         BodyFormat, CaptureReference, ChecklistItem, CompletionRecord, Draft, EntryTemplate, FloatingIslandShape,
         FloatingIslandStyle, IslandContent, Item,
         OccurrenceOverride, PriorityLevel, SavedView, SavedViewFields, Schedule, SchedulePeriod,
@@ -14,9 +14,9 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 #[cfg(test)]
-use std::fs;
-use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::fs::OpenOptions;
+use std::fs::{self, File};
+use std::io::{self, BufReader, BufWriter, ErrorKind, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -137,6 +137,8 @@ impl NoteWindowPatch {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_run: Option<FirstRun>,
     #[serde(default, deserialize_with = "settings_drafts::read_drafts", skip_serializing_if = "BTreeMap::is_empty")]
     settings_drafts: settings_drafts::Drafts,
     pub current_entry_id: Option<String>,
@@ -158,6 +160,13 @@ pub struct Workspace {
     pub paper_panel_monitor: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum FirstRun {
+    Welcome,
+    Ball { previous_dock: String },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloatingIslandPosition {
     pub x: u16,
@@ -176,6 +185,36 @@ pub struct Focus {
     pub minutes: u32,
     pub elapsed_seconds: u32,
     pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkpoint_id: Option<[u8; 16]>,
+}
+
+const FOCUS_CHECKPOINT_FILE: &str = "edgenote-focus-checkpoint.json";
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FocusCheckpoint {
+    generation: u64,
+    revision: u64,
+    focus: Focus,
+}
+
+fn new_focus_checkpoint_id() -> Option<[u8; 16]> {
+    use windows_sys::Win32::Security::Cryptography::{
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    };
+
+    let mut id = [0; 16];
+    // The system RNG supplies a fresh identity for each uninterrupted running session.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            id.as_mut_ptr(),
+            id.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    (status == 0).then_some(id)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -319,7 +358,7 @@ pub struct Mutation {
 #[derive(Default)]
 pub struct Tick {
     pub present: bool,
-    pub changed: bool,
+    pub library_changed: bool,
     pub focus_changed: bool,
     pub focus_finished: bool,
 }
@@ -331,6 +370,7 @@ pub struct BackupPreview {
     item_count: usize,
     category_count: usize,
     draft_count: usize,
+    file_reference_count: usize,
     note_window_count: usize,
     has_focus: bool,
     generation: u64,
@@ -481,6 +521,10 @@ pub enum Operation {
     SetSettings {
         settings: Settings,
     },
+    FinishFirstRun {
+        try_ball: bool,
+    },
+    RestoreFirstRunDock,
     ResetAppearance {
         settings: Settings,
     },
@@ -491,6 +535,8 @@ pub enum Operation {
         finish_draft: bool,
         #[serde(default)]
         activate: bool,
+        #[serde(default)]
+        create_only: bool,
     },
     RenameBallDesign {
         id: String,
@@ -616,6 +662,9 @@ impl Repository {
         });
         match initial {
             Ok((mut snapshot, format)) => {
+                if format == library::LibraryFormat::Empty {
+                    snapshot.workspace.first_run = Some(FirstRun::Welcome);
+                }
                 let was_running = snapshot
                     .focus
                     .as_ref()
@@ -646,8 +695,11 @@ impl Repository {
     ) -> Result<(Snapshot, library::LibraryFormat), String> {
         use library::LibraryFormat;
         let path = directory.join("edgenote-v3.json");
-        match read_file(&path)? {
-            Some(bytes) => Ok((decode(&bytes, false)?.0, LibraryFormat::V3)),
+        match read_snapshot(&path, false)? {
+            Some((mut snapshot, _)) => {
+                recover_focus_checkpoint(directory, &mut snapshot);
+                Ok((snapshot, LibraryFormat::V3))
+            }
             None if path
                 .with_extension("json.bak")
                 .try_exists()
@@ -657,8 +709,8 @@ impl Repository {
             }
             None => {
                 let previous = directory.join("edgenote-v2.json");
-                if let Some(bytes) = read_file(&previous)? {
-                    return Ok((decode(&bytes, false)?.0, LibraryFormat::V2));
+                if let Some((snapshot, _)) = read_snapshot(&previous, false)? {
+                    return Ok((snapshot, LibraryFormat::V2));
                 }
                 if previous
                     .with_extension("json.bak")
@@ -765,6 +817,7 @@ impl Repository {
             | Operation::SaveBallDesign { .. } | Operation::RenameBallDesign { .. }
             | Operation::ApplyBallDesign { .. } | Operation::RefreshInstalledBallEffects | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
+            | Operation::FinishFirstRun { .. } | Operation::RestoreFirstRunDock
         );
         let now = Local::now();
         let previous_schedule_item = match &operation {
@@ -775,6 +828,9 @@ impl Repository {
         };
         let result = change(&mut next, operation, now).and_then(|changed| {
             if changed {
+                if matches!(next.workspace.first_run, Some(FirstRun::Welcome)) && !next.data.items.is_empty() {
+                    next.workspace.first_run = None;
+                }
                 if let Some(previous) = previous_schedule_item {
                     if let Some(updated) = next.data.items.iter().find(|item| item.id == previous.id) {
                         next.reminders.rearm_rescheduled(previous, updated, now);
@@ -804,18 +860,23 @@ impl Repository {
             let reset_clock = match (&current.focus, running) {
                 (Some(before), Some(after)) => {
                     before.status != "running" || before.entry_id != after.entry_id
+                        || before.checkpoint_id != after.checkpoint_id
                 }
                 _ => true,
             };
             if reset_clock {
                 state.focus_clock =
                     running.map(|focus| (crate::windowing::awake_ticks(), focus.elapsed_seconds));
-                state.focus_checkpoint =
-                    next.focus.as_ref().map_or(0, |focus| focus.elapsed_seconds);
+            }
+            if reset_clock || next.save_error.is_none() {
+                state.focus_checkpoint = next.focus.as_ref().map_or(0, |focus| focus.elapsed_seconds);
             }
             state.current = Some(next.clone());
         } else if retry {
             Self::persist(state.library.active_directory(&self.directory), &mut next);
+            if next.save_error.is_none() {
+                state.focus_checkpoint = next.focus.as_ref().map_or(0, |focus| focus.elapsed_seconds);
+            }
             state.current = Some(next.clone());
         }
         Ok(Mutation {
@@ -861,6 +922,7 @@ impl Repository {
         let presented = state.presented;
         let directory = state.library.active_directory(&self.directory).to_path_buf();
         let snapshot = state.current.as_mut().unwrap();
+        let mut focus_checkpoint_due = false;
         if let (Some(focus), Some((started, previous))) = (&mut snapshot.focus, clock) {
             if focus.status == "running" {
                 let seconds = crate::windowing::awake_ticks().saturating_sub(started) / 10_000_000;
@@ -872,22 +934,33 @@ impl Repository {
                     outcome.focus_changed = true;
                     if elapsed >= focus.minutes * 60 {
                         focus.status = "finished".into();
+                        focus.checkpoint_id = None;
                         outcome.focus_finished = true;
                     }
                     if outcome.focus_finished || elapsed.saturating_sub(checkpoint) >= 10 {
-                        outcome.changed = true;
+                        focus_checkpoint_due = true;
                         checkpoint = elapsed;
                     }
                 }
             }
         }
-        let (changed, present) = snapshot.reminders.tick(&snapshot.data, now);
-        outcome.changed |= changed;
+        let (reminders_changed, present) = snapshot.reminders.tick(&snapshot.data, now);
         outcome.present =
             present || (!presented && !snapshot.reminders.due(&snapshot.data).is_empty());
-        if outcome.changed {
+        let had_unsaved_changes = snapshot.save_error.is_some() || snapshot.saved_revision < snapshot.revision;
+        // A checkpoint covers elapsed time only. It must never mark unrelated changes as saved.
+        let needs_full_save = reminders_changed || outcome.focus_finished
+            || (focus_checkpoint_due
+                && (had_unsaved_changes || !write_focus_checkpoint(&directory, snapshot)));
+        if needs_full_save {
             snapshot.revision = next_revision(snapshot.revision)?;
             Self::persist(&directory, snapshot);
+            if snapshot.save_error.is_none() {
+                checkpoint = snapshot.focus.as_ref().map_or(0, |focus| focus.elapsed_seconds);
+            }
+            // 专注进度经单独事件同步。资料变化或保存结果改变时再让前端重读全库。
+            outcome.library_changed = reminders_changed || outcome.focus_finished
+                || had_unsaved_changes || snapshot.save_error.is_some();
         }
         if outcome.focus_finished {
             state.focus_clock = None;
@@ -923,16 +996,12 @@ impl Repository {
         pause_snapshot(&mut copy);
         copy.save_error = None;
         copy.saved_revision = copy.revision;
-        write_new(
-            path,
-            &serde_json::to_vec_pretty(&copy).map_err(|e| e.to_string())?,
-        )?;
+        write_new(path, |output| write_snapshot(output, &copy))?;
         Ok(path.to_string_lossy().into_owned())
     }
 
     pub fn preview_backup(&self, path: &Path) -> Result<BackupPreview, String> {
-        let bytes = read_file(path)?.ok_or("找不到所选备份文件。")?;
-        let (snapshot, source_version) = decode(&bytes, true)?;
+        let (snapshot, source_version) = read_snapshot(path, true)?.ok_or("找不到所选备份文件。")?;
         let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
         let _ = self.load(&mut state);
         let (generation, revision) = state
@@ -944,6 +1013,15 @@ impl Repository {
             item_count: snapshot.data.items.len(),
             category_count: snapshot.data.categories.len(),
             draft_count: snapshot.data.drafts.len() + snapshot.workspace.settings_drafts.len(),
+            file_reference_count: snapshot
+                .data
+                .items
+                .iter()
+                .flat_map(|item| &item.references)
+                .chain(snapshot.data.drafts.values().flat_map(|draft| &draft.references))
+                .chain(&snapshot.data.draft.references)
+                .filter(|reference| matches!(reference, CaptureReference::File { .. }))
+                .count(),
             note_window_count: snapshot
                 .workspace
                 .windows
@@ -987,13 +1065,11 @@ impl Repository {
             write_recovery(
                 directory,
                 "before-restore",
-                &serde_json::to_vec_pretty(current).map_err(|e| e.to_string())?,
+                |output| write_snapshot(output, current),
             )?;
         } else {
             for path in [file.clone(), file.with_extension("json.bak")] {
-                if let Some(bytes) = read_file(&path)? {
-                    write_recovery(directory, "before-restore-original", &bytes)?;
-                }
+                copy_original(&path, directory, "before-restore-original")?;
             }
         }
         restored.generation = next_revision(actual_generation.max(restored.generation))?;
@@ -1069,67 +1145,105 @@ fn from_legacy(
     Ok(snapshot)
 }
 
+#[cfg(test)]
 fn decode(bytes: &[u8], allow_legacy: bool) -> Result<(Snapshot, u32), String> {
-    let value: serde_json::Value = serde_json::from_slice(bytes)
-        .map_err(|error| format!("数据格式错误，原文件已保留：{error}"))?;
-    match value.get("version").and_then(serde_json::Value::as_u64) {
-        Some(version @ (2 | 3)) => {
-            let mut snapshot: Snapshot = serde_json::from_value(value)
-                .map_err(|error| format!("数据结构不完整，原文件已保留：{error}"))?;
+    decode_snapshot(io::Cursor::new(bytes), allow_legacy)
+}
+
+fn decode_snapshot(mut input: impl Read + Seek, allow_legacy: bool) -> Result<(Snapshot, u32), String> {
+    // 直接读取有类型的结构，避免为大资料库再构造一份完整的 JSON 树。
+    let result: Result<Snapshot, _> = serde_json::from_reader(&mut input);
+    match result {
+        Ok(mut snapshot) if matches!(snapshot.version, 2 | 3) => {
+            let version = snapshot.version;
             snapshot.version = 3;
             validate_snapshot(&snapshot)?;
             validate_entry_history(&snapshot)?;
             snapshot.data.ensure_default_categories();
-            Ok((snapshot, version as u32))
+            return Ok((snapshot, version));
         }
-        Some(1) if allow_legacy => {
-            let data: AppData = serde_json::from_value(value)
-                .map_err(|error| format!("旧版纸笺备份无效：{error}"))?;
-            from_legacy(
-                data,
-                CalendarPreferences::default(),
-                ReminderLedger::default(),
-            )
-            .map(|snapshot| (snapshot, 1))
-        }
-        _ => Err("备份版本不受支持，原文件已保留。".into()),
+        Ok(snapshot) if snapshot.version == 1 && allow_legacy => {}
+        Ok(_) => return Err("备份版本不受支持，原文件已保留。".into()),
+        Err(error) if error.is_data() && allow_legacy => {}
+        Err(error) => return Err(format!("数据格式错误，原文件已保留：{error}")),
+    }
+    input.rewind().map_err(|error| format!("文件读取失败：{error}"))?;
+    let data: AppData = serde_json::from_reader(input)
+        .map_err(|error| format!("旧版纸笺备份无效，原文件已保留：{error}"))?;
+    if data.version != 1 {
+        return Err("备份版本不受支持，原文件已保留。".into());
+    }
+    from_legacy(
+        data,
+        CalendarPreferences::default(),
+        ReminderLedger::default(),
+    ).map(|snapshot| (snapshot, 1))
+}
+
+fn open_optional(path: &Path) -> Result<Option<File>, String> {
+    match File::open(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("文件读取失败：{error}")),
     }
 }
 
-fn read_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    let limit = 256 * 1024 * 1024;
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("文件读取失败：{error}")),
-    };
-    let mut bytes = Vec::new();
-    file.take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("文件读取失败：{e}"))?;
-    if bytes.len() as u64 > limit {
-        return Err("备份超过 256 MB，已停止读取。".into());
+fn read_snapshot(path: &Path, allow_legacy: bool) -> Result<Option<(Snapshot, u32)>, String> {
+    open_optional(path)?
+        .map(|file| decode_snapshot(BufReader::new(file), allow_legacy))
+        .transpose()
+}
+
+fn write_snapshot(output: &mut BufWriter<&mut File>, snapshot: &Snapshot) -> io::Result<()> {
+    serde_json::to_writer_pretty(output, snapshot).map_err(io::Error::from)
+}
+
+fn stage_backup(
+    directory: &Path,
+    prefix: &str,
+    write: impl FnOnce(&mut BufWriter<&mut File>) -> io::Result<()>,
+) -> io::Result<tempfile::NamedTempFile> {
+    let mut temporary = tempfile::Builder::new()
+        .prefix(prefix)
+        .rand_bytes(12)
+        .suffix(".tmp")
+        .tempfile_in(directory)?;
+    {
+        let mut output = BufWriter::new(temporary.as_file_mut());
+        write(&mut output)?;
+        output.flush()?;
     }
-    Ok(Some(bytes))
+    temporary.as_file().sync_all()?;
+    Ok(temporary)
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|error| format!("无法新建备份（已有文件不会被覆盖）：{error}"))?;
-    file.write_all(bytes)
-        .and_then(|_| file.sync_all())
-        .map_err(|error| format!("备份写入未完成，请改用新的文件名和目录：{error}"))
+fn write_new(path: &Path, write: impl FnOnce(&mut BufWriter<&mut File>) -> io::Result<()>) -> Result<(), String> {
+    let directory = path.parent().ok_or("无法确定备份目录。")?;
+    let temporary = stage_backup(directory, "edgenote-backup-", write)
+        .map_err(|error| format!("备份写入未完成，原文件已保留：{error}"))?;
+    temporary.persist_noclobber(path)
+        .map_err(|error| format!("无法新建备份（已有文件不会被覆盖）：{}", error.error))?;
+    Ok(())
 }
 
-fn write_recovery(directory: &Path, prefix: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let (path, mut file) = create_unique(directory, prefix, "json")?;
-    file.write_all(bytes)
-        .and_then(|_| file.sync_all())
+fn write_recovery(
+    directory: &Path,
+    prefix: &str,
+    write: impl FnOnce(&mut BufWriter<&mut File>) -> io::Result<()>,
+) -> Result<PathBuf, String> {
+    let stamp = chrono::Utc::now().timestamp_millis();
+    let temporary = stage_backup(directory, &format!("{prefix}-{stamp}-"), write)
         .map_err(|error| format!("无法生成操作前备份，原数据未替换：{error}"))?;
+    let path = temporary.path().with_extension("json");
+    temporary.persist_noclobber(&path)
+        .map_err(|error| format!("无法生成操作前备份，原数据未替换：{}", error.error))?;
     Ok(path)
+}
+
+fn copy_original(source: &Path, directory: &Path, prefix: &str) -> Result<Option<PathBuf>, String> {
+    let Some(mut input) = open_optional(source)? else { return Ok(None) };
+    fs::create_dir_all(directory).map_err(|error| format!("无法创建操作前备份目录：{error}"))?;
+    write_recovery(directory, prefix, |output| io::copy(&mut input, output).map(|_| ())).map(Some)
 }
 
 fn validate_snapshot(snapshot: &Snapshot) -> Result<(), String> {
@@ -1281,6 +1395,7 @@ fn deactivate_entry(snapshot: &mut Snapshot, id: &str) {
         .filter(|f| f.entry_id == id && f.status == "running")
     {
         focus.status = "paused".into();
+        focus.checkpoint_id = None;
     }
 }
 
@@ -1295,6 +1410,48 @@ fn pause_snapshot(snapshot: &mut Snapshot) {
         .filter(|focus| focus.status == "running")
     {
         focus.status = "paused".into();
+        focus.checkpoint_id = None;
+    }
+}
+
+fn write_focus_checkpoint(directory: &Path, snapshot: &Snapshot) -> bool {
+    let Some(focus) = snapshot.focus.as_ref().filter(|focus| {
+        focus.status == "running" && focus.checkpoint_id.is_some() && focus.entry_id.len() <= 512
+    }) else {
+        return false;
+    };
+    let checkpoint = FocusCheckpoint {
+        generation: snapshot.generation,
+        revision: snapshot.revision,
+        focus: focus.clone(),
+    };
+    auxiliary::write(&directory.join(FOCUS_CHECKPOINT_FILE), &checkpoint).is_ok()
+}
+
+fn recover_focus_checkpoint(directory: &Path, snapshot: &mut Snapshot) {
+    const MAX_BYTES: usize = 4096;
+    let Some(focus) = snapshot.focus.as_mut().filter(|focus| {
+        focus.status == "running" && focus.checkpoint_id.is_some()
+    }) else {
+        return;
+    };
+    let path = directory.join(FOCUS_CHECKPOINT_FILE);
+    for source in [path.clone(), path.with_extension("json.bak")] {
+        let Ok(file) = File::open(source) else { continue };
+        let mut bytes = Vec::new();
+        if file.take((MAX_BYTES + 1) as u64).read_to_end(&mut bytes).is_err() || bytes.len() > MAX_BYTES {
+            continue;
+        }
+        let Ok(checkpoint) = serde_json::from_slice::<FocusCheckpoint>(&bytes) else { continue };
+        let saved = checkpoint.focus;
+        if checkpoint.generation == snapshot.generation && checkpoint.revision == snapshot.revision
+            && saved.checkpoint_id == focus.checkpoint_id && saved.entry_id == focus.entry_id
+            && saved.minutes == focus.minutes && saved.status == "running"
+            && saved.elapsed_seconds > focus.elapsed_seconds && saved.elapsed_seconds < focus.minutes * 60
+        {
+            focus.elapsed_seconds = saved.elapsed_seconds;
+            return;
+        }
     }
 }
 
@@ -1837,7 +1994,28 @@ fn change(
             // 常规设置覆盖不能绕过方案事务，也不能用旧快照替换方案库。
             settings.ball_designs = std::mem::take(&mut snapshot.data.settings.ball_designs);
             settings.active_ball_design = snapshot.data.settings.active_ball_design.take();
+            if settings.dock != snapshot.data.settings.dock {
+                snapshot.workspace.first_run = None;
+            }
             snapshot.data.settings = settings;
+        }
+        Operation::FinishFirstRun { try_ball } => {
+            if !matches!(snapshot.workspace.first_run, Some(FirstRun::Welcome)) {
+                return Ok(false);
+            }
+            snapshot.workspace.first_run = if try_ball && snapshot.data.settings.dock != "float" {
+                let previous_dock = std::mem::replace(&mut snapshot.data.settings.dock, "float".into());
+                Some(FirstRun::Ball { previous_dock })
+            } else {
+                None
+            };
+        }
+        Operation::RestoreFirstRunDock => {
+            if let Some(FirstRun::Ball { previous_dock }) = snapshot.workspace.first_run.take() {
+                snapshot.data.settings.dock = previous_dock;
+            } else {
+                return Ok(false);
+            }
         }
         Operation::ResetAppearance { mut settings } => {
             // 全局恢复一次保存外观和方案停用，方案库沿用本次事务的最新内容。
@@ -1845,7 +2023,10 @@ fn change(
             settings.active_ball_design = None;
             snapshot.data.settings = settings;
         }
-        Operation::SaveBallDesign { id, design, finish_draft, activate } => {
+        Operation::SaveBallDesign { id, design, finish_draft, activate, create_only } => {
+            if create_only && snapshot.data.settings.ball_designs.iter().any(|preset| preset.id == id) {
+                return Ok(false);
+            }
             if finish_draft {
                 let existing = snapshot.data.settings.ball_designs.iter().find(|preset| preset.id == id);
                 // An acknowledged write may lose its IPC response. A retry after the draft was finished is a no-op.
@@ -2281,6 +2462,7 @@ fn change_focus(
                 minutes,
                 elapsed_seconds: 0,
                 status: "running".into(),
+                checkpoint_id: new_focus_checkpoint_id(),
             });
         }
         "pause" => {
@@ -2292,6 +2474,7 @@ fn change_focus(
                 return Ok(false);
             };
             focus.status = "paused".into();
+            focus.checkpoint_id = None;
         }
         "resume" => {
             let Some(focus) = snapshot
@@ -2310,6 +2493,7 @@ fn change_focus(
                 return Err("关联纸笺已归档，请先恢复纸笺。".into());
             }
             focus.status = "running".into();
+            focus.checkpoint_id = new_focus_checkpoint_id();
         }
         "end" => return Ok(snapshot.focus.take().is_some()),
         _ => return Err("专注操作无效。".into()),
@@ -2320,6 +2504,117 @@ fn change_focus(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_run_is_limited_to_new_libraries_and_ball_returns_to_previous_dock() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../work").join(format!(
+            "edgenote-first-run-{}", Local::now().timestamp_nanos_opt().unwrap()
+        ));
+        let repo = Repository::new(directory.clone());
+        let initial = repo.load_snapshot().unwrap();
+        assert_eq!(initial.workspace.first_run, Some(FirstRun::Welcome));
+        let trial = repo.apply(initial.generation, Operation::FinishFirstRun { try_ball: true }).unwrap();
+        assert!(trial.applied && trial.snapshot.save_error.is_none());
+        assert_eq!(trial.snapshot.data.settings.dock, "float");
+        assert_eq!(trial.snapshot.workspace.first_run, Some(FirstRun::Ball { previous_dock: "top".into() }));
+        drop(repo);
+        let repo = Repository::new(directory);
+        let loaded = repo.load_snapshot().unwrap();
+        assert_eq!(loaded.workspace.first_run, trial.snapshot.workspace.first_run);
+        let restored = repo.apply(loaded.generation, Operation::RestoreFirstRunDock).unwrap();
+        assert!(restored.applied && restored.snapshot.save_error.is_none());
+        assert_eq!(restored.snapshot.data.settings.dock, "top");
+        assert!(restored.snapshot.workspace.first_run.is_none());
+        assert!(restored.snapshot.data.items.is_empty());
+        let repeated = repo.apply(loaded.generation, Operation::FinishFirstRun { try_ball: true }).unwrap();
+        assert_eq!(repeated.snapshot.revision, restored.snapshot.revision);
+
+        // A previously created empty library has no welcome step serialized.
+        let older_directory = repo.directory.join("existing");
+        fs::create_dir_all(&older_directory).unwrap();
+        fs::write(older_directory.join("edgenote-v3.json"), serde_json::to_vec(&restored.snapshot).unwrap()).unwrap();
+        let older = Repository::new(older_directory).load_snapshot().unwrap();
+        assert!(older.workspace.first_run.is_none());
+        assert!(older.data.items.is_empty());
+    }
+
+    #[test]
+    fn focus_checkpoint_survives_reopen_without_rewriting_the_whole_library() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../work").join(format!(
+            "edgenote-focus-checkpoint-{}", Local::now().timestamp_nanos_opt().unwrap()
+        ));
+        let repo = Repository::new(directory.clone());
+        let generation = repo.load_snapshot().unwrap().generation;
+        assert!(repo.apply(generation, create_entry("checkpoint", "专注检查点", None)).unwrap().applied);
+        let active = repo.apply(generation, Operation::SetFocus {
+            action: "start".into(), entry_id: Some("checkpoint".into()), minutes: Some(25),
+        }).unwrap();
+        assert!(active.applied);
+        let original = fs::read(repo.file()).unwrap();
+        repo.state.lock().unwrap().focus_clock = Some((crate::windowing::awake_ticks(), 10));
+        let tick = repo.tick(Local::now()).unwrap();
+        assert!(tick.focus_changed && !tick.library_changed && !tick.focus_finished);
+        repo.state.lock().unwrap().focus_clock = Some((crate::windowing::awake_ticks(), 20));
+        assert!(repo.tick(Local::now()).unwrap().focus_changed);
+        assert_eq!(fs::read(repo.file()).unwrap(), original);
+        assert_eq!(repo.load_snapshot().unwrap().revision, active.snapshot.revision);
+        let sidecar = directory.join(FOCUS_CHECKPOINT_FILE);
+        assert!(sidecar.metadata().unwrap().len() < 4096);
+        let mut stale: FocusCheckpoint = serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
+        assert_eq!(stale.focus.elapsed_seconds, 20);
+
+        repo.state.lock().unwrap().focus_clock = Some((crate::windowing::awake_ticks(), 23));
+        repo.tick(Local::now()).unwrap();
+        let export = directory.join("focus-export.json");
+        repo.export_snapshot(&export, false).unwrap();
+        let exported = read_snapshot(&export, true).unwrap().unwrap().0.focus.unwrap();
+        assert_eq!((exported.status.as_str(), exported.elapsed_seconds), ("paused", 23));
+        assert_eq!(exported.checkpoint_id, None);
+        drop(repo);
+        let repo = Repository::new(directory);
+        let reopened = repo.load_snapshot().unwrap();
+        let focus = reopened.focus.unwrap();
+        assert_eq!((focus.status.as_str(), focus.elapsed_seconds), ("paused", 20));
+        let resumed = repo.apply(generation, Operation::SetFocus {
+            action: "resume".into(), entry_id: None, minutes: None,
+        }).unwrap().snapshot;
+        assert_ne!(resumed.focus.as_ref().unwrap().checkpoint_id, stale.focus.checkpoint_id);
+        // Even with matching generation/revision, an older running session cannot be replayed.
+        stale.generation = resumed.generation;
+        stale.revision = resumed.revision;
+        stale.focus.elapsed_seconds = 40;
+        auxiliary::write(&sidecar, &stale).unwrap();
+        let mut disk = read_snapshot(&repo.file(), false).unwrap().unwrap().0;
+        recover_focus_checkpoint(&repo.directory, &mut disk);
+        assert_eq!(disk.focus.unwrap().elapsed_seconds, 20);
+
+        repo.state.lock().unwrap().focus_clock = Some((crate::windowing::awake_ticks(), 25 * 60));
+        let finished = repo.tick(Local::now()).unwrap();
+        assert!(finished.focus_changed && finished.library_changed && finished.focus_finished);
+        let disk = read_snapshot(&repo.file(), false).unwrap().unwrap().0;
+        let focus = disk.focus.unwrap();
+        assert_eq!((focus.status.as_str(), focus.elapsed_seconds), ("finished", 25 * 60));
+    }
+
+    #[test]
+    fn failed_focus_checkpoint_falls_back_to_a_full_save() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../work").join(format!(
+            "edgenote-focus-checkpoint-fallback-{}", Local::now().timestamp_nanos_opt().unwrap()
+        ));
+        let repo = Repository::new(directory);
+        let generation = repo.load_snapshot().unwrap().generation;
+        assert!(repo.apply(generation, create_entry("checkpoint", "专注检查点", None)).unwrap().applied);
+        let active = repo.apply(generation, Operation::SetFocus {
+            action: "start".into(), entry_id: Some("checkpoint".into()), minutes: Some(25),
+        }).unwrap().snapshot;
+        fs::create_dir(repo.directory.join(FOCUS_CHECKPOINT_FILE)).unwrap();
+        repo.state.lock().unwrap().focus_clock = Some((crate::windowing::awake_ticks(), 10));
+        let tick = repo.tick(Local::now()).unwrap();
+        assert!(tick.focus_changed && !tick.library_changed);
+        let disk = read_snapshot(&repo.file(), false).unwrap().unwrap().0;
+        assert_eq!(disk.saved_revision, active.revision + 1);
+        assert_eq!(disk.focus.unwrap().elapsed_seconds, 10);
+    }
 
     #[test]
     fn explicit_retry_recovers_repaired_library_without_reopening() {
@@ -2650,7 +2945,7 @@ mod tests {
         custom["base"]["autoShape"] = true.into();
         custom["base"]["display"] = "title".into();
         let design = serde_json::from_value(custom).unwrap();
-        apply(Operation::SaveBallDesign { id: "jade".into(), design, finish_draft: false, activate: false });
+        apply(Operation::SaveBallDesign { id: "jade".into(), design, finish_draft: false, activate: false, create_only: false });
         let choose_custom = || Operation::ApplyBallDesign { id: Some("jade".into()), design: None, motion_only: false };
         apply(choose_custom());
 
@@ -2711,7 +3006,7 @@ mod tests {
         let jade = ball_design::parse(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
         let dusk = ball_design::parse(include_bytes!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
         let save = |id: &str, design: &ball_design::BallDesign| Operation::SaveBallDesign {
-            id: id.into(), design: design.clone(), finish_draft: false, activate: false,
+            id: id.into(), design: design.clone(), finish_draft: false, activate: false, create_only: false,
         };
         let select = |id: &str| Operation::ApplyBallDesign { id: Some(id.into()), design: None, motion_only: false };
         let remove = |id: &str| Operation::DeleteBallDesign { id: id.into() };
@@ -2928,7 +3223,7 @@ mod tests {
         assert!(apply(Operation::SetSettingsDraft {slot: DraftSlot::Ball, draft:Some(draft.clone())}).applied);
         let mut renamed = design.clone();
         renamed.name = "手改名称".into();
-        let save = || Operation::SaveBallDesign { id:"new".into(), design:renamed.clone(), finish_draft:true, activate:true };
+        let save = || Operation::SaveBallDesign { id:"new".into(), design:renamed.clone(), finish_draft:true, activate:true, create_only:false };
         let before = store.load_snapshot().unwrap();
         let backup = store.file().with_extension("json.bak");
         if backup.exists() { fs::rename(&backup, backup.with_extension("held")).unwrap(); }
@@ -2967,7 +3262,7 @@ mod tests {
         let apply = |op| store.apply(generation, op).unwrap();
         let mix = |design| Operation::ApplyBallDesign { id: None, design: Some(design), motion_only: true };
         let linked = apply(Operation::SaveBallDesign {
-            id: "old".into(), design: original.clone(), activate: true, finish_draft: false,
+            id: "old".into(), design: original.clone(), activate: true, finish_draft: false, create_only: false,
         });
         let mut settings = linked.snapshot.data.settings;
         settings.floating_island_size = 96;
@@ -3026,7 +3321,7 @@ mod tests {
         assert!(updated.clone().refresh_install_effects().unwrap().is_none());
 
         let saved = apply(Operation::SaveBallDesign {
-            id: "my-mix".into(), design: old, activate: true, finish_draft: false,
+            id: "my-mix".into(), design: old, activate: true, finish_draft: false, create_only: false,
         });
         let mut settings = saved.snapshot.data.settings;
         settings.floating_island_size = 96;
@@ -3060,7 +3355,7 @@ mod tests {
         let old: Value = serde_json::from_slice(include_bytes!("../../tests/fixtures/ball-effects-0.4.23/meeting-waves.json")).unwrap();
         let new: Value = serde_json::from_slice(include_bytes!("../../src/ball-effects/meeting-waves.json")).unwrap();
         let design = |value: &Value| ball_design::parse(&serde_json::to_vec(value).unwrap()).unwrap();
-        let saved = apply(Operation::SaveBallDesign { id: "my-waves".into(), design: design(&old), activate: true, finish_draft: false });
+        let saved = apply(Operation::SaveBallDesign { id: "my-waves".into(), design: design(&old), activate: true, finish_draft: false, create_only: false });
         assert!(saved.applied);
         assert_eq!(apply(Operation::RefreshInstalledBallEffects).snapshot.revision, saved.snapshot.revision);
         let library = saved.snapshot.data.settings.ball_designs;
@@ -3642,6 +3937,7 @@ mod tests {
         assert!(removed.snapshot.data.items[0].references.is_empty());
         assert!(repository.entry_reference(generation, "review", 0, target).is_err());
         let preview = repository.preview_backup(&backup).unwrap();
+        assert_eq!(preview.file_reference_count, 1);
         let restored = repository.restore_backup(&backup, preview.generation, preview.revision).unwrap();
         assert!(repository.entry_reference(generation, "review", 0, target).is_err());
         assert!(repository.entry_reference(restored.generation, "review", 0, target).is_ok());
@@ -3881,6 +4177,105 @@ mod tests {
         store.export_snapshot(&recovery, true).unwrap();
         let exported = decode(&fs::read(recovery).unwrap(), false).unwrap().0;
         assert_eq!(exported.data.items[0].text, "仅在工作快照");
+    }
+
+    #[test]
+    fn backup_write_failure_does_not_publish_partial_file_or_replace_existing_file() {
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!(
+                "backup-write-{}-{}",
+                std::process::id(),
+                Local::now().timestamp_nanos_opt().unwrap()
+            ));
+        fs::create_dir_all(&directory).unwrap();
+        let target = directory.join("backup.json");
+        let result = write_new(&target, |output| {
+            output.write_all(b"incomplete")?;
+            Err(io::Error::other("验收模拟写入中断"))
+        });
+        assert!(result.is_err());
+        assert!(!target.exists());
+        fs::write(&target, b"original").unwrap();
+        let result = write_new(&target, |output| output.write_all(b"new"));
+        assert!(result.is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+    }
+
+    #[test]
+    #[ignore = "写入三个超过 256 MiB 的完整 JSON 文件，用于发布容量验收"]
+    fn library_larger_than_old_byte_limit_roundtrips_without_losing_history() {
+        const OLD_LIMIT: u64 = 256 * 1024 * 1024;
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work/rust-tests")
+            .join(format!(
+                "large-library-{}-{}",
+                std::process::id(),
+                Local::now().timestamp_nanos_opt().unwrap()
+            ));
+        {
+            let store = Repository::new(directory.clone());
+            let initial = store.load_snapshot().unwrap();
+            let mut fixture = store
+                .apply(initial.generation, create_entry("large-library", "纸笺", None))
+                .unwrap()
+                .snapshot;
+            let template = fixture.data.items.pop().unwrap();
+            let versions: Arc<Vec<HistoryRecord>> = Arc::new(
+                (1..=ENTRY_HISTORY_LIMIT as u64)
+                    .rev()
+                    .map(|revision| HistoryRecord {
+                        revision,
+                        saved_at: template.updated_at.clone(),
+                        kind: HistoryKind::Edited,
+                        changed_fields: vec![HistoryField::Text],
+                        text: "a".repeat(20_000),
+                        text_styles: Vec::new(),
+                        body_format: None,
+                        tags: Vec::new(),
+                        checklist: Vec::new(),
+                    })
+                    .collect(),
+            );
+            let history = Arc::make_mut(&mut fixture.entry_history);
+            history.clear();
+            for index in 0..450 {
+                let mut item = template.clone();
+                item.id = format!("capacity-{index}");
+                item.revision = 31;
+                history.insert(item.id.clone(), Arc::clone(&versions));
+                fixture.data.items.push(item);
+            }
+            fixture.revision = 100;
+            validate_snapshot(&fixture).unwrap();
+            validate_entry_history(&fixture).unwrap();
+            Repository::persist(&directory, &mut fixture);
+            assert!(fixture.save_error.is_none(), "{:?}", fixture.save_error);
+            assert_eq!(fixture.saved_revision, fixture.revision);
+            assert!(store.file().metadata().unwrap().len() > OLD_LIMIT);
+        }
+        let exported = directory.join("exported.json");
+        {
+            let store = Repository::new(directory.clone());
+            let reopened = store.load_snapshot().unwrap();
+            assert_eq!(reopened.data.items.len(), 450);
+            assert_eq!(reopened.entry_history.len(), 450);
+            store.export_snapshot(&exported, false).unwrap();
+            assert!(exported.metadata().unwrap().len() > OLD_LIMIT);
+        }
+        let target = directory.join("restored");
+        {
+            let store = Repository::new(target.clone());
+            let preview = store.preview_backup(&exported).unwrap();
+            assert_eq!(preview.item_count, 450);
+            let restored = store.restore_backup(&exported, preview.generation, preview.revision).unwrap();
+            assert_eq!(restored.entry_history.len(), 450);
+            assert!(store.file().metadata().unwrap().len() > OLD_LIMIT);
+        }
+        let restored = Repository::new(target).load_snapshot().unwrap();
+        assert_eq!(restored.data.items.len(), 450);
+        assert_eq!(restored.entry_history["capacity-449"].len(), ENTRY_HISTORY_LIMIT);
+        assert_eq!(restored.entry_history["capacity-449"][29].text.len(), 20_000);
     }
 
     #[test]

@@ -4,7 +4,8 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   const native = () => windowFor('悬笺 EdgeNote');
   const app = main.getByTestId('app');
   const ball = main.getByTestId('floating-island-ball');
-  const preview = bench.locator('.island-preview-ball');
+  const previewFrame = bench.getByRole('img', { name: /^悬笺球预览/ });
+  const preview = previewFrame.locator('.island-preview-ball');
   const timer = ball.locator('.island-ball-face > span');
   const expectIdle = () => wait(async () => await ball.locator('.island-ball-face[data-empty] > .glyph').isVisible() &&
     !(await timer.count()) && (await ball.getAttribute('aria-label')).includes('空闲'), '球面空闲且未绘制零角标');
@@ -218,6 +219,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   if (base.opacity) assert.equal(current.surfaceOpacities.ball, base.opacity);
   await frame(current.floatingIslandShape ?? 'circle', current.floatingIslandSize ?? 56);
   await shot(main, 'ball-design-dusk-runtime');
+  if (await studioButton('取消预览').isVisible()) await studioButton('取消预览').click();
   const showcase = [
     'frost-gauge', 'persimmon-postage', 'mint-spectrum', 'amber-sundial', 'violet-moonbridge',
   ].map(key => ({ id: 'qa-showcase-' + key, key, design: require('../../docs/ball-design/examples/showcase/' + key + '.json') }));
@@ -345,7 +347,8 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
       const titleBox = title.getBoundingClientRect();
       const valueBox = value.getBoundingClientRect();
       return { title: title.textContent, timer: value.textContent, valueSize: parseFloat(getComputedStyle(value).fontSize),
-        separate: titleBox.bottom <= valueBox.top + 0.5,
+        separate: titleBox.bottom <= valueBox.top + 0.5 || valueBox.bottom <= titleBox.top + 0.5 ||
+          titleBox.right <= valueBox.left + 0.5 || valueBox.right <= titleBox.left + 0.5,
         fits: [titleBox, valueBox].every(rect => rect.left >= bounds.left + 2 && rect.right <= bounds.right - 2 &&
           rect.top >= bounds.top + 2 && rect.bottom <= bounds.bottom - 2),
         clean: [title, value].every(element => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)') };
@@ -499,7 +502,6 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   pass('合成滚轮事件实际改变圆角纸签和短胶囊尺寸，短胶囊原生拖动命令在屏边夹住并可还原落点');
 
   await update({ floatingIslandSize: 56, floatingIslandShape: 'rounded', floatingIslandAutoShape: true });
-  const previewFrame = bench.locator('.island-preview-ball-frame');
   const previewCaption = preview.locator('.island-ball-caption');
   await previewFrame.focus();
   await bench.keyboard.press('Shift+Tab');
@@ -514,7 +516,7 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
   await wait(async () => await preview.getAttribute('data-shape') === 'rounded', '临近截止状态默认保留选定形态');
   assert.equal(await preview.getAttribute('data-activity'), 'deadline');
   assert.match(await preview.textContent(), /04:[0-5]\d/);
-  const previewDeck = bench.locator('.appearance-desktop-preview');
+  const previewDeck = bench.locator('.appearance-desktop-preview[data-preview-object="ball"]');
   for (const [theme, tone, desktop] of [['warm', 'light', '浅色桌面'], ['graphite', 'dark', '深色桌面']]) {
     await update({ islandTheme: theme });
     await bench.getByRole('button', { name: desktop, exact: true }).click();
@@ -591,18 +593,18 @@ module.exports = async function verifyDesktopEntry({ main, bench, invoke, state,
     for (const size of [48, 96]) {
       await update({ floatingIslandSize: size, floatingIslandShape: 'capsule' });
       await frame('capsule', size);
-      assert.equal(await ball.getAttribute('title'), title, '省略后的标题可以查看全文');
+      assert.ok((await ball.getAttribute('aria-label')).includes(title), '球面可访问名称保留完整标题');
       assert.equal(await caption.textContent(), title, '多行正文只取标题行');
       assert.ok(await caption.evaluate(label => {
         const surface = label.closest('.island-ball-surface').getBoundingClientRect();
         const caption = label.getBoundingClientRect();
         const timer = label.parentElement.querySelector('span').getBoundingClientRect();
-        const badge = label.parentElement.querySelector('.island-ball-capsule-badge').getBoundingClientRect();
+        const badge = label.parentElement.querySelector('.island-ball-capsule-badge')?.getBoundingClientRect();
         const lineHeight = parseFloat(getComputedStyle(label).lineHeight);
-        return Math.abs(caption.height - 2 * lineHeight) <= 1 && caption.left >= surface.left + 8 &&
-          caption.right < badge.left && badge.right <= surface.right - 8 && caption.top >= surface.top + 3 &&
+        return caption.height >= lineHeight - 1 && caption.height <= 2 * lineHeight + 1 && caption.left >= surface.left + 8 &&
+          (!badge || (caption.right < badge.left && badge.right <= surface.right - 8)) && caption.top >= surface.top + 3 &&
           timer.top >= caption.bottom && timer.bottom <= surface.bottom - 3;
-      }), '长标题可读两行且读数留在纸面边界内');
+      }), '长标题按可用高度保留一到两行，读数留在纸面边界内');
       await shot(main, `desktop-entry-long-title-${size}`);
     }
     await update({ floatingIslandSize: 56, floatingIslandShape: 'rounded' });

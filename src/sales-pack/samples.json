@@ -1,0 +1,1640 @@
+[
+  {
+    "id": "launch-ball-porcelain-rain",
+    "kind": "ball",
+    "design": {
+      "format": "edgenote.ball-design",
+      "version": 1,
+      "name": "青瓷花雨",
+      "base": {
+        "shape": "circle",
+        "opacity": 100,
+        "showSurface": false,
+        "autoShape": false,
+        "style": "paper"
+      },
+      "layout": {
+        "readout": {
+          "x": 50,
+          "y": 49,
+          "scale": 1,
+          "color": "#193A31"
+        },
+        "icon": {
+          "x": 50,
+          "y": 49,
+          "scale": 1,
+          "color": "#193A31"
+        },
+        "badge": {
+          "x": 72,
+          "y": 27,
+          "scale": 0.94,
+          "color": "#193A31",
+          "background": "#C5E1CF"
+        },
+        "progress": {
+          "color": "#5D9879",
+          "width": 2.6
+        }
+      },
+      "layers": [
+        {
+          "id": "glaze",
+          "geometry": {
+            "kind": "ellipse",
+            "cx": 50,
+            "cy": 50,
+            "rx": 47,
+            "ry": 47
+          },
+          "paint": {
+            "type": "radialGradient",
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#F7FFFA"
+              },
+              {
+                "offset": 0.6,
+                "color": "#EAF5EC"
+              },
+              {
+                "offset": 0.85,
+                "color": "#CAE8D9"
+              },
+              {
+                "offset": 1,
+                "color": "#80AC9F"
+              }
+            ]
+          },
+          "stroke": {
+            "color": "#517F75",
+            "width": 1.35
+          }
+        },
+        {
+          "id": "rim-light",
+          "geometry": {
+            "kind": "path",
+            "commands": [
+              {
+                "op": "M",
+                "x": 12,
+                "y": 48
+              },
+              {
+                "op": "C",
+                "x1": 12,
+                "y1": 26,
+                "x2": 30,
+                "y2": 10,
+                "x": 49,
+                "y": 10
+              },
+              {
+                "op": "Q",
+                "x1": 61,
+                "y1": 10,
+                "x": 70,
+                "y": 14
+              }
+            ]
+          },
+          "stroke": {
+            "color": "#F5FFF9",
+            "width": 2.5
+          },
+          "opacity": 0.93
+        },
+        {
+          "id": "rim-shadow",
+          "geometry": {
+            "kind": "path",
+            "commands": [
+              {
+                "op": "M",
+                "x": 30,
+                "y": 87
+              },
+              {
+                "op": "C",
+                "x1": 51,
+                "y1": 99,
+                "x2": 78,
+                "y2": 85,
+                "x": 86,
+                "y": 67
+              }
+            ]
+          },
+          "stroke": {
+            "color": "#5C8B7A",
+            "width": 1.45
+          },
+          "opacity": 0.75
+        },
+        {
+          "id": "branch",
+          "geometry": {
+            "kind": "path",
+            "commands": [
+              {
+                "op": "M",
+                "x": 25,
+                "y": 76
+              },
+              {
+                "op": "Q",
+                "x1": 36,
+                "y1": 85,
+                "x": 49,
+                "y": 88
+              },
+              {
+                "op": "M",
+                "x": 34,
+                "y": 83
+              },
+              {
+                "op": "Q",
+                "x1": 36,
+                "y1": 75,
+                "x": 43,
+                "y": 74
+              },
+              {
+                "op": "M",
+                "x": 41,
+                "y": 86
+              },
+              {
+                "op": "Q",
+                "x1": 46,
+                "y1": 83,
+                "x": 49,
+                "y": 78
+              }
+            ]
+          },
+          "stroke": {
+            "color": "#689985",
+            "width": 1.25
+          },
+          "opacity": 0.65
+        },
+        {
+          "id": "petal-left",
+          "geometry": {
+            "kind": "path",
+            "commands": [
+              {
+                "op": "M",
+                "x": 19,
+                "y": 36
+              },
+              {
+                "op": "C",
+                "x1": 13,
+                "y1": 34,
+                "x2": 10,
+                "y2": 28,
+                "x": 12,
+                "y": 25
+              },
+              {
+                "op": "Q",
+                "x1": 14,
+                "y1": 22,
+                "x": 18,
+                "y": 24
+              },
+              {
+                "op": "Q",
+                "x1": 22,
+                "y1": 20,
+                "x": 25,
+                "y": 24
+              },
+              {
+                "op": "C",
+                "x1": 27,
+                "y1": 27,
+                "x2": 23,
+                "y2": 33,
+                "x": 19,
+                "y": 36
+              },
+              {
+                "op": "Z"
+              }
+            ]
+          },
+          "paint": {
+            "type": "linearGradient",
+            "angle": 45,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#A8556B"
+              },
+              {
+                "offset": 0.35,
+                "color": "#D48292"
+              },
+              {
+                "offset": 0.74,
+                "color": "#F8C9C8"
+              },
+              {
+                "offset": 1,
+                "color": "#FFE3D5"
+              }
+            ]
+          }
+        },
+        {
+          "id": "petal-right",
+          "geometry": {
+            "kind": "path",
+            "commands": [
+              {
+                "op": "M",
+                "x": 83,
+                "y": 60
+              },
+              {
+                "op": "C",
+                "x1": 78,
+                "y1": 59,
+                "x2": 74,
+                "y2": 55,
+                "x": 75,
+                "y": 51
+              },
+              {
+                "op": "Q",
+                "x1": 75,
+                "y1": 48,
+                "x": 79,
+                "y": 49
+              },
+              {
+                "op": "Q",
+                "x1": 82,
+                "y1": 46,
+                "x": 85,
+                "y": 49
+              },
+              {
+                "op": "C",
+                "x1": 89,
+                "y1": 53,
+                "x2": 86,
+                "y2": 56,
+                "x": 83,
+                "y": 60
+              },
+              {
+                "op": "Z"
+              }
+            ]
+          },
+          "paint": {
+            "type": "linearGradient",
+            "angle": 113,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#9B5475"
+              },
+              {
+                "offset": 0.68,
+                "color": "#EB9DAB"
+              },
+              {
+                "offset": 1,
+                "color": "#FFD5CB"
+              }
+            ]
+          }
+        },
+        {
+          "id": "warm-glaze",
+          "geometry": {
+            "kind": "path",
+            "commands": [
+              {
+                "op": "M",
+                "x": 67,
+                "y": 15
+              },
+              {
+                "op": "C",
+                "x1": 81,
+                "y1": 22,
+                "x2": 88,
+                "y2": 33,
+                "x": 91,
+                "y": 48
+              }
+            ]
+          },
+          "stroke": {
+            "color": "#A85461",
+            "width": 3
+          },
+          "opacity": 0.62
+        },
+        {
+          "id": "falling-petal",
+          "geometry": {
+            "kind": "path",
+            "commands": [
+              {
+                "op": "M",
+                "x": 64,
+                "y": 84
+              },
+              {
+                "op": "Q",
+                "x1": 56,
+                "y1": 84,
+                "x": 54,
+                "y": 79
+              },
+              {
+                "op": "Q",
+                "x1": 53,
+                "y1": 76,
+                "x": 57,
+                "y": 76
+              },
+              {
+                "op": "Q",
+                "x1": 61,
+                "y1": 73,
+                "x": 64,
+                "y": 76
+              },
+              {
+                "op": "Q",
+                "x1": 68,
+                "y1": 79,
+                "x": 64,
+                "y": 84
+              },
+              {
+                "op": "Z"
+              }
+            ]
+          },
+          "paint": {
+            "type": "linearGradient",
+            "angle": 150,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#974B68"
+              },
+              {
+                "offset": 0.5,
+                "color": "#DE8794"
+              },
+              {
+                "offset": 1,
+                "color": "#FFCEBD"
+              }
+            ]
+          }
+        }
+      ],
+      "states": {
+        "idle": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "petal-left",
+            "petal-right"
+          ],
+          "tracks": [
+            {
+              "layerId": "petal-left",
+              "property": "translateX",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 5
+                },
+                {
+                  "offset": 0.17,
+                  "value": 7
+                },
+                {
+                  "offset": 0.4,
+                  "value": -1
+                },
+                {
+                  "offset": 0.64,
+                  "value": 5
+                },
+                {
+                  "offset": 1,
+                  "value": 5
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "translateY",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -8
+                },
+                {
+                  "offset": 0.14,
+                  "value": -2
+                },
+                {
+                  "offset": 0.43,
+                  "value": 9
+                },
+                {
+                  "offset": 0.67,
+                  "value": 21
+                },
+                {
+                  "offset": 1,
+                  "value": -8
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "rotate",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -27
+                },
+                {
+                  "offset": 0.23,
+                  "value": 11
+                },
+                {
+                  "offset": 0.4,
+                  "value": 38
+                },
+                {
+                  "offset": 0.61,
+                  "value": 81
+                },
+                {
+                  "offset": 1,
+                  "value": -27
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "opacity",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.12,
+                  "value": 0.84
+                },
+                {
+                  "offset": 0.43,
+                  "value": 0.92
+                },
+                {
+                  "offset": 0.68,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateX",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.37,
+                  "value": 0
+                },
+                {
+                  "offset": 0.61,
+                  "value": 4
+                },
+                {
+                  "offset": 0.81,
+                  "value": -5
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateY",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -14
+                },
+                {
+                  "offset": 0.37,
+                  "value": -14
+                },
+                {
+                  "offset": 0.62,
+                  "value": 2
+                },
+                {
+                  "offset": 0.81,
+                  "value": 13
+                },
+                {
+                  "offset": 1,
+                  "value": -14
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "rotate",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 18
+                },
+                {
+                  "offset": 0.36,
+                  "value": 18
+                },
+                {
+                  "offset": 0.54,
+                  "value": 61
+                },
+                {
+                  "offset": 0.81,
+                  "value": 111
+                },
+                {
+                  "offset": 1,
+                  "value": 18
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "opacity",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.32,
+                  "value": 0
+                },
+                {
+                  "offset": 0.45,
+                  "value": 0.72
+                },
+                {
+                  "offset": 0.63,
+                  "value": 0.86
+                },
+                {
+                  "offset": 0.84,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            }
+          ],
+          "content": "auto",
+          "icon": "auto"
+        },
+        "empty": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "petal-left",
+            "petal-right"
+          ],
+          "tracks": [
+            {
+              "layerId": "petal-left",
+              "property": "translateX",
+              "durationMs": 9126,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 5
+                },
+                {
+                  "offset": 0.17,
+                  "value": 7
+                },
+                {
+                  "offset": 0.4,
+                  "value": -1
+                },
+                {
+                  "offset": 0.64,
+                  "value": 5
+                },
+                {
+                  "offset": 1,
+                  "value": 5
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "translateY",
+              "durationMs": 9126,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -8
+                },
+                {
+                  "offset": 0.14,
+                  "value": -2
+                },
+                {
+                  "offset": 0.43,
+                  "value": 9
+                },
+                {
+                  "offset": 0.67,
+                  "value": 21
+                },
+                {
+                  "offset": 1,
+                  "value": -8
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "rotate",
+              "durationMs": 9126,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -27
+                },
+                {
+                  "offset": 0.23,
+                  "value": 11
+                },
+                {
+                  "offset": 0.4,
+                  "value": 38
+                },
+                {
+                  "offset": 0.61,
+                  "value": 81
+                },
+                {
+                  "offset": 1,
+                  "value": -27
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "opacity",
+              "durationMs": 9126,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.12,
+                  "value": 0.84
+                },
+                {
+                  "offset": 0.43,
+                  "value": 0.92
+                },
+                {
+                  "offset": 0.68,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateX",
+              "durationMs": 10647,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.37,
+                  "value": 0
+                },
+                {
+                  "offset": 0.61,
+                  "value": 4
+                },
+                {
+                  "offset": 0.81,
+                  "value": -5
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateY",
+              "durationMs": 10647,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -14
+                },
+                {
+                  "offset": 0.37,
+                  "value": -14
+                },
+                {
+                  "offset": 0.62,
+                  "value": 2
+                },
+                {
+                  "offset": 0.81,
+                  "value": 13
+                },
+                {
+                  "offset": 1,
+                  "value": -14
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "rotate",
+              "durationMs": 10647,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 18
+                },
+                {
+                  "offset": 0.36,
+                  "value": 18
+                },
+                {
+                  "offset": 0.54,
+                  "value": 61
+                },
+                {
+                  "offset": 0.81,
+                  "value": 111
+                },
+                {
+                  "offset": 1,
+                  "value": 18
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "opacity",
+              "durationMs": 10647,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.32,
+                  "value": 0
+                },
+                {
+                  "offset": 0.45,
+                  "value": 0.72
+                },
+                {
+                  "offset": 0.63,
+                  "value": 0.86
+                },
+                {
+                  "offset": 0.84,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            }
+          ],
+          "content": "icon",
+          "icon": "spark"
+        },
+        "upcoming": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "petal-left",
+            "petal-right"
+          ],
+          "tracks": [
+            {
+              "layerId": "petal-left",
+              "property": "translateX",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 5
+                },
+                {
+                  "offset": 0.17,
+                  "value": 7
+                },
+                {
+                  "offset": 0.4,
+                  "value": -1
+                },
+                {
+                  "offset": 0.64,
+                  "value": 5
+                },
+                {
+                  "offset": 1,
+                  "value": 5
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "translateY",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -8
+                },
+                {
+                  "offset": 0.14,
+                  "value": -2
+                },
+                {
+                  "offset": 0.43,
+                  "value": 9
+                },
+                {
+                  "offset": 0.67,
+                  "value": 21
+                },
+                {
+                  "offset": 1,
+                  "value": -8
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "rotate",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -27
+                },
+                {
+                  "offset": 0.23,
+                  "value": 11
+                },
+                {
+                  "offset": 0.4,
+                  "value": 38
+                },
+                {
+                  "offset": 0.61,
+                  "value": 81
+                },
+                {
+                  "offset": 1,
+                  "value": -27
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "opacity",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.12,
+                  "value": 0.84
+                },
+                {
+                  "offset": 0.43,
+                  "value": 0.92
+                },
+                {
+                  "offset": 0.68,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateX",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.37,
+                  "value": 0
+                },
+                {
+                  "offset": 0.61,
+                  "value": 4
+                },
+                {
+                  "offset": 0.81,
+                  "value": -5
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateY",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -14
+                },
+                {
+                  "offset": 0.37,
+                  "value": -14
+                },
+                {
+                  "offset": 0.62,
+                  "value": 2
+                },
+                {
+                  "offset": 0.81,
+                  "value": 13
+                },
+                {
+                  "offset": 1,
+                  "value": -14
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "rotate",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 18
+                },
+                {
+                  "offset": 0.36,
+                  "value": 18
+                },
+                {
+                  "offset": 0.54,
+                  "value": 61
+                },
+                {
+                  "offset": 0.81,
+                  "value": 111
+                },
+                {
+                  "offset": 1,
+                  "value": 18
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "opacity",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.32,
+                  "value": 0
+                },
+                {
+                  "offset": 0.45,
+                  "value": 0.72
+                },
+                {
+                  "offset": 0.63,
+                  "value": 0.86
+                },
+                {
+                  "offset": 0.84,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            }
+          ],
+          "content": "title",
+          "icon": "calendar"
+        },
+        "hover": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "petal-left",
+            "petal-right"
+          ],
+          "tracks": [
+            {
+              "layerId": "rim-light",
+              "property": "opacity",
+              "durationMs": 820,
+              "repeat": false,
+              "easing": "ease-in-out",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0.54
+                },
+                {
+                  "offset": 0.44,
+                  "value": 0.97
+                },
+                {
+                  "offset": 1,
+                  "value": 0.78
+                }
+              ]
+            }
+          ],
+          "content": "title",
+          "icon": "auto"
+        },
+        "pressed": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "petal-left",
+            "petal-right"
+          ],
+          "tracks": [
+            {
+              "layerId": "rim-shadow",
+              "property": "opacity",
+              "durationMs": 360,
+              "repeat": false,
+              "easing": "ease-in-out",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0.56
+                },
+                {
+                  "offset": 0.44,
+                  "value": 1
+                },
+                {
+                  "offset": 1,
+                  "value": 0.75
+                }
+              ]
+            }
+          ],
+          "content": "auto",
+          "icon": "auto"
+        },
+        "focus": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch"
+          ],
+          "content": "timer",
+          "icon": "hourglass"
+        },
+        "deadline": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "petal-left",
+            "petal-right",
+            "warm-glaze"
+          ],
+          "tracks": [
+            {
+              "layerId": "petal-left",
+              "property": "translateX",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 5
+                },
+                {
+                  "offset": 0.17,
+                  "value": 7
+                },
+                {
+                  "offset": 0.4,
+                  "value": -1
+                },
+                {
+                  "offset": 0.64,
+                  "value": 5
+                },
+                {
+                  "offset": 1,
+                  "value": 5
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "translateY",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -8
+                },
+                {
+                  "offset": 0.14,
+                  "value": -2
+                },
+                {
+                  "offset": 0.43,
+                  "value": 9
+                },
+                {
+                  "offset": 0.67,
+                  "value": 21
+                },
+                {
+                  "offset": 1,
+                  "value": -8
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "rotate",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -27
+                },
+                {
+                  "offset": 0.23,
+                  "value": 11
+                },
+                {
+                  "offset": 0.4,
+                  "value": 38
+                },
+                {
+                  "offset": 0.61,
+                  "value": 81
+                },
+                {
+                  "offset": 1,
+                  "value": -27
+                }
+              ]
+            },
+            {
+              "layerId": "petal-left",
+              "property": "opacity",
+              "durationMs": 7800,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.12,
+                  "value": 0.84
+                },
+                {
+                  "offset": 0.43,
+                  "value": 0.92
+                },
+                {
+                  "offset": 0.68,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateX",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.37,
+                  "value": 0
+                },
+                {
+                  "offset": 0.61,
+                  "value": 4
+                },
+                {
+                  "offset": 0.81,
+                  "value": -5
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "translateY",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -14
+                },
+                {
+                  "offset": 0.37,
+                  "value": -14
+                },
+                {
+                  "offset": 0.62,
+                  "value": 2
+                },
+                {
+                  "offset": 0.81,
+                  "value": 13
+                },
+                {
+                  "offset": 1,
+                  "value": -14
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "rotate",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 18
+                },
+                {
+                  "offset": 0.36,
+                  "value": 18
+                },
+                {
+                  "offset": 0.54,
+                  "value": 61
+                },
+                {
+                  "offset": 0.81,
+                  "value": 111
+                },
+                {
+                  "offset": 1,
+                  "value": 18
+                }
+              ]
+            },
+            {
+              "layerId": "petal-right",
+              "property": "opacity",
+              "durationMs": 9100,
+              "repeat": true,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.32,
+                  "value": 0
+                },
+                {
+                  "offset": 0.45,
+                  "value": 0.72
+                },
+                {
+                  "offset": 0.63,
+                  "value": 0.86
+                },
+                {
+                  "offset": 0.84,
+                  "value": 0
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "warm-glaze",
+              "property": "opacity",
+              "durationMs": 5200,
+              "repeat": true,
+              "easing": "ease-in-out",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0.34
+                },
+                {
+                  "offset": 0.54,
+                  "value": 0.94
+                },
+                {
+                  "offset": 1,
+                  "value": 0.34
+                }
+              ]
+            }
+          ],
+          "content": "timer",
+          "icon": "clock"
+        },
+        "due": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "warm-glaze",
+            "falling-petal"
+          ],
+          "tracks": [
+            {
+              "layerId": "falling-petal",
+              "property": "translateY",
+              "durationMs": 1320,
+              "repeat": false,
+              "easing": "ease-out",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": -24
+                },
+                {
+                  "offset": 0.63,
+                  "value": -3
+                },
+                {
+                  "offset": 0.83,
+                  "value": 1
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "falling-petal",
+              "property": "rotate",
+              "durationMs": 1320,
+              "repeat": false,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 36
+                },
+                {
+                  "offset": 0.54,
+                  "value": -15
+                },
+                {
+                  "offset": 1,
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "layerId": "falling-petal",
+              "property": "opacity",
+              "durationMs": 1320,
+              "repeat": false,
+              "easing": "linear",
+              "keyframes": [
+                {
+                  "offset": 0,
+                  "value": 0
+                },
+                {
+                  "offset": 0.19,
+                  "value": 0.9
+                },
+                {
+                  "offset": 1,
+                  "value": 1
+                }
+              ]
+            }
+          ],
+          "content": "status",
+          "icon": "alarm"
+        },
+        "overdue": {
+          "layerIds": [
+            "glaze",
+            "rim-light",
+            "rim-shadow",
+            "branch",
+            "warm-glaze",
+            "falling-petal"
+          ],
+          "content": "status",
+          "icon": "alert"
+        }
+      }
+    }
+  },
+  {
+    "id": "launch-template-meeting-actions",
+    "kind": "template",
+    "template": {
+      "id": "launch-template-meeting-actions",
+      "name": "会议行动跟进",
+      "kind": "task",
+      "bodyFormat": "markdown",
+      "favorite": false,
+      "categoryId": null,
+      "text": "会议行动跟进\n## 决定记录\n| 决定 | 生效条件 | 复核日期 |\n| --- | --- | --- |\n| 待填 | 待填 | 待填 |\n\n## 行动交接\n- 负责人：\n- 截止：\n- 确认凭证：\n\n## 未决项与下次检查\n- 未决项：\n- 谁负责确认：",
+      "tags": [],
+      "priorityLevel": "normal",
+      "checklist": [
+        {
+          "id": "meeting-actions-1",
+          "text": "发送决定给相关人",
+          "done": false
+        },
+        {
+          "id": "meeting-actions-2",
+          "text": "为下一次核对设提醒",
+          "done": false
+        }
+      ]
+    },
+    "example": "## 虚构示例\n| 决定 | 生效条件 | 复核日期 |\n| --- | --- | --- |\n| 将培训移至周五 | 会议室确认 | 12 月 4 日 |\n\n- 负责人：周岚\n- 截止：周三 16:00\n- 确认凭证：共享日程已更新"
+  }
+]

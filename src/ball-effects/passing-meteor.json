@@ -2,888 +2,675 @@
   "format": "edgenote.ball-design",
   "version": 1,
   "name": "流星划过",
-  "base": {"shape": "circle", "style": "glow", "material": "clear"},
-  "layout": {
-    "progress": {"color": "#7384AF", "width": 2.8},
-    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#DEE6F1"}
-  },
+  "base": {"shape": "circle", "style": "glow", "material": "clear", "showSurface": false},
+  "layout": {"progress": {"color": "#D0E8FF", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#DEE6F1"}},
   "layers": [
     {
-      "id": "silver-tail",
-      "geometry": {
-        "kind": "path",
-        "commands": [
-          {"op": "M", "x": 66, "y": 4},
-          {"op": "Q", "x1": 51, "y1": 9, "x": 35, "y": 18},
-          {"op": "Q", "x1": 40, "y1": 13, "x": 48, "y": 10},
-          {"op": "Z"}
-        ]
-      },
+      "id": "material",
+      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 49.5, "ry": 49.5},
       "paint": {
         "type": "linearGradient",
-        "angle": 28,
-        "stops": [
-          {"offset": 0.0, "color": "#BCD9DD"},
-          {"offset": 0.5, "color": "#8BA8C3"},
-          {"offset": 1.0, "color": "#6B779F"}
-        ]
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#1B2445"}, {"offset": 0.5, "color": "#282D51"}, {"offset": 1.0, "color": "#422D54"}]
       }
     },
     {
-      "id": "stone",
-      "geometry": {"kind": "ellipse", "cx": 36, "cy": 17.7, "rx": 3.45, "ry": 3.45},
-      "paint": {
-        "type": "linearGradient",
-        "angle": 28,
-        "stops": [{"offset": 0.0, "color": "#CC9474"}, {"offset": 1.0, "color": "#FFE1A6"}]
-      }
-    },
-    {
-      "id": "fixed-star",
+      "id": "background-stars",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 72.0, "y": 14.9},
-          {"op": "L", "x": 72.76, "y": 17.74},
-          {"op": "L", "x": 75.6, "y": 18.5},
-          {"op": "L", "x": 72.76, "y": 19.26},
-          {"op": "L", "x": 72.0, "y": 22.1},
-          {"op": "L", "x": 71.24, "y": 19.26},
-          {"op": "L", "x": 68.4, "y": 18.5},
-          {"op": "L", "x": 71.24, "y": 17.74},
+          {"op": "M", "x": 22.0, "y": 22.6},
+          {"op": "L", "x": 22.747, "y": 24.253},
+          {"op": "L", "x": 24.4, "y": 25.0},
+          {"op": "L", "x": 22.747, "y": 25.747},
+          {"op": "L", "x": 22.0, "y": 27.4},
+          {"op": "L", "x": 21.253, "y": 25.747},
+          {"op": "L", "x": 19.6, "y": 25.0},
+          {"op": "L", "x": 21.253, "y": 24.253},
           {"op": "Z"},
-          {"op": "M", "x": 77.0, "y": 22.0},
-          {"op": "L", "x": 77.32, "y": 23.18},
-          {"op": "L", "x": 78.5, "y": 23.5},
-          {"op": "L", "x": 77.32, "y": 23.82},
-          {"op": "L", "x": 77.0, "y": 25.0},
-          {"op": "L", "x": 76.68, "y": 23.82},
-          {"op": "L", "x": 75.5, "y": 23.5},
-          {"op": "L", "x": 76.68, "y": 23.18},
+          {"op": "M", "x": 35.0, "y": 11.0},
+          {"op": "L", "x": 35.622, "y": 12.378},
+          {"op": "L", "x": 37.0, "y": 13.0},
+          {"op": "L", "x": 35.622, "y": 13.622},
+          {"op": "L", "x": 35.0, "y": 15.0},
+          {"op": "L", "x": 34.378, "y": 13.622},
+          {"op": "L", "x": 33.0, "y": 13.0},
+          {"op": "L", "x": 34.378, "y": 12.378},
+          {"op": "Z"},
+          {"op": "M", "x": 61.0, "y": 9.6},
+          {"op": "L", "x": 61.747, "y": 11.253},
+          {"op": "L", "x": 63.4, "y": 12.0},
+          {"op": "L", "x": 61.747, "y": 12.747},
+          {"op": "L", "x": 61.0, "y": 14.4},
+          {"op": "L", "x": 60.253, "y": 12.747},
+          {"op": "L", "x": 58.6, "y": 12.0},
+          {"op": "L", "x": 60.253, "y": 11.253},
+          {"op": "Z"},
+          {"op": "M", "x": 77.0, "y": 17.1},
+          {"op": "L", "x": 77.902, "y": 19.098},
+          {"op": "L", "x": 79.9, "y": 20.0},
+          {"op": "L", "x": 77.902, "y": 20.902},
+          {"op": "L", "x": 77.0, "y": 22.9},
+          {"op": "L", "x": 76.098, "y": 20.902},
+          {"op": "L", "x": 74.1, "y": 20.0},
+          {"op": "L", "x": 76.098, "y": 19.098},
+          {"op": "Z"},
+          {"op": "M", "x": 78.0, "y": 74.6},
+          {"op": "L", "x": 78.747, "y": 76.253},
+          {"op": "L", "x": 80.4, "y": 77.0},
+          {"op": "L", "x": 78.747, "y": 77.747},
+          {"op": "L", "x": 78.0, "y": 79.4},
+          {"op": "L", "x": 77.253, "y": 77.747},
+          {"op": "L", "x": 75.6, "y": 77.0},
+          {"op": "L", "x": 77.253, "y": 76.253},
+          {"op": "Z"},
+          {"op": "M", "x": 21.0, "y": 71.8},
+          {"op": "L", "x": 21.684, "y": 73.316},
+          {"op": "L", "x": 23.2, "y": 74.0},
+          {"op": "L", "x": 21.684, "y": 74.684},
+          {"op": "L", "x": 21.0, "y": 76.2},
+          {"op": "L", "x": 20.316, "y": 74.684},
+          {"op": "L", "x": 18.8, "y": 74.0},
+          {"op": "L", "x": 20.316, "y": 73.316},
           {"op": "Z"}
         ]
       },
-      "paint": {"type": "solid", "color": "#B0C8CD"}
+      "paint": {"type": "solid", "color": "#AFB8DF"},
+      "opacity": 0.76
+    },
+    {
+      "id": "meteor-haze",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 16.0, "y": 29.0},
+          {"op": "C", "x1": 24.0, "y1": 20.0, "x2": 31.0, "y2": 17.0, "x": 43.0, "y": 14.0},
+          {"op": "Q", "x1": 47.0, "y1": 16.0, "x": 43.0, "y": 19.0},
+          {"op": "Q", "x1": 27.0, "y1": 22.0, "x": 16.0, "y": 29.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 81,
+        "stops": [{"offset": 0.0, "color": "#637EB9"}, {"offset": 0.5, "color": "#A9C9E9"}, {"offset": 1.0, "color": "#EBF8F2"}]
+      },
+      "opacity": 0.92
+    },
+    {
+      "id": "hot-head",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 27.0, "y": 24.0},
+          {"op": "Q", "x1": 34.0, "y1": 17.0, "x": 45.0, "y": 15.0},
+          {"op": "Q", "x1": 46.0, "y1": 16.0, "x": 44.0, "y": 18.0},
+          {"op": "Q", "x1": 36.0, "y1": 19.0, "x": 27.0, "y": 24.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#EFF8F6"},
+      "opacity": 0.92
+    },
+    {
+      "id": "afterimage",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 56.0, "y": 80.0},
+          {"op": "Q", "x1": 65.0, "y1": 81.0, "x": 78.0, "y": 73.0},
+          {"op": "Q", "x1": 69.0, "y1": 83.0, "x": 57.0, "y": 84.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {"type": "solid", "color": "#8385AF"},
+      "opacity": 0.35
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#A55450", "width": 2.5}
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 41.0, "y": 87.0},
+          {"op": "L", "x": 47.0, "y": 89.0},
+          {"op": "M", "x": 53.0, "y": 89.0},
+          {"op": "L", "x": 60.0, "y": 87.0}
+        ]
+      },
+      "stroke": {"color": "#FFC7A0", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["silver-tail", "stone", "fixed-star"],
+      "layerIds": ["material", "background-stars", "meteor-haze", "hot-head", "afterimage"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "translateX",
-          "durationMs": 3200,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 3200,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "opacity",
-          "durationMs": 3200,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "translateX",
-          "durationMs": 3200,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "stone",
+          "layerId": "meteor-haze",
           "property": "translateY",
-          "durationMs": 3200,
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "hot-head",
+          "property": "translateY",
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "meteor-haze",
+          "property": "opacity",
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "opacity",
-          "durationMs": 3200,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "fixed-star",
-          "property": "opacity",
-          "durationMs": 2900,
+          "layerId": "afterimage",
+          "property": "translateX",
+          "durationMs": 4500,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 8}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "afterimage",
+          "property": "opacity",
+          "durationMs": 4500,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 0.5, "value": 0.59}, {"offset": 1, "value": 0.14}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["silver-tail", "stone", "fixed-star"],
+      "layerIds": ["material", "background-stars", "meteor-haze", "hot-head", "afterimage"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "translateX",
-          "durationMs": 3680,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 3680,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "opacity",
-          "durationMs": 3680,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "translateX",
-          "durationMs": 3680,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "stone",
+          "layerId": "meteor-haze",
           "property": "translateY",
-          "durationMs": 3680,
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "hot-head",
+          "property": "translateY",
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "meteor-haze",
+          "property": "opacity",
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "opacity",
-          "durationMs": 3680,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "fixed-star",
-          "property": "opacity",
-          "durationMs": 3335,
+          "layerId": "afterimage",
+          "property": "translateX",
+          "durationMs": 4500,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 8}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "afterimage",
+          "property": "opacity",
+          "durationMs": 4500,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 0.5, "value": 0.59}, {"offset": 1, "value": 0.14}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["silver-tail", "stone", "fixed-star"],
+      "layerIds": ["material", "background-stars", "meteor-haze", "hot-head", "afterimage"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "translateX",
-          "durationMs": 3008,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 3008,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "opacity",
-          "durationMs": 3008,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "translateX",
-          "durationMs": 3008,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "stone",
+          "layerId": "meteor-haze",
           "property": "translateY",
-          "durationMs": 3008,
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "hot-head",
+          "property": "translateY",
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "meteor-haze",
+          "property": "opacity",
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "opacity",
-          "durationMs": 3008,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "fixed-star",
-          "property": "opacity",
-          "durationMs": 2726,
+          "layerId": "afterimage",
+          "property": "translateX",
+          "durationMs": 4500,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 8}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "afterimage",
+          "property": "opacity",
+          "durationMs": 4500,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 0.5, "value": 0.59}, {"offset": 1, "value": 0.14}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["silver-tail", "stone", "fixed-star"],
+      "layerIds": ["material", "background-stars", "meteor-haze", "hot-head", "afterimage"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "translateX",
-          "durationMs": 2720,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 2720,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "opacity",
-          "durationMs": 2720,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "translateX",
-          "durationMs": 2720,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "stone",
+          "layerId": "meteor-haze",
           "property": "translateY",
-          "durationMs": 2720,
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "hot-head",
+          "property": "translateY",
+          "durationMs": 5900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "meteor-haze",
+          "property": "opacity",
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "opacity",
-          "durationMs": 2720,
+          "durationMs": 5900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "fixed-star",
-          "property": "opacity",
-          "durationMs": 2465,
+          "layerId": "afterimage",
+          "property": "translateX",
+          "durationMs": 4500,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 8}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "afterimage",
+          "property": "opacity",
+          "durationMs": 4500,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 0.5, "value": 0.59}, {"offset": 1, "value": 0.14}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["silver-tail", "stone", "fixed-star"],
+      "layerIds": ["material", "background-stars", "meteor-haze", "hot-head", "afterimage"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "silver-tail",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 18}, {"offset": 1, "value": 12}]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": -6}, {"offset": 1, "value": -5}]
-        },
-        {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "opacity",
           "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 1, "value": 0.97}]
-        },
-        {
-          "layerId": "stone",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 18}, {"offset": 1, "value": 12}]
-        },
-        {
-          "layerId": "stone",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": -6}, {"offset": 1, "value": -5}]
-        },
-        {
-          "layerId": "stone",
-          "property": "opacity",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 1, "value": 0.97}]
-        },
-        {
-          "layerId": "fixed-star",
-          "property": "opacity",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0.43}, {"offset": 1, "value": 0.93}]
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["silver-tail", "stone", "fixed-star"],
+      "layerIds": ["material", "background-stars", "meteor-haze", "hot-head", "afterimage"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "translateX",
-          "durationMs": 4000,
+          "durationMs": 8555,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 4000,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "opacity",
-          "durationMs": 4000,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "translateX",
-          "durationMs": 4000,
+          "durationMs": 8555,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -6}, {"offset": 0.31, "value": 24}, {"offset": 1, "value": -6}]
         },
         {
-          "layerId": "stone",
+          "layerId": "meteor-haze",
           "property": "translateY",
-          "durationMs": 4000,
+          "durationMs": 8555,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "hot-head",
+          "property": "translateY",
+          "durationMs": 8555,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 7}, {"offset": 0.31, "value": -3.5}, {"offset": 1, "value": 7}]
+        },
+        {
+          "layerId": "meteor-haze",
+          "property": "opacity",
+          "durationMs": 8555,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "opacity",
-          "durationMs": 4000,
+          "durationMs": 8555,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
+            {"offset": 0, "value": 0.25},
+            {"offset": 0.08, "value": 1},
+            {"offset": 0.23, "value": 0.83},
+            {"offset": 0.33, "value": 0},
+            {"offset": 0.91, "value": 0},
+            {"offset": 1, "value": 0.25}
           ]
         },
         {
-          "layerId": "fixed-star",
-          "property": "opacity",
-          "durationMs": 3625,
+          "layerId": "afterimage",
+          "property": "translateX",
+          "durationMs": 6525,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.5, "value": 8}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "afterimage",
+          "property": "opacity",
+          "durationMs": 6525,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.14}, {"offset": 0.5, "value": 0.59}, {"offset": 1, "value": 0.14}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["silver-tail", "stone", "fixed-star"],
+      "layerIds": ["material", "background-stars", "meteor-haze", "hot-head", "afterimage"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "translateX",
-          "durationMs": 2112,
+          "durationMs": 3800,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -5}, {"offset": 0.45, "value": 23}, {"offset": 1, "value": -5}]
         },
         {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 2112,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "opacity",
-          "durationMs": 2112,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "translateX",
-          "durationMs": 2112,
+          "durationMs": 3800,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "keyframes": [{"offset": 0, "value": -5}, {"offset": 0.45, "value": 23}, {"offset": 1, "value": -5}]
         },
         {
-          "layerId": "stone",
-          "property": "translateY",
-          "durationMs": 2112,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "meteor-haze",
           "property": "opacity",
-          "durationMs": 2112,
+          "durationMs": 3800,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
+            {"offset": 0, "value": 0.3},
+            {"offset": 0.15, "value": 1},
+            {"offset": 0.38, "value": 0.88},
+            {"offset": 0.62, "value": 0},
+            {"offset": 1, "value": 0.3}
           ]
         },
         {
-          "layerId": "fixed-star",
+          "layerId": "hot-head",
           "property": "opacity",
-          "durationMs": 1914,
+          "durationMs": 3800,
           "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.3},
+            {"offset": 0.15, "value": 1},
+            {"offset": 0.38, "value": 0.88},
+            {"offset": 0.62, "value": 0},
+            {"offset": 1, "value": 0.3}
+          ]
         }
       ]
     },
     "due": {
-      "layerIds": ["silver-tail", "stone", "fixed-star", "past-due"],
+      "layerIds": ["material", "meteor-haze", "hot-head", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "silver-tail",
+          "layerId": "meteor-haze",
           "property": "translateX",
-          "durationMs": 1184,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "durationMs": 750,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -10}, {"offset": 1, "value": 24}]
         },
         {
-          "layerId": "silver-tail",
-          "property": "translateY",
-          "durationMs": 1184,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "silver-tail",
-          "property": "opacity",
-          "durationMs": 1184,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "hot-head",
           "property": "translateX",
-          "durationMs": 1184,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 18},
-            {"offset": 0.16, "value": 12},
-            {"offset": 0.59, "value": -10},
-            {"offset": 0.68, "value": -14},
-            {"offset": 0.75, "value": -14},
-            {"offset": 0.82, "value": 18},
-            {"offset": 1, "value": 18}
-          ]
+          "durationMs": 750,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -10}, {"offset": 1, "value": 24}]
         },
         {
-          "layerId": "stone",
-          "property": "translateY",
-          "durationMs": 1184,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -6},
-            {"offset": 0.16, "value": -5},
-            {"offset": 0.59, "value": 5},
-            {"offset": 0.68, "value": 6.5},
-            {"offset": 0.75, "value": 6.5},
-            {"offset": 0.82, "value": -6},
-            {"offset": 1, "value": -6}
-          ]
-        },
-        {
-          "layerId": "stone",
+          "layerId": "meteor-haze",
           "property": "opacity",
-          "durationMs": 1184,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.14},
-            {"offset": 0.16, "value": 0.97},
-            {"offset": 0.51, "value": 1},
-            {"offset": 0.7, "value": 0},
-            {"offset": 0.83, "value": 0},
-            {"offset": 1, "value": 0.14}
-          ]
+          "durationMs": 950,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.48}, {"offset": 0.46, "value": 1}, {"offset": 1, "value": 0.1}]
         },
         {
-          "layerId": "fixed-star",
+          "layerId": "hot-head",
           "property": "opacity",
-          "durationMs": 1073,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0.0, "value": 0.43}, {"offset": 0.5, "value": 0.93}, {"offset": 1.0, "value": 0.43}]
+          "durationMs": 950,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.48}, {"offset": 0.46, "value": 1}, {"offset": 1, "value": 0.1}]
         }
       ]
     },
-    "overdue": {"layerIds": ["silver-tail", "stone", "fixed-star", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["material", "background-stars", "past-due"], "content": "status", "icon": "alert"}
   }
 }

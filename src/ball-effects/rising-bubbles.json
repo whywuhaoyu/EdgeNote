@@ -2,1713 +2,793 @@
   "format": "edgenote.ball-design",
   "version": 1,
   "name": "气泡浮升",
-  "base": {"shape": "circle", "style": "glow", "material": "clear"},
-  "layout": {
-    "progress": {"color": "#468A97", "width": 2.8},
-    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#D6EBEC"}
-  },
+  "base": {"shape": "circle", "style": "glow", "material": "clear", "showSurface": false},
+  "layout": {"progress": {"color": "#275C70", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#D6EBEC"}},
   "layers": [
     {
-      "id": "bubble-0",
-      "geometry": {"kind": "ellipse", "cx": 14, "cy": 48, "rx": 4.8, "ry": 4.8},
-      "stroke": {"color": "#80B3BE", "width": 1.65}
+      "id": "material",
+      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 49.5, "ry": 49.5},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#C5EBD8"}, {"offset": 0.5, "color": "#8DCAC3"}, {"offset": 1.0, "color": "#579CAA"}]
+      }
     },
     {
-      "id": "bubble-0-glint",
+      "id": "shallows",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 11.24, "y": 46.89},
-          {"op": "Q", "x1": 11.56, "y1": 46.11, "x": 12.23, "y": 45.61},
-          {"op": "Q", "x1": 12.9, "y1": 45.11, "x": 13.74, "y": 45.04}
+          {"op": "M", "x": 14.0, "y": 75.0},
+          {"op": "Q", "x1": 33.0, "y1": 71.0, "x": 49.0, "y": 79.0},
+          {"op": "Q", "x1": 66.0, "y1": 89.0, "x": 86.0, "y": 74.0},
+          {"op": "Q", "x1": 81.0, "y1": 92.0, "x": 60.0, "y": 97.0},
+          {"op": "Q", "x1": 24.0, "y1": 98.0, "x": 14.0, "y": 75.0},
+          {"op": "Z"}
         ]
       },
-      "stroke": {"color": "#D4E8E1", "width": 1.2}
+      "paint": {
+        "type": "linearGradient",
+        "angle": 98,
+        "stops": [{"offset": 0.0, "color": "#3990A1"}, {"offset": 0.5, "color": "#6DBCB4"}, {"offset": 1.0, "color": "#9CD6C7"}]
+      }
     },
     {
-      "id": "bubble-1",
-      "geometry": {"kind": "ellipse", "cx": 84, "cy": 40, "rx": 4.0, "ry": 4.0},
-      "stroke": {"color": "#86A9C7", "width": 1.65}
-    },
-    {
-      "id": "bubble-1-glint",
+      "id": "water-light",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 81.7, "y": 39.07},
-          {"op": "Q", "x1": 81.96, "y1": 38.42, "x": 82.52, "y": 38.01},
-          {"op": "Q", "x1": 83.09, "y1": 37.59, "x": 83.78, "y": 37.53}
+          {"op": "M", "x": 26.0, "y": 24.0},
+          {"op": "Q", "x1": 50.0, "y1": 9.0, "x": 74.0, "y": 23.0},
+          {"op": "M", "x": 31.0, "y": 18.0},
+          {"op": "Q", "x1": 47.0, "y1": 13.0, "x": 62.0, "y": 16.0}
         ]
       },
-      "stroke": {"color": "#D4E8E1", "width": 1.2}
+      "stroke": {"color": "#B8E7D6", "width": 2.35},
+      "opacity": 0.76
     },
     {
-      "id": "bubble-2",
-      "geometry": {"kind": "ellipse", "cx": 26, "cy": 18, "rx": 2.75, "ry": 2.75},
-      "stroke": {"color": "#A1C4BB", "width": 1.65}
+      "id": "small-bubble",
+      "geometry": {"kind": "ellipse", "cx": 13, "cy": 51, "rx": 4.4, "ry": 5.0},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 140,
+        "stops": [{"offset": 0.0, "color": "#398E98"}, {"offset": 1.0, "color": "#C8F6DF"}]
+      },
+      "stroke": {"color": "#7AB5AF", "width": 0.9}
+    },
+    {
+      "id": "middle-bubble",
+      "geometry": {"kind": "ellipse", "cx": 87, "cy": 50, "rx": 5.5, "ry": 6},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 140,
+        "stops": [{"offset": 0.0, "color": "#2F8D9F"}, {"offset": 1.0, "color": "#D0FAE8"}]
+      },
+      "stroke": {"color": "#6EBEBA", "width": 1}
+    },
+    {
+      "id": "large-bubble",
+      "geometry": {"kind": "ellipse", "cx": 79, "cy": 61, "rx": 7.4, "ry": 7.6},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 143,
+        "stops": [{"offset": 0.0, "color": "#1D687C"}, {"offset": 1.0, "color": "#81D9C9"}]
+      },
+      "stroke": {"color": "#63B6AF", "width": 1.5}
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#A55450", "width": 2.5}
+      "geometry": {
+        "kind": "path",
+        "commands": [{"op": "M", "x": 41.0, "y": 87.0}, {"op": "Q", "x1": 50.0, "y1": 94.0, "x": 60.0, "y": 86.0}]
+      },
+      "stroke": {"color": "#8E584A", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2"],
+      "layerIds": ["material", "shallows", "water-light", "small-bubble", "middle-bubble", "large-bubble"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "bubble-0",
+          "layerId": "small-bubble",
           "property": "translateY",
-          "durationMs": 3300,
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 0.76, "value": -24}, {"offset": 1, "value": 18}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "translateX",
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "opacity",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
           ]
         },
         {
-          "layerId": "bubble-0",
+          "layerId": "middle-bubble",
+          "property": "translateY",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 16}, {"offset": 0.76, "value": -19}, {"offset": 1, "value": 16}]
+        },
+        {
+          "layerId": "middle-bubble",
           "property": "translateX",
-          "durationMs": 3300,
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": -4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "middle-bubble",
+          "property": "opacity",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateY",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 14}, {"offset": 0.76, "value": -14}, {"offset": 1, "value": 14}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateX",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "opacity",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "water-light",
+          "property": "translateY",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0",
-          "property": "opacity",
-          "durationMs": 3300,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 3300,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 3300,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "opacity",
-          "durationMs": 3300,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 4100,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 4100,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 4100,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 4100,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 4100,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 4100,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 3100,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.39, "value": -11},
-            {"offset": 0.47, "value": -11},
-            {"offset": 0.525, "value": 12},
-            {"offset": 0.55, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 3100,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 3100,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.26, "value": 0.9},
-            {"offset": 0.41, "value": 0},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.68, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "keyframes": [{"offset": 0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1, "value": -2}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2"],
+      "layerIds": ["material", "shallows", "water-light", "small-bubble", "middle-bubble", "large-bubble"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "bubble-0",
+          "layerId": "small-bubble",
           "property": "translateY",
-          "durationMs": 3795,
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 0.76, "value": -24}, {"offset": 1, "value": 18}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "translateX",
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "opacity",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
           ]
         },
         {
-          "layerId": "bubble-0",
+          "layerId": "middle-bubble",
+          "property": "translateY",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 16}, {"offset": 0.76, "value": -19}, {"offset": 1, "value": 16}]
+        },
+        {
+          "layerId": "middle-bubble",
           "property": "translateX",
-          "durationMs": 3795,
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": -4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "middle-bubble",
+          "property": "opacity",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateY",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 14}, {"offset": 0.76, "value": -14}, {"offset": 1, "value": 14}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateX",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "opacity",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "water-light",
+          "property": "translateY",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0",
-          "property": "opacity",
-          "durationMs": 3795,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 3795,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 3795,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "opacity",
-          "durationMs": 3795,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 4715,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 4715,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 4715,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 4715,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 4715,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 4715,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 3565,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.39, "value": -11},
-            {"offset": 0.47, "value": -11},
-            {"offset": 0.525, "value": 12},
-            {"offset": 0.55, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 3565,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 3565,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.26, "value": 0.9},
-            {"offset": 0.41, "value": 0},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.68, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "keyframes": [{"offset": 0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1, "value": -2}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2"],
+      "layerIds": ["material", "shallows", "water-light", "small-bubble", "middle-bubble", "large-bubble"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "bubble-0",
+          "layerId": "small-bubble",
           "property": "translateY",
-          "durationMs": 3102,
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 0.76, "value": -24}, {"offset": 1, "value": 18}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "translateX",
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "opacity",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
           ]
         },
         {
-          "layerId": "bubble-0",
+          "layerId": "middle-bubble",
+          "property": "translateY",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 16}, {"offset": 0.76, "value": -19}, {"offset": 1, "value": 16}]
+        },
+        {
+          "layerId": "middle-bubble",
           "property": "translateX",
-          "durationMs": 3102,
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": -4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "middle-bubble",
+          "property": "opacity",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateY",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 14}, {"offset": 0.76, "value": -14}, {"offset": 1, "value": 14}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateX",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "opacity",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "water-light",
+          "property": "translateY",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0",
-          "property": "opacity",
-          "durationMs": 3102,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 3102,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 3102,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "opacity",
-          "durationMs": 3102,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 3854,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 3854,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 3854,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 3854,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 3854,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 3854,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 2914,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.39, "value": -11},
-            {"offset": 0.47, "value": -11},
-            {"offset": 0.525, "value": 12},
-            {"offset": 0.55, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 2914,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 2914,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.26, "value": 0.9},
-            {"offset": 0.41, "value": 0},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.68, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "keyframes": [{"offset": 0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1, "value": -2}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2"],
+      "layerIds": ["material", "shallows", "water-light", "small-bubble", "middle-bubble", "large-bubble"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "bubble-0",
+          "layerId": "small-bubble",
           "property": "translateY",
-          "durationMs": 2805,
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 0.76, "value": -24}, {"offset": 1, "value": 18}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "translateX",
+          "durationMs": 5100,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "opacity",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
           ]
         },
         {
-          "layerId": "bubble-0",
+          "layerId": "middle-bubble",
+          "property": "translateY",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 16}, {"offset": 0.76, "value": -19}, {"offset": 1, "value": 16}]
+        },
+        {
+          "layerId": "middle-bubble",
           "property": "translateX",
-          "durationMs": 2805,
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": -4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "middle-bubble",
+          "property": "opacity",
+          "durationMs": 5670,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateY",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 14}, {"offset": 0.76, "value": -14}, {"offset": 1, "value": 14}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateX",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "opacity",
+          "durationMs": 6240,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "water-light",
+          "property": "translateY",
+          "durationMs": 5100,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0",
-          "property": "opacity",
-          "durationMs": 2805,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 2805,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 2805,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "opacity",
-          "durationMs": 2805,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 3485,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 3485,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 3485,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 3485,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 3485,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 3485,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 2635,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.39, "value": -11},
-            {"offset": 0.47, "value": -11},
-            {"offset": 0.525, "value": 12},
-            {"offset": 0.55, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 2635,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 2635,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.26, "value": 0.9},
-            {"offset": 0.41, "value": 0},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.68, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "keyframes": [{"offset": 0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1, "value": -2}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2"],
+      "layerIds": ["material", "shallows", "water-light", "small-bubble", "middle-bubble", "large-bubble"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "bubble-0",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -11}]
-        },
-        {
-          "layerId": "bubble-0",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 2.5}]
-        },
-        {
-          "layerId": "bubble-0",
+          "layerId": "small-bubble",
           "property": "opacity",
           "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.92}, {"offset": 1, "value": 0.9}]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -11}]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 2.5}]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "opacity",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.92}, {"offset": 1, "value": 0.9}]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -11}]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 2.5}]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.92}, {"offset": 1, "value": 0.9}]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -11}]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 2.5}]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.92}, {"offset": 1, "value": 0.9}]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": -11}]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 2.5}]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.92}, {"offset": 1, "value": 0.9}]
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2"],
+      "layerIds": ["material", "shallows", "water-light", "small-bubble", "middle-bubble", "large-bubble"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "bubble-0",
+          "layerId": "small-bubble",
           "property": "translateY",
-          "durationMs": 4125,
+          "durationMs": 7395,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 0.76, "value": -24}, {"offset": 1, "value": 18}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "translateX",
+          "durationMs": 7395,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "opacity",
+          "durationMs": 7395,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
           ]
         },
         {
-          "layerId": "bubble-0",
+          "layerId": "middle-bubble",
+          "property": "translateY",
+          "durationMs": 8221,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 16}, {"offset": 0.76, "value": -19}, {"offset": 1, "value": 16}]
+        },
+        {
+          "layerId": "middle-bubble",
           "property": "translateX",
-          "durationMs": 4125,
+          "durationMs": 8221,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": -4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "middle-bubble",
+          "property": "opacity",
+          "durationMs": 8221,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateY",
+          "durationMs": 9048,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 14}, {"offset": 0.76, "value": -14}, {"offset": 1, "value": 14}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateX",
+          "durationMs": 9048,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "opacity",
+          "durationMs": 9048,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "water-light",
+          "property": "translateY",
+          "durationMs": 7395,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0",
-          "property": "opacity",
-          "durationMs": 4125,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 4125,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 4125,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "opacity",
-          "durationMs": 4125,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 5125,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 5125,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 5125,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 5125,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 5125,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 5125,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 3875,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.39, "value": -11},
-            {"offset": 0.47, "value": -11},
-            {"offset": 0.525, "value": 12},
-            {"offset": 0.55, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 3875,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 3875,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.26, "value": 0.9},
-            {"offset": 0.41, "value": 0},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.68, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "keyframes": [{"offset": 0, "value": -2}, {"offset": 0.5, "value": 6}, {"offset": 1, "value": -2}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2"],
+      "layerIds": ["material", "shallows", "water-light", "small-bubble", "middle-bubble", "large-bubble"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "bubble-0",
+          "layerId": "small-bubble",
           "property": "translateY",
-          "durationMs": 2178,
+          "durationMs": 3700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 18}, {"offset": 0.76, "value": -24}, {"offset": 1, "value": 18}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "translateX",
+          "durationMs": 3700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "small-bubble",
+          "property": "opacity",
+          "durationMs": 3700,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
           ]
         },
         {
-          "layerId": "bubble-0",
+          "layerId": "middle-bubble",
+          "property": "translateY",
+          "durationMs": 4270,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 16}, {"offset": 0.76, "value": -19}, {"offset": 1, "value": 16}]
+        },
+        {
+          "layerId": "middle-bubble",
           "property": "translateX",
-          "durationMs": 2178,
+          "durationMs": 4270,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": -4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "middle-bubble",
+          "property": "opacity",
+          "durationMs": 4270,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateY",
+          "durationMs": 4840,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 14}, {"offset": 0.76, "value": -14}, {"offset": 1, "value": 14}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "translateX",
+          "durationMs": 4840,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.43, "value": 4}, {"offset": 0.76, "value": 0}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "large-bubble",
+          "property": "opacity",
+          "durationMs": 4840,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.68},
+            {"offset": 0.19, "value": 0.95},
+            {"offset": 0.6, "value": 0.84},
+            {"offset": 0.76, "value": 0},
+            {"offset": 0.94, "value": 0},
+            {"offset": 1, "value": 0.68}
+          ]
+        },
+        {
+          "layerId": "water-light",
+          "property": "translateY",
+          "durationMs": 3800,
           "repeat": true,
           "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0",
-          "property": "opacity",
-          "durationMs": 2178,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 2178,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 2178,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "opacity",
-          "durationMs": 2178,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 2706,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 2706,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 2706,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 2706,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 2706,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 2706,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 2046,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.39, "value": -11},
-            {"offset": 0.47, "value": -11},
-            {"offset": 0.525, "value": 12},
-            {"offset": 0.55, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 2046,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 2046,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.26, "value": 0.9},
-            {"offset": 0.41, "value": 0},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.68, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "keyframes": [{"offset": 0, "value": -3}, {"offset": 0.5, "value": 5}, {"offset": 1, "value": -3}]
         }
       ]
     },
     "due": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2", "past-due"],
+      "layerIds": ["material", "large-bubble", "water-light", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "bubble-0",
+          "layerId": "large-bubble",
           "property": "translateY",
-          "durationMs": 1221,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
+          "durationMs": 1080,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 14}, {"offset": 0.73, "value": -18}, {"offset": 1, "value": -24}]
         },
         {
-          "layerId": "bubble-0",
-          "property": "translateX",
-          "durationMs": 1221,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
+          "layerId": "large-bubble",
+          "property": "scale",
+          "durationMs": 1080,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.75}, {"offset": 0.74, "value": 1.19}, {"offset": 1, "value": 1.4}]
         },
         {
-          "layerId": "bubble-0",
+          "layerId": "large-bubble",
           "property": "opacity",
-          "durationMs": 1221,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "durationMs": 1080,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.77}, {"offset": 0.74, "value": 1}, {"offset": 1, "value": 0}]
         },
         {
-          "layerId": "bubble-0-glint",
-          "property": "translateY",
-          "durationMs": 1221,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.52, "value": -11},
-            {"offset": 0.6, "value": -11},
-            {"offset": 0.655, "value": 12},
-            {"offset": 0.68, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
-          "property": "translateX",
-          "durationMs": 1221,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-0-glint",
+          "layerId": "water-light",
           "property": "opacity",
-          "durationMs": 1221,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.39, "value": 0.9},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.81, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateY",
-          "durationMs": 1517,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "translateX",
-          "durationMs": 1517,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1",
-          "property": "opacity",
-          "durationMs": 1517,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateY",
-          "durationMs": 1517,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.24, "value": -11},
-            {"offset": 0.32, "value": -11},
-            {"offset": 0.375, "value": 12},
-            {"offset": 0.4, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "translateX",
-          "durationMs": 1517,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-1-glint",
-          "property": "opacity",
-          "durationMs": 1517,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.11, "value": 0.9},
-            {"offset": 0.26, "value": 0},
-            {"offset": 0.39, "value": 0},
-            {"offset": 0.53, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateY",
-          "durationMs": 1147,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0},
-            {"offset": 0.39, "value": -11},
-            {"offset": 0.47, "value": -11},
-            {"offset": 0.525, "value": 12},
-            {"offset": 0.55, "value": 12},
-            {"offset": 1, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "translateX",
-          "durationMs": 1147,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.3333, "value": 2.5},
-            {"offset": 0.6667, "value": -1.8},
-            {"offset": 1.0, "value": 0}
-          ]
-        },
-        {
-          "layerId": "bubble-2",
-          "property": "opacity",
-          "durationMs": 1147,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.92},
-            {"offset": 0.26, "value": 0.9},
-            {"offset": 0.41, "value": 0},
-            {"offset": 0.54, "value": 0},
-            {"offset": 0.68, "value": 0.64},
-            {"offset": 1, "value": 0.92}
-          ]
+          "durationMs": 1080,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.6}, {"offset": 0.84, "value": 1}, {"offset": 1, "value": 0.73}]
         }
       ]
     },
-    "overdue": {
-      "layerIds": ["bubble-0", "bubble-0-glint", "bubble-1", "bubble-1-glint", "bubble-2", "past-due"],
-      "content": "status",
-      "icon": "alert"
-    }
+    "overdue": {"layerIds": ["material", "shallows", "water-light", "past-due"], "content": "status", "icon": "alert"}
   }
 }

@@ -1,0 +1,145 @@
+{
+  "sha256": "2ff082f0051c4c918b417b5bb8e34fa45dfda985693978d395216194aeea734e",
+  "items": [
+    {
+      "id": "launch-ball-porcelain-rain",
+      "kind": "ball",
+      "name": "青瓷花雨",
+      "summary": "青白釉与浅绿反光。两片有明暗面的花瓣错峰翻落，临期釉边渐暖，到期落下一片。",
+      "colors": [
+        "#EAF5EC",
+        "#A85461"
+      ],
+      "sample": true
+    },
+    {
+      "id": "launch-ball-paper-ink",
+      "kind": "ball",
+      "name": "暖纸墨印",
+      "summary": "宣纸压痕与纸纤维托住笔触，墨色由湿到干。临期朱印显边，到期落印一次。",
+      "colors": [
+        "#F9EAD0",
+        "#A5463B"
+      ],
+      "sample": false
+    },
+    {
+      "id": "launch-ball-midnight-orbit",
+      "kind": "ball",
+      "name": "午夜星轨",
+      "summary": "深靛底铺出错位星轨，主星拖着短尾经过上缘，到期星轨向一个光点收束。",
+      "colors": [
+        "#182843",
+        "#BFE7FF"
+      ],
+      "sample": false
+    },
+    {
+      "id": "launch-ball-blue-tide",
+      "kind": "ball",
+      "name": "雾蓝潮汐",
+      "summary": "雾蓝胶囊下缘是前后两道潮线，临期水线接近细刻度，到期落在刻度上。",
+      "colors": [
+        "#CDE4E6",
+        "#47798D"
+      ],
+      "sample": false
+    },
+    {
+      "id": "launch-ball-amber-gears",
+      "kind": "ball",
+      "name": "琥珀齿轮",
+      "summary": "暖铜拉丝纹与两枚反向啮合的齿轮。临期露出棘轮刻线，到期短暂缓停。",
+      "colors": [
+        "#EAB878",
+        "#845230"
+      ],
+      "sample": false
+    },
+    {
+      "id": "launch-ball-quiet-focus",
+      "kind": "ball",
+      "name": "极简专注",
+      "summary": "哑光浅面围着清晰细刻度。日常只有沿边呼吸，专注显示实际进度，到期收合刻度。",
+      "colors": [
+        "#F3F6EC",
+        "#548675"
+      ],
+      "sample": false
+    },
+    {
+      "id": "launch-template-meeting-actions",
+      "kind": "template",
+      "name": "会议行动跟进",
+      "summary": "重要事项会后明确负责人、期限和核对方式。",
+      "sample": true,
+      "sections": [
+        "决定记录",
+        "行动交接",
+        "未决项与下次检查"
+      ]
+    },
+    {
+      "id": "launch-template-weekly-delivery",
+      "kind": "template",
+      "name": "周报交付",
+      "summary": "按可验证的成果写周报，单列卡点和下周承诺。",
+      "sample": false,
+      "sections": [
+        "本周交付",
+        "需要协助",
+        "下周承诺"
+      ]
+    },
+    {
+      "id": "launch-template-project-risk",
+      "kind": "template",
+      "name": "项目风险登记",
+      "summary": "留下触发条件、应对和复核动作，便于交接。",
+      "sample": false,
+      "sections": [
+        "风险信号",
+        "应对",
+        "复核"
+      ]
+    },
+    {
+      "id": "launch-template-client-follow-up",
+      "kind": "template",
+      "name": "客户回访",
+      "summary": "用一条纸笺跟踪诉求、承诺、工单和二次回访。",
+      "sample": false,
+      "sections": [
+        "回访目的",
+        "本次结论",
+        "下次回访"
+      ]
+    },
+    {
+      "id": "launch-template-handoff-acceptance",
+      "kind": "template",
+      "name": "交付验收",
+      "summary": "记录材料、实测结果、阻断和签收条件。",
+      "sample": false,
+      "sections": [
+        "交付物",
+        "核验步骤",
+        "未通过项",
+        "签收"
+      ]
+    },
+    {
+      "id": "launch-template-personal-week",
+      "kind": "template",
+      "name": "个人周计划",
+      "summary": "先给重要事项留时间，再安排可挪动和明确不做的事。",
+      "sample": false,
+      "sections": [
+        "这周三个结果",
+        "时间分配",
+        "可以延后",
+        "周末检查"
+      ]
+    }
+  ]
+}

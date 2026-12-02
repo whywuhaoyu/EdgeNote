@@ -9,6 +9,7 @@ mod native_io;
 mod quick_find;
 mod reminders;
 mod repository;
+mod sales_license;
 mod storage;
 mod trial_package;
 mod windowing;
@@ -128,6 +129,7 @@ impl WindowState {
 
 struct Runtime {
     store: Repository,
+    sales_license: sales_license::SalesLicense,
     directory: PathBuf,
     window: Mutex<WindowState>,
     window_changed: Condvar,
@@ -251,6 +253,13 @@ async fn apply_operation(
     runtime: State<'_, Runtime>,
     app: tauri::AppHandle,
 ) -> Result<Mutation, String> {
+    // Reading and recovery must remain available, including draft flushes at expiry.
+    if !matches!(&operation, Operation::SaveDraft { .. } | Operation::SetSettingsDraft { .. }
+        | Operation::RetrySave | Operation::SetViewport { .. } | Operation::SetCurrent { .. }
+        | Operation::FinishFirstRun { .. } | Operation::RestoreFirstRunDock
+        | Operation::SetFloatingIslandPosition { .. } | Operation::SetPaperPanelPosition { .. }) {
+        runtime.sales_license.require_write()?;
+    }
     let switch_ball = source.label() == "main" && matches!(
         &operation, Operation::ApplyBallDesign { id: Some(_), design: None, motion_only: false }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
@@ -272,6 +281,7 @@ async fn apply_operation(
             | Operation::ResizeFloatingIsland { .. } | Operation::ResizePaperPanel { .. } | Operation::ApplyBallDesign { .. }
             | Operation::SaveBallDesign { activate: true, .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
+            | Operation::FinishFirstRun { .. } | Operation::RestoreFirstRunDock
     );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
     if mutation.applied && apply_note_visibility {
@@ -289,6 +299,34 @@ async fn apply_operation(
     notify_changes(&app);
     mutation.snapshot.clear_entry_history();
     Ok(mutation)
+}
+
+#[tauri::command]
+fn sales_entitlement(runtime: State<'_, Runtime>) -> Result<sales_license::Status, String> {
+    runtime.sales_license.status()
+}
+
+#[tauri::command]
+fn import_sales_license(document: String, source: tauri::WebviewWindow, app: tauri::AppHandle)
+    -> Result<sales_license::Status, String> {
+    if source.label() != "workbench" { return Err("请从纸笺中心的设置导入许可。".into()); }
+    let status = app.state::<Runtime>().sales_license.install(&document)?;
+    let _ = app.emit("sales-entitlement-changed", ());
+    Ok(status)
+}
+
+#[tauri::command]
+fn set_sales_reminders_muted(muted: bool, source: tauri::WebviewWindow, app: tauri::AppHandle)
+    -> Result<(), String> {
+    if source.label() != "workbench" { return Err("请在纸笺中心设置中调整提醒。".into()); }
+    app.state::<Runtime>().sales_license.set_reminders_muted(muted)?;
+    if muted {
+        if let Some(window) = app.get_webview_window("reminders") {
+            window.hide().map_err(|error| error.to_string())?;
+        }
+    }
+    let _ = app.emit("sales-entitlement-changed", ());
+    Ok(())
 }
 
 fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, reposition: bool) {
@@ -830,6 +868,36 @@ async fn open_entry_reference(
     .map_err(|_| "无法打开引用。".to_owned())?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MissingReference {
+    entry_id: String,
+    index: usize,
+    target: String,
+}
+
+#[tauri::command]
+async fn find_missing_file_references(generation: u64, source: tauri::WebviewWindow, app: tauri::AppHandle)
+    -> Result<Vec<MissingReference>, String> {
+    if source.label() != "workbench" { return Err("请在纸笺中心检查外部文件引用。".into()); }
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        ensure_not_restoring(&runtime)?;
+        let snapshot = runtime.store.load_snapshot()?;
+        if snapshot.generation != generation { return Err("资料库已切换，请重新检查。".into()); }
+        let mut missing = Vec::new();
+        for item in snapshot.data.items.iter().filter(|item| !item.trashed) {
+            for (index, reference) in item.references.iter().enumerate() {
+                let storage::CaptureReference::File { target } = reference else { continue };
+                if !std::path::Path::new(target).is_file() {
+                    missing.push(MissingReference { entry_id: item.id.clone(), index, target: target.clone() });
+                }
+            }
+        }
+        Ok(missing)
+    }).await.map_err(|_| "无法检查外部文件引用。".to_owned())?
+}
+
 #[tauri::command]
 async fn export_backup(
     rescue: Option<bool>,
@@ -870,7 +938,7 @@ async fn export_trial_package(source: tauri::WebviewWindow) -> Result<Option<Str
     tauri::async_runtime::spawn_blocking(move || {
         let owner = source.hwnd().map_err(|_| "无法打开部署包保存窗口。")?.0;
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-        let name = format!("悬笺-{}-Windows-x64-体验包-{stamp}.zip", env!("CARGO_PKG_VERSION"));
+        let name = format!("悬笺-{}-Windows-x64-部署包-{stamp}.zip", env!("CARGO_PKG_VERSION"));
         let Some(path) = native_io::choose_trial_package(owner, &name)? else {
             return Ok(None);
         };
@@ -1069,6 +1137,9 @@ async fn focus_control(
     app: tauri::AppHandle,
     runtime: State<'_, Runtime>,
 ) -> Result<Mutation, String> {
+    if matches!(action.as_str(), "start" | "resume") {
+        runtime.sales_license.require_write()?;
+    }
     if duration_seconds.is_some_and(|seconds| seconds % 60 != 0) {
         return Err("专注时长按分钟设置。".into());
     }
@@ -1510,6 +1581,7 @@ pub fn run() {
         }
     };
     let store = Repository::new(directory.clone());
+    let sales_license = sales_license::SalesLicense::load(&directory);
     let deployment_receipt = std::env::var_os("EDGENOTE_INSTALL_READY_FILE").map(PathBuf::from);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -1517,6 +1589,7 @@ pub fn run() {
         }))
         .manage(Runtime {
             store,
+            sales_license,
             directory,
             status: Mutex::new(RuntimeStatus::default()),
             window_creation: Mutex::new(()),
@@ -1564,6 +1637,9 @@ pub fn run() {
             }),
         })
         .invoke_handler(tauri::generate_handler![
+            sales_entitlement,
+            import_sales_license,
+            set_sales_reminders_muted,
             load_state,
             retry_load_snapshot,
             ai_palette::get_ai_providers,
@@ -1595,6 +1671,7 @@ pub fn run() {
             get_monitors,
             choose_capture_file,
             open_entry_reference,
+            find_missing_file_references,
             open_markdown_link,
             export_backup,
             export_trial_package,
@@ -1696,7 +1773,7 @@ pub fn run() {
             }
             let open = MenuItem::with_id(app, "open", "快速记录", true, None::<&str>)?;
             let workbench = MenuItem::with_id(app, "workbench", "打开纸笺中心", true, None::<&str>)?;
-            let exit = MenuItem::with_id(app, "exit", "退出悬笺", true, None::<&str>)?;
+            let exit = MenuItem::with_id(app, "exit", "退出悬笺（停止提醒）", true, None::<&str>)?;
             let calendar = MenuItem::with_id(app, "calendar", "打开月历", true, None::<&str>)?;
             let reminder = MenuItem::with_id(app, "reminders", "待处理提醒", true, None::<&str>)?;
             let quick_find = MenuItem::with_id(app, "quick-find", "全局快速定位", true, None::<&str>)?;
@@ -1771,7 +1848,7 @@ pub fn run() {
                     match result {
                         Ok(tick) => {
                             if let Ok(mut status) = runtime.status.lock() { status.reminder_error = None; }
-                            if tick.changed { notify_changes(&reminder_app); }
+                            if tick.library_changed { notify_changes(&reminder_app); }
                             if tick.focus_changed { let _ = reminder_app.emit("focus-changed", ()); }
                             if tick.focus_finished { let _ = reminder_app.emit("focus-finished", ()); }
                             pending_presentation |= tick.present;
@@ -1779,6 +1856,7 @@ pub fn run() {
                                 .map(|state| (state.mode, state.monitor.clone()))
                                 .unwrap_or((IslandMode::Compact, None));
                             if pending_presentation
+                                && !runtime.sales_license.reminders_muted().unwrap_or(true)
                                 && !editor_is_foreground(&reminder_app, mode)
                                 && !windowing::fullscreen_on_selected(&main, monitor.as_deref()) {
                                 let result = runtime.store.due().and_then(|due| {

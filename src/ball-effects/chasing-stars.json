@@ -2,577 +2,361 @@
   "format": "edgenote.ball-design",
   "version": 1,
   "name": "双星追逐",
-  "base": {"shape": "circle", "style": "glow", "material": "frosted"},
-  "layout": {
-    "progress": {"color": "#7276C9", "width": 2.8},
-    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#EBE7F7"}
-  },
+  "base": {"shape": "circle", "style": "glow", "material": "frosted", "showSurface": false},
+  "layout": {"progress": {"color": "#ADCAFB", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#EBE7F7"}},
   "layers": [
     {
-      "id": "wayfinder",
+      "id": "material",
+      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 49.5, "ry": 49.5},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#182A4D"}, {"offset": 0.5, "color": "#253963"}, {"offset": 1.0, "color": "#442E58"}]
+      }
+    },
+    {
+      "id": "near-trajectory",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 50.0, "y": 4.5},
-          {"op": "L", "x": 51.25, "y": 9.35},
-          {"op": "L", "x": 56.1, "y": 10.6},
-          {"op": "L", "x": 51.25, "y": 11.85},
-          {"op": "L", "x": 50.0, "y": 16.7},
-          {"op": "L", "x": 48.75, "y": 11.85},
-          {"op": "L", "x": 43.9, "y": 10.6},
-          {"op": "L", "x": 48.75, "y": 9.35},
+          {"op": "M", "x": 9.593, "y": 35.293},
+          {"op": "C", "x1": 16.154, "y1": 17.267, "x2": 33.863, "y2": 5.767, "x": 53.0, "y": 7.105},
+          {"op": "C", "x1": 72.136, "y1": 8.443, "x2": 88.072, "y2": 22.296, "x": 92.06, "y": 41.06},
+          {"op": "M", "x": 90.407, "y": 64.707},
+          {"op": "C", "x1": 85.381, "y1": 78.515, "x2": 73.653, "y2": 88.8, "x": 59.307, "y": 91.981},
+          {"op": "C", "x1": 44.961, "y1": 95.161, "x2": 29.985, "y2": 90.796, "x": 19.594, "y": 80.406}
+        ]
+      },
+      "stroke": {"color": "#6576A9", "width": 1.1}
+    },
+    {
+      "id": "far-trajectory",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 53.658, "y": 84.808},
+          {"op": "C", "x1": 43.688, "y1": 85.856, "x2": 33.746, "y2": 82.578, "x": 26.354, "y": 75.805},
+          {"op": "C", "x1": 18.963, "y1": 69.031, "x2": 14.83, "y2": 59.413, "x": 15.005, "y": 49.389},
+          {"op": "M", "x": 20.984, "y": 30.428},
+          {"op": "C", "x1": 26.769, "y1": 21.851, "x2": 36.052, "y2": 16.273, "x": 46.342, "y": 15.192}
+        ]
+      },
+      "stroke": {"color": "#627EB2", "width": 0.9}
+    },
+    {
+      "id": "leading-star",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 6.0, "y": 50.0},
+          {"op": "L", "x": 94.0, "y": 50.0},
+          {"op": "M", "x": 50.0, "y": 6.0},
+          {"op": "L", "x": 50.0, "y": 94.0},
+          {"op": "M", "x": 48.0, "y": 3.8},
+          {"op": "L", "x": 49.929, "y": 8.071},
+          {"op": "L", "x": 54.2, "y": 10.0},
+          {"op": "L", "x": 49.929, "y": 11.929},
+          {"op": "L", "x": 48.0, "y": 16.2},
+          {"op": "L", "x": 46.071, "y": 11.929},
+          {"op": "L", "x": 41.8, "y": 10.0},
+          {"op": "L", "x": 46.071, "y": 8.071},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 28,
-        "stops": [
-          {"offset": 0.0, "color": "#627BBD"},
-          {"offset": 0.5, "color": "#E2E4FA"},
-          {"offset": 1.0, "color": "#83ACCA"}
-        ]
+        "angle": 95,
+        "stops": [{"offset": 0.0, "color": "#FFFFD6"}, {"offset": 0.5, "color": "#E3B66A"}, {"offset": 1.0, "color": "#F3E5C1"}]
       }
     },
     {
-      "id": "ember",
+      "id": "pale-companion",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 47.0, "y": 84.05},
-          {"op": "L", "x": 48.2, "y": 87.04},
-          {"op": "L", "x": 51.42, "y": 87.26},
-          {"op": "L", "x": 48.95, "y": 89.33},
-          {"op": "L", "x": 49.73, "y": 92.46},
-          {"op": "L", "x": 47.0, "y": 90.75},
-          {"op": "L", "x": 44.27, "y": 92.46},
-          {"op": "L", "x": 45.05, "y": 89.33},
-          {"op": "L", "x": 42.58, "y": 87.26},
-          {"op": "L", "x": 45.8, "y": 87.04},
+          {"op": "M", "x": 6.0, "y": 50.0},
+          {"op": "L", "x": 94.0, "y": 50.0},
+          {"op": "M", "x": 50.0, "y": 6.0},
+          {"op": "L", "x": 50.0, "y": 94.0},
+          {"op": "M", "x": 32.433, "y": 13.314},
+          {"op": "L", "x": 32.86, "y": 17.011},
+          {"op": "L", "x": 35.686, "y": 19.433},
+          {"op": "L", "x": 31.989, "y": 19.86},
+          {"op": "L", "x": 29.567, "y": 22.686},
+          {"op": "L", "x": 29.14, "y": 18.989},
+          {"op": "L", "x": 26.314, "y": 16.567},
+          {"op": "L", "x": 30.011, "y": 16.14},
           {"op": "Z"}
         ]
       },
-      "paint": {
-        "type": "linearGradient",
-        "angle": 28,
-        "stops": [
-          {"offset": 0.0, "color": "#AF713E"},
-          {"offset": 0.5, "color": "#F7CC74"},
-          {"offset": 1.0, "color": "#FDE7B4"}
-        ]
-      }
+      "paint": {"type": "solid", "color": "#A7E0FB"}
     },
     {
-      "id": "violet-wake",
+      "id": "lead-halo",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 30.5, "y": 16.23},
-          {"op": "Q", "x1": 35.25, "y1": 13.48, "x": 40.57, "y": 12.16}
+          {"op": "M", "x": 6.0, "y": 50.0},
+          {"op": "L", "x": 94.0, "y": 50.0},
+          {"op": "M", "x": 50.0, "y": 6.0},
+          {"op": "L", "x": 50.0, "y": 94.0},
+          {"op": "M", "x": 34.951, "y": 8.654},
+          {"op": "C", "x1": 37.84, "y1": 7.602, "x2": 40.832, "y2": 6.856, "x": 43.876, "y": 6.428},
+          {"op": "L", "x": 44.433, "y": 10.389},
+          {"op": "C", "x1": 41.665, "y1": 10.778, "x2": 38.946, "y2": 11.456, "x": 36.319, "y": 12.412},
+          {"op": "Z"}
         ]
       },
-      "stroke": {"color": "#9DA4CE", "width": 1.65}
-    },
-    {
-      "id": "gold-wake",
-      "geometry": {
-        "kind": "path",
-        "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 61.4, "y": 87.3},
-          {"op": "Q", "x1": 57.15, "y1": 88.6, "x": 52.72, "y": 88.9}
-        ]
-      },
-      "stroke": {"color": "#E2B87B", "width": 1.4}
+      "paint": {"type": "solid", "color": "#8FB8F4"},
+      "opacity": 0.64
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#A55450", "width": 2.5}
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 44.0, "y": 89.0}, {"op": "L", "x": 56.0, "y": 89.0}]},
+      "stroke": {"color": "#F0A880", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake"],
+      "layerIds": ["material", "near-trajectory", "far-trajectory", "leading-star", "pale-companion", "lead-halo"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "wayfinder",
+          "layerId": "leading-star",
           "property": "rotate",
-          "durationMs": 4500,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "violet-wake",
+          "layerId": "pale-companion",
           "property": "rotate",
-          "durationMs": 4500,
+          "durationMs": 8500,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ember",
+          "layerId": "lead-halo",
           "property": "rotate",
-          "durationMs": 4500,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
-        },
-        {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 4500,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake"],
+      "layerIds": ["material", "near-trajectory", "far-trajectory", "leading-star", "pale-companion", "lead-halo"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "wayfinder",
+          "layerId": "leading-star",
           "property": "rotate",
-          "durationMs": 5175,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "violet-wake",
+          "layerId": "pale-companion",
           "property": "rotate",
-          "durationMs": 5175,
+          "durationMs": 8500,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ember",
+          "layerId": "lead-halo",
           "property": "rotate",
-          "durationMs": 5175,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
-        },
-        {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 5175,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake"],
+      "layerIds": ["material", "near-trajectory", "far-trajectory", "leading-star", "pale-companion", "lead-halo"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "wayfinder",
+          "layerId": "leading-star",
           "property": "rotate",
-          "durationMs": 4230,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "violet-wake",
+          "layerId": "pale-companion",
           "property": "rotate",
-          "durationMs": 4230,
+          "durationMs": 8500,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ember",
+          "layerId": "lead-halo",
           "property": "rotate",
-          "durationMs": 4230,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
-        },
-        {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 4230,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake"],
+      "layerIds": ["material", "near-trajectory", "far-trajectory", "leading-star", "pale-companion", "lead-halo"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "wayfinder",
+          "layerId": "leading-star",
           "property": "rotate",
-          "durationMs": 3825,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "violet-wake",
+          "layerId": "pale-companion",
           "property": "rotate",
-          "durationMs": 3825,
+          "durationMs": 8500,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ember",
+          "layerId": "lead-halo",
           "property": "rotate",
-          "durationMs": 3825,
+          "durationMs": 5700,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
-        },
-        {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 3825,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake"],
+      "layerIds": ["material", "near-trajectory", "far-trajectory", "leading-star", "pale-companion", "lead-halo"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "wayfinder",
-          "property": "rotate",
+          "layerId": "leading-star",
+          "property": "opacity",
           "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
-        },
-        {
-          "layerId": "violet-wake",
-          "property": "rotate",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
-        },
-        {
-          "layerId": "ember",
-          "property": "rotate",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": -18}, {"offset": 1, "value": -6}]
-        },
-        {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": -18}, {"offset": 1, "value": -6}]
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake"],
+      "layerIds": ["material", "near-trajectory", "far-trajectory", "leading-star", "pale-companion", "lead-halo"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "wayfinder",
+          "layerId": "leading-star",
           "property": "rotate",
-          "durationMs": 5625,
+          "durationMs": 8265,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "violet-wake",
+          "layerId": "pale-companion",
           "property": "rotate",
-          "durationMs": 5625,
+          "durationMs": 12325,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ember",
+          "layerId": "lead-halo",
           "property": "rotate",
-          "durationMs": 5625,
+          "durationMs": 8265,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
-        },
-        {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 5625,
-          "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake"],
+      "layerIds": ["material", "near-trajectory", "far-trajectory", "leading-star", "pale-companion", "lead-halo"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "wayfinder",
+          "layerId": "leading-star",
           "property": "rotate",
-          "durationMs": 2970,
+          "durationMs": 5500,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "violet-wake",
+          "layerId": "pale-companion",
           "property": "rotate",
-          "durationMs": 2970,
+          "durationMs": 6100,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ember",
+          "layerId": "lead-halo",
           "property": "rotate",
-          "durationMs": 2970,
+          "durationMs": 5500,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 2970,
+          "layerId": "lead-halo",
+          "property": "opacity",
+          "durationMs": 2400,
           "repeat": true,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.4}, {"offset": 0.5, "value": 0.98}, {"offset": 1, "value": 0.4}]
         }
       ]
     },
     "due": {
-      "layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake", "past-due"],
+      "layerIds": ["material", "leading-star", "pale-companion", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "wayfinder",
+          "layerId": "leading-star",
           "property": "rotate",
-          "durationMs": 1665,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 1100,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -102}, {"offset": 1, "value": 0}]
         },
         {
-          "layerId": "violet-wake",
+          "layerId": "pale-companion",
           "property": "rotate",
-          "durationMs": 1665,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 1100,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -154}, {"offset": 1, "value": 25}]
         },
         {
-          "layerId": "ember",
-          "property": "rotate",
-          "durationMs": 1665,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
-        },
-        {
-          "layerId": "gold-wake",
-          "property": "rotate",
-          "durationMs": 1665,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": -18},
-            {"offset": 0.15, "value": 48},
-            {"offset": 0.31, "value": 112},
-            {"offset": 0.55, "value": 186},
-            {"offset": 0.75, "value": 241},
-            {"offset": 1, "value": 342}
-          ]
+          "layerId": "pale-companion",
+          "property": "opacity",
+          "durationMs": 1100,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.62, "value": 1}, {"offset": 1, "value": 0.24}]
         }
       ]
     },
-    "overdue": {"layerIds": ["wayfinder", "ember", "violet-wake", "gold-wake", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["material", "near-trajectory", "past-due"], "content": "status", "icon": "alert"}
   }
 }

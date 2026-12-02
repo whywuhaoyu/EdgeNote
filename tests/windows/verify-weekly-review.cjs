@@ -301,7 +301,7 @@ module.exports = async function verifyWeeklyReview({ main, bench, invoke, state,
     await restoreDialog.waitFor({ state: 'hidden' });
   }
   await openDataSettings();
-  await chooseFile(button(bench, '导出完整备份'), '保存悬笺备份', file, true);
+  await chooseFile(button(bench, '导出资料库备份'), '保存悬笺备份', file, true);
   const backup = await wait(() => {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch (error) { if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; return false; }

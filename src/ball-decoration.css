@@ -14,49 +14,48 @@
   stroke-width: 1.25px;
 }
 .ball-interaction-rim[data-state=hover] rect {
-  stroke-dasharray: 18 32;
-  stroke-dashoffset: 6;
-  opacity: .72;
+  stroke-dasharray: 13 37;
+  stroke-dashoffset: 7;
+  opacity: .55;
 }
 .ball-interaction-rim[data-state=pressed] rect {
-  stroke-dasharray: 35 15;
-  stroke-dashoffset: 15;
-  stroke-width: 1.75px;
-  opacity: .88;
+  stroke-dasharray: 22 28;
+  stroke-dashoffset: 11;
+  stroke-width: 1.5px;
+  opacity: .75;
 }
 .ball-interaction-rim[data-state=dragging] rect {
-  stroke-dasharray: 8 17;
-  stroke-dashoffset: 4;
-  stroke-width: 2px;
+  stroke-dasharray: 12 38;
+  stroke-dashoffset: 6;
+  stroke-width: 1.7px;
 }
 .ball-interaction-rim[data-state=settled] { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .ball-interaction-rim[data-animate][data-state=hover] rect {
-    animation: ball-edge-arrive 180ms ease-out;
+    animation: ball-edge-arrive 220ms cubic-bezier(.2, .7, .25, 1);
   }
   .ball-interaction-rim[data-animate][data-state=pressed] rect {
-    animation: ball-edge-press 110ms ease-out;
+    animation: ball-edge-press 130ms ease-out;
   }
   .ball-interaction-rim[data-animate][data-state=settled] {
     animation: ball-edge-settle 245ms ease-out;
   }
 }
 @keyframes ball-edge-arrive {
-  from { stroke-dasharray: 3 47; stroke-dashoffset: 0; opacity: .25; }
+  from { stroke-dasharray: 5 45; stroke-dashoffset: 3; opacity: .15; }
 }
 @keyframes ball-edge-press {
-  from { stroke-dasharray: 18 32; stroke-dashoffset: 6; opacity: .72; }
+  from { stroke-dasharray: 13 37; stroke-dashoffset: 7; opacity: .55; }
 }
 @keyframes ball-edge-settle {
-  0% { opacity: .85; stroke-dasharray: 8 17; stroke-dashoffset: 4; }
-  60% { opacity: .45; stroke-dasharray: 24 1; stroke-dashoffset: 0; }
-  100% { opacity: 0; stroke-dasharray: 25 0; stroke-dashoffset: 0; }
+  0% { opacity: .66; stroke-dasharray: 12 38; stroke-dashoffset: 6; }
+  100% { opacity: 0; stroke-dasharray: 7 43; stroke-dashoffset: 3.5; }
 }
 @media (forced-colors: active) {
   .ball-interaction-rim { stroke: Highlight; }
 }
 
-/* The glaze follows the actual outline. Its transparent centre leaves the material and readout untouched. */
+/* 釉光只绘在轮廓内侧，中心保留给读数。 */
 .ball-glaze-rim { display: none; }
 @media (forced-colors: none) {
   .island-ball-surface[data-ball-style=paper] > .island-ball-ring[data-plain-paper] > :not(.island-ball-progress) {
@@ -70,11 +69,14 @@
   .ball-glaze-rim {
     --glaze-ink: #568a83;
     --glaze-pearl: #f6fff7;
-    --glaze-cycle: 8s;
+    --glaze-cycle: 10s;
+    --glaze-sheen: conic-gradient(from -55deg, transparent 0deg, var(--glaze-ink) 21deg,
+      var(--glaze-pearl) 29deg, color-mix(in srgb, var(--glaze-ink) 70%, transparent) 40deg,
+      transparent 72deg);
     position: absolute;
     inset: 0;
     display: block;
-    padding: clamp(2px, 3cqi, 3px);
+    padding: clamp(1.5px, 2.6cqi, 2.5px);
     border-radius: inherit;
     overflow: hidden;
     pointer-events: none;
@@ -88,27 +90,61 @@
     --glaze-ink: #89c2b6;
     --glaze-pearl: #d6f6ed;
   }
-  .ball-glaze-rim[data-scene=focus] { --glaze-cycle: 11s; }
-  .ball-glaze-rim:is([data-scene=deadline], [data-scene=due], [data-scene=overdue]) {
-    --glaze-ink: var(--ball-accent);
-    --glaze-cycle: 5s;
+  .island-ball-surface[data-ball-style=glow] > .ball-glaze-rim {
+    padding: clamp(2px, 4cqi, 4px);
+    --glaze-sheen: conic-gradient(from -100deg, transparent, #95d7c500 20deg,
+      #95d7c58c 55deg, #e0f6eebd 88deg, #95d7c500 145deg, transparent);
   }
-  .ball-glaze-rim[data-scene=due] { --glaze-cycle: 2.4s; }
-  .ball-glaze-rim[data-scene=overdue] { --glaze-cycle: 10s; }
+  .island-ball-surface[data-ball-style=outline] > .ball-glaze-rim {
+    padding: 1px;
+    --glaze-sheen: conic-gradient(from -72deg, transparent 2deg, var(--glaze-ink) 18deg,
+      var(--glaze-ink) 36deg, transparent 50deg);
+  }
+  .ball-glaze-rim[data-scene=empty] { --glaze-cycle: 13s; }
+  .ball-glaze-rim[data-scene=upcoming] { --glaze-cycle: 8.5s; }
+  .ball-glaze-rim[data-scene=focus] {
+    background: color-mix(in srgb, var(--glaze-ink) 24%, transparent);
+  }
+  .ball-glaze-rim[data-scene=deadline] {
+    --glaze-ink: #c48051;
+    background: linear-gradient(108deg, transparent 15%, #c480516d 78%, #d8a47cb3);
+  }
+  .ball-glaze-rim[data-scene=due] {
+    --glaze-ink: #b46049;
+    background: linear-gradient(140deg, #b460496b, #b4604933 62%, #b4604980);
+  }
+  .ball-glaze-rim[data-scene=overdue] {
+    background: linear-gradient(152deg, #a950508a, transparent 40% 51%, #a9505082);
+  }
   .ball-glaze-rim::before {
     content: "";
     position: absolute;
     inset: -100%;
-    background: conic-gradient(from -75deg, transparent 0deg, var(--glaze-ink) 31deg,
-      var(--glaze-pearl) 43deg, color-mix(in srgb, var(--glaze-ink) 68%, transparent) 55deg,
-      transparent 100deg);
+    background: var(--glaze-sheen);
+  }
+  .ball-glaze-rim:is([data-scene=focus], [data-scene=overdue])::before { display: none; }
+  .ball-glaze-rim:is([data-scene=deadline], [data-scene=due])::before {
+    background: linear-gradient(102deg, transparent 38%, #ffe4c6e6 53%, #f5bb8c72 59%, transparent 68%);
+    inset: 0;
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .ball-glaze-rim[data-animate]::before { animation: ball-glaze-turn var(--glaze-cycle) linear infinite; }
+  .ball-glaze-rim[data-animate][data-scene=deadline]::before { animation: ball-glaze-deadline 6s ease-in-out infinite; }
+  .ball-glaze-rim[data-animate][data-scene=due]::before { animation: ball-glaze-arrival 1050ms ease-out both; }
   .ball-glaze-rim[data-animate][data-paused]::before { animation-play-state: paused; }
 }
 @keyframes ball-glaze-turn { to { transform: rotate(1turn); } }
+@keyframes ball-glaze-deadline {
+  0%, 100% { opacity: .13; }
+  36% { opacity: .69; }
+}
+@keyframes ball-glaze-arrival {
+  0% { transform: translateX(-65%); opacity: 0; }
+  24% { opacity: .74; }
+  100% { transform: translateX(65%); opacity: 0; }
+}
 
 .ball-decoration {
   --ball-effect-ink: var(--ball-ornament-accent, var(--ball-accent));
@@ -129,26 +165,32 @@
   border-radius: inherit;
   opacity: 0;
 }
-@media (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .ball-decoration[data-animate][data-motion=breathe]::after {
-    box-shadow: inset 0 0 8px 2px var(--ball-effect-ink);
-    animation: ball-idle-breathe 5.5s ease-in-out infinite;
+    box-shadow: inset 0 0 4px 1px var(--ball-effect-ink);
+    animation: ball-idle-breathe 8s ease-in-out infinite;
   }
   .ball-decoration[data-animate][data-motion=ripple]::after {
     border: 1px solid var(--ball-effect-ink);
-    animation: ball-idle-ripple 6s ease-out infinite;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ball-effect-ink) 28%, transparent);
+    animation: ball-idle-ripple 7s ease-out infinite;
   }
   .ball-decoration[data-animate][data-motion=orbit]::after {
-    inset: 0 32%;
-    background: linear-gradient(var(--ball-effect-ink) 0 9%, transparent 9% 94%, var(--ball-effect-ink) 94%);
-    opacity: .7;
-    animation: ball-idle-orbit 7s linear infinite;
+    padding: 2px;
+    background: conic-gradient(from 30deg, transparent 18deg, var(--ball-effect-ink) 30deg,
+      transparent 75deg, transparent 238deg, color-mix(in srgb, var(--ball-effect-ink) 42%, transparent) 248deg, transparent 266deg);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: .68;
+    animation: ball-idle-orbit 9s linear infinite;
   }
   .ball-decoration[data-animate][data-motion=shimmer]::after {
-    inset: 0 5px;
-    border: 2px solid transparent;
-    border-top-color: var(--ball-effect-ink);
-    animation: ball-idle-shimmer 6.5s ease-in-out infinite;
+    padding: 2px;
+    background: conic-gradient(from 20deg, transparent,
+      var(--ball-effect-ink) 3deg, transparent 12deg 107deg, var(--ball-effect-ink) 112deg, transparent 121deg);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    animation: ball-idle-shimmer 9s ease-in-out infinite;
   }
   .island-floating-ball:is(:hover, :focus-visible, :active) .ball-decoration::after,
   .island-floating-ball[data-interacting] .ball-decoration::after {
@@ -157,19 +199,22 @@
   }
 }
 @keyframes ball-idle-breathe {
-  0%, 85%, 100% { opacity: 0; }
-  30% { opacity: .85; }
+  0%, 100% { opacity: .14; }
+  42% { opacity: .62; }
 }
 @keyframes ball-idle-ripple {
-  0% { opacity: 0; transform: scale(.78); }
-  12% { opacity: .8; }
+  0% { opacity: 0; transform: scale(.89); }
+  13% { opacity: .66; }
   52%, 100% { opacity: 0; transform: scale(1); }
 }
 @keyframes ball-idle-orbit { to { transform: rotate(360deg); } }
 @keyframes ball-idle-shimmer {
-  0%, 47%, 100% { transform: rotate(-72deg); opacity: 0; }
-  10% { opacity: .6; }
-  37% { transform: rotate(125deg); opacity: .2; }
+  0%, 42%, 100% { opacity: 0; }
+  0% { transform: rotate(-21deg); }
+  14% { opacity: .6; }
+  42% { transform: rotate(5deg); }
+  63% { opacity: .38; }
+  100% { transform: rotate(28deg); }
 }
 .ball-design-backdrop, .ball-design-visual {
   border-radius: inherit;

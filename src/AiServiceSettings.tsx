@@ -166,7 +166,7 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
           </div>
         </fieldset>
         {feedback && <p className={failed ? 'palette-generator-error' : 'island-setting-hint'} role={failed ? 'alert' : 'status'}>{feedback}</p>}
-        <p className="island-setting-hint">密钥由 Windows 保管，不随资料库备份。点生成时会向所选服务发送描述，服务商可能按用量计费。</p>
+        <p className="island-setting-hint">AI 使用你自己的服务商和密钥。生成时会向所选服务发送你填写的描述，生成灵感时还会发送最近最多 8 条方案描述。格式校验失败时可能再请求一次，服务商按其规则计费。Windows 保管密钥，换电脑需重新配置。</p>
       </form>}
     </section>
   </div>;

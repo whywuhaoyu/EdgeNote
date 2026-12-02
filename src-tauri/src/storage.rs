@@ -1,14 +1,15 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf, Prefix};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::{Component, Path, Prefix};
+#[cfg(test)]
+use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub const DEFAULT_ISLAND_WIDTH: u16 = 576;
 pub const DEFAULT_ISLAND_SIDE_LENGTH: u16 = 112;
 pub const DEFAULT_ISLAND_PANEL_HEIGHT: u16 = 510;
@@ -1772,31 +1773,6 @@ pub(crate) fn parse_time(value: &str) -> Result<chrono::NaiveTime, String> {
         return Err("时间格式应为 HH:mm。".into());
     }
     Ok(time)
-}
-
-pub(crate) fn create_unique(
-    directory: &Path,
-    prefix: &str,
-    extension: &str,
-) -> Result<(PathBuf, File), String> {
-    // 文件名包含 UTC Unix 毫秒、进程号和序号；create_new 确保绝不覆盖旧备份。
-    let milliseconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| "系统时间早于 UTC 1970 年，无法生成备份文件名。")?
-        .as_millis();
-    for _ in 0..32 {
-        let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = directory.join(format!(
-            "{prefix}-{milliseconds}-{}-{sequence}.{extension}",
-            std::process::id()
-        ));
-        match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(file) => return Ok((path, file)),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(format!("无法创建数据文件：{error}")),
-        }
-    }
-    Err("备份文件名持续冲突，未覆盖任何已有文件。".into())
 }
 
 #[cfg(windows)]

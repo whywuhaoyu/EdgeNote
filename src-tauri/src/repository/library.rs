@@ -1,10 +1,13 @@
 use super::{
-    next_revision, pause_snapshot, read_file, write_recovery, Repository, Snapshot, State,
+    copy_original, next_revision, pause_snapshot, write_recovery, write_snapshot, Repository,
+    Snapshot, State,
 };
 use crate::auxiliary;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 const SELECTION_FILE: &str = "edgenote-library.json";
@@ -61,7 +64,7 @@ struct PendingLibrary {
     token: u64,
     target: PathBuf,
     format: LibraryFormat,
-    contents: Vec<u8>,
+    fingerprint: [u8; 32],
     rollback: bool,
 }
 
@@ -210,7 +213,7 @@ impl Repository {
             token,
             target,
             format,
-            contents: serde_json::to_vec(&candidate).map_err(|error| error.to_string())?,
+            fingerprint: snapshot_fingerprint(&candidate)?,
             rollback,
         });
         state.library.preview_sequence = token;
@@ -237,7 +240,7 @@ impl Repository {
         let (mut next, format) = Self::read_initial(&target, true)?;
         let pending = state.library.pending.as_ref().unwrap();
         if format != selected_format
-            || serde_json::to_vec(&next).map_err(|error| error.to_string())? != pending.contents
+            || snapshot_fingerprint(&next)? != pending.fingerprint
         {
             return Err("旧库在预览后发生了变化，请重新预览。".into());
         }
@@ -279,7 +282,7 @@ impl Repository {
             write_recovery(
                 &backup_directory,
                 "before-switch",
-                &serde_json::to_vec_pretty(&backup).map_err(|error| error.to_string())?,
+                |output| write_snapshot(output, &backup),
             )?
         } else {
             if !rollback {
@@ -293,22 +296,20 @@ impl Repository {
         };
 
         if let Some(current) = &state.current {
-            if let Some(focus) = current
+            if current
                 .focus
                 .as_ref()
-                .filter(|focus| focus.status == "running")
+                .is_some_and(|focus| focus.status == "running")
             {
-                let elapsed = focus.elapsed_seconds;
-                if elapsed != state.focus_checkpoint {
-                    let mut checkpoint = current.clone();
-                    checkpoint.revision = next_revision(checkpoint.revision)?;
-                    Self::persist(&current_directory, &mut checkpoint);
-                    if let Some(error) = checkpoint.save_error {
-                        return Err(format!("无法保存当前专注进度：{error}"));
-                    }
-                    state.current = Some(checkpoint);
-                    state.focus_checkpoint = elapsed;
+                // Consolidate the running timer in the original library before releasing its lock.
+                let mut checkpoint = current.clone();
+                checkpoint.revision = next_revision(checkpoint.revision)?;
+                Self::persist(&current_directory, &mut checkpoint);
+                if let Some(error) = checkpoint.save_error {
+                    return Err(format!("无法保存当前专注进度：{error}"));
                 }
+                state.focus_checkpoint = checkpoint.focus.as_ref().unwrap().elapsed_seconds;
+                state.current = Some(checkpoint);
             }
         }
 
@@ -382,6 +383,16 @@ fn read_selection(root: &Path) -> Result<Selection, String> {
     Ok(selection)
 }
 
+fn snapshot_fingerprint(snapshot: &Snapshot) -> Result<[u8; 32], String> {
+    let mut hash = Sha256::new();
+    {
+        let mut output = BufWriter::new(&mut hash);
+        serde_json::to_writer(&mut output, snapshot).map_err(|error| error.to_string())?;
+        output.flush().map_err(|error| error.to_string())?;
+    }
+    Ok(hash.finalize().into())
+}
+
 fn same_directory(a: &Path, b: &Path) -> bool {
     a == b || fs::canonicalize(b).is_ok_and(|canonical| a == canonical)
 }
@@ -437,10 +448,7 @@ fn backup_unavailable(
     ] {
         let original = directory.join(name);
         for file in [original.clone(), original.with_extension("json.bak")] {
-            if let Some(bytes) = read_file(&file)? {
-                fs::create_dir_all(backup_directory)
-                    .map_err(|error| format!("无法创建切换前备份目录：{error}"))?;
-                let saved = write_recovery(backup_directory, "before-switch-original", &bytes)?;
+            if let Some(saved) = copy_original(&file, backup_directory, "before-switch-original")? {
                 first.get_or_insert(saved);
             }
         }
@@ -552,6 +560,37 @@ mod tests {
             .items
             .iter()
             .any(|item| item.id == "旧库继续写"));
+    }
+
+    #[test]
+    fn switching_keeps_each_libraries_own_focus_checkpoint() {
+        let case = test_directory();
+        let root = case.join("main");
+        let target = case.join("other");
+        let start = |directory: &Path, elapsed| {
+            let repository = Repository::new(directory.to_path_buf());
+            let generation = repository.load_snapshot().unwrap().generation;
+            create(&repository, generation, "focus");
+            let result = repository.apply(generation, Operation::SetFocus {
+                action: "start".into(), entry_id: Some("focus".into()), minutes: Some(25),
+            }).unwrap();
+            assert!(result.applied && result.error.is_none());
+            repository.state.lock().unwrap().focus_clock = Some((crate::windowing::awake_ticks(), elapsed));
+            assert!(repository.tick(Local::now()).unwrap().focus_changed);
+            repository
+        };
+        let original = start(&root, 10);
+        drop(start(&target, 20));
+
+        let preview = original.preview_library(&target.join("edgenote-v3.json")).unwrap();
+        let switched = original.switch_library(preview.token).unwrap().focus.unwrap();
+        assert_eq!((switched.status.as_str(), switched.elapsed_seconds), ("paused", 20));
+        let source = super::super::read_snapshot(&root.join("edgenote-v3.json"), false)
+            .unwrap().unwrap().0;
+        assert_eq!(source.focus.unwrap().elapsed_seconds, 10);
+        let rollback = original.preview_library_rollback().unwrap();
+        let restored = original.switch_library(rollback.token).unwrap().focus.unwrap();
+        assert_eq!((restored.status.as_str(), restored.elapsed_seconds), ("paused", 10));
     }
 
     #[test]

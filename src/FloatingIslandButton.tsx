@@ -66,8 +66,10 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     if (reduced.matches) return;
     const animation = pulse.current.animate([
-      { opacity: 0 }, { opacity: .18, offset: .35 }, { opacity: 0 },
-    ], { duration: 180, easing: 'ease-out' });
+      { opacity: 0, transform: 'scale(.93)' },
+      { opacity: .55, offset: .26, transform: 'scale(.98)' },
+      { opacity: 0, transform: 'scale(1)' },
+    ], { duration: 320, easing: 'cubic-bezier(.2, .65, .3, 1)' });
     const stop = () => { if (reduced.matches) animation.cancel(); };
     reduced.addEventListener('change', stop);
     return () => { animation.cancel(); reduced.removeEventListener('change', stop); };
@@ -132,7 +134,9 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
     </span>}
     {defaultFinish && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
-      data-animate={motionEnabled || undefined} data-paused={!animateDecoration || undefined} aria-hidden="true" />}
+      data-animate={motionEnabled || undefined}
+      data-paused={(interaction === 'dragging' || (pauseDecoration && visualScenario !== 'due')) || undefined}
+      aria-hidden="true" />}
     <svg className="island-ball-ring" data-plain-paper={plainPaper || undefined} data-progress={ring > 0 || undefined}
       viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" aria-hidden="true">
       {shape === 'circle' ? <>

@@ -58,10 +58,15 @@ type PreviewRow = {
 
 function readerAnchorKey(id: string, originalDate?: string) { return `${id}:${originalDate ?? ''}`; }
 
-function FeedGroup({ id, label, count, defaultOpen, filtering, renderRows }: {
-  id: string; label: string; count: number; defaultOpen: boolean; filtering: boolean; renderRows: () => ReactNode;
+const feedPageSize = 100;
+
+function FeedGroup({ id, label, count, defaultOpen, query, renderRows }: {
+  id: string; label: string; count: number; defaultOpen: boolean; query: string; renderRows: (visible: number) => ReactNode;
 }) {
   const [userChoice, setOpen] = useState<boolean>();
+  const [page, setPage] = useState({ query: '', visible: feedPageSize });
+  const visible = page.query === query ? page.visible : feedPageSize;
+  const filtering = Boolean(query);
   const open = filtering || (userChoice ?? defaultOpen);
   const listId = `island-feed-${id}-rows`;
   if (!count) return null;
@@ -71,7 +76,16 @@ function FeedGroup({ id, label, count, defaultOpen, filtering, renderRows }: {
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
         {heading}<Icon name="down" size={14} />
       </button>}</h2>
-    <div className="island-events" id={listId} hidden={!open}>{open && renderRows()}</div>
+    <div className="island-events" id={listId} hidden={!open}>{open && renderRows(visible)}</div>
+    {open && visible < count && <button type="button" className="plain-button island-feed-more" aria-controls={listId}
+      onClick={event => {
+        const group = event.currentTarget.closest('.island-feed-group');
+        setPage({ query, visible: visible + feedPageSize });
+        if (event.detail === 0) requestAnimationFrame(() =>
+          group?.querySelectorAll<HTMLButtonElement>('[data-island-reader-target]')[visible]?.focus());
+      }}>
+      显示更多（还有 {count - visible} 项）
+    </button>}
   </section>;
 }
 
@@ -196,6 +210,11 @@ export default function Island() {
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const transition = useRef(Promise.resolve());
+  const guideAttempted = useRef<number>();
+  const guideCollapse = useRef(false);
+  const guidePending = useRef(false);
+  const [guideBusy, setGuideBusy] = useState(false);
+  const [guideCapture, setGuideCapture] = useState(false);
   const hover = useRef<ReturnType<typeof setTimeout>>();
   const leave = useRef<ReturnType<typeof setTimeout>>();
   const topEdge = useRef<{ epoch: number; waitingForMotion: boolean; pointerAck: 'idle' | 'pending' | 'ready' }>();
@@ -215,6 +234,9 @@ export default function Island() {
   const openingWindow = useRef(false);
   const settings = snapshot?.data.settings;
   const dock = settings?.dock ?? 'top';
+  const firstRun = snapshot?.workspace.firstRun;
+  const guideGeneration = firstRun?.step === 'welcome' ? snapshot?.generation : undefined;
+  const guideFocus = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (mode === 'floatMenu') firstFloatAction.current?.focus({ preventScroll: true });
   }, [mode, floatDesignPicker]);
@@ -366,6 +388,7 @@ export default function Island() {
       if (next === 'compact') setPinned(false);
       if (next !== modeRef.current) setCategoryForm(null);
       if (next !== 'peek') {
+        setGuideCapture(false);
         setCaptureInPanel(false);
         setCategoryDirectoryOpen(false);
         setFeedSearch(null);
@@ -384,6 +407,15 @@ export default function Island() {
   };
   const switchRef = useRef(switchMode);
   switchRef.current = switchMode;
+  useEffect(() => {
+    if (!api.isDesktop || guideGeneration === undefined || guideAttempted.current === guideGeneration) return;
+    guideAttempted.current = guideGeneration;
+    if (requestedMode.current === 'compact') switchRef.current('peek', true);
+  }, [guideGeneration]);
+  useLayoutEffect(() => {
+    if (mode === 'peek' && guideGeneration !== undefined && !captureInPanel)
+      guideFocus.current?.focus({ preventScroll: true });
+  }, [mode, guideGeneration, captureInPanel]);
   const captureRequestBlock = useRef<() => string>();
   captureRequestBlock.current = () => {
     if (captureSavePending) return pendingCaptureMessage;
@@ -538,6 +570,7 @@ export default function Island() {
     setCategoryPanel(false);
     setCategoryForm(null);
     setCaptureInPanel(false);
+    setGuideCapture(false);
     setCaptureSavePending(false);
     clearTimeout(previewTimer.current);
     setBodyPreview(null);
@@ -546,7 +579,9 @@ export default function Island() {
   useEffect(() => {
     if (dock === previousDock.current) return;
     previousDock.current = dock;
-    switchRef.current(modeRef.current === 'floatMenu' ? 'compact' : modeRef.current);
+    const collapse = guideCollapse.current || modeRef.current === 'floatMenu';
+    guideCollapse.current = false;
+    switchRef.current(collapse ? 'compact' : modeRef.current);
   }, [dock]);
 
   const changeDraft = (next: Draft) => {
@@ -611,6 +646,7 @@ export default function Island() {
       const failure = result?.saveError || currentState.current?.saveError;
       if (failure) throw new Error(failure);
       setCaptureInPanel(false);
+      setGuideCapture(false);
       clearReview();
       setScheduleOpen(false);
       setTagsOpen(false);
@@ -618,6 +654,33 @@ export default function Island() {
       setCategoryPanel(false);
       islandSurface.current?.querySelector<HTMLButtonElement>('[data-capture-toggle]')?.focus();
     } catch (reason) { report(reason); }
+  };
+  const followFirstRun = async (action: 'write' | 'ball' | 'skip' | 'restore') => {
+    const generation = currentState.current?.generation;
+    if (generation === undefined || guidePending.current) return;
+    guidePending.current = true;
+    setGuideBusy(true);
+    setStatus('');
+    guideCollapse.current = action === 'ball' || action === 'restore';
+    try {
+      const next = await dispatch(action === 'restore' ? { type: 'restoreFirstRunDock' }
+        : { type: 'finishFirstRun', tryBall: action === 'ball' }, generation);
+      if (next.saveError) throw new Error(next.saveError);
+      if (action === 'write') {
+        openInlineCapture();
+        if (!hasCaptureContent(draftRef.current)) changeDraft({ ...draftRef.current, kind: 'task' });
+        setGuideCapture(true);
+        setScheduleOpen(true);
+      } else if (next.data.settings.dock === dock) {
+        guideCollapse.current = false;
+      }
+    } catch (reason) {
+      guideCollapse.current = false;
+      report(reason);
+    } finally {
+      guidePending.current = false;
+      setGuideBusy(false);
+    }
   };
   const appendReferences = (added: CaptureReference[]) => {
     const current = draftRef.current;
@@ -712,6 +775,7 @@ export default function Island() {
     if (captureInPanel && activeCategory && draftCategory !== activeCategory) setFeedCategory(draftCategory);
     setCaptureInPanel(false);
     setCaptureSavePending(false);
+    setGuideCapture(false);
     closeCaptureOptions();
     updatePendingTag('');
     setStatus('已记下');
@@ -932,7 +996,7 @@ export default function Island() {
     }
   });
   const canCollapsePeek = useRef<() => boolean>(() => false);
-  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !captureInPanel && !captureLocked && !panelDrag.isActive() && !resizingPanel.current &&
+  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && guideGeneration === undefined && !captureInPanel && !captureLocked && !panelDrag.isActive() && !resizingPanel.current &&
     !waitingForPanelPointer.current && !categoryForm && !categoryDirectoryOpen && feedSearch === null && !openingWindow.current && !previewTrigger;
   const schedulePeekCollapse = (checkPointer = false) => {
     if (!canCollapsePeek.current()) return;
@@ -1010,6 +1074,12 @@ export default function Island() {
       readers[0].focus();
       readers[0].click();
       return;
+    }
+    if (!fromSearch && event.key === 'ArrowDown') {
+      const group = event.currentTarget.closest('.island-feed-group');
+      const last = group?.querySelectorAll('[data-island-reader-target]');
+      const more = group?.querySelector<HTMLButtonElement>('.island-feed-more');
+      if (more && last?.[last.length - 1] === event.currentTarget) { more.focus(); return; }
     }
     const index = readers.findIndex(button => button === event.currentTarget);
     const next = event.key === 'ArrowDown' ? Math.min(index + 1, readers.length - 1) : index - 1;
@@ -1352,7 +1422,7 @@ export default function Island() {
     <time dateTime={peekReminder.at.toISOString()}>{formatReminderTime(peekReminder.at)}</time>
     <strong>还有 {peekCountdown.value}</strong>
   </button>;
-  function renderFeedRow({ item, occurrence, deadline }: FeedRow, sortable: boolean, orderIndex?: number) {
+  function renderFeedRow({ item, occurrence, deadline }: FeedRow, sortable: boolean, orderIndex?: number, afterId?: string) {
     const original = occurrence?.originalDate;
     const heading = islandTextTitle(item.text);
     const title = heading.text;
@@ -1385,7 +1455,7 @@ export default function Island() {
       </button>
       <div className="island-event-labels">
         {orderIndex !== undefined && <OrderGrip id={item.id} name={title} before={visiblePendingIds[orderIndex - 1]}
-          after={visiblePendingIds[orderIndex + 1]} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
+          after={afterId} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
         <button type="button" className="island-event-preview" title="查看正文" aria-label={`查看正文：${title}`}
           data-island-reader-target={rowKey} aria-haspopup="dialog"
           onKeyDown={navigateFeedMatches}
@@ -1651,6 +1721,7 @@ export default function Island() {
           {!captureInPanel && <button className="icon-button island-fold" type="button" aria-label="收起快记" title="收起快记"
             disabled={captureLocked} onClick={() => switchMode('compact')}><Icon name="down" size={16} /></button>}
         </header>
+        {guideCapture && <p className="island-guide-hint">写下一件待办，选好时间后打开「到时提醒」。收进托盘会继续提醒，退出悬笺会停止提醒。</p>}
         <div className="island-capture-line" data-island-motion-part>
           <FormattedTextarea className="island-capture" ref={editor} aria-label="快记内容" placeholder="记下一件事，或粘贴链接"
           value={draft.text} text={draft.text} textStyles={draft.textStyles} maxLength={20000} disabled={saving} readOnly={captureSavePending} showToolbar={formatOpen}
@@ -1716,7 +1787,8 @@ export default function Island() {
               onPickerOpenChange={setSchedulePickerOpen} onChange={date => quickSchedule({ date })} />
             <TimeField label="快记截止时间" value={captureSchedule?.time ?? ''} disabled={saving} commitUnchanged={Boolean(captureSchedule)}
               onPickerOpenChange={setSchedulePickerOpen} onChange={time => quickSchedule({ time: time || null })} />
-            <label className="island-remind-toggle"><input type="checkbox" checked={Boolean(captureSchedule?.remind)} disabled={saving || !captureSchedule?.time}
+            <label className="island-remind-toggle" title="悬笺在托盘运行时继续提醒，退出后停止">
+              <input type="checkbox" checked={Boolean(captureSchedule?.remind)} disabled={saving || !captureSchedule?.time}
               onChange={event => quickSchedule({ remind: event.target.checked })} />到时提醒</label>
           </div>
           <AdvancedSchedule schedule={captureSchedule ?? emptyCaptureSchedule} onChange={quickSchedule} readOnly={saving} />
@@ -1840,23 +1912,44 @@ export default function Island() {
         <button type="button" className="text-button" aria-label="结束查找" onClick={closeFeedSearch}>完成</button>
       </div>}
       {mode === 'peek' &&
-        <section id="island-feed-results" key={activeCategory ?? ''} className={peekLayout === 'empty' ? 'island-feed-empty' : 'island-feed-scroll'}
+        <section id="island-feed-results" key={activeCategory ?? ''} className={peekLayout === 'empty' && firstRun?.step !== 'ball' ? 'island-feed-empty' : 'island-feed-scroll'}
           onScroll={() => { if (bodyPreview && !previewTrigger) closeBodyPreview(); }}
           hidden={captureInPanel} aria-live={!snapshot ? 'polite' : undefined} data-island-motion-part>
-          {peekLayout === 'empty' ? <EmptyState icon={<Icon name={!snapshot && showFeedback ? 'alert' : 'note'} size={23} />}
+          {firstRun?.step === 'ball' && <div className="island-guide-return">
+            <span>桌面悬笺球</span>
+            <button type="button" className="plain-button" disabled={guideBusy}
+              onClick={() => { void followFirstRun('restore'); }}><StitchIcon name="back" size={14} />返回原停靠</button>
+          </div>}
+          {guideGeneration !== undefined && !activeCategory ? <div className="island-first-run" aria-labelledby="island-welcome-title">
+            <Icon name="note" size={24} />
+            <h2 id="island-welcome-title" ref={guideFocus} tabIndex={-1}>欢迎使用悬笺</h2>
+            <div className="island-first-run-actions">
+              <button type="button" className="primary-button" disabled={guideBusy}
+                onClick={() => { void followFirstRun('write'); }}><Icon name="plus" size={14} />写第一张纸笺</button>
+              <button type="button" className="plain-button" disabled={guideBusy}
+                onClick={() => { void followFirstRun('ball'); }}>试桌面悬笺球</button>
+              <button type="button" className="text-button" disabled={guideBusy}
+                onClick={() => { void followFirstRun('skip'); }}>跳过</button>
+            </div>
+          </div> : peekLayout === 'empty' ? <EmptyState icon={<Icon name={!snapshot && showFeedback ? 'alert' : 'note'} size={23} />}
             title={snapshot ? activeCategory ? '这个分类还没有纸笺' : '还没有纸笺' : showFeedback ? '暂时无法读取纸笺' : '正在读取纸笺…'}
             hint={snapshot ? '在这里记录待办或随手记，方便之后找到。' : showFeedback || '正在载入本机纸笺与分类。'}>
             {snapshot && <button type="button" className="primary-button" disabled={captureLocked} onClick={openInlineCapture}>
               <Icon name="plus" size={14} />新建纸笺
             </button>}
           </EmptyState> : <>{!filteringFeed && <>{currentBody}{reminderBody}</>}{displayGroups.map(({ id, label, rows }) =>
-            <FeedGroup key={id} id={id} label={label} count={rows.length} filtering={filteringFeed}
+            <FeedGroup key={id} id={id} label={label} count={rows.length} query={feedSearch?.trim() ?? ''}
               defaultOpen={id === 'pending' || !visiblePending.length || rows.length < 4}
-              renderRows={() => rows.map(row => {
+              renderRows={visible => {
+                const visibleRows = rows.slice(0, visible);
                 const sortable = id === 'pending' && canDragOrder;
-                const orderIndex = sortable && firstRowById.get(row.item.id) === row ? visiblePositions.get(row.item.id) : undefined;
-                return renderFeedRow(row, sortable, orderIndex);
-              })} />
+                const visibleIds = sortable && new Set(visibleRows.map(row => row.item.id));
+                return visibleRows.map(row => {
+                  const orderIndex = sortable && firstRowById.get(row.item.id) === row ? visiblePositions.get(row.item.id) : undefined;
+                  const after = orderIndex !== undefined ? visiblePendingIds[orderIndex + 1] : undefined;
+                  return renderFeedRow(row, sortable, orderIndex, after && visibleIds && visibleIds.has(after) ? after : undefined);
+                });
+              }} />
           )}{filteringFeed && !displayGroups.some(group => group.rows.length) && <p className="island-feed-no-matches" role="status">没有找到纸笺</p>}</>}
         </section>}
       {mode === 'capture' && showFeedback && <p role={feedbackRole} title={snapshot?.saveError ?? undefined} className="island-message">{showFeedback}</p>}

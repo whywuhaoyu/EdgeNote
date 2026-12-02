@@ -1,29 +1,34 @@
 # 悬笺 EdgeNote
 
-一个随时可呼出的 Windows 桌面纸笺与待办应用，包含顶部事务岛、事务中心、自由画布、独立正文和月历。
+悬笺是一款 Windows 桌面纸笺与待办应用，包含悬笺球、顶部纸笺岛、左右贴边面板、纸笺中心和独立月历。重复纸笺完成后只结清本次，后续照常提醒。
 
-项目暂定名：悬笺 / EdgeNote。创建日期：2026-11-17。名称尚未做商标或同名产品检查，仅作内部项目代号。
+## 下载与安装
 
-## 用户确认的范围
+Windows x64 部署包、对应源码、发行者和整包 SHA-256 随发行页提供。下载后完整解压，双击「一键部署.cmd」，从开始菜单搜索「悬笺 EdgeNote」。便携使用时直接运行解压目录中的 EdgeNote.exe。各版变化见 [更新记录](CHANGELOG.md)。
 
-先调研敬业签、Kite 和其他纸笺/桌面交互产品，再设计并开发可运行原型。首版只支持 Windows；手机同步后续完善。
+系统需要 Microsoft Edge WebView2 Runtime。升级前先导出资料库备份并单独保存外部引用，再从托盘退出，运行新版部署入口。覆盖安装沿用旧快捷方式和资料库。程序退出后停止检查提醒，下次启动会补算仍适用的提醒。
 
-顶部中央纸笺岛、左右贴边纸笺面板与纸笺中心使用同一份资料。纸笺中心内置月历，支持农历、按分类查看和快速添加。纸笺正文可用 Markdown 编辑并预览。重复纸笺完成后只结清本次，后续照常提醒。
+## 使用
 
-## 获取与运行
+悬笺可以离线记事和提醒。「设置 → 外观 → 悬笺球」提供 30 款动效、整套应用或按状态混搭。「设置 → 数据与备份 → 内容包」可装青瓷花雨、会议行动跟进样例和其他兼容的内容文件。球面与模板按需选装，重复导入保留个人修改。AI 功能使用自己配置的服务商和密钥。
 
-Windows x64 便携版从 [GitHub Releases](https://github.com/whywuhaoyu/EdgeNote/releases) 获取。安装、旧库接续与核验方式见 [0.3.0 发布说明](docs/releases/v0.3.0.md)。各版变化见 [更新记录](CHANGELOG.md)。
+## 从源码构建
 
-从源码构建时，在配置好 Node.js、Rust MSVC 工具链及 WebView2 的 Windows 上运行 `npm ci` 和 `pwsh -File scripts/build.ps1`。
+准备 PowerShell 7、Node.js、Rust MSVC 工具链和 WebView2。在 Windows x64 的源码目录运行：
 
-纸笺模板在「设置 → 纸笺模板」中管理。可设为常用，或把已有纸笺另存为模板。快记、事务中心新建和月历都能选择模板。
+```powershell
+npm ci
+pwsh -NoProfile -File scripts/build.ps1
+```
 
-分享当前构建时，可打开「设置 → 数据与备份 → 分享试用」，导出 Windows x64 部署 ZIP。收件人解压后双击「一键部署.cmd」，可安装到当前用户并从开始菜单启动。使用旧一键包安装的用户先从托盘退出，再运行新版部署入口。部署成功后继续使用原快捷方式和资料库。设备需有 Microsoft Edge WebView2。ZIP 包含程序、部署工具、校验清单、试用说明和第三方许可。
+默认候选生成在 `dist-native`，构建脚本输出程序 SHA-256。使用「设置 → 数据与备份 → 分享悬笺」可导出当前分发构建。部署包包含程序、部署入口、使用说明、校验清单和许可。
 
-请用 `pwsh -NoProfile -File scripts/build.ps1` 生成供分享的构建。正式构建会移除程序中的本机编译路径，校验通过后才输出。部署 ZIP 不包含发送者的纸笺、设置、资料库备份、日志或模型密钥。
+- `src/` 为 React 界面，`src-tauri/` 为 Rust 和 Win32 实现。
+- [球面格式与混搭说明](docs/ball-design/README.md)介绍如何编写和导入球面。
+- 用 `pwsh -NoProfile -File scripts/build.ps1 -RustTest` 运行 Rust 单元测试。
 
-## 目录
+## 许可与反馈
 
-- `src/` 为 React 界面，`src-tauri/` 为 Rust 和 Win32 实现，`scripts/` 为构建入口。
-- `docs/` 收录发布说明和第三方许可。调研、Stitch 原稿和运行取证另行保留在开发工作区。
-- 执行 Rust 单元测试时给构建脚本加 `-RustTest`。本机的 Rust 缓存和候选输出位于 `F:\10_AI\Cache\PersonalBuilds\EdgeNote`，WebView2 验收临时目录在其中的 `qa` 子目录。分发构建的前端资源在项目 `work/` 下临时生成，构建结束后清理。隔离业务数据和验收记录仍位于项目 `work/`。
+悬笺源码和随附的原创样例使用 [GPL-3.0-only](LICENSE)。第三方组件按[各自许可](docs/third-party/README.md)分发。独立交付的桌搭和办公成品适用其附带的内容使用说明。
+
+请在发行页关联的项目反馈入口提交软件版本、Windows 版本和复现步骤。分享截图前可遮住私人纸笺内容。

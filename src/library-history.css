@@ -183,3 +183,4 @@
 .history-checklist li[data-done=true] > span:last-child { color: var(--data-muted); text-decoration: line-through; }
 .history-dialog .plain-button { padding-inline: 14px; background: var(--palette-control, #f0ebdf); font-weight: 400; }
 .history-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--data-muted); font-size: 1.3rem; }
+.library-reference-path { overflow-wrap: anywhere; }

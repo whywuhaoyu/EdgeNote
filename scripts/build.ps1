@@ -1,10 +1,11 @@
-param([switch]$DebugBuild, [switch]$RustTest)
+param([switch]$DebugBuild, [switch]$RustTest, [string]$SalesPublicKeyFile)
 
 if ($DebugBuild -and $RustTest) { throw '请选择调试构建或 Rust 单元测试。' }
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $localCache = 'F:\10_AI\Cache\PersonalBuilds'
+$localGuard = 'F:\10_AI\AppData\PersonalBuildTools\build-guard.ps1'
 $lease = $null
 $releaseAssets = $null
 $portableRelease = !$DebugBuild -and !$RustTest
@@ -53,8 +54,9 @@ Push-Location -LiteralPath $projectRoot
 try {
     $buildEnvironment = @{}
     $tauriConfig = if (!$portableRelease -and $env:TAURI_CONFIG) { $env:TAURI_CONFIG | ConvertFrom-Json -AsHashtable } else { @{} }
-    if (Test-Path -LiteralPath $localCache -PathType Container) {
-        . 'F:\10_AI\AppData\PersonalBuildTools\build-guard.ps1'
+    if ((Test-Path -LiteralPath '.cargo/config.toml' -PathType Leaf) -and
+        (Test-Path -LiteralPath $localCache -PathType Container) -and (Test-Path -LiteralPath $localGuard -PathType Leaf)) {
+        . $localGuard
         $lease = Enter-PersonalBuildGuard -ProjectName EdgeNote
         if ($null -eq $lease) { throw '悬笺正在构建或清理缓存，请等当前操作结束。' }
 
@@ -120,6 +122,14 @@ try {
 
     $action = if ($RustTest) { 'test' } else { 'build' }
     $arguments = @($action, '--locked', '--manifest-path', (Join-Path $projectRoot 'src-tauri\Cargo.toml'))
+    if ($SalesPublicKeyFile) {
+        $name = 'EDGENOTE_SALES_PUBLIC_KEY'
+        $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        $publicKey = (Get-Content -LiteralPath $SalesPublicKeyFile -Raw -Encoding utf8).Trim()
+        if ([Convert]::FromBase64String($publicKey).Length -ne 64) { throw '商用公钥须为 64 字节 P-256 公钥坐标。' }
+        [Environment]::SetEnvironmentVariable($name, $publicKey, 'Process')
+        $arguments += @('--features', 'commercial')
+    }
     if (-not $DebugBuild -and -not $RustTest) { $arguments += '--release' }
     & cargo @arguments
     if ($LASTEXITCODE -ne 0) { throw "Rust 执行失败。操作 $action，退出码 $LASTEXITCODE。" }
@@ -129,7 +139,7 @@ try {
     $executable = Join-Path $targetRoot "$profile\edgenote.exe"
     if ($portableRelease) { Assert-ShareableRelease $executable $mappings }
     $version = (Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json).version
-    $buildSuffix = if ($DebugBuild) { '-调试' } else { '' }
+    $buildSuffix = "$(if ($SalesPublicKeyFile) { '-商用' })$(if ($DebugBuild) { '-调试' })"
     $outputDirectory = Join-Path $nativeRoot "EdgeNote-Windows-$version$buildSuffix"
     [void][IO.Directory]::CreateDirectory($outputDirectory)
     $result = Join-Path $outputDirectory 'EdgeNote.exe'

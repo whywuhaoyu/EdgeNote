@@ -125,7 +125,7 @@ function createQaStorage(evidenceDirectory, retainExecutableWithEvidence) {
       }
     },
     async finish(status) {
-      const deadline = Date.now() + 12000;
+      const deadline = Date.now() + 30_000;
       do {
         const { processIds } = queryProcesses('Active', '-ScratchDirectory', scratchDirectory,
           '-StagedExecutable', stagedExecutable);

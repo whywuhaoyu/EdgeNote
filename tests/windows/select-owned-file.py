@@ -135,7 +135,7 @@ def main():
                     value = c.create_unicode_buffer(260)
                     read = c.c_size_t()
                     if user.SendMessageTimeoutW(field, 0x000D, len(value), c.addressof(value), 3, 1000, c.byref(read)):
-                        package_name = title == '导出一键部署包' and value.value.startswith('悬笺-') and '-Windows-x64-体验包-' in value.value
+                        package_name = title == '导出一键部署包' and value.value.startswith('悬笺-') and '-Windows-x64-部署包-' in value.value
                         backup_name = title == '保存悬笺备份' and value.value.startswith('悬笺备份-')
                         ball_design_name = title == '导出悬笺球方案' and value.value in ('悬笺球方案', '悬笺球方案.json')
                         if package_name or backup_name or ball_design_name:

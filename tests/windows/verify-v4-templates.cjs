@@ -406,7 +406,7 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
     await clicked;
   };
   await dataTab.click();
-  await selectBackupFile(button(bench, '导出完整备份'), '保存悬笺备份', true);
+  await selectBackupFile(button(bench, '导出资料库备份'), '保存悬笺备份', true);
   const exported = await wait(() => {
     try { return JSON.parse(fs.readFileSync(backupFile, 'utf8')); }
     catch (error) {

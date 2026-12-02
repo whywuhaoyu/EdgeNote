@@ -465,15 +465,18 @@ module.exports = async function verifyCanvasCalendar({ main, bench, invoke, stat
     await result.press('Enter');
     await locatorSearch.waitFor({ state: 'hidden' });
     await wait(() => targetCard.locator('.canvas-title').getAttribute('aria-pressed').then(value => value === 'true'), '西区纸笺已选中');
-    const geometry = await targetCard.evaluate(card => {
+    const geometry = async () => targetCard.evaluate(card => {
       const rect = card.getBoundingClientRect(), stage = card.closest('.canvas-stage').getBoundingClientRect();
       const toolbar = document.querySelector('.canvas-selection-tools').getBoundingClientRect();
       return { belowTools: rect.top > toolbar.bottom, centeredX: Math.abs((rect.left + rect.right - stage.left - stage.right) / 2),
         centerY: (rect.top + rect.bottom) / 2, stageCenterY: (stage.top + stage.bottom) / 2, safeBottom: rect.bottom < stage.bottom };
     });
     assert.equal(await canvas.getByRole('status', { name: '画布缩放' }).textContent(), zoomPercent, '定位能完整放下的纸笺时保留当前缩放');
-    assert.ok(geometry.belowTools && geometry.safeBottom && geometry.centeredX < 2 &&
-      Math.abs(geometry.centerY - geometry.stageCenterY) < 55, '定位后卡片在可用区域居中，工具条避让正文');
+    await wait(async () => {
+      const placement = await geometry();
+      return placement.belowTools && placement.safeBottom && placement.centeredX < 2 &&
+        Math.abs(placement.centerY - placement.stageCenterY) < 55;
+    }, '定位后卡片在可用区域居中，工具条避让正文');
     assert.deepEqual((await state()).workspace.nodes['canvas-locate-west'], originalTarget);
   }
   const readingZoom = (await state()).workspace.viewport.zoom;

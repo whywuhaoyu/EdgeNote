@@ -35,6 +35,8 @@ import PaperSelect from './PaperSelect';
 import { activeNamedPalette, getSurfaceAppearance, islandSpeedTiming, islandThemes, islandThemeStyle, islandThemeTone, preserveOpacityOnMaterialChange, windowTheme } from './island-appearance';
 import { WindowBackground } from './window-background';
 import LibrarySettings from './LibrarySettings';
+import FileReferenceRecovery from './FileReferenceRecovery';
+import SalesContentPack from './SalesContentPack';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
 import DraftConflict from './DraftConflict';
@@ -2157,8 +2159,10 @@ function WorkbenchContent() {
           clearError();
           await reload();
         }}>
-          <div className="library-row"><span>导出完整备份<small>将纸笺、分类、纸笺模板和设置导出为 JSON 备份文件</small></span>
-            <button type="button" className="primary-button" aria-label="导出完整备份" disabled={busy || !snapshot} onClick={() => { void backup(); }}><Icon name="archive" size={15} />导出备份</button>
+          <div className="library-row"><span>导出资料库备份<small>包含纸笺、分类、模板、草稿和设置。外部文件需另行复制，模型密钥需在新机重新配置。</small>
+            {snapshot && <small>纸笺和草稿中的外部文件引用共 {[...snapshot.data.items, ...Object.values(snapshot.data.drafts ?? {})]
+              .reduce((count, entry) => count + (entry.references?.filter(reference => reference.kind === 'file').length ?? 0), 0)} 条。</small>}</span>
+            <button type="button" className="primary-button" aria-label="导出资料库备份" disabled={busy || !snapshot} onClick={() => { void backup(); }}><Icon name="archive" size={15} />导出备份</button>
           </div>
           <div className="library-row"><span>从备份恢复<small>预览备份后恢复到当前库</small></span>
             <button type="button" className="plain-button" aria-label="恢复备份" disabled={busy} onClick={() => { void importPreview(); }}><Icon name="folderOpen" size={15} />选择备份文件…</button>
@@ -2166,7 +2170,14 @@ function WorkbenchContent() {
           <div className="library-row"><span>救出当前内容<small>保存异常时导出当前数据</small></span>
             <button type="button" className="plain-button" aria-label="救出当前内容" disabled={busy || !snapshot} onClick={() => { void backup(true); }}><OutlineIcon name="rescue" size={15} />导出救援文件</button>
           </div>
+          {snapshot && <FileReferenceRecovery key={snapshot.generation} snapshot={snapshot} onApply={dispatch} />}
         </LibrarySettings>}
+        {islandSettingsSection === 'data' && snapshot && <SalesContentPack key={snapshot.generation} snapshot={snapshot}
+          onApply={async operation => {
+            const next = await dispatch(operation, snapshot.generation);
+            if (next.saveError) throw new Error(next.saveError);
+            return next;
+          }} />}
         </div>
       </div></section> : !reviewOpen && snapshot && <section className="workbench-main" aria-label={selectedTitle}>
         {(reviewReturn || originalList) && <div className="workbench-review-return">
@@ -2563,6 +2574,7 @@ function WorkbenchContent() {
     {preview && <dialog className="restore-dialog" ref={backupDialog} aria-labelledby="restore-heading" onCancel={event => { event.preventDefault(); if (!busy) setPreview(null); }}>
       <h2 id="restore-heading">恢复备份</h2>
         <p>{preview.itemCount} 条纸笺 · {preview.categoryCount} 个分类 · {preview.draftCount} 份草稿</p>
+        <p>{preview.fileReferenceCount} 条外部文件引用。请单独复制原文件，恢复后可检查失效引用。模型密钥需重新配置。</p>
         <p>当前内容将先保存为恢复前备份。</p>
         {notice && <p role="alert" className="feedback">{notice}</p>}
         <div className="editor-buttons"><button type="button" autoFocus className="plain-button" disabled={busy} onClick={() => setPreview(null)}>取消</button>

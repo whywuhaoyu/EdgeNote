@@ -41,7 +41,9 @@ def grab(config):
     start = time.monotonic()
     images = []
     elapsed = []
-    for i, offset in enumerate(SAMPLES):
+    cycle = config.get("cycleMs", 0) / 1000
+    sample_times = tuple(cycle * i / 7 for i in range(8)) if cycle else SAMPLES
+    for i, offset in enumerate(sample_times):
         time.sleep(max(0, start + offset - time.monotonic()))
         target = folder / f"{i:02}.png"
         capture(config, target)
@@ -64,6 +66,10 @@ def grab(config):
             best, pair = count, [i, j]
     result = {"size": list(images[0].size), "area": area, "changed": best, "ratio": best / area,
               "mostChangedFrames": pair, "elapsedMs": elapsed}
+    if cycle:
+        durations = [max(10, right - left) for left, right in zip(elapsed, elapsed[1:])]
+        images[0].save(folder / "完整日常循环.gif", append_images=images[1:], save_all=True,
+                       duration=[*durations, 10], loop=0, disposal=1)
     (folder / "capture.json").write_text(json.dumps({**result, **config}, ensure_ascii=False),
                                          encoding="utf-8")
     return result

@@ -274,6 +274,7 @@ export interface CanvasLink { id: string; sourceId: string; targetId: string; la
 export interface CanvasViewport { x: number; y: number; zoom: number }
 export interface NoteLayout { x: number; y: number; width: number; height: number; topmost: boolean; visible: boolean; collapsed?: boolean }
 export interface Workspace {
+  firstRun?: { step: 'welcome' } | { step: 'ball'; previousDock: Settings['dock'] };
   settingsDrafts?: SettingsDrafts;
   currentEntryId: string | null;
   nodes: Record<string, CanvasNode>;
@@ -301,7 +302,7 @@ export interface Snapshot {
   focus: Focus | null;
 }
 export interface Mutation { snapshot: Snapshot; error?: string | null; applied: boolean }
-export interface BackupPreview { path: string; version: number; itemCount: number; categoryCount: number; draftCount: number; noteWindowCount: number; hasFocus: boolean; generation: number; revision: number }
+export interface BackupPreview { path: string; version: number; itemCount: number; categoryCount: number; draftCount: number; noteWindowCount: number; fileReferenceCount: number; hasFocus: boolean; generation: number; revision: number }
 export interface LibraryInfo { activePath: string; previousPath: string | null; backupPath: string | null; error: string | null }
 export interface LibraryPreview { token: number; currentPath: string; targetPath: string; itemCount: number; categoryCount: number; rollback: boolean }
 export interface EntryHistoryRecord {
@@ -357,6 +358,8 @@ export type V2Operation = BallDesignAction
   | { type: 'moveCategory'; id: string; targetId: string; after: boolean }
   | { type: 'setIslandOrder'; ids: string[]; expectedIds: string[] }
   | { type: 'setSettings'; settings: Settings }
+  | { type: 'finishFirstRun'; tryBall: boolean }
+  | { type: 'restoreFirstRunDock' }
   | { type: 'resetAppearance'; settings: Settings }
   | { type: 'resizeFloatingIsland'; steps: number }
   | { type: 'resizePaperPanel'; width: number; height: number }

@@ -548,7 +548,7 @@ module.exports = async function verifySavedViews({ main, bench, invoke, state, c
     await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
   }
   await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
-  await selectFile(button(bench, '导出完整备份'), '保存悬笺备份', backupFile, true);
+  await selectFile(button(bench, '导出资料库备份'), '保存悬笺备份', backupFile, true);
   const backup = await wait(() => {
     try { return JSON.parse(fs.readFileSync(backupFile, 'utf8')).data; }
     catch (error) {

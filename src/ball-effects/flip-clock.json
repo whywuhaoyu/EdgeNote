@@ -2,487 +2,411 @@
   "format": "edgenote.ball-design",
   "version": 1,
   "name": "翻页计时",
-  "base": {"shape": "capsule", "style": "paper", "material": "paper"},
-  "layout": {
-    "progress": {"color": "#7D7197", "width": 2.8},
-    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#E7E2EE"}
-  },
+  "base": {"shape": "capsule", "style": "paper", "material": "paper", "showSurface": false},
+  "layout": {"progress": {"color": "#C7EADC", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#E7E2EE"}},
   "layers": [
     {
-      "id": "frame",
-      "geometry": {"kind": "rect", "x": 62, "y": 6, "width": 24, "height": 17, "radius": 3},
-      "paint": {"type": "solid", "color": "#627D7F"}
-    },
-    {
-      "id": "sheet",
-      "geometry": {"kind": "rect", "x": 63.7, "y": 7.8, "width": 20.6, "height": 12.8, "radius": 2},
-      "paint": {"type": "solid", "color": "#F3DEB7"}
-    },
-    {
-      "id": "rule",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 66, "y": 15}, {"op": "L", "x": 82, "y": 15}]},
-      "stroke": {"color": "#9F8571", "width": 1}
-    },
-    {
-      "id": "digits",
+      "id": "material",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 67.7, "y": 10.5},
-          {"op": "L", "x": 71.6, "y": 10.5},
-          {"op": "L", "x": 71, "y": 13.3},
-          {"op": "M", "x": 76, "y": 10.4},
-          {"op": "L", "x": 79.6, "y": 10.4},
-          {"op": "L", "x": 78.6, "y": 13.3}
-        ]
-      },
-      "stroke": {"color": "#916F58", "width": 1.6}
-    },
-    {
-      "id": "turn",
-      "geometry": {
-        "kind": "path",
-        "commands": [
-          {"op": "M", "x": 64, "y": 8},
-          {"op": "L", "x": 84, "y": 8},
-          {"op": "L", "x": 83.5, "y": 14},
-          {"op": "Q", "x1": 74, "y1": 17.5, "x": 64.3, "y": 14},
+          {"op": "M", "x": 25.0, "y": 0.5},
+          {"op": "L", "x": 75.0, "y": 0.5},
+          {"op": "C", "x1": 88.5, "y1": 0.5, "x2": 99.5, "y2": 22.5, "x": 99.5, "y": 50.0},
+          {"op": "C", "x1": 99.5, "y1": 77.5, "x2": 88.5, "y2": 99.5, "x": 75.0, "y": 99.5},
+          {"op": "L", "x": 25.0, "y": 99.5},
+          {"op": "C", "x1": 11.5, "y1": 99.5, "x2": 0.5, "y2": 77.5, "x": 0.5, "y": 50.0},
+          {"op": "C", "x1": 0.5, "y1": 22.5, "x2": 11.5, "y2": 0.5, "x": 25.0, "y": 0.5},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 28,
-        "stops": [{"offset": 0.0, "color": "#B79072"}, {"offset": 1.0, "color": "#F2D3A8"}]
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#233E43"}, {"offset": 0.5, "color": "#344348"}, {"offset": 1.0, "color": "#51494D"}]
       }
     },
     {
-      "id": "hinges",
+      "id": "display-bezel",
+      "geometry": {"kind": "rect", "x": 17, "y": 11, "width": 66, "height": 21, "radius": 4},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 12,
+        "stops": [{"offset": 0.0, "color": "#17272B"}, {"offset": 1.0, "color": "#354144"}]
+      }
+    },
+    {
+      "id": "face-upper",
+      "geometry": {"kind": "rect", "x": 20, "y": 13, "width": 60, "height": 9, "radius": 2},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 35,
+        "stops": [{"offset": 0.0, "color": "#576666"}, {"offset": 1.0, "color": "#7B9E93"}]
+      }
+    },
+    {
+      "id": "folding-face",
+      "geometry": {"kind": "rect", "x": 20, "y": 21, "width": 60, "height": 8, "radius": 2},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 0,
+        "stops": [{"offset": 0.0, "color": "#A5CCC0"}, {"offset": 1.0, "color": "#435E62"}]
+      }
+    },
+    {
+      "id": "ink-digits",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 63, "y": 14.5},
-          {"op": "L", "x": 65.5, "y": 14.5},
-          {"op": "M", "x": 82.5, "y": 14.5},
-          {"op": "L", "x": 85, "y": 14.5}
+          {"op": "M", "x": 29.0, "y": 18.0},
+          {"op": "L", "x": 33.0, "y": 18.0},
+          {"op": "M", "x": 38.0, "y": 18.0},
+          {"op": "L", "x": 43.0, "y": 18.0},
+          {"op": "M", "x": 56.0, "y": 18.0},
+          {"op": "L", "x": 61.0, "y": 18.0},
+          {"op": "M", "x": 66.0, "y": 18.0},
+          {"op": "L", "x": 71.0, "y": 18.0}
         ]
       },
-      "stroke": {"color": "#647C7A", "width": 1.5}
+      "stroke": {"color": "#E2EEDF", "width": 1.55}
+    },
+    {
+      "id": "fold-hinge",
+      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 19.0, "y": 22.0}, {"op": "L", "x": 81.0, "y": 22.0}]},
+      "stroke": {"color": "#182B30", "width": 1.7}
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#A55450", "width": 2.5}
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 39.0, "y": 87.0},
+          {"op": "L", "x": 61.0, "y": 87.0},
+          {"op": "M", "x": 44.0, "y": 91.0},
+          {"op": "L", "x": 56.0, "y": 91.0}
+        ]
+      },
+      "stroke": {"color": "#F8C79B", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges"],
+      "layerIds": ["material", "display-bezel", "face-upper", "folding-face", "ink-digits", "fold-hinge"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 2550,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -1},
-            {"offset": 0.34, "value": -1},
-            {"offset": 0.49, "value": 4},
-            {"offset": 0.61, "value": 7},
-            {"offset": 0.68, "value": 7},
-            {"offset": 0.76, "value": -1},
-            {"offset": 1, "value": -1}
-          ]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "scale",
-          "durationMs": 2550,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 1},
-            {"offset": 0.34, "value": 1},
-            {"offset": 0.48, "value": 0.56},
-            {"offset": 0.62, "value": 1},
-            {"offset": 0.7, "value": 1},
+            {"offset": 0.12, "value": 0.52},
+            {"offset": 0.24, "value": 1.03},
+            {"offset": 0.28, "value": 1},
             {"offset": 1, "value": 1}
           ]
         },
         {
-          "layerId": "turn",
-          "property": "opacity",
-          "durationMs": 2550,
+          "layerId": "folding-face",
+          "property": "translateY",
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.84},
-            {"offset": 0.32, "value": 0.87},
-            {"offset": 0.48, "value": 0.93},
-            {"offset": 0.6, "value": 0.68},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.79, "value": 0},
-            {"offset": 1, "value": 0.84}
+            {"offset": 0, "value": 0},
+            {"offset": 0.12, "value": -3.8},
+            {"offset": 0.24, "value": 1},
+            {"offset": 0.28, "value": 0},
+            {"offset": 1, "value": 0}
           ]
+        },
+        {
+          "layerId": "ink-digits",
+          "property": "translateY",
+          "durationMs": 4900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.17, "value": 7}, {"offset": 0.31, "value": 0}, {"offset": 1, "value": 0}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges"],
+      "layerIds": ["material", "display-bezel", "face-upper", "folding-face", "ink-digits", "fold-hinge"],
       "content": "icon",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 2932,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -1},
-            {"offset": 0.34, "value": -1},
-            {"offset": 0.49, "value": 4},
-            {"offset": 0.61, "value": 7},
-            {"offset": 0.68, "value": 7},
-            {"offset": 0.76, "value": -1},
-            {"offset": 1, "value": -1}
-          ]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "scale",
-          "durationMs": 2932,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 1},
-            {"offset": 0.34, "value": 1},
-            {"offset": 0.48, "value": 0.56},
-            {"offset": 0.62, "value": 1},
-            {"offset": 0.7, "value": 1},
+            {"offset": 0.12, "value": 0.52},
+            {"offset": 0.24, "value": 1.03},
+            {"offset": 0.28, "value": 1},
             {"offset": 1, "value": 1}
           ]
         },
         {
-          "layerId": "turn",
-          "property": "opacity",
-          "durationMs": 2932,
+          "layerId": "folding-face",
+          "property": "translateY",
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.84},
-            {"offset": 0.32, "value": 0.87},
-            {"offset": 0.48, "value": 0.93},
-            {"offset": 0.6, "value": 0.68},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.79, "value": 0},
-            {"offset": 1, "value": 0.84}
+            {"offset": 0, "value": 0},
+            {"offset": 0.12, "value": -3.8},
+            {"offset": 0.24, "value": 1},
+            {"offset": 0.28, "value": 0},
+            {"offset": 1, "value": 0}
           ]
+        },
+        {
+          "layerId": "ink-digits",
+          "property": "translateY",
+          "durationMs": 4900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.17, "value": 7}, {"offset": 0.31, "value": 0}, {"offset": 1, "value": 0}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges"],
+      "layerIds": ["material", "display-bezel", "face-upper", "folding-face", "ink-digits", "fold-hinge"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 2397,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -1},
-            {"offset": 0.34, "value": -1},
-            {"offset": 0.49, "value": 4},
-            {"offset": 0.61, "value": 7},
-            {"offset": 0.68, "value": 7},
-            {"offset": 0.76, "value": -1},
-            {"offset": 1, "value": -1}
-          ]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "scale",
-          "durationMs": 2397,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 1},
-            {"offset": 0.34, "value": 1},
-            {"offset": 0.48, "value": 0.56},
-            {"offset": 0.62, "value": 1},
-            {"offset": 0.7, "value": 1},
+            {"offset": 0.12, "value": 0.52},
+            {"offset": 0.24, "value": 1.03},
+            {"offset": 0.28, "value": 1},
             {"offset": 1, "value": 1}
           ]
         },
         {
-          "layerId": "turn",
-          "property": "opacity",
-          "durationMs": 2397,
+          "layerId": "folding-face",
+          "property": "translateY",
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.84},
-            {"offset": 0.32, "value": 0.87},
-            {"offset": 0.48, "value": 0.93},
-            {"offset": 0.6, "value": 0.68},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.79, "value": 0},
-            {"offset": 1, "value": 0.84}
+            {"offset": 0, "value": 0},
+            {"offset": 0.12, "value": -3.8},
+            {"offset": 0.24, "value": 1},
+            {"offset": 0.28, "value": 0},
+            {"offset": 1, "value": 0}
           ]
+        },
+        {
+          "layerId": "ink-digits",
+          "property": "translateY",
+          "durationMs": 4900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.17, "value": 7}, {"offset": 0.31, "value": 0}, {"offset": 1, "value": 0}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges"],
+      "layerIds": ["material", "display-bezel", "face-upper", "folding-face", "ink-digits", "fold-hinge"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 2168,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -1},
-            {"offset": 0.34, "value": -1},
-            {"offset": 0.49, "value": 4},
-            {"offset": 0.61, "value": 7},
-            {"offset": 0.68, "value": 7},
-            {"offset": 0.76, "value": -1},
-            {"offset": 1, "value": -1}
-          ]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "scale",
-          "durationMs": 2168,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 1},
-            {"offset": 0.34, "value": 1},
-            {"offset": 0.48, "value": 0.56},
-            {"offset": 0.62, "value": 1},
-            {"offset": 0.7, "value": 1},
+            {"offset": 0.12, "value": 0.52},
+            {"offset": 0.24, "value": 1.03},
+            {"offset": 0.28, "value": 1},
             {"offset": 1, "value": 1}
           ]
         },
         {
-          "layerId": "turn",
-          "property": "opacity",
-          "durationMs": 2168,
+          "layerId": "folding-face",
+          "property": "translateY",
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.84},
-            {"offset": 0.32, "value": 0.87},
-            {"offset": 0.48, "value": 0.93},
-            {"offset": 0.6, "value": 0.68},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.79, "value": 0},
-            {"offset": 1, "value": 0.84}
+            {"offset": 0, "value": 0},
+            {"offset": 0.12, "value": -3.8},
+            {"offset": 0.24, "value": 1},
+            {"offset": 0.28, "value": 0},
+            {"offset": 1, "value": 0}
           ]
+        },
+        {
+          "layerId": "ink-digits",
+          "property": "translateY",
+          "durationMs": 4900,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.17, "value": 7}, {"offset": 0.31, "value": 0}, {"offset": 1, "value": 0}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges"],
+      "layerIds": ["material", "display-bezel", "face-upper", "folding-face", "ink-digits", "fold-hinge"],
       "content": "icon",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 320,
-          "easing": "ease-in-out",
-          "keyframes": [{"offset": 0, "value": -1}, {"offset": 1, "value": -1}]
-        },
-        {
-          "layerId": "turn",
-          "property": "scale",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 1}, {"offset": 1, "value": 1}]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "opacity",
           "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0.84}, {"offset": 1, "value": 0.87}]
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges"],
+      "layerIds": ["material", "display-bezel", "face-upper", "folding-face", "ink-digits", "fold-hinge"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 3188,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -1},
-            {"offset": 0.34, "value": -1},
-            {"offset": 0.49, "value": 4},
-            {"offset": 0.61, "value": 7},
-            {"offset": 0.68, "value": 7},
-            {"offset": 0.76, "value": -1},
-            {"offset": 1, "value": -1}
-          ]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "scale",
-          "durationMs": 3188,
+          "durationMs": 7105,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 1},
-            {"offset": 0.34, "value": 1},
-            {"offset": 0.48, "value": 0.56},
-            {"offset": 0.62, "value": 1},
-            {"offset": 0.7, "value": 1},
+            {"offset": 0.12, "value": 0.52},
+            {"offset": 0.24, "value": 1.03},
+            {"offset": 0.28, "value": 1},
             {"offset": 1, "value": 1}
           ]
         },
         {
-          "layerId": "turn",
-          "property": "opacity",
-          "durationMs": 3188,
+          "layerId": "folding-face",
+          "property": "translateY",
+          "durationMs": 7105,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.84},
-            {"offset": 0.32, "value": 0.87},
-            {"offset": 0.48, "value": 0.93},
-            {"offset": 0.6, "value": 0.68},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.79, "value": 0},
-            {"offset": 1, "value": 0.84}
+            {"offset": 0, "value": 0},
+            {"offset": 0.12, "value": -3.8},
+            {"offset": 0.24, "value": 1},
+            {"offset": 0.28, "value": 0},
+            {"offset": 1, "value": 0}
           ]
+        },
+        {
+          "layerId": "ink-digits",
+          "property": "translateY",
+          "durationMs": 7105,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.17, "value": 7}, {"offset": 0.31, "value": 0}, {"offset": 1, "value": 0}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges"],
+      "layerIds": ["material", "display-bezel", "face-upper", "folding-face", "ink-digits", "fold-hinge"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 1683,
-          "repeat": true,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -1},
-            {"offset": 0.34, "value": -1},
-            {"offset": 0.49, "value": 4},
-            {"offset": 0.61, "value": 7},
-            {"offset": 0.68, "value": 7},
-            {"offset": 0.76, "value": -1},
-            {"offset": 1, "value": -1}
-          ]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "scale",
-          "durationMs": 1683,
+          "durationMs": 2800,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
             {"offset": 0, "value": 1},
-            {"offset": 0.34, "value": 1},
-            {"offset": 0.48, "value": 0.56},
-            {"offset": 0.62, "value": 1},
-            {"offset": 0.7, "value": 1},
+            {"offset": 0.18, "value": 0.52},
+            {"offset": 0.33, "value": 1.03},
+            {"offset": 0.4, "value": 1},
             {"offset": 1, "value": 1}
           ]
         },
         {
-          "layerId": "turn",
-          "property": "opacity",
-          "durationMs": 1683,
+          "layerId": "folding-face",
+          "property": "translateY",
+          "durationMs": 2800,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0, "value": 0.84},
-            {"offset": 0.32, "value": 0.87},
-            {"offset": 0.48, "value": 0.93},
-            {"offset": 0.6, "value": 0.68},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.79, "value": 0},
-            {"offset": 1, "value": 0.84}
+            {"offset": 0, "value": 0},
+            {"offset": 0.18, "value": -3.8},
+            {"offset": 0.33, "value": 1},
+            {"offset": 0.4, "value": 0},
+            {"offset": 1, "value": 0}
           ]
+        },
+        {
+          "layerId": "ink-digits",
+          "property": "translateY",
+          "durationMs": 2800,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.23, "value": 7}, {"offset": 1, "value": 0}]
         }
       ]
     },
     "due": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges", "past-due"],
+      "layerIds": ["material", "folding-face", "ink-digits", "display-bezel", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "turn",
-          "property": "translateY",
-          "durationMs": 944,
-          "easing": "ease-in-out",
-          "keyframes": [
-            {"offset": 0, "value": -1},
-            {"offset": 0.34, "value": -1},
-            {"offset": 0.49, "value": 4},
-            {"offset": 0.61, "value": 7},
-            {"offset": 0.68, "value": 7},
-            {"offset": 0.76, "value": -1},
-            {"offset": 1, "value": -1}
-          ]
-        },
-        {
-          "layerId": "turn",
+          "layerId": "folding-face",
           "property": "scale",
-          "durationMs": 944,
-          "easing": "linear",
+          "durationMs": 790,
+          "repeat": false,
+          "easing": "ease-out",
           "keyframes": [
             {"offset": 0, "value": 1},
-            {"offset": 0.34, "value": 1},
-            {"offset": 0.48, "value": 0.56},
-            {"offset": 0.62, "value": 1},
-            {"offset": 0.7, "value": 1},
+            {"offset": 0.42, "value": 0.5},
+            {"offset": 0.82, "value": 1.08},
             {"offset": 1, "value": 1}
           ]
         },
         {
-          "layerId": "turn",
+          "layerId": "folding-face",
+          "property": "translateY",
+          "durationMs": 790,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -1}, {"offset": 0.42, "value": -4}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "ink-digits",
+          "property": "translateY",
+          "durationMs": 790,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 6}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "display-bezel",
           "property": "opacity",
-          "durationMs": 944,
-          "easing": "linear",
-          "keyframes": [
-            {"offset": 0, "value": 0.84},
-            {"offset": 0.32, "value": 0.87},
-            {"offset": 0.48, "value": 0.93},
-            {"offset": 0.6, "value": 0.68},
-            {"offset": 0.67, "value": 0},
-            {"offset": 0.79, "value": 0},
-            {"offset": 1, "value": 0.84}
-          ]
+          "durationMs": 790,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.8}, {"offset": 1, "value": 1}]
         }
       ]
     },
-    "overdue": {
-      "layerIds": ["frame", "sheet", "rule", "digits", "turn", "hinges", "past-due"],
-      "content": "status",
-      "icon": "alert"
-    }
+    "overdue": {"layerIds": ["material", "display-bezel", "fold-hinge", "past-due"], "content": "status", "icon": "alert"}
   }
 }

@@ -2,378 +2,359 @@
   "format": "edgenote.ball-design",
   "version": 1,
   "name": "彗尾巡边",
-  "base": {"shape": "circle", "style": "outline", "material": "clear"},
-  "layout": {
-    "progress": {"color": "#4378A7", "width": 2.8},
-    "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#DBEDF7"}
-  },
+  "base": {"shape": "circle", "style": "outline", "material": "clear", "showSurface": false},
+  "layout": {"progress": {"color": "#BDEDE1", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#DBEDF7"}},
   "layers": [
     {
-      "id": "tapered-tail",
+      "id": "material",
+      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 49.5, "ry": 49.5},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#182E3D"}, {"offset": 0.5, "color": "#133944"}, {"offset": 1.0, "color": "#23566A"}]
+      }
+    },
+    {
+      "id": "worn-track",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 15, "y": 68},
-          {"op": "Q", "x1": 2, "y1": 27, "x": 42, "y": 10},
-          {"op": "Q", "x1": 49, "y1": 7, "x": 53, "y": 10},
-          {"op": "Q", "x1": 21, "y1": 14, "x": 15, "y": 46},
-          {"op": "Q", "x1": 12, "y1": 57, "x": 15, "y": 68},
+          {"op": "M", "x": 6.668, "y": 42.359},
+          {"op": "C", "x1": 9.735, "y1": 24.971, "x2": 22.898, "y2": 11.1, "x": 40.102, "y": 7.128},
+          {"op": "C", "x1": 57.306, "y1": 3.156, "x2": 75.218, "y2": 9.853, "x": 85.597, "y": 24.137},
+          {"op": "C", "x1": 95.975, "y1": 38.422, "x2": 96.809, "y2": 57.527, "x": 87.715, "y": 72.662},
+          {"op": "C", "x1": 78.622, "y1": 87.796, "x2": 61.361, "y2": 96.029, "x": 43.876, "y": 93.572},
+          {"op": "C", "x1": 26.392, "y1": 91.114, "x2": 12.069, "y2": 78.443, "x": 7.499, "y": 61.388}
+        ]
+      },
+      "stroke": {"color": "#426F78", "width": 1.1}
+    },
+    {
+      "id": "streamer",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 6.0, "y": 50.0},
+          {"op": "L", "x": 94.0, "y": 50.0},
+          {"op": "M", "x": 50.0, "y": 6.0},
+          {"op": "L", "x": 50.0, "y": 94.0},
+          {"op": "M", "x": 12.0, "y": 36.0},
+          {"op": "C", "x1": 18.0, "y1": 19.0, "x2": 33.0, "y2": 10.0, "x": 48.0, "y": 8.0},
+          {"op": "Q", "x1": 56.0, "y1": 13.0, "x": 48.0, "y": 16.0},
+          {"op": "C", "x1": 33.0, "y1": 14.0, "x2": 22.0, "y2": 23.0, "x": 12.0, "y": 36.0},
           {"op": "Z"}
         ]
       },
       "paint": {
         "type": "linearGradient",
-        "angle": 72,
-        "stops": [
-          {"offset": 0.0, "color": "#D5E9EC"},
-          {"offset": 0.5, "color": "#77AEBD"},
-          {"offset": 1.0, "color": "#356C85"}
-        ]
+        "angle": 86,
+        "stops": [{"offset": 0.0, "color": "#2C717D"}, {"offset": 0.5, "color": "#64BBBC"}, {"offset": 1.0, "color": "#D0F5DA"}]
       }
     },
     {
-      "id": "tracer",
+      "id": "ion-tail",
       "geometry": {
         "kind": "path",
         "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 13.1, "y": 35.09},
-          {"op": "Q", "x1": 20.05, "y1": 17.88, "x": 37.7, "y": 12.15}
-        ]
-      },
-      "stroke": {"color": "#6F959F", "width": 1.15}
-    },
-    {
-      "id": "ice-head",
-      "geometry": {
-        "kind": "path",
-        "commands": [
-          {"op": "M", "x": 5.77, "y": 50},
-          {"op": "L", "x": 6, "y": 49.77},
-          {"op": "L", "x": 6.23, "y": 50},
-          {"op": "L", "x": 6, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 6},
-          {"op": "L", "x": 50, "y": 5.77},
-          {"op": "L", "x": 50.23, "y": 6},
-          {"op": "L", "x": 50, "y": 6.23},
-          {"op": "Z"},
-          {"op": "M", "x": 93.77, "y": 50},
-          {"op": "L", "x": 94, "y": 49.77},
-          {"op": "L", "x": 94.23, "y": 50},
-          {"op": "L", "x": 94, "y": 50.23},
-          {"op": "Z"},
-          {"op": "M", "x": 49.77, "y": 94},
-          {"op": "L", "x": 50, "y": 93.77},
-          {"op": "L", "x": 50.23, "y": 94},
-          {"op": "L", "x": 50, "y": 94.23},
-          {"op": "Z"},
-          {"op": "M", "x": 51, "y": 5.45},
-          {"op": "C", "x1": 53.46, "y1": 5.45, "x2": 55.45, "y2": 7.44, "x": 55.45, "y": 9.9},
-          {"op": "C", "x1": 55.45, "y1": 12.36, "x2": 53.46, "y2": 14.35, "x": 51, "y": 14.35},
-          {"op": "C", "x1": 48.54, "y1": 14.35, "x2": 46.55, "y2": 12.36, "x": 46.55, "y": 9.9},
-          {"op": "C", "x1": 46.55, "y1": 7.44, "x2": 48.54, "y2": 5.45, "x": 51, "y": 5.45},
+          {"op": "M", "x": 6.0, "y": 50.0},
+          {"op": "L", "x": 94.0, "y": 50.0},
+          {"op": "M", "x": 50.0, "y": 6.0},
+          {"op": "L", "x": 50.0, "y": 94.0},
+          {"op": "M", "x": 20.0, "y": 29.0},
+          {"op": "Q", "x1": 31.0, "y1": 14.0, "x": 49.0, "y": 12.0},
+          {"op": "Q", "x1": 54.0, "y1": 11.0, "x": 50.0, "y": 14.0},
+          {"op": "Q", "x1": 32.0, "y1": 17.0, "x": 20.0, "y": 29.0},
           {"op": "Z"}
         ]
       },
-      "paint": {
-        "type": "linearGradient",
-        "angle": 28,
-        "stops": [
-          {"offset": 0.0, "color": "#946641"},
-          {"offset": 0.5, "color": "#EBC389"},
-          {"offset": 1.0, "color": "#FFF5CF"}
+      "paint": {"type": "solid", "color": "#C2F7E2"},
+      "opacity": 0.72
+    },
+    {
+      "id": "bright-nucleus",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 6.0, "y": 50.0},
+          {"op": "L", "x": 94.0, "y": 50.0},
+          {"op": "M", "x": 50.0, "y": 6.0},
+          {"op": "L", "x": 50.0, "y": 94.0},
+          {"op": "M", "x": 47.0, "y": 12.0},
+          {"op": "C", "x1": 47.0, "y1": 10.067, "x2": 48.791, "y2": 8.5, "x": 51.0, "y": 8.5},
+          {"op": "C", "x1": 53.209, "y1": 8.5, "x2": 55.0, "y2": 10.067, "x": 55.0, "y": 12.0},
+          {"op": "C", "x1": 55.0, "y1": 13.933, "x2": 53.209, "y2": 15.5, "x": 51.0, "y": 15.5},
+          {"op": "C", "x1": 48.791, "y1": 15.5, "x2": 47.0, "y2": 13.933, "x": 47.0, "y": 12.0},
+          {"op": "Z"}
         ]
-      }
+      },
+      "paint": {"type": "solid", "color": "#FBFFE1"}
     },
     {
       "id": "past-due",
-      "geometry": {"kind": "path", "commands": [{"op": "M", "x": 34, "y": 86}, {"op": "Q", "x1": 50, "y1": 96, "x": 66, "y": 86}]},
-      "stroke": {"color": "#A55450", "width": 2.5}
+      "geometry": {
+        "kind": "path",
+        "commands": [{"op": "M", "x": 46.0, "y": 88.0}, {"op": "Q", "x1": 50.0, "y1": 91.0, "x": 54.0, "y": 88.0}]
+      },
+      "stroke": {"color": "#F4B185", "width": 2.5}
     }
   ],
   "states": {
     "idle": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head"],
+      "layerIds": ["material", "worn-track", "streamer", "ion-tail", "bright-nucleus"],
       "content": "auto",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "tapered-tail",
+          "layerId": "streamer",
           "property": "rotate",
-          "durationMs": 3650,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "tracer",
+          "layerId": "ion-tail",
           "property": "rotate",
-          "durationMs": 3650,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ice-head",
+          "layerId": "bright-nucleus",
           "property": "rotate",
-          "durationMs": 3650,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "empty": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head"],
+      "layerIds": ["material", "worn-track", "streamer", "ion-tail", "bright-nucleus"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "tapered-tail",
+          "layerId": "streamer",
           "property": "rotate",
-          "durationMs": 4198,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "tracer",
+          "layerId": "ion-tail",
           "property": "rotate",
-          "durationMs": 4198,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ice-head",
+          "layerId": "bright-nucleus",
           "property": "rotate",
-          "durationMs": 4198,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "upcoming": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head"],
+      "layerIds": ["material", "worn-track", "streamer", "ion-tail", "bright-nucleus"],
       "content": "title",
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "tapered-tail",
+          "layerId": "streamer",
           "property": "rotate",
-          "durationMs": 3431,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "tracer",
+          "layerId": "ion-tail",
           "property": "rotate",
-          "durationMs": 3431,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ice-head",
+          "layerId": "bright-nucleus",
           "property": "rotate",
-          "durationMs": 3431,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "hover": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head"],
+      "layerIds": ["material", "worn-track", "streamer", "ion-tail", "bright-nucleus"],
       "content": "title",
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "tapered-tail",
+          "layerId": "streamer",
           "property": "rotate",
-          "durationMs": 3102,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "tracer",
+          "layerId": "ion-tail",
           "property": "rotate",
-          "durationMs": 3102,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ice-head",
+          "layerId": "bright-nucleus",
           "property": "rotate",
-          "durationMs": 3102,
+          "durationMs": 6300,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "pressed": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head"],
+      "layerIds": ["material", "worn-track", "streamer", "ion-tail", "bright-nucleus"],
       "content": "icon",
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "tapered-tail",
-          "property": "rotate",
+          "layerId": "streamer",
+          "property": "opacity",
           "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
-        },
-        {
-          "layerId": "tracer",
-          "property": "rotate",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
-        },
-        {
-          "layerId": "ice-head",
-          "property": "rotate",
-          "durationMs": 320,
-          "easing": "linear",
-          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 12}]
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
         }
       ]
     },
     "focus": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head"],
+      "layerIds": ["material", "worn-track", "streamer", "ion-tail", "bright-nucleus"],
       "content": "timer",
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "tapered-tail",
+          "layerId": "streamer",
           "property": "rotate",
-          "durationMs": 4562,
+          "durationMs": 9135,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "tracer",
+          "layerId": "ion-tail",
           "property": "rotate",
-          "durationMs": 4562,
+          "durationMs": 9135,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ice-head",
+          "layerId": "bright-nucleus",
           "property": "rotate",
-          "durationMs": 4562,
+          "durationMs": 9135,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         }
       ]
     },
     "deadline": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head"],
+      "layerIds": ["material", "worn-track", "streamer", "ion-tail", "bright-nucleus"],
       "content": "timer",
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "tapered-tail",
+          "layerId": "streamer",
           "property": "rotate",
-          "durationMs": 2409,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "tracer",
+          "layerId": "ion-tail",
           "property": "rotate",
-          "durationMs": 2409,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
         },
         {
-          "layerId": "ice-head",
+          "layerId": "bright-nucleus",
           "property": "rotate",
-          "durationMs": 2409,
+          "durationMs": 4900,
           "repeat": true,
           "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 1, "value": 360}]
+        },
+        {
+          "layerId": "ion-tail",
+          "property": "opacity",
+          "durationMs": 2450,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.46}, {"offset": 0.5, "value": 1}, {"offset": 1, "value": 0.46}]
         }
       ]
     },
     "due": {
-      "layerIds": ["tapered-tail", "tracer", "ice-head", "past-due"],
+      "layerIds": ["material", "streamer", "ion-tail", "bright-nucleus", "past-due"],
       "content": "status",
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "tapered-tail",
+          "layerId": "streamer",
           "property": "rotate",
-          "durationMs": 1350,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 900,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -135}, {"offset": 1, "value": 0}]
         },
         {
-          "layerId": "tracer",
+          "layerId": "ion-tail",
           "property": "rotate",
-          "durationMs": 1350,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 900,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -135}, {"offset": 1, "value": 0}]
         },
         {
-          "layerId": "ice-head",
+          "layerId": "bright-nucleus",
           "property": "rotate",
-          "durationMs": 1350,
-          "easing": "linear",
-          "keyframes": [{"offset": 0.0, "value": 0}, {"offset": 1.0, "value": 360}]
+          "durationMs": 900,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -135}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "streamer",
+          "property": "opacity",
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 1}, {"offset": 0.55, "value": 1}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "ion-tail",
+          "property": "opacity",
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.8}, {"offset": 0.55, "value": 0.8}, {"offset": 1, "value": 0}]
         }
       ]
     },
-    "overdue": {"layerIds": ["tapered-tail", "tracer", "ice-head", "past-due"], "content": "status", "icon": "alert"}
+    "overdue": {"layerIds": ["material", "worn-track", "past-due"], "content": "status", "icon": "alert"}
   }
 }
