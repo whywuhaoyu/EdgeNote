@@ -1,6 +1,6 @@
 [package]
 name = "edgenote"
-version = "0.4.32"
+version = "0.4.33"
 description = "悬笺 Windows 桌面纸笺与待办原型"
 authors = ["EdgeNote"]
 edition = "2021"

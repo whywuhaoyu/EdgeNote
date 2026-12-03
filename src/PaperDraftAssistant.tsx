@@ -21,9 +21,8 @@ export function PaperDraftAssistant({ target, disabled, onApply }: {
     if (!connection || !available || !description.trim() || busy) return;
     setBusy(true);
     setError('');
-    setSuggestion(undefined);
     try {
-      setSuggestion(await generatePaperDraft({ ...connection, description:
+      setSuggestion(await generatePaperDraft({ ...connection, paperKind: target === 'template' ? 'template' : 'note', description:
         (target === 'template' ? '用途：生成可重复填写的模板。\n' : '用途：起草新纸笺。\n') + description.trim() }));
     } catch (reason) {
       setError(aiError(reason, '暂时无法生成草稿，请重试。'));
@@ -47,7 +46,7 @@ export function PaperDraftAssistant({ target, disabled, onApply }: {
         {suggestion && <div className="paper-draft-suggestion" role="group" aria-label="AI 草稿建议">
           <strong>{suggestion.title}</strong>
           <MarkdownContent value={suggestion.body} />
-          <button type="button" className="primary-button" disabled={disabled} onClick={() => {
+          <button type="button" className="primary-button" disabled={disabled || busy} onClick={() => {
             try {
               onApply(suggestion);
               setError(''); setSuggestion(undefined); setOpen(false);

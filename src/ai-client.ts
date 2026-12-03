@@ -21,10 +21,14 @@ export type AiPaperDraftResult = { title: string; body: string };
 export const getAiProviders = () => invoke<AiProvider[]>('get_ai_providers');
 export const saveAiCredential = (provider: string, apiKey: string) => invoke<boolean>('save_ai_credential', { provider, apiKey });
 export const removeAiCredential = (provider: string) => invoke<boolean>('remove_ai_credential', { provider });
-export const generateThemePalette = (request: AiRequest) => invoke<GeneratedPalette>('generate_theme_palette', { request });
-export const generatePaperDraft = (request: AiRequest) => invoke<AiPaperDraftResult>('generate_paper_draft', { request });
-export const generateBallPreset = (request: AiRequest) => invoke<GeneratedBallPreset>('generate_ball_preset', { request });
-export const generateBallDesign = (request: AiRequest) => invoke<BallDesign>('generate_ball_design', { request });
+export function generateWithVariation<T>(command: string, request: AiRequest & { paperKind?: 'note' | 'template' }) {
+  return invoke<T>(command, { request: { ...request, variation: crypto.randomUUID() } });
+}
+export const generateThemePalette = (request: AiRequest) => generateWithVariation<GeneratedPalette>('generate_theme_palette', request);
+export const generatePaperDraft = (request: AiRequest & { paperKind: 'note' | 'template' }) =>
+  generateWithVariation<AiPaperDraftResult>('generate_paper_draft', request);
+export const generateBallPreset = (request: AiRequest) => generateWithVariation<GeneratedBallPreset>('generate_ball_preset', request);
+export const generateBallDesign = (request: AiRequest) => generateWithVariation<BallDesign>('generate_ball_design', request);
 export const suggestAiDescription = (request: AiRequest & { variation: string; previous?: string; target: AiTarget; recent?: AiSuggestion[] }) =>
   invoke<AiSuggestion>('suggest_ai_description', { request });
 

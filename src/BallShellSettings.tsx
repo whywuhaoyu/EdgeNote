@@ -1,22 +1,44 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { AiComposer } from './AiComposer';
 import { useAppConfirmation } from './AppConfirmation';
 import { FloatingBallFace } from './FloatingIslandButton';
-import PaperSelect from './PaperSelect';
-import type { BallScenario } from './ball-design';
+import { Icon } from './icons';
+import { getSurfaceAppearance } from './island-appearance';
+import { ballScenarios, type BallScenario } from './ball-design';
 import { builtinShells, exportBallShell, generateBallShell, importBallShell } from './ball-shell';
 import type { BallShellAction, BallShellMotion } from './ball-shell';
 import { useSettingsDrafts } from './settings-drafts';
 import type { Settings, Snapshot } from './types';
 import './ball-shell-settings.css';
 
-export default function BallShellSettings({settings, onChange, onOpenAiSettings, motionEnabled, requestEpoch}: {
+function MotionTrace({motion}: {motion: BallShellMotion}) {
+  const scene = motion.states.idle ?? Object.values(motion.states)[0];
+  if (!scene) return <Icon name="collapse" size={16} />;
+  // 横轴是关键帧时间，纵轴取相对于格式允许范围变化最大的动作维度。
+  const channels = [
+    scene.frames.map(frame => ((frame.scale ?? 1) - 1) / 0.14),
+    scene.frames.map(frame => (frame.lift ?? 0) / 4),
+    scene.frames.map(frame => (frame.turn ?? 0) / 8),
+  ];
+  const amplitude = (values: number[]) => Math.max(...values.map(Math.abs));
+  const trace = channels.reduce((strongest, values) => amplitude(values) > amplitude(strongest) ? values : strongest);
+  const points = scene.frames.map((frame, i) => `${(1 + frame.at * 16).toFixed(2)},${(9 + trace[i] * 7).toFixed(2)}`).join(' ');
+  return <svg className="ball-shell-trace" viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true">
+    <path d="M1 9h16" stroke="currentColor" strokeOpacity=".28" strokeDasharray="1 2" />
+    <polyline points={points} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+  </svg>;
+}
+
+export default function BallShellSettings({settings, onChange, onOpenAiSettings, motionEnabled, requestEpoch, themeStyle, tone, backdrop}: {
   settings: Settings;
   onChange: (action: BallShellAction) => Promise<Snapshot>;
   onOpenAiSettings: () => void;
   motionEnabled: boolean;
   requestEpoch?: number;
+  themeStyle: CSSProperties;
+  tone: string;
+  backdrop: 'light' | 'dark';
 }) {
   const { drafts, setDraft } = useSettingsDrafts();
   const { confirm } = useAppConfirmation();
@@ -33,15 +55,38 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  const groupId = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const previewArea = useRef<HTMLDivElement>(null);
   const personal = settings.ballShellPlugins ?? [];
   const proposal = selected === 'proposal' ? draft?.candidate : undefined;
   const saved = personal.find(entry => entry.id === selected);
-  const motion = proposal ?? saved?.motion ?? builtinShells.find(entry => entry.id === selected)?.motion;
+  const choices = [
+    { id: '', name: '经典反馈', motion: undefined, source: '默认' },
+    ...builtinShells.map(({id, motion}) => ({id, name: motion.name, motion, source: '内置'})),
+    ...personal.map(({id, motion}) => ({id, name: motion.name, motion, source: '已安装'})),
+    ...(draft?.candidate ? [{id: 'proposal', name: draft.candidate.name, motion: draft.candidate, source: '待应用'}] : []),
+  ];
+  const current = choices.find(choice => choice.id === selected) ?? choices[0];
+  const {motion} = current;
+  const activeId = settings.activeBallShell ?? '';
   const shape = settings.floatingIslandShape ?? 'circle';
-  const playable = Object.keys(motion?.states ?? {}) as BallScenario[];
+  const diameter = settings.floatingIslandSize ?? 56;
+  const design = settings.activeBallDesign?.design;
+  const {material, opacity} = getSurfaceAppearance(settings, 'ball');
+  const playable = motion ? ballScenarios.filter(state => !!motion.states[state]) : ballScenarios;
   const [chosenScene, setChosenScene] = useState<BallScenario>();
-  const scene = chosenScene && playable.includes(chosenScene) ? chosenScene
-    : playable.includes('idle') ? 'idle' : playable.includes('hover') ? 'hover' : playable[0] ?? 'idle';
+  const scene = chosenScene && playable.includes(chosenScene) ? chosenScene : playable[0] ?? 'idle';
+  const sceneLabel = playable.length ? sceneNames[scene] : '静止';
+  useLayoutEffect(() => {
+    const group = list.current;
+    const row = group?.querySelector<HTMLElement>('input:checked')?.parentElement;
+    if (!group || !row) return;
+    // 只滚动作品列表，不把整页从当前的 AI 编辑位置拉走。
+    const bounds = group.getBoundingClientRect(), item = row.getBoundingClientRect();
+    if (item.bottom > bounds.bottom) group.scrollTop += item.bottom - bounds.bottom;
+    else if (item.top < bounds.top) group.scrollTop -= bounds.top - item.top;
+  }, [selected]);
   const phase = scene === 'deadline' || scene === 'due' || scene === 'overdue' ? scene : undefined;
   const activity = phase ? 'deadline' : scene === 'focus' ? 'focus' : undefined;
 
@@ -72,10 +117,19 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     setDraft('shell', old => ({ ...old, candidate, fromAi: fromAi || undefined }));
     choose('proposal');
     setNotice({text: '正在试播「' + candidate.name + '」，应用后加入插件列表。'});
+    requestAnimationFrame(() => {
+      const area = previewArea.current;
+      const toolbar = area?.closest('.workbench-settings')?.querySelector('.settings-sticky-bar');
+      if (!area) return;
+      const bounds = area.getBoundingClientRect();
+      if (bounds.top < (toolbar?.getBoundingClientRect().bottom ?? 0) || bounds.bottom > innerHeight) {
+        area.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    });
   }
   function apply() {
     void run('apply', async () => {
-      const result = await onChange({type:'applyBallShell', id: proposal ? 'user-' + crypto.randomUUID() : selected || undefined, motion:proposal});
+      const result = await onChange({type:'applyBallShell', id: proposal ? 'user-' + crypto.randomUUID() : current.id || undefined, motion:proposal});
       if (!mounted.current) return;
       if (proposal) setDraft('shell', old => old && { ...old, candidate: undefined, fromAi: undefined });
       choose(result.data.settings.activeBallShell ?? '');
@@ -93,45 +147,90 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   }
 
   return <section className="island-appearance-options ball-preset-settings ball-shell-settings" aria-label="球体动效">
-    <div className="ball-shell-main">
-      <header className="ball-preset-library-name"><h2>球体动效</h2><small>整颗球的呼吸、轻弹等反馈</small></header>
+    <header className="ball-preset-library-title">
+      <div className="ball-preset-library-name"><h2>球体动效</h2></div>
       <div className="ball-shell-tools">
-        <PaperSelect aria-label="选择球体动效" value={selected} disabled={!!busy} onChange={e => choose(e.currentTarget.value)}>
-          <option value="">经典反馈</option>
-          <optgroup label="内置球体动效">{builtinShells.map(plugin => <option value={plugin.id} key={plugin.id}>{plugin.motion.name}</option>)}</optgroup>
-          {personal.length > 0 && <optgroup label="已安装插件">{personal.map(plugin => <option value={plugin.id} key={plugin.id}>{plugin.motion.name}</option>)}</optgroup>}
-          {draft?.candidate && <option value="proposal">{draft.candidate.name}（试播）</option>}
-        </PaperSelect>
-        <button type="button" className="plain-button" onClick={() => setReplay(key => key + 1)}>预览</button>
-        <button type="button" className="primary-button" disabled={!!busy || !proposal && selected === (settings.activeBallShell ?? '')}
-          onClick={apply}>{proposal ? '保存并应用' : '应用'}</button>
-        <span className="ball-shell-files">
-          <button type="button" className="plain-button" aria-expanded={showAi} onClick={() => setShowAi(open => !open)}>AI 生成</button>
-          <button type="button" className="plain-button" disabled={!!busy} onClick={() => void run('import', async () => {
-            const candidate = await importBallShell(); if (candidate) preview(candidate);
-          })}>导入</button>
-          <button type="button" className="plain-button" disabled={!!busy || !motion} onClick={() => motion && void run('export', async () => {
+        <button type="button" className="plain-button" aria-expanded={showAi} aria-controls={groupId+'-composer'}
+          onClick={() => setShowAi(open => !open)}><Icon name="spark" size={14} />AI 生成</button>
+        <button type="button" className="plain-button" disabled={!!busy} onClick={() => void run('import', async () => {
+          const candidate = await importBallShell(); if (candidate) preview(candidate);
+        })}><Icon name="folderOpen" size={14} />导入</button>
+      </div>
+    </header>
+    <div className="ball-shell-browser">
+      <div className="ball-shell-choices" role="radiogroup" aria-label="选择球体动效" ref={list} onKeyDown={e => {
+        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+        const radios = [...e.currentTarget.querySelectorAll('input')];
+        const index = radios.indexOf(e.target as HTMLInputElement);
+        if (index < 0) return;
+        const columns = getComputedStyle(e.currentTarget).gridTemplateColumns.split(' ').length;
+        const next = e.key === 'Home' ? 0 : e.key === 'End' ? radios.length - 1
+          : Math.min(radios.length - 1, Math.max(0, index + (e.key === 'ArrowDown' ? columns : -columns)));
+        e.preventDefault();
+        radios[next].focus();
+        radios[next].click();
+      }}>
+        {choices.map(item => <label key={item.id} className="ball-shell-choice" title={item.name+' · '+item.source}>
+          <input type="radio" name={groupId} checked={current.id === item.id} disabled={!!busy} value={item.id}
+            aria-label={item.name} aria-description={item.source+(item.id === activeId ? '，使用中' : '')} onChange={() => choose(item.id)} />
+          {item.motion && item.source !== '内置' ? <MotionTrace motion={item.motion} /> :
+            <Icon name={item.id === 'still' ? 'collapse' : item.id === 'spring-return' ? 'restore' : item.id === 'paper-breath' ? 'clock' : 'layers'} size={16} />}
+          <span className="ball-shell-name">{item.name}</span>
+          {item.id === activeId ? <small>使用中</small> : item.id === 'proposal' && <small>待应用</small>}
+        </label>)}
+      </div>
+      <div className="ball-shell-detail" ref={previewArea}>
+        <div className="ball-shell-stage island-preview appearance-desktop-preview" data-tone={tone} data-backdrop={backdrop} data-preview-scene={scene}
+          style={{...themeStyle, '--island-ball-size':diameter+'px', '--material-alpha':opacity+'%'} as CSSProperties}>
+          <span className="ball-shell-stage-name">{current.name === sceneLabel ? current.name : current.name + ' · ' + sceneLabel}</span>
+          <div className="island-ball-frame island-preview-ball-frame" data-shape={shape} role="img" aria-label={current.name + '球体预览'}
+            onPointerEnter={() => setPointer('hover')} onPointerLeave={() => setPointer(undefined)}
+            onPointerDown={() => setPointer('pressed')} onPointerUp={() => setPointer('hover')} onPointerCancel={() => setPointer(undefined)}>
+            <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface={material}
+              data-ball-style={settings.floatingIslandStyle ?? 'paper'} data-display={settings.floatingIslandDisplay ?? 'smart'}
+              data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}
+              data-activity={activity} data-urgent={phase ? true : undefined}>
+              <FloatingBallFace diameter={diameter} design={design} appearance={design?.legacyAppearance ?? settings.floatingBallAppearance}
+                display={settings.floatingIslandDisplay} surfaceOpacity={opacity} shellMotion={motion} shape={shape} count={scene === 'empty' ? 0 : 3} scenario={scene}
+                value={phase === 'deadline' ? '00:30' : phase ? sceneNames[phase] : activity === 'focus' ? '24:59' : scene === 'empty' ? 0 : 3}
+                label={sceneNames[scene]} kind={activity} deadlinePhase={phase} timerAvailable={phase === 'deadline' || scene === 'focus'}
+                progress={phase === 'deadline' ? 0.1 : 0} interaction={pointer ?? (scene === 'hover' || scene === 'pressed' ? scene : undefined)}
+                playKey={replay} motionEnabled={motionEnabled} />
+            </span>
+          </div>
+        </div>
+        <div className="ball-shell-tools ball-shell-playback">
+          {playable.length > 1 ? <div className="ball-shell-scenes" role="radiogroup" aria-label="球体试播状态" onKeyDown={e => {
+            if (e.key !== 'Home' && e.key !== 'End') return;
+            e.preventDefault();
+            const radios = e.currentTarget.querySelectorAll('input');
+            const target = radios[e.key === 'Home' ? 0 : radios.length - 1];
+            target.focus(); target.click();
+          }}>
+            {playable.map(state => <label key={state}>
+              <input type="radio" name={groupId+'-scene'} value={state} checked={scene === state} onChange={() => {
+                setChosenScene(state); setPointer(undefined); setReplay(key => key + 1);
+              }} />{sceneNames[state]}
+            </label>)}
+          </div> : <span className="ball-shell-single-scene">{sceneLabel}</span>}
+          <div className="ball-shell-tools ball-shell-replay">
+          <button type="button" className="plain-button" disabled={!motionEnabled || !playable.length} onClick={() => setReplay(key => key + 1)}>
+            <Icon name="repeat" size={14} />重播</button>
+          <button type="button" className="primary-button" disabled={!!busy || !proposal && current.id === activeId}
+            onClick={apply}>{proposal ? '保存并应用' : '应用'}</button>
+          </div>
+        </div>
+        {motion && <div className="ball-shell-tools ball-shell-files">
+          <button type="button" className="plain-button" disabled={!!busy} onClick={() => void run('export', async () => {
             if (await exportBallShell(motion) && mounted.current) setNotice({text:'球体动效插件已导出。'});
-          })}>导出</button>
-          {saved && <button type="button" className="plain-button" disabled={!!busy} onClick={remove}>移除</button>}
-        </span>
+          })}><Icon name="launch" size={13} />导出</button>
+          {saved && <button type="button" className="plain-button" disabled={!!busy} onClick={remove}><Icon name="trash" size={13} />移除</button>}
+        </div>}
       </div>
     </div>
-    <div className="ball-shell-stage island-preview" style={{'--island-ball-size':'44px', '--material-alpha':'100%'} as CSSProperties}>
-      <div className="island-ball-frame island-preview-ball-frame" data-shape={shape} role="img" aria-label={(motion?.name ?? '经典反馈') + '球体预览'}
-        onPointerEnter={() => setPointer('hover')} onPointerLeave={() => setPointer(undefined)}
-        onPointerDown={() => setPointer('pressed')} onPointerUp={() => setPointer('hover')} onPointerCancel={() => setPointer(undefined)}>
-        <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface="paper" data-ball-style={settings.floatingIslandStyle ?? 'paper'}
-          data-activity={activity} data-urgent={phase ? true : undefined}>
-          <FloatingBallFace shellMotion={motion} shape={shape} count={3} scenario={scene}
-            value={phase === 'deadline' ? '00:30' : phase ? sceneNames[phase] : activity === 'focus' ? '24:59' : 3}
-            label={sceneNames[scene]} kind={activity} deadlinePhase={phase} timerAvailable={phase === 'deadline' || scene === 'focus'}
-            progress={phase === 'deadline' ? 0.1 : 0} interaction={pointer ?? (scene === 'hover' || scene === 'pressed' ? scene : undefined)}
-            playKey={replay} motionEnabled={motionEnabled} />
-        </span>
-      </div>
-    </div>
-    {showAi && <div className="ball-shell-composer">
+    <button type="button" className="plain-button ball-shell-composer-toggle" aria-expanded={showAi} aria-controls={groupId+'-composer'}
+      onClick={() => setShowAi(open => !open)}><Icon name="down" size={13} />AI 动效描述与生成</button>
+    {showAi && <div className="ball-shell-composer" id={groupId+'-composer'}>
       <AiComposer target="shell" requestEpoch={String(requestEpoch) + '/' + selected} disabled={Boolean(busy)}
         placeholder="例如，平时缓缓呼吸，临近截止时加快，按下时轻轻收紧。"
         generate={generateBallShell} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
@@ -142,9 +241,6 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
           }
         }}
         onDiscard={() => { if (selected === 'proposal') choose(settings.activeBallShell ?? ''); }} />
-      {playable.length > 1 && <div className="ball-shell-tools"><label>试播状态 <PaperSelect aria-label="球体试播状态" value={scene} onChange={e => {
-          setChosenScene(e.currentTarget.value as BallScenario); setReplay(key => key + 1);
-        }}>{playable.map(state => <option key={state} value={state}>{sceneNames[state]}</option>)}</PaperSelect></label></div>}
     </div>}
     {notice && <p className="ball-shell-notice" role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
   </section>;

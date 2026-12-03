@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { SettingsDrafts, Snapshot, V2Operation } from './types';
+import type { AiSuggestion } from './ai-client';
 
 type Slot = keyof SettingsDrafts;
 type Dispatch = (operation: V2Operation, generation: number) => Promise<Snapshot>;
@@ -7,6 +8,7 @@ type SetDraft = <K extends Slot>(slot: K, value: SettingsDrafts[K] | ((previous:
 type DraftStore = {
   drafts: SettingsDrafts;
   error: string;
+  recentSuggestions: Partial<Record<Slot, { service: string; items: AiSuggestion[] }>>;
   setDraft: SetDraft;
   flush: () => Promise<void>;
 };
@@ -21,6 +23,8 @@ export function useSettingsDrafts() {
 
 function createStore(initial: SettingsDrafts, generation: number | undefined, dispatch: Dispatch) {
   let state = { drafts: initial, error: '' };
+  // 同一资料库的设置页反复打开时仍能避重；切换资料库或退出即释放。
+  const recentSuggestions: DraftStore['recentSuggestions'] = {};
   let active = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing: Promise<void> | undefined;
@@ -63,14 +67,17 @@ function createStore(initial: SettingsDrafts, generation: number | undefined, di
     if (draft === previous || JSON.stringify(draft) === JSON.stringify(previous)) return;
     const updated = { ...state.drafts };
     if (draft) updated[slot] = draft;
-    else delete updated[slot];
+    else {
+      delete updated[slot];
+      delete recentSuggestions[slot];
+    }
     pending.add(slot);
     publish(updated, state.error);
     clearTimeout(timer);
     timer = setTimeout(() => { void flush().catch(() => undefined); }, 250);
   };
   return {
-    setDraft, flush, read: () => state,
+    setDraft, flush, recentSuggestions, read: () => state,
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     attach() {
       active = true;
@@ -85,5 +92,5 @@ export function useSettingsDraftStore(snapshot: Snapshot | null, dispatch: Dispa
   const store = useMemo(() => createStore(snapshot?.workspace.settingsDrafts ?? {}, generation, dispatch), [generation, dispatch]);
   useLayoutEffect(() => store.attach(), [store]);
   const state = useSyncExternalStore(store.subscribe, store.read);
-  return useMemo(() => ({ ...state, setDraft: store.setDraft, flush: store.flush }), [state, store]);
+  return useMemo(() => ({ ...state, recentSuggestions: store.recentSuggestions, setDraft: store.setDraft, flush: store.flush }), [state, store]);
 }

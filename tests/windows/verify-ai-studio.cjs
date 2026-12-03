@@ -272,7 +272,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await bench.evaluate(({ color, selectedBall, suggestions, directions, ballReplies }) => {
       const nativeFetch = window.fetch.bind(window);
       const calls = [];
-      const commands = ['suggest_ai_description', 'generate_theme_palette', 'generate_ball_design'];
+      const commands = ['suggest_ai_description', 'generate_theme_palette', 'generate_ball_design', 'generate_paper_draft'];
       const mock = {
         calls, failNext: false, suggestionErrors: [], suggestionsReturned: 0, ballSuggestionsReturned: 0, ballDesignError: '',
         holdNextPalette: false, holdNextSuggestion: false, holdNextBall: false,
@@ -291,10 +291,20 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         }
         if (!commands.includes(command)) return nativeFetch(input, options);
         const args = JSON.parse(options.body);
-        calls.push({ command, ...args.request });
         const reply = (payload, status) => new Response(JSON.stringify(payload), { headers: {
           'Content-Type': 'application/json', 'Tauri-Response': status,
         } });
+        if (command === 'generate_paper_draft') {
+          const papers = mock.paperCalls ??= [];
+          papers.push(args.request);
+          if (mock.rejectNextPaper) {
+            mock.rejectNextPaper = false;
+            await new Promise(resolve => { mock.releasePaperError = resolve; });
+            return reply('与上次结构相近，请再次生成。','error');
+          }
+          return reply({title: '起草预览 ' + papers.length, body: '## 本周任务\n- 核对交接清单'}, 'ok');
+        }
+        calls.push({ command, ...args.request });
         if (mock.failNext) {
           mock.failNext = false;
           return reply('模拟服务暂时不可用。', 'error');
@@ -329,6 +339,41 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       };
     }, { color, selectedBall, suggestions, directions, ballReplies });
 
+    const paperBrief = '准备周会的交接清单，保留待填写项';
+    const draftTwice = async (area, first) => {
+      await button(area, 'AI 辅助起草').click();
+      const assistant = area.getByRole('region', {name:'AI 起草'});
+      await assistant.getByRole('textbox').fill(paperBrief);
+      for (const index of [first, first + 1]) {
+        await button(assistant, '生成草稿').click();
+        await assistant.getByText('起草预览 ' + index, {exact:true}).waitFor();
+      }
+    };
+    await visibleTab(bench, '纸笺模板').click();
+    const templatesRegion = bench.getByRole('region',{name:'纸笺模板'});
+    await button(templatesRegion,'新建模板').click();
+    await draftTwice(templatesRegion, 1);
+    await invoke(main,'open_workbench',{section:'all'});
+    await bench.locator('.workbench-create').click();
+    const createNote = bench.getByRole('dialog',{name:'新建纸笺',exact:true});
+    const enableMarkdown = button(createNote, '启用 Markdown');
+    if (await enableMarkdown.isVisible()) await enableMarkdown.click();
+    await draftTwice(createNote, 3);
+    await bench.evaluate(()=>{ window.__edgenoteAiTest.rejectNextPaper = true; });
+    await button(createNote, '生成草稿').click();
+    await wait(()=>bench.evaluate(()=>typeof window.__edgenoteAiTest.releasePaperError === 'function'),'正在重新起草');
+    assert(await button(createNote,'使用草稿').isDisabled());
+    await bench.evaluate(()=>window.__edgenoteAiTest.releasePaperError());
+    await createNote.getByRole('alert').filter({hasText:'与上次结构相近'}).waitFor();
+    await createNote.getByText('起草预览 4', {exact:true}).waitFor();
+    assert(await button(createNote,'使用草稿').isEnabled());
+    await button(createNote, '取消').click();
+    const paperCalls = await bench.evaluate(()=>window.__edgenoteAiTest.paperCalls);
+    assert.deepEqual(paperCalls.map(call=>call.paperKind), ['template','template','note','note','note']);
+    assert(paperCalls.every(call=>call.description.endsWith(paperBrief) && call.variation?.length === 36));
+    assert.equal(new Set(paperCalls.map(call=>call.variation)).size, paperCalls.length);
+    pass('模板和新纸笺多次起草保留原要求，变化标记和用途正确；生成失败时上次候选仍能使用');
+    await invoke(main,'open_workbench',{section:'settings'});
     await visibleTab(bench, '外观').click();
     assert(await bench.locator('.named-palette-library').evaluate(node => Boolean(
       node.compareDocumentPosition(document.querySelector('.palette-generator')) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -479,7 +524,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const themeDraftOnDisk = () => paletteSlot()?.candidate;
     const waitForDisk = (condition, label) => wait(() => {
       try { return condition(); }
-      catch (error) { if (error.code === 'EBUSY') return false; throw error; }
+      // 旧文件轮作备份与临时文件就位之间，轮询可能短暂看到目标不存在。
+      catch (error) { if (error.code === 'EBUSY' || error.code === 'ENOENT') return false; throw error; }
     }, label);
     await waitForDisk(() => themeDraftOnDisk()?.name === '雨后松林', '候选名称先随草稿落盘');
     const pendingDraft = paletteSlot();
@@ -951,6 +997,14 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await ballPrompt.press('Escape');
     await ballSuggestionPanel.waitFor({ state: 'detached' });
     pass('两条详细球面建议均可 Tab 采纳，发送的请求保留手写方向、最近八条建议和 800 字描述的末尾要求');
+    const generations = await bench.evaluate(() => window.__edgenoteAiTest.calls.filter(
+      call => call.command === 'generate_theme_palette' || call.command === 'generate_ball_design'));
+    for (const command of ['generate_theme_palette','generate_ball_design']) {
+      const requests = generations.filter(call=>call.command === command);
+      assert(requests.length >= 2 && requests.every(call=>call.variation?.length === 36));
+      assert.equal(new Set(requests.map(call=>call.variation)).size, requests.length);
+    }
+    pass('主题和球面每次生成成品均携带新的变化标记');
 
     await button(ballStudio, 'JSON 编辑').click();
     const editor = ballStudio.getByRole('textbox', { name: '方案 JSON' });

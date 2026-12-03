@@ -131,8 +131,50 @@ pub(crate) fn remove(settings: &mut Settings, id: &str) -> Result<bool, String> 
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<BallShellMotion, String> {
+    let motion = decode(bytes)?;
+    motion.validate()?;
+    Ok(motion)
+}
+
+fn decode(bytes: &[u8]) -> Result<BallShellMotion, String> {
     if bytes.len() > FILE_LIMIT { return Err("球体动效插件最大为 16 KiB。".into()); }
-    let motion: BallShellMotion = serde_json::from_slice(bytes).map_err(|_| FORMAT_ERROR)?;
+    serde_json::from_slice(bytes).map_err(|_| FORMAT_ERROR.into())
+}
+
+pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallShellMotion, String> {
+    let mut motion = decode(bytes)?;
+    if motion.validate().is_ok() { return Ok(motion); }
+    for (name, scene) in &mut motion.states {
+        let frames = &mut scene.frames;
+        if !(2..=12).contains(&frames.len()) || frames[0].at != 0.0 || frames.last().unwrap().at != 1.0
+            || frames.windows(2).any(|pair|pair[0].at >= pair[1].at) { continue; }
+
+        // Fit a slightly oversized generated curve as one unit. Scaling every
+        // keyframe on that axis preserves direction, extrema and their timing.
+        let max_lift = frames.iter().filter_map(|f|f.lift).map(f64::abs).fold(0.0,f64::max);
+        let max_turn = frames.iter().filter_map(|f|f.turn).map(f64::abs).fold(0.0,f64::max);
+        let max_shrink = frames.iter().filter_map(|f|f.scale).map(|s|1.0-s).fold(0.0,f64::max);
+        for frame in &mut *frames {
+            if max_lift>4.0 && max_lift<=8.0 {
+                frame.lift = frame.lift.map(|v|(v/max_lift*4.0).clamp(-4.0,4.0));
+            }
+            if max_turn>8.0 && max_turn<=16.0 {
+                frame.turn = frame.turn.map(|v|(v/max_turn*8.0).clamp(-8.0,8.0));
+            }
+            if max_shrink>0.14 && max_shrink<=0.28 {
+                frame.scale = frame.scale.map(|v| if v<1.0 {(1.0-(1.0-v)/max_shrink*0.14).max(0.86)} else {v});
+            }
+        }
+
+        // Interaction can hold its final pose. A loop or one-shot alarm needs
+        // time to travel home, so keep the old final pose and add a return leg.
+        if !matches!(name.as_str(),"hover"|"pressed") && frames.len()<12
+            && frames.last().unwrap().transform()!=(1.0,0.0,0.0) {
+            let settle=(180.0 / f64::from(scene.duration_ms.max(1))).clamp(0.15,0.30);
+            for frame in &mut *frames { frame.at*=1.0-settle; }
+            frames.push(Frame {at:1.0,scale:None,lift:None,turn:None});
+        }
+    }
     motion.validate()?;
     Ok(motion)
 }

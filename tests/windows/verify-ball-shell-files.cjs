@@ -3,11 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, getPage, getPid, probe, report, run}) => {
+module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, getPage, getPid, probe, windowFor, change, report, run}) => {
   report.scope = 'windows-ball-shell-plugins';
   const region = () => bench.getByRole('region', {name:'球体动效',exact:true});
   const button = name => region().getByRole('button', {name,exact:true});
-  const select = () => region().getByRole('combobox', {name:'选择球体动效'});
+  const list = () => region().getByRole('radiogroup', {name:'选择球体动效'});
+  const choice = name => list().getByRole('radio', {name, exact:true});
+  const selected = () => list().locator('input:checked').inputValue();
   const enter = async () => {
     await bench.getByRole('tab', {name:'外观',exact:true}).click();
     await bench.getByRole('group', {name:'外观对象'}).getByRole('button', {name:'悬笺球',exact:true}).click();
@@ -32,6 +34,7 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
       && await button(action).isEnabled(),title + ' 已关闭');
   };
   await enter();
+  await bench.emulateMedia({reducedMotion:'no-preference',forcedColors:'none'});
   const imported = { format:'edgenote.ball-shell-motion', version:1, name:'文件短弹',
     states:{pressed:{durationMs:180,frames:[{at:0},{at:1,scale:0.91}]}} };
   const generated = { ...imported,name:'模型轻抬',states:{hover:{durationMs:420,frames:[{at:0},{at:1,lift:-2}]}} };
@@ -41,20 +44,87 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   await assert.rejects(() => invoke(bench,'generate_ball_shell',{
     request:{provider:'deepseek',model:'deepseek-flash',description:'   '}
   }), /设计描述/);
+  assert.equal(await list().getByRole('radio').count(),4);
+  assert(await choice('经典反馈').isChecked());
+  assert.match(await choice('经典反馈').getAttribute('aria-description'),/使用中/);
+  await choice('经典反馈').focus();
+  await bench.keyboard.press('End');
+  assert(await choice('轻弹回落').isChecked());
+  assert.equal((await state()).data.settings.activeBallShell,before.activeBallShell);
+  const scenes = region().getByRole('radiogroup',{name:'球体试播状态'});
+  assert.deepEqual(await scenes.getByRole('radio').evaluateAll(opts=>opts.map(o=>o.value)),['hover','pressed','due']);
+  await scenes.getByRole('radio',{name:'悬停',exact:true}).focus();
+  await bench.keyboard.press('ArrowRight');
+  assert(await scenes.getByRole('radio',{name:'按下',exact:true}).isChecked());
+  await scenes.getByRole('radio',{name:'到期',exact:true}).check();
+  assert.equal(await region().getByRole('combobox').count(),0);
+  await button('重播').click();
+  assert.match(await region().locator('.ball-shell-stage-name').innerText(),/轻弹回落 · 到期/);
+  const previewAnim = () => region().locator('.ball-shell-stage .island-ball-surface').evaluate(surface =>
+    surface.getAnimations().filter(a=>a.id === 'edgenote-ball-shell').map(a=>a.effect.getTiming().duration));
+  await wait(async()=> (await previewAnim()).includes(860),'重播所选球体的到期动作');
+  const galleryBounds = () => region().evaluate(node => {
+    const list = node.querySelector('.ball-shell-choices').getBoundingClientRect();
+    const stage = node.querySelector('.ball-shell-stage').getBoundingClientRect();
+    return { side:list.right <= stage.left, stacked:list.bottom <= stage.top,
+      columns:getComputedStyle(node.querySelector('.ball-shell-choices')).gridTemplateColumns.split(' ').length,
+      overflow:node.scrollWidth > node.clientWidth + 1 };
+  });
+  async function inspectLayout(width,height,tone,scale) {
+    const settings=(await state()).data.settings;
+    await change(bench,{type:'setSettings',settings:{...settings,islandTheme:tone,uiFontScale:scale}});
+    const host=windowFor('悬笺 · 纸笺中心');
+    probe('resize',host.hwnd,Math.round(width*host.dpi/96),Math.round(height*host.dpi/96));
+    await wait(()=>bench.evaluate(({w,t})=>Math.abs(innerWidth-w) <= 2 && document.querySelector('.workbench').dataset.theme===t,
+      {w:width,t:tone}),'桌面尺寸和主题已生效');
+    await bench.getByRole('region',{name:'悬笺球预览',exact:true}).getByRole('button',
+      {name:tone === 'graphite' ? '深色桌面' : '浅色桌面',exact:true}).click();
+    assert.equal(await region().locator('.ball-shell-stage').getAttribute('data-backdrop'),tone === 'graphite' ? 'dark' : 'light');
+    const dims=await galleryBounds();
+    assert.equal(dims.columns,2);
+    assert(!dims.overflow && (dims.side || dims.stacked),JSON.stringify(dims));
+    if (width>900) assert(dims.side);
+    const stageWidth=await region().locator('.ball-shell-stage').evaluate(node=>node.offsetWidth);
+    assert(stageWidth>=165);
+    await region().evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+    await bench.mouse.move(1,1);
+    await shot(bench,'球体动效列表-'+width+'-'+tone,'allow');
+  }
+  await inspectLayout(1060,760,'warm',100);
+  await inspectLayout(700,680,'graphite',120);
+  await inspectLayout(1060,760,'graphite',100);
+  await inspectLayout(1060,760,'warm',100);
+  await choice('轻弹回落').focus();
+  await bench.keyboard.press('ArrowUp');
+  assert(await choice('静止').isChecked());
+  assert.equal(await scenes.count(),0);
+  assert.equal(await region().locator('.ball-shell-single-scene').innerText(),'静止');
+  assert(await button('重播').isDisabled());
+  await bench.keyboard.press('ArrowDown');
+  assert(await choice('轻弹回落').isChecked());
+  await bench.keyboard.press('Home');
+  assert(await choice('经典反馈').isChecked());
+  pass('双列球体列表中方向选择与实际使用独立，AI 收起时可选择状态并重播；宽窄窗和浅深主题已实拍');
+  const beforeImport = (await state()).data.settings;
   await pick('导入','导入球体动效','--cancel');
-  assert.equal(await select().inputValue(),'');
+  assert.equal(await selected(),'');
   const wrong = path.join(run,'content.json');
   fs.writeFileSync(wrong,JSON.stringify({format:'edgenote.ball-design',version:1,name:'纸面',layers:[]}));
   await pick('导入','导入球体动效',wrong);
   await region().getByRole('alert').filter({hasText:'球体动效插件 JSON'}).waitFor();
-  assert.deepEqual((await state()).data.settings,before);
+  assert.deepEqual((await state()).data.settings,beforeImport);
   await pick('导入','导入球体动效',file);
-  await wait(async () => await select().inputValue() === 'proposal','导入只试播');
+  await wait(async () => await selected() === 'proposal','导入只试播');
+  assert.equal(await scenes.count(),0);
+  assert.equal(await region().locator('.ball-shell-single-scene').innerText(),'按下');
   assert.equal((await state()).data.settings.activeBallShell,undefined);
   await button('保存并应用').click();
   const firstId = await wait(async () => (await state()).data.settings.activeBallShell,'球体插件已写入');
   assert.deepEqual((await state()).data.settings.ballShellPlugins,[{id:firstId,motion:imported}]);
-  await wait(async () => await select().inputValue() === firstId && await button('导出').isEnabled(), '球体插件已选中并可导出');
+  await wait(async () => await selected() === firstId && await button('导出').isEnabled(), '球体插件已选中并可导出');
+  const trace = name => choice(name).locator('..').locator('.ball-shell-trace polyline').getAttribute('points');
+  const importedTrace = await trace(imported.name);
+  assert.match(importedTrace,/^1\.00,9\.00 17\.00,4\.50$/);
   await shot(bench,'球体插件-已应用');
   const exported = path.join(run,'shell-export.json');
   await pick('导出','导出球体动效',exported,true);
@@ -85,6 +155,7 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
       }
       if (url.pathname !== '/generate_ball_shell') return fetch(input,options);
       window.__generatedPrompt = JSON.parse(options.body).request;
+      (window.__shellVariations ??= []).push(window.__generatedPrompt.variation);
       window.__shellRequests = (window.__shellRequests ?? 0) + 1;
       return window.__shellRequests === 1 ? reply('模型服务暂时不可用。','error') : reply(candidate,'ok');
     };
@@ -93,7 +164,7 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   await bench.locator('.workbench').waitFor();
   await invoke(main,'open_workbench',{section:'settings'});
   await enter();
-  assert.equal(await select().inputValue(),firstId);
+  assert.equal(await selected(),firstId);
   await button('AI 生成').click();
   const description = () => region().getByRole('textbox',{name:'球体动效描述'});
   const suggestion = () => region().getByRole('group',{name:'AI 建议描述'});
@@ -109,6 +180,9 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   assert.equal(first.model,'deepseek-flash');
   assert.equal(first.description,'');
   assert.deepEqual(first.recent,[]);
+  await button('AI 动效描述与生成').click();
+  assert.equal(await description().count(),0);
+  await button('AI 动效描述与生成').click();
   await description().fill('移入时整个球缓缓向上。');
   const preference = region().getByLabel('生成偏好');
   await preference.selectOption({label:'柔和呼吸'});
@@ -131,7 +205,12 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   assert.equal((await state()).data.settings.activeBallShell,firstId);
   await button('生成预览').click();
   await wait(async () => (await state()).workspace.settingsDrafts?.shell?.candidate?.name === generated.name,'候选草稿落盘');
+  assert.equal(await trace(generated.name),'1.00,9.00 17.00,5.50');
+  assert.notEqual(await trace(generated.name),importedTrace);
   assert.equal((await state()).data.settings.activeBallShell,firstId);
+  const variations = await bench.evaluate(()=>window.__shellVariations);
+  assert.equal(new Set(variations).size,2);
+  assert(variations.every(v => /^[a-f0-9-]{36}$/i.test(v)));
   const stored = (await state()).workspace.settingsDrafts;
   assert.deepEqual(stored?.ball,otherDrafts?.ball);
   assert.deepEqual(stored?.palette,otherDrafts?.palette);
@@ -144,7 +223,7 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   await invoke(main,'open_workbench',{section:'settings'});
   bench = await getPage('workbench');
   await enter();
-  assert.equal(await select().inputValue(),'proposal');
+  assert.equal(await selected(),'proposal');
   assert.equal(await description().inputValue(),suggestions[1]);
   await shot(bench,'球体插件-重开后待应用');
   await button('保存并应用').click();
@@ -155,9 +234,19 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   assert.equal(second.ballShellPlugins.find(p => p.id === second.activeBallShell).motion.name,generated.name);
   assert.deepEqual(before.activeBallDesign,second.activeBallDesign);
   assert.deepEqual(before.ballDesigns,second.ballDesigns);
-  await select().selectOption('');
+  await choice('经典反馈').check();
   await button('应用').click();
   await wait(async () => !(await state()).data.settings.activeBallShell,'恢复经典反馈');
   assert.equal((await state()).data.settings.ballShellPlugins.length,2);
+  await choice(generated.name).check();
+  await button('移除').click();
+  const confirmRemoval = bench.getByRole('dialog',{name:'移除球体插件'});
+  await confirmRemoval.getByRole('button',{name:'取消',exact:true}).click();
+  assert(await choice(generated.name).isChecked());
+  await button('移除').click();
+  await confirmRemoval.getByRole('button',{name:'移除插件',exact:true}).click();
+  await wait(async()=>await choice(generated.name).count() === 0 && (await state()).data.settings.ballShellPlugins.length===1,'删除个人插件后刷新列表');
+  assert(await choice('经典反馈').isChecked());
+  pass('删除未应用插件可取消，确认后仍选中正在使用的经典反馈');
   pass('重开后可以继续应用生成草稿，恢复经典反馈时保留插件库及球面和内容搭配');
 };

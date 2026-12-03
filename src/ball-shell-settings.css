@@ -1,25 +1,75 @@
-.ball-shell-settings {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 12px;
+.ball-shell-settings { display: grid; min-width: 0; container: shell-gallery / inline-size; }
+.ball-shell-settings > .ball-preset-library-title, .ball-shell-composer-toggle {
+  margin-inline: -13px; padding-inline: 13px;
+  background: var(--settings-table);
 }
-.ball-shell-main { min-width: 0; }
-.ball-shell-main header, .ball-shell-tools, .ball-shell-files {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px;
+.ball-shell-settings > .ball-preset-library-title { margin-block-start: -11px; padding-block: 7px; }
+.ball-shell-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; min-width: 0; }
+.ball-shell-tools .plain-button { display: inline-flex; align-items: center; gap: 5px; }
+.ball-shell-browser {
+  display: grid; grid-template-columns: minmax(0, 57fr) minmax(0, 40fr);
+  align-items: start; gap: 10px 16px; min-width: 0;
 }
-.ball-shell-main header { margin-block-end: 8px; }
-.ball-shell-main small, .ball-shell-tools small { color: var(--settings-muted); font: var(--workbench-hint-font); }
-.ball-shell-files { border-inline-start: 1px solid var(--settings-line); padding-inline-start: 8px; }
-.ball-shell-tools > .paper-select { max-width: 100%; }
-.ball-shell-tools .plain-button {
-  border: 1px solid var(--settings-line); border-radius: 4px; background: var(--settings-paper);
+.ball-shell-choices {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px 7px; align-content: start;
+  max-height: 250px; overflow-y: auto; min-width: 0;
 }
-.ball-shell-settings .ball-shell-stage {
-  display: grid; place-items: center; padding: 5px 9px; min-width: 74px; min-height: 55px;
-  border: 1px solid var(--settings-line); border-radius: 4px; background: var(--settings-paper);
+.ball-shell-choice {
+  display: flex; position: relative; align-items: center; gap: 8px; min-width: 0; min-height: 36px;
+  padding: 5px 9px; border-radius: 3px; cursor: pointer; background: var(--settings-table);
+  color: var(--settings-ink); font: var(--workbench-label-font);
 }
-.ball-shell-composer, .ball-shell-notice { grid-column: 1/-1; }
-.ball-shell-composer { display: grid; gap: 6px; padding-block-start: 8px; border-top: 1px solid var(--settings-line); }
-.ball-shell-notice { margin: 0; overflow-wrap: anywhere; color: var(--settings-muted); }
+.ball-shell-choice > input, .ball-shell-scenes input { position: absolute; inset: 0; z-index: 1; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: inherit; }
+.ball-shell-choice > svg { flex: none; color: var(--settings-muted); }
+.ball-shell-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ball-shell-choice small {
+  flex: none; margin-inline-start: auto; padding: 1px 5px; border-radius: 3px;
+  font: var(--workbench-hint-font); color: var(--settings-primary); background: color-mix(in srgb, var(--settings-paper) 82%, var(--settings-primary));
+}
+.ball-shell-choice:hover { background: var(--settings-selection); }
+.ball-shell-choice:has(:checked) { background: var(--sample-selected); box-shadow: inset 3px 0 var(--settings-primary); font-weight: 650; }
+.ball-shell-choice:has(:focus-visible) { outline: 1px solid var(--settings-primary); outline-offset: -2px; }
+.ball-shell-choice:has(:disabled) { cursor: default; }
+.ball-shell-detail { display: grid; min-width: 0; gap: 5px; }
+.ball-shell-detail .ball-shell-stage[data-backdrop] {
+  position: relative; display: grid; place-items: center; margin: 0; min-height: max(116px, calc(var(--island-ball-size) + 35px)); aspect-ratio: auto;
+  padding: 23px 7px 7px; border-radius: 4px; --shell-stage: #f2ecde; --shell-dot: #d3c9b6; --shell-label: #5b5244;
+  background: radial-gradient(circle, var(--shell-dot) .8px, transparent 1.1px) 0 0 / 12px 12px var(--shell-stage);
+}
+.ball-shell-detail .ball-shell-stage[data-backdrop=dark] { --shell-stage: #242c34; --shell-dot: #47515c; --shell-label: #c4cdd1; }
+.ball-shell-stage-name {
+  position: absolute; inset: 4px 7px auto; color: var(--shell-label); text-align: start;
+  font: var(--workbench-hint-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+}
+.ball-shell-playback { justify-content: space-between; }
+.ball-shell-scenes { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.ball-shell-scenes label, .ball-shell-single-scene {
+  position: relative; padding: 4px 6px; font: var(--workbench-label-font); color: var(--settings-muted); line-height: 1.5;
+}
+.ball-shell-scenes label { cursor: pointer; border-radius: 3px; white-space: nowrap; }
+.ball-shell-scenes label:hover, .ball-shell-scenes label:has(:checked) { color: var(--settings-ink); background: var(--settings-table); }
+.ball-shell-scenes label:has(:checked)::after {
+  content: ''; position: absolute; inset: auto 6px 1px; height: 2px; border-radius: 2px; background: var(--settings-primary);
+}
+.ball-shell-scenes label:has(:focus-visible) { outline: 1px solid var(--settings-primary); outline-offset: -1px; }
+.ball-shell-replay { flex-wrap: nowrap; }
+.ball-shell-playback button, .ball-shell-settings > header button { border-radius: 4px; }
+.ball-shell-playback .plain-button, .ball-shell-settings > header .plain-button { background: var(--sample-fill); }
+.ball-shell-files { justify-content: flex-end; }
+.ball-shell-settings .ball-shell-files .plain-button { min-height: 24px; padding-block: 1px; color: var(--settings-muted); }
+.ball-shell-settings .ball-shell-composer-toggle {
+  display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-height: 30px;
+  border-radius: 0; color: var(--settings-ink); border-block-start: 1px solid var(--settings-line);
+}
+.ball-shell-composer-toggle:last-child { margin-block-end: -11px; }
+.ball-shell-composer-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
+.ball-shell-composer { min-width: 0; }
+.ball-shell-notice { margin: 0; font: var(--workbench-hint-font); overflow-wrap: anywhere; color: var(--settings-muted); }
 .ball-shell-notice[role=alert] { color: var(--danger, var(--settings-ink)); }
+@container shell-gallery (max-width: 620px) {
+  .ball-shell-browser { grid-template-columns: minmax(0,1fr); }
+}
+@media (forced-colors: active) {
+  .ball-shell-choice:has(:checked) { outline: 1px solid Highlight; outline-offset: -1px; }
+  .ball-shell-scenes label:has(:checked)::after { background: Highlight; forced-color-adjust: none; }
+}

@@ -14,6 +14,7 @@ const targetNames = { palette: '配色', ball: '悬笺球方案', shell: '球体
 function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
   if (typeof cause !== 'string') return false;
   const subject = {palette: '主题', ball: '球面', shell: '球体动效'}[target];
+  if (target === 'shell' && cause === '模型生成的球体动效描述超出可播放范围，请重新生成。') return true;
   return [
     '模型重复了上一条描述',
     `模型生成的${subject}描述不够详细，请重新生成。`,
@@ -43,7 +44,7 @@ export function AiComposer<T>({
   requestEpoch?: number | string;
 }) {
   const { current, connection, loading } = useAiServices();
-  const { drafts, setDraft } = useSettingsDrafts();
+  const { drafts, setDraft, recentSuggestions } = useSettingsDrafts();
   const { confirm } = useAppConfirmation();
   const draft = drafts[target];
   const composer = draft?.composer;
@@ -52,7 +53,8 @@ export function AiComposer<T>({
   const [busy, setBusy] = useState<'suggest' | 'generate'>();
   const [error, setError] = useState('');
   const activeRequest = useRef<symbol>();
-  const recent = useRef<AiSuggestion[]>([]);
+  const service = JSON.stringify([connection?.provider, connection?.model]);
+  const visibleSuggestion = !busy && suggestion;
   const input = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const available = !loading && Boolean(connection && current?.credentialSaved);
@@ -69,7 +71,7 @@ export function AiComposer<T>({
   useLayoutEffect(() => {
     setBusy(undefined);
     return () => { activeRequest.current = undefined; };
-  }, [disabled, requestEpoch]);
+  }, [disabled, requestEpoch, service]);
 
   const hasDraft = Boolean(draft);
   useLayoutEffect(() => {
@@ -91,7 +93,7 @@ export function AiComposer<T>({
     activeRequest.current = request;
     setBusy(kind);
     setError('');
-    if (suggestion) editComposer({ suggestion: undefined });
+    if (kind === 'generate' && suggestion) editComposer({ suggestion: undefined });
     return request;
   }
 
@@ -102,14 +104,14 @@ export function AiComposer<T>({
   }
 
   function applySuggestion() {
-    if (disabled || !suggestion) return;
+    if (disabled || !visibleSuggestion) return;
     invalidatePrompt();
     editComposer({ description: suggestion, suggestion: undefined });
     input.current?.focus({ preventScroll: true });
   }
 
   function handleDescriptionKey(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!suggestion || event.nativeEvent.isComposing) return;
+    if (!visibleSuggestion || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       event.stopPropagation();
       editComposer({ suggestion: undefined });
@@ -123,10 +125,14 @@ export function AiComposer<T>({
     if (!connection || !available || disabled || activeRequest.current) return;
     const request = beginRequest('suggest');
     try {
-      const hasSeen = (text: string) => !text || text === description.trim() || text === suggestion || recent.current.some(item => item.description === text);
-      const history = [...recent.current].reverse();
+      const stored = recentSuggestions[target];
+      // 新开窗口只从当前草稿恢复待采纳和已采纳的建议；亲笔原文仍作为本轮的明确要求。
+      const restored = !stored ? [...new Set([suggestion, description !== authoredDirection ? description : ''])]
+        .filter(Boolean).map(description => ({ description })) : [];
+      const history = stored?.service === service ? stored.items : restored;
+      const hasSeen = (text: string) => !text || text === description.trim() || text === suggestion || history.some(item => item.description === text);
       const direction = withPreference(authoredDirection);
-      let previous = recent.current.at(-1)?.description ?? (suggestion || undefined);
+      let previous: string | undefined = history[0]?.description;
       let received: AiSuggestion = { description: '' };
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
@@ -143,7 +149,7 @@ export function AiComposer<T>({
         previous = received.description;
       }
       if (hasSeen(received.description)) throw '模型给出了相同的建议，请换个方向再试。';
-      recent.current = [...recent.current.slice(-7), received];
+      recentSuggestions[target] = { service, items: [received, ...history].slice(0, 8) };
       onPromptInvalidated();
       // 从空白表单也能请求建议；已有草稿在等待时被清理后，旧响应不能把它写回来。
       editComposer({ suggestion: received.description }, Boolean(draft));
@@ -194,13 +200,13 @@ export function AiComposer<T>({
           </button>
         </div>
         <textarea id={id} rows={4} ref={input} value={description} maxLength={descriptionLimit}
-          aria-describedby={suggestion ? id + '-suggestion-hint' : undefined}
+          aria-describedby={visibleSuggestion ? id + '-suggestion-hint' : undefined}
           placeholder={placeholder} readOnly={disabled} onKeyDown={handleDescriptionKey} onChange={event => {
             invalidatePrompt();
             editComposer({ description: event.target.value, authoredDirection: event.target.value, suggestion: undefined });
           }} />
       </div>
-      {suggestion && <div className="ai-description-suggestion" role="group" aria-label="AI 建议描述">
+      {visibleSuggestion && <div className="ai-description-suggestion" role="group" aria-label="AI 建议描述">
         <p role="status">{suggestion}</p>
         <span id={id + '-suggestion-hint'} className="sr-only">在描述框按 Tab 采纳建议，按 Esc 收起。</span>
         <button type="button" className="plain-button" disabled={disabled} onClick={applySuggestion}>用这条描述 <kbd>Tab</kbd></button>
@@ -212,7 +218,6 @@ export function AiComposer<T>({
               message: '将清除本页的描述、建议和未保存的预览。已保存的方案仍在库中。', action: '放弃草稿' })) return;
             setError('');
             (onDiscard ?? onPromptInvalidated)();
-            recent.current = [];
             setDraft(target, undefined);
           }}>放弃草稿</button>}
         <button type="button" className="primary-button" disabled={disabled || !available || !description.trim() || Boolean(busy)}
