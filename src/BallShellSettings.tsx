@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { useAiServices } from './AiServiceSettings';
+import { AiComposer } from './AiComposer';
 import { useAppConfirmation } from './AppConfirmation';
 import { FloatingBallFace } from './FloatingIslandButton';
 import PaperSelect from './PaperSelect';
@@ -11,18 +11,18 @@ import { useSettingsDrafts } from './settings-drafts';
 import type { Settings, Snapshot } from './types';
 import './ball-shell-settings.css';
 
-export default function BallShellSettings({settings, onChange, onOpenAiSettings, motionEnabled}: {
+export default function BallShellSettings({settings, onChange, onOpenAiSettings, motionEnabled, requestEpoch}: {
   settings: Settings;
   onChange: (action: BallShellAction) => Promise<Snapshot>;
   onOpenAiSettings: () => void;
   motionEnabled: boolean;
+  requestEpoch?: number;
 }) {
-  const { current, connection, loading } = useAiServices();
   const { drafts, setDraft } = useSettingsDrafts();
   const { confirm } = useAppConfirmation();
   const draft = drafts.shell;
   const [selected, setSelected] = useState(draft?.candidate ? 'proposal' : settings.activeBallShell ?? '');
-  const [showAi, setShowAi] = useState(Boolean(draft?.description));
+  const [showAi, setShowAi] = useState(Boolean(draft?.composer));
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{text: string; error?: boolean}>();
   const [replay, setReplay] = useState(0);
@@ -44,7 +44,6 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     : playable.includes('idle') ? 'idle' : playable.includes('hover') ? 'hover' : playable[0] ?? 'idle';
   const phase = scene === 'deadline' || scene === 'due' || scene === 'overdue' ? scene : undefined;
   const activity = phase ? 'deadline' : scene === 'focus' ? 'focus' : undefined;
-  const service = current?.models.find(model => model.id === connection?.model)?.label ?? connection?.model;
 
   function choose(id: string) {
     setSelected(id);
@@ -68,9 +67,9 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     }
   }
 
-  function preview(candidate: BallShellMotion) {
+  function preview(candidate: BallShellMotion, fromAi = false) {
     if (!mounted.current) return;
-    setDraft('shell', old => ({ ...old, candidate }));
+    setDraft('shell', old => ({ ...old, candidate, fromAi: fromAi || undefined }));
     choose('proposal');
     setNotice({text: '正在试播「' + candidate.name + '」，应用后加入插件列表。'});
   }
@@ -78,7 +77,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     void run('apply', async () => {
       const result = await onChange({type:'applyBallShell', id: proposal ? 'user-' + crypto.randomUUID() : selected || undefined, motion:proposal});
       if (!mounted.current) return;
-      if (proposal) setDraft('shell', old => old && { ...old, candidate: undefined });
+      if (proposal) setDraft('shell', old => old && { ...old, candidate: undefined, fromAi: undefined });
       choose(result.data.settings.activeBallShell ?? '');
       setNotice({text:'已应用「' + (motion?.name ?? '经典反馈') + '」。'});
     });
@@ -133,20 +132,19 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
       </div>
     </div>
     {showAi && <div className="ball-shell-composer">
-      <label>球体动效描述<textarea rows={2} maxLength={800} disabled={!!busy} value={draft?.description ?? ''}
+      <AiComposer target="shell" requestEpoch={String(requestEpoch) + '/' + selected} disabled={Boolean(busy)}
         placeholder="例如，平时缓缓呼吸，临近截止时加快，按下时轻轻收紧。"
-        onChange={e => { const description = e.currentTarget.value; setDraft('shell', old => ({...old, description})); }} /></label>
-      <div className="ball-shell-tools">
-        <small>{loading ? '正在读取模型…' : service ? [current?.label, service].filter(Boolean).join(' · ') : '尚未设置模型'}</small>
-        <button type="button" className="plain-button" onClick={onOpenAiSettings}>模型设置</button>
-        <button type="button" className="primary-button" disabled={!!busy || !current?.credentialSaved || !connection || !draft?.description?.trim()}
-          onClick={() => connection && draft?.description && void run('ai', async () => {
-            preview(await generateBallShell({...connection, description: draft.description!}));
-          })}>{busy === 'ai' ? '正在生成…' : '生成预览'}</button>
-        {playable.length > 1 && <label>试播状态 <PaperSelect aria-label="球体试播状态" value={scene} onChange={e => {
+        generate={generateBallShell} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
+        onPromptInvalidated={() => {
+          if (draft?.fromAi) {
+            setDraft('shell', old => old && {...old, candidate: undefined, fromAi: undefined});
+            if (selected === 'proposal') choose(settings.activeBallShell ?? '');
+          }
+        }}
+        onDiscard={() => { if (selected === 'proposal') choose(settings.activeBallShell ?? ''); }} />
+      {playable.length > 1 && <div className="ball-shell-tools"><label>试播状态 <PaperSelect aria-label="球体试播状态" value={scene} onChange={e => {
           setChosenScene(e.currentTarget.value as BallScenario); setReplay(key => key + 1);
-        }}>{playable.map(state => <option key={state} value={state}>{sceneNames[state]}</option>)}</PaperSelect></label>}
-      </div>
+        }}>{playable.map(state => <option key={state} value={state}>{sceneNames[state]}</option>)}</PaperSelect></label></div>}
     </div>}
     {notice && <p className="ball-shell-notice" role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
   </section>;

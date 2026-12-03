@@ -64,7 +64,9 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
   const currentBuiltin = useBuiltinBallEffect(current?.id, current?.design);
   const selected = choice ?? currentBuiltin ?? ballEffectCatalog[0];
   const diameter = settings.floatingIslandSize ?? 56;
-  const tuning = tuningDraft?.id === selected.id ? tuningDraft.value : selectedMix?.tuning?.[selected.id];
+  const savedTuning = selectedMix?.tuning?.[selected.id];
+  const tuning = tuningDraft?.id === selected.id ? tuningDraft.value : savedTuning;
+  const tuningChanged = motifControls.some(({key}) => tuning?.[key] !== savedTuning?.[key]);
   const values = tuning ?? autoBallEffectTuning(selected, diameter);
   const mixed = useMemo(() => changeBallEffect(base, selected, scope, tuning), [base, selected, scope, tuning]);
   const design = useMemo(() => changeBallEffect(base, selected, 'all', tuning), [base, selected, tuning]);
@@ -206,13 +208,6 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
                 return sceneNames[scope] + '已恢复为' + (fallback ? '「' + fallback.design.name + '」' : '球面原动效') + '。';
               })}>恢复此状态</button>}
           </div>
-          <div className="ball-preset-actions">
-            <button type="button" className="primary-button" disabled={locked} onClick={() => void run(async () => {
-              await onChange({ type: 'applyBallDesign', design: mixed, motionOnly: true });
-              setTuningDraft(undefined);
-              return '已将「' + selected.design.name + '」用于' + (scope === 'all' ? '全部状态' : sceneNames[scope]) + '。';
-            })}>应用动效</button>
-          </div>
         </div>
         </div>
       </div>
@@ -227,10 +222,18 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
         {motifControls.map(({key, label, min, max, step}) => <label key={key}>
           <span>{label}</span><span className="island-width-track"><input type="range" aria-label={label} min={min} max={max} step={step} value={values[key]}
             style={{'--island-width-fill': (values[key] - min) * 100 / (max - min) + '%'} as CSSProperties}
-            disabled={locked || !tuning} aria-valuetext={motifValue(key, values[key])}
+            disabled={locked} aria-valuetext={motifValue(key, values[key])}
             onChange={event => adjust({...values, [key]:event.currentTarget.valueAsNumber})} /></span>
           <output>{motifValue(key, values[key])}</output>
         </label>)}
+      </div>
+      <div className="ball-motif-submit">
+        <small role="status">{tuningChanged ? '待应用' : ''}</small>
+        <button type="button" className="primary-button" disabled={locked} onClick={() => void run(async () => {
+          await onChange({ type: 'applyBallDesign', design: mixed, motionOnly: true });
+          setTuningDraft(undefined);
+          return '已将「' + selected.design.name + '」用于' + (scope === 'all' ? '全部状态' : sceneNames[scope]) + '。';
+        })}>应用动效</button>
       </div>
     </div>
     {selectedMix && <div className="ball-effect-current"><div className="ball-effect-bindings" role="group" aria-label="当前搭配">

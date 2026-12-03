@@ -249,7 +249,7 @@ export interface BallEditorDraft {
   preview?: boolean;
 }
 export interface SettingsDrafts {
-  shell?: { description?: string; candidate?: BallShellMotion };
+  shell?: { composer?: AiComposerDraft; fromAi?: boolean; candidate?: BallShellMotion };
   template?: TemplateEditorDraft;
   palette?: PaletteEditorDraft;
   ball?: BallEditorDraft;

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import { remapTextStyles, sameTextStyles, selectionHasStyle, styleSelection, textareaDocument, textColors,
   type TextColor, type TextSelection, type TextStyle, type TextStyleSpan } from './text-styles';
 import './text-formatting.css';
@@ -9,6 +9,25 @@ export function TextColorPicker({ label, value, disabled, onColor }: {
   const [open, setOpen] = useState(false);
   const host = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLSpanElement>(null);
+  const menuId = useId();
+  useLayoutEffect(() => {
+    const popup = menu.current;
+    const anchor = trigger.current;
+    if (!open || !popup || !anchor) return;
+    // A wrapped toolbar may put the trigger at the left edge of a narrow window.
+    const position = () => {
+      const field = anchor.getBoundingClientRect();
+      const container = anchor.closest('dialog,[role="dialog"]')?.getBoundingClientRect();
+      const left = Math.max(4, container?.left ?? 0) + 4;
+      const right = Math.min(innerWidth - 4, container?.right ?? innerWidth) - 4;
+      const x = Math.max(left, Math.min(field.right, right) - popup.offsetWidth);
+      popup.style.left = (x - field.left) + 'px';
+    };
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     function outside(event: PointerEvent) { if (!host.current?.contains(event.target as Node)) setOpen(false); }
@@ -27,17 +46,19 @@ export function TextColorPicker({ label, value, disabled, onColor }: {
   }
   return <span className="paper-color-picker" ref={host}
     onBlur={e => { if (e.relatedTarget && !host.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
-    <button type="button" className="plain-button paper-color-trigger" aria-expanded={open && !disabled}
-      ref={trigger} disabled={disabled} title={disabled ? '先填写标题或选中正文文字' : label} onClick={() => setOpen(!open)}>
-      <i data-text-color={value} aria-hidden="true"/>{label}<span aria-hidden="true">⌄</span>
+    <button type="button" className="plain-button paper-color-trigger" aria-label={label} aria-expanded={open && !disabled}
+      aria-controls={open && !disabled ? menuId : undefined} ref={trigger} disabled={disabled}
+      title={disabled ? (label === '标题颜色' ? '填写标题后可选色' : '选中正文文字后可选色') : label}
+      onMouseDown={e => e.preventDefault()} onClick={() => setOpen(!open)}>
+      <span className="paper-color-letter" aria-hidden="true">A<i data-text-color={value}/></span>
     </button>
-    {open && !disabled && <span className="paper-color-menu" role="group" aria-label={label+'选项'}>
-      <span className="paper-color-caption">{label}
-        <button type="button" className="plain-button" onClick={() => choose()}>恢复默认</button></span>
-      <span className="text-format-swatches">{([['', '默认字色'], ...Object.entries(textColors)] as const).map(([tone, name]) =>
-        <button type="button" className="plain-button text-format-color" key={tone} title={name} aria-label={name}
-          aria-pressed={value === (tone || undefined)} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(tone as TextColor || undefined)}>
-          <i data-text-color={tone || undefined}/></button>)}</span>
+    {open && !disabled && <span ref={menu} id={menuId} className="paper-color-menu" role="group" aria-label={label+'选项'}>
+      {([['', '默认字色'], ...Object.entries(textColors)] as const).map(([tone, name]) =>
+        <button type="button" className="plain-button paper-ink-swatch" key={tone} title={name} aria-label={name}
+          aria-pressed={value === (tone || undefined)} onMouseDown={e => e.preventDefault()} onClick={() => choose(tone as TextColor || undefined)}>
+          <i aria-hidden="true" data-text-color={tone || undefined}/></button>)}
+      <button type="button" className="plain-button paper-ink-default"
+        onMouseDown={e => e.preventDefault()} onClick={() => choose()}>恢复默认</button>
     </span>}
   </span>;
 }
@@ -194,7 +215,7 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
   return <div className={markdownTools ? 'formatted-editor paper-markdown-editor' : 'formatted-editor'} data-format-toolbar={showToolbar}>
     {(showToolbar || toolbarActions) && <div className="text-format-controls" role="group"
       aria-label={toolbarActions ? '正文工具' : '正文格式'} title={selectedWord || toolbarActions ? undefined : '先选中文字，再设置格式'}>
-      {markdownTools ? <>{markdownTools}<TextColorPicker label="文字颜色" disabled={!canFormat}
+      {markdownTools ? !textareaProps.hidden && <>{markdownTools}<TextColorPicker label="文字颜色" disabled={!canFormat}
         value={(Object.keys(textColors) as TextColor[]).find(color => selectionHasStyle(textStyles, selected, 'color', color))}
         onColor={color => applyStyle({ color })} /></> : showToolbar && <>
       <button type="button" className="plain-button text-format-bold" title="加粗（Ctrl+B）" aria-label="加粗" disabled={!canFormat}

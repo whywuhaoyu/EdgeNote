@@ -63,7 +63,11 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   pass('原生文件选择器取消、错类型、有效试播、保存并应用及导出往返通过');
 
   // 只替换模型服务状态和模型回包；候选预览、草稿、写盘、重开均使用真实 IPC。
-  await bench.addInitScript(candidate => {
+  const suggestions = [
+    '让整颗球每隔四秒向上轻抬一次，离开原位的距离控制在球径的百分之二。轻抬时放慢，最高处略停，再顺着原路落回中心，按下时快速收紧。',
+    '指针移入后整颗球用半秒轻轻升起，再缓缓回落。按下时快速缩到原尺寸的百分之九十六，停在这个幅度，日常状态只保留很浅的呼吸。'
+  ];
+  await bench.addInitScript(({candidate, suggestions}) => {
     localStorage.setItem('edgenote-ai-connection',JSON.stringify({provider:'deepseek',models:{deepseek:'deepseek-flash'}}));
     const fetch = window.fetch.bind(window);
     window.fetch = async (input, options) => {
@@ -72,30 +76,76 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
       const reply = (payload,kind) => new Response(JSON.stringify(payload),{headers:{'Content-Type':'application/json','Tauri-Response':kind}});
       if (url.pathname === '/get_ai_providers') return reply([{id:'deepseek',label:'验收模型',
         models:[{id:'deepseek-flash',label:'验收模型'}],credentialSaved:true}],'ok');
+      if (url.pathname === '/suggest_ai_description') {
+        const request = JSON.parse(options.body).request;
+        const requests = window.__shellSuggestions ??= [];
+        requests.push(request);
+        const index = requests.length - 1;
+        return reply({description:suggestions[index],directionId:'shell-motion-' + index},'ok');
+      }
       if (url.pathname !== '/generate_ball_shell') return fetch(input,options);
+      window.__generatedPrompt = JSON.parse(options.body).request;
       window.__shellRequests = (window.__shellRequests ?? 0) + 1;
       return window.__shellRequests === 1 ? reply('模型服务暂时不可用。','error') : reply(candidate,'ok');
     };
-  },generated);
+  },{candidate:generated,suggestions});
   await bench.reload();
   await bench.locator('.workbench').waitFor();
   await invoke(main,'open_workbench',{section:'settings'});
   await enter();
   assert.equal(await select().inputValue(),firstId);
   await button('AI 生成').click();
-  await region().getByRole('textbox',{name:'球体动效描述'}).fill('移入时整个球缓缓向上。');
+  const description = () => region().getByRole('textbox',{name:'球体动效描述'});
+  const suggestion = () => region().getByRole('group',{name:'AI 建议描述'});
+  const otherDrafts = (await state()).workspace.settingsDrafts;
+  await region().evaluate(panel => panel.scrollIntoView({block:'center',behavior:'instant'}));
+  await shot(bench,'球体动效-AI辅助描述入口');
+  await button('AI 帮我写描述').click();
+  await suggestion().getByText(suggestions[0]).waitFor();
+  assert.equal(await description().inputValue(),'');
+  const first = await bench.evaluate(() => window.__shellSuggestions[0]);
+  assert.equal(first.target,'shell');
+  assert.equal(first.provider,'deepseek');
+  assert.equal(first.model,'deepseek-flash');
+  assert.equal(first.description,'');
+  assert.deepEqual(first.recent,[]);
+  await description().fill('移入时整个球缓缓向上。');
+  const preference = region().getByLabel('生成偏好');
+  await preference.selectOption({label:'柔和呼吸'});
+  await button('AI 帮我写描述').click();
+  await suggestion().getByText(suggestions[1]).waitFor();
+  assert.equal(await description().inputValue(),'移入时整个球缓缓向上。');
+  const secondRequest = await bench.evaluate(() => window.__shellSuggestions[1]);
+  assert.equal(secondRequest.target,'shell');
+  assert.equal(secondRequest.previous,suggestions[0]);
+  assert.equal(secondRequest.recent[0].directionId,'shell-motion-0');
+  assert.notEqual(secondRequest.variation,first.variation);
+  assert.ok(secondRequest.description.includes('移入时整个球缓缓向上。'));
+  assert.ok(secondRequest.description.includes(await preference.inputValue()));
+  await shot(bench,'球体动效-AI建议待采纳');
+  await suggestion().getByRole('button',{name:/用这条描述/}).click();
+  assert.equal(await description().inputValue(),suggestions[1]);
+  pass('空白起草、手写意图与偏好、近期避重和明确采纳均使用独立的球体描述入口');
   await button('生成预览').click();
   await region().getByRole('alert').filter({hasText:'模型服务暂时不可用'}).waitFor();
   assert.equal((await state()).data.settings.activeBallShell,firstId);
   await button('生成预览').click();
   await wait(async () => (await state()).workspace.settingsDrafts?.shell?.candidate?.name === generated.name,'候选草稿落盘');
   assert.equal((await state()).data.settings.activeBallShell,firstId);
-  pass('模拟 AI 请求失败后可重试，模型回包仅展示预览，当前方案仍在使用');
+  const stored = (await state()).workspace.settingsDrafts;
+  assert.deepEqual(stored?.ball,otherDrafts?.ball);
+  assert.deepEqual(stored?.palette,otherDrafts?.palette);
+  assert.equal(stored.shell.composer.description,suggestions[1]);
+  assert.equal(stored.shell.fromAi,true);
+  assert.equal(await bench.evaluate(() => window.__generatedPrompt.description),
+    suggestions[1] + '。偏好：' + await preference.inputValue());
+  pass('模拟 AI 请求失败后可重试，采纳的描述与偏好进入整球预览，其他草稿及当前应用的插件不受影响');
   main = await restart();
   await invoke(main,'open_workbench',{section:'settings'});
   bench = await getPage('workbench');
   await enter();
   assert.equal(await select().inputValue(),'proposal');
+  assert.equal(await description().inputValue(),suggestions[1]);
   await shot(bench,'球体插件-重开后待应用');
   await button('保存并应用').click();
   const second = await wait(async () => {

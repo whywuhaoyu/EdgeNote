@@ -127,7 +127,7 @@ module.exports = async function verifySettingsPolish(kit) {
     await plugin.locator('.ball-effect-detail').scrollIntoViewIfNeeded();
     await wait(async () => plugin.evaluate(element => {
       const edge = element.getBoundingClientRect();
-      const controls = element.querySelectorAll('.ball-effect-detail select, .ball-effect-detail button, .ball-effect-swatch');
+      const controls = element.querySelectorAll('.ball-effect-detail select, .ball-effect-detail button, .ball-effect-swatch, .ball-motif-tuning input, .ball-motif-tuning button');
       return controls.length >= 10 && [...controls].every(control => {
         const rect = control.getBoundingClientRect();
         return rect.width > 0 && rect.left >= edge.left - 1 && rect.right <= edge.right + 1;

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 
-module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, getPage, restart, report}) => {
+module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, getPage, restart, report, probe, windowFor}) => {
   const id = 'reader-note';
   const button = (root, name) => root.getByRole('button', {name, exact:true});
   const row = () => bench.locator(`[data-entry-id="${id}"]`).first();
@@ -30,13 +30,37 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, g
   await body.fill(markdown);
   await highlight(body,2,13);
   await choose(editor,'文字颜色','靛蓝');
+  assert.deepEqual(await body.evaluate(el=>[el.selectionStart,el.selectionEnd]),[2,13]);
+  for (const name of ['标题颜色','文字颜色']) {
+    const trigger = button(editor,name);
+    const mark = await trigger.evaluate(el => ({text:el.textContent.trim(), width:el.offsetWidth, height:el.offsetHeight,
+      color:getComputedStyle(el.querySelector('i')).backgroundColor}));
+    assert.equal(mark.text,'A');
+    assert.equal(mark.width,28);
+    assert.equal(mark.height,28);
+    assert.equal(mark.color,name === '标题颜色' ? 'rgb(155, 63, 53)' : 'rgb(45, 88, 133)');
+  }
+  const colorTrigger = button(editor,'文字颜色');
+  await colorTrigger.focus();
+  await colorTrigger.press('Enter');
+  const palette = editor.getByRole('group',{name:'文字颜色选项'});
+  assert.equal(await button(palette,'靛蓝').getAttribute('aria-pressed'),'true');
+  assert.equal(await palette.locator('.paper-ink-swatch').count(),6);
+  await shot(bench,'paper-colors-markdown-palette','allow');
+  await colorTrigger.press('Escape');
+  assert.equal(await palette.count(),0);
+  assert(await colorTrigger.evaluate(el=>document.activeElement===el));
   await button(editor,'预览').click();
   const preview = editor.getByRole('region',{name:'正文预览'});
+  assert.equal(await button(editor,'文字颜色').count(),0);
+  assert.equal(await button(editor,'加粗').count(),0);
+  assert(await button(editor,'返回编辑').isEnabled());
   assert.equal(await preview.locator('strong [data-text-color=blue]').innerText(),'评审时间');
   assert.equal(await preview.locator('a').innerText(),'链接');
   assert.equal(await preview.locator('a [data-text-color]').count(),0);
   await button(editor,'标题颜色').click();
   await shot(bench,'paper-colors-editor','allow');
+  pass('标题与 Markdown 字色采用 28px 色标和横排色板，键盘关闭后仍保留焦点与选区；预览隐藏编辑器工具');
   await button(editor,'标题颜色').click();
   await button(editor,'保存').click();
   const saved = await wait(async()=>{const item=await entry();return item.text.startsWith('周四提交清单') && item;},'实际保存纸笺颜色');
@@ -84,4 +108,27 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, g
   await button(note,'保存内容').click();
   await wait(async()=>{const item=await entry();return item.textStyles.length===1 && item.textStyles[0].color==='red';},'独立纸笺只清除所选正文颜色');
   pass('在独立纸笺恢复正文默认字色，仅清除正文选区，标题仍为朱红');
+
+  const settings = (await state()).data.settings;
+  await change(bench,{type:'setSettings',settings:{...settings,islandTheme:'graphite',uiFontScale:120}});
+  const host = windowFor('悬笺 · 纸笺中心');
+  probe('resize',host.hwnd,Math.round(700*host.dpi/96),Math.round(680*host.dpi/96));
+  await wait(() => bench.evaluate(() => innerWidth <= 702 && document.querySelector('.workbench').dataset.theme === 'graphite'),'深色窄窗');
+  await button(row(),'周四提交清单').click();
+  await button(dialog(),'标题颜色').click();
+  const narrow = dialog().getByRole('group',{name:'标题颜色选项'});
+  const geometry = await narrow.evaluate(menu => {
+    const bounds = menu.getBoundingClientRect();
+    const colors = [...menu.querySelectorAll('.paper-ink-swatch')].map(el=>el.getBoundingClientRect());
+    const selected = menu.querySelector('[aria-pressed=true] i');
+    return {withinWindow:bounds.left>=0 && bounds.right<=innerWidth && bounds.bottom<=innerHeight,
+      rows:new Set(colors.map(r=>r.top)).size, checked:getComputedStyle(selected).backgroundColor,
+      tick:getComputedStyle(selected,'::after').content, resetTop:menu.lastElementChild.getBoundingClientRect().top,
+      inkBottom:colors[0].bottom};
+  });
+  assert(geometry.withinWindow && geometry.rows === 1 && geometry.resetTop >= geometry.inkBottom,JSON.stringify(geometry));
+  assert.equal(geometry.checked,'rgb(255, 169, 157)');
+  assert.notEqual(geometry.tick,'none');
+  await shot(bench,'paper-colors-dark-narrow','allow');
+  pass('700px 深色窗口和 120% 字号下六种色样同排，朱红使用深色主题色，恢复默认及选中标记可见');
 };

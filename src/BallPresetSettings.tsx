@@ -571,7 +571,7 @@ export default function BallPresetSettings({
     </details>
   </section>
     <Suspense fallback={<p role="status">正在载入球体动效…</p>}>
-      <BallShellSettings settings={settings} onChange={onChange} onOpenAiSettings={onOpenAiSettings} motionEnabled={motionEnabled} />
+      <BallShellSettings requestEpoch={appearanceResetKey} settings={settings} onChange={onChange} onOpenAiSettings={onOpenAiSettings} motionEnabled={motionEnabled} />
     </Suspense>
     <Suspense fallback={<p role="status">正在载入球内动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
         backdrop={backdrop} onBackdrop={onBackdrop} motionEnabled={motionEnabled} busy={Boolean(busy)}

@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { FloatingBallDesign, IslandPalette } from './types';
 import type { BallDesign } from './ball-design';
 
-export type AiTarget = 'palette' | 'ball';
+export type AiTarget = 'palette' | 'ball' | 'shell';
 export type GeneratedPalette = { name: string; colors: Required<IslandPalette> };
 export type GeneratedBallPreset = FloatingBallDesign;
 

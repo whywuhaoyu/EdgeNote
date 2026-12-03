@@ -213,12 +213,39 @@ pub(crate) struct PaletteRequest {
     description: String,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum SuggestionTarget {
     #[default]
     Palette,
     Ball,
+    Shell,
+}
+
+struct SuggestionRules {
+    max_chars: usize,
+    min_chars: usize,
+    min_effective: usize,
+    empty: &'static str,
+    truncated: &'static str,
+    invalid: &'static str,
+    short: &'static str,
+}
+
+impl SuggestionTarget {
+    fn rules(self) -> SuggestionRules {
+        match self {
+            Self::Palette => SuggestionRules { max_chars: PALETTE_DESCRIPTION_LIMIT, min_chars: PALETTE_SUGGESTION_MIN,
+                min_effective: 100, empty: THEME_SUGGESTION_EMPTY, truncated: THEME_SUGGESTION_TRUNCATED,
+                invalid: THEME_SUGGESTION_FORMAT, short: PALETTE_SUGGESTION_SHORT },
+            Self::Ball => SuggestionRules { max_chars: BALL_DESCRIPTION_LIMIT, min_chars: BALL_SUGGESTION_MIN,
+                min_effective: BALL_SUGGESTION_MIN, empty: BALL_SUGGESTION_EMPTY, truncated: BALL_SUGGESTION_TRUNCATED,
+                invalid: BALL_SUGGESTION_FORMAT, short: BALL_SUGGESTION_SHORT },
+            Self::Shell => SuggestionRules { max_chars: BALL_DESCRIPTION_LIMIT, min_chars: 60, min_effective: 50,
+                empty: "模型没有返回球体动效描述，请重试。", truncated: "模型返回的球体动效描述被截断，请重试。",
+                invalid: "模型返回的球体动效描述格式不正确，请重试。", short: "模型生成的球体动效描述不够详细，请重新生成。" },
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -572,7 +599,7 @@ fn strip_suggestion_heading(text: &str) -> &str {
     let labels = [
         "以下是本轮主题描述", "以下是本轮配色描述", "以下是配色描述", "以下是主题描述",
         "以下是本轮悬笺球描述", "以下是球面描述", "悬笺球方案描述", "悬笺球描述", "球面描述",
-        "主题配色描述", "主题描述", "配色描述", "描述", "Description", "description",
+        "以下是球体动效描述", "球体动效描述", "主题配色描述", "主题描述", "配色描述", "描述", "Description", "description",
     ];
     labels.into_iter().find_map(|label| {
         let rest = heading.strip_prefix(label)?.trim_start_matches(' ').trim_start_matches("**");
@@ -584,13 +611,13 @@ fn strip_suggestion_heading(text: &str) -> &str {
     }).unwrap_or(text)
 }
 
-fn suggestion_format_error(is_theme: bool, detail: &str) -> String {
-    let prefix = if is_theme { THEME_SUGGESTION_FORMAT } else { BALL_SUGGESTION_FORMAT };
+fn suggestion_format_error(target: SuggestionTarget, detail: &str) -> String {
+    let prefix = target.rules().invalid;
     format!("{prefix}（{detail}）")
 }
 
-fn unwrap_suggestion_text(content: &str, is_theme: bool) -> Result<&str, String> {
-    let truncated = if is_theme { THEME_SUGGESTION_TRUNCATED } else { BALL_SUGGESTION_TRUNCATED };
+fn unwrap_suggestion_text(content: &str, target: SuggestionTarget) -> Result<&str, String> {
+    let truncated = target.rules().truncated;
     let body = strip_suggestion_heading(content.trim().trim_start_matches('\u{feff}').trim());
     let body = if let Some(fence) = body.strip_prefix("```") {
         let (language, payload) = fence.split_once('\n').ok_or(truncated)?;
@@ -598,7 +625,7 @@ fn unwrap_suggestion_text(content: &str, is_theme: bool) -> Result<&str, String>
             language.trim().to_ascii_lowercase().as_str(),
             "" | "text" | "txt" | "plaintext" | "md" | "markdown" | "json"
         ) {
-            return Err(suggestion_format_error(is_theme, "返回了代码块"));
+            return Err(suggestion_format_error(target, "返回了代码块"));
         }
         payload.trim_end().strip_suffix("```").ok_or(truncated)?.trim()
     } else {
@@ -608,11 +635,11 @@ fn unwrap_suggestion_text(content: &str, is_theme: bool) -> Result<&str, String>
     Ok(body.strip_prefix('“').and_then(|quoted| quoted.strip_suffix('”')).unwrap_or(body))
 }
 
-fn suggestion_text(bytes: &[u8], is_theme: bool) -> Result<String, String> {
-    let empty = if is_theme { THEME_SUGGESTION_EMPTY } else { BALL_SUGGESTION_EMPTY };
-    let truncated = if is_theme { THEME_SUGGESTION_TRUNCATED } else { BALL_SUGGESTION_TRUNCATED };
-    let invalid = if is_theme { SUGGESTION_FORMAT_ERROR } else { BALL_SUGGESTION_FORMAT };
-    let limit = if is_theme { PALETTE_DESCRIPTION_LIMIT } else { BALL_DESCRIPTION_LIMIT };
+fn suggestion_text(bytes: &[u8], target: SuggestionTarget) -> Result<String, String> {
+    let empty = target.rules().empty;
+    let truncated = target.rules().truncated;
+    let invalid = if matches!(target, SuggestionTarget::Palette) { SUGGESTION_FORMAT_ERROR } else { target.rules().invalid };
+    let limit = target.rules().max_chars;
     let response: Value = serde_json::from_slice(bytes).map_err(|_| invalid)?;
     if response.get("error").is_some_and(|error| !error.is_null()) {
         // A provider error is not a malformed design suggestion to rewrite automatically.
@@ -627,7 +654,7 @@ fn suggestion_text(bytes: &[u8], is_theme: bool) -> Result<String, String> {
     let content = choice.pointer("/message/content").ok_or(invalid)?;
     let body = match content {
         Value::Null => "",
-        Value::String(body) => unwrap_suggestion_text(body, is_theme)?,
+        Value::String(body) => unwrap_suggestion_text(body, target)?,
         _ => return Err(invalid.into()),
     };
     if body.is_empty() || body == "null" {
@@ -637,7 +664,7 @@ fn suggestion_text(bytes: &[u8], is_theme: bool) -> Result<String, String> {
         if error.is_eof() {
             truncated.to_owned()
         } else {
-            suggestion_format_error(is_theme, "返回的描述字段无法读取")
+            suggestion_format_error(target, "返回的描述字段无法读取")
         }
     };
     let decoded;
@@ -667,14 +694,14 @@ fn suggestion_text(bytes: &[u8], is_theme: bool) -> Result<String, String> {
         return Err(invalid.into());
     }
     if text.contains("```") || text.contains(['{', '}']) {
-        return Err(suggestion_format_error(is_theme, "描述中夹杂了代码或 JSON"));
+        return Err(suggestion_format_error(target, "描述中夹杂了代码或 JSON"));
     }
     let mut description = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if description.is_empty() {
         return Err(empty.into());
     }
     if description.chars().any(char::is_control) {
-        return Err(suggestion_format_error(is_theme, "描述中含有无效字符"));
+        return Err(suggestion_format_error(target, "描述中含有无效字符"));
     }
     if let Some((end_index, _)) = description.char_indices().nth(limit) {
         let prefix = &description[..end_index];
@@ -683,7 +710,7 @@ fn suggestion_text(bytes: &[u8], is_theme: bool) -> Result<String, String> {
             .map(|(index, ch)| index + ch.len_utf8())
             .last();
         let Some(end) = sentence_end else {
-            return Err(suggestion_format_error(is_theme, &format!("描述超过 {limit} 字，且缺少可截取的完整句子")));
+            return Err(suggestion_format_error(target, &format!("描述超过 {limit} 字，且缺少可截取的完整句子")));
         };
         description.truncate(end);
         if description.ends_with('；') {
@@ -698,15 +725,14 @@ fn parse_suggestion(
     bytes: &[u8],
     previous: &str,
     recent: &[RecentSuggestion],
+    target: SuggestionTarget,
     brief: Option<&'static PaletteBrief>,
 ) -> Result<GeneratedSuggestion, String> {
-    let is_theme = brief.is_some();
-    let description = suggestion_text(bytes, is_theme)?;
+    let rules = target.rules();
+    let description = suggestion_text(bytes, target)?;
     let characters = normalized_suggestion(&description);
-    let min = if is_theme { PALETTE_SUGGESTION_MIN } else { BALL_SUGGESTION_MIN };
-    let effective_min = if is_theme { 100 } else { BALL_SUGGESTION_MIN };
-    if description.chars().count() < min || characters.len() < effective_min {
-        return Err(if is_theme { PALETTE_SUGGESTION_SHORT } else { BALL_SUGGESTION_SHORT }.into());
+    if description.chars().count() < rules.min_chars || characters.len() < rules.min_effective {
+        return Err(rules.short.into());
     }
     let phrases = suggestion_trigrams(&characters);
     if std::iter::once(previous).chain(recent.iter().map(|item| item.description.as_str()))
@@ -921,7 +947,22 @@ const BALL_BRIEFS: &[PaletteBrief] = &[
     PaletteBrief { id: "ball-deepsea", concept: "深海生物与柔和荧光，保持完整主体并限制发光面积" },
 ];
 
+const SHELL_BRIEFS: &[PaletteBrief] = &[
+    PaletteBrief { id: "shell-breath", concept: "长间隔的轻呼吸，收缩很浅，回位更慢" },
+    PaletteBrief { id: "shell-switch", concept: "精密按键的短行程：按压快收紧，悬停只略微抬高" },
+    PaletteBrief { id: "shell-bob", concept: "轻浮的纸签，向上微抬，落回原位时逐渐放缓" },
+    PaletteBrief { id: "shell-tick", concept: "仪表指针般的微转，在节拍之间留下明显的静止间隔" },
+    PaletteBrief { id: "shell-double", concept: "临期时两次强弱不同的轻收缩，中间短暂停顿" },
+];
+
+const SHELL_SUGGESTION_PROMPT: &str = "为桌面悬笺球写一段可直接生成整球动效的中文描述，约 90–160 字。用户已有文字时，先保留其意图并补充节拍；空白时自行设计。写清球体在日常、悬停或按下等所选状态下如何起动、停顿和回位，给出能在小尺寸保持读数稳定的幅度、方向和时间。模型能操作整颗球的缩放（原尺寸的 86%–100%）、竖向位移（球径的 ±4%）、旋转（±8 度）。日常、专注和临期可循环，悬停、按下和到期只播放一次，逾期静止。可以只选其中一两种运动。只描述整球运动，不创作球面材质、图层或球内粒子。按用户偏好选择风格，近期建议只用来避免节奏雷同。只输出自然的中文正文。";
+
 fn ball_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &str, recent: &[RecentSuggestion]) -> String {
+    let goal = "桌面悬笺球的静态材质、轮廓与各状态读数";
+    design_suggestion_input(goal, "形态、配色和句式", direction, brief, previous, recent)
+}
+
+fn design_suggestion_input(goal: &str, avoid: &str, direction: &str, brief: &PaletteBrief, previous: &str, recent: &[RecentSuggestion]) -> String {
     let angle = brief.concept;
     let mut examples = Vec::new();
     for text in std::iter::once(previous).chain(recent.iter().map(|item| item.description.as_str()))
@@ -931,7 +972,7 @@ fn ball_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &str, 
         if examples.len() == 3 { break; }
     }
     let comparisons = if examples.is_empty() { "无".to_owned() } else { examples.join("\n") };
-    format!("设计目标：桌面悬笺球的静态材质、轮廓与各状态读数。\n用户条件：{direction}\n本轮灵感角度：{angle}\n近期建议（只用于避开相似形态、配色和句式）：\n{comparisons}")
+    format!("设计目标：{goal}。\n用户条件：{direction}\n本轮灵感角度：{angle}\n近期建议（只用于避开相似{avoid}）：\n{comparisons}")
 }
 
 const BALL_SUGGESTION_PROMPT: &str = r#"为中文桌面应用悬笺写一份可以直接生成球面插件的设计描述，约220–360字，允许分成两三段完整句子，最多800字。优先遵循用户指定的形状、色彩与材质；本轮灵感只是起点，不要强加与用户要求冲突的风格。与近期方案在主轮廓、材质、主辅色关系、装饰语言上至少改变两项，换一种自然的开头，不照搬旧描述。
@@ -1014,6 +1055,20 @@ pub(crate) async fn generate_paper_draft(
     parse_paper_draft(&bytes)
 }
 
+fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str, previous: &str, recent: &[RecentSuggestion])
+    -> (&'static PaletteBrief, &'static str, String)
+{
+    let briefs = match target { SuggestionTarget::Palette => PALETTE_BRIEFS, SuggestionTarget::Ball => BALL_BRIEFS, SuggestionTarget::Shell => SHELL_BRIEFS };
+    let brief = choose_brief(variation, recent, briefs);
+    let (prompt, input) = match target {
+        SuggestionTarget::Palette => (PALETTE_SUGGESTION_PROMPT, palette_suggestion_input(direction, brief, previous, recent)),
+        SuggestionTarget::Ball => (BALL_SUGGESTION_PROMPT, ball_suggestion_input(direction, brief, previous, recent)),
+        SuggestionTarget::Shell => (SHELL_SUGGESTION_PROMPT,
+            design_suggestion_input("整颗悬笺球的运动与交互反馈", "幅度、节拍和动作", direction, brief, previous, recent)),
+    };
+    (brief, prompt, input)
+}
+
 #[tauri::command]
 pub(crate) async fn suggest_ai_description(
     window: tauri::WebviewWindow,
@@ -1024,7 +1079,7 @@ pub(crate) async fn suggest_ai_description(
     let previous = request.previous.as_deref().unwrap_or_default().trim();
     let variation = request.variation.trim();
     let is_theme = matches!(request.target, SuggestionTarget::Palette);
-    let max_chars = if is_theme { PALETTE_DESCRIPTION_LIMIT } else { BALL_DESCRIPTION_LIMIT };
+    let max_chars = request.target.rules().max_chars;
     let request_limit = if is_theme { PALETTE_REQUEST_LIMIT } else { BALL_REQUEST_LIMIT };
     if direction.chars().count() > request_limit || previous.chars().count() > max_chars {
         return Err(format!("灵感方向最多 {request_limit} 字，上一条描述最多 {max_chars} 字。"));
@@ -1042,15 +1097,10 @@ pub(crate) async fn suggest_ai_description(
         item.description.chars().count() > max_chars
             || item.direction_id.as_ref().is_some_and(|id| id.len() > 64)
     }) {
-        return Err(if is_theme { "最近的主题描述超出大小限制，请重新生成描述。" }
-            else { "最近的球面描述超出大小限制，请重新生成描述。" }.into());
+        let subject = match request.target { SuggestionTarget::Palette => "主题", SuggestionTarget::Ball => "球面", SuggestionTarget::Shell => "球体动效" };
+        return Err(format!("最近的{subject}描述超出大小限制，请重新生成描述。"));
     }
-    let brief = choose_brief(variation, recent, if is_theme { PALETTE_BRIEFS } else { BALL_BRIEFS });
-    let (prompt, input) = if is_theme {
-        (PALETTE_SUGGESTION_PROMPT, palette_suggestion_input(direction, brief, previous, recent))
-    } else {
-        (BALL_SUGGESTION_PROMPT, ball_suggestion_input(direction, brief, previous, recent))
-    };
+    let (brief, prompt, input) = suggestion_prompt(request.target, direction, variation, previous, recent);
     let bytes = model_response(
         &window,
         request.provider,
@@ -1062,9 +1112,7 @@ pub(crate) async fn suggest_ai_description(
         SUGGESTION_FORMAT_ERROR,
     )
     .await?;
-    let mut suggestion = parse_suggestion(&bytes, previous, recent, is_theme.then_some(brief))?;
-    suggestion.direction_id = Some(brief.id);
-    Ok(suggestion)
+    parse_suggestion(&bytes, previous, recent, request.target, Some(brief))
 }
 
 #[tauri::command]
@@ -1096,7 +1144,7 @@ pub(crate) async fn generate_ball_shell(
     request: PaletteRequest,
 ) -> Result<crate::ball_shell::BallShellMotion, String> {
     check_window(&window)?;
-    let description = generation_description(&request.description, 800)?;
+    let description = generation_description(&request.description, BALL_REQUEST_LIMIT)?;
     let mut input = description.to_owned();
     for attempt in 0..2 {
         let bytes = model_response(&window, request.provider, &request.model, request.api_key.as_deref(),
@@ -1176,7 +1224,7 @@ mod tests {
             format!("```JSON\n{}\n```", json!({ "description": DETAILED_BALL_DESCRIPTION })),
             json!({ "description": DETAILED_BALL_DESCRIPTION.replacen('。', "。\n\n", 1) }).to_string(),
         ] {
-            let parsed = parse_suggestion(&response(&text), "", &[], None).unwrap();
+            let parsed = parse_suggestion(&response(&text), "", &[], SuggestionTarget::Ball, None).unwrap();
             assert_eq!(parsed.description.replace(' ', ""), DETAILED_BALL_DESCRIPTION);
             assert!(parsed.direction_id.is_none());
         }
@@ -1184,27 +1232,46 @@ mod tests {
 
     #[test]
     fn ball_suggestion_distinguishes_empty_short_truncated_and_recent_duplicates() {
-        assert_eq!(parse_suggestion(&response(" "), "", &[], None).unwrap_err(),
+        assert_eq!(parse_suggestion(&response(" "), "", &[], SuggestionTarget::Ball, None).unwrap_err(),
             "模型没有返回球面描述，请重试。");
-        assert_eq!(parse_suggestion(&response("浅蓝色圆球，缓慢呼吸。"), "", &[], None).unwrap_err(),
+        assert_eq!(parse_suggestion(&response("浅蓝色圆球，缓慢呼吸。"), "", &[], SuggestionTarget::Ball, None).unwrap_err(),
             "模型生成的球面描述不够详细，请重新生成。");
         let truncated = json!({ "choices": [{ "finish_reason": "length",
             "message": { "content": DETAILED_BALL_DESCRIPTION } }] }).to_string();
-        assert_eq!(parse_suggestion(truncated.as_bytes(), "", &[], None).unwrap_err(),
+        assert_eq!(parse_suggestion(truncated.as_bytes(), "", &[], SuggestionTarget::Ball, None).unwrap_err(),
             "模型返回的球面描述被截断，请重试。");
         let history = [RecentSuggestion { description: DETAILED_BALL_DESCRIPTION.into(), direction_id: None }];
         let near_copy = DETAILED_BALL_DESCRIPTION.replace("雨夜的航海仪表", "清晨的航海仪表");
-        assert!(parse_suggestion(&response(&near_copy), "", &history, None).unwrap_err().contains("最近的建议"));
+        assert!(parse_suggestion(&response(&near_copy), "", &history, SuggestionTarget::Ball, None).unwrap_err().contains("最近的建议"));
         let invalid = json!({ "description": 123 }).to_string();
-        assert!(parse_suggestion(&response(&invalid), "", &[], None).unwrap_err()
+        assert!(parse_suggestion(&response(&invalid), "", &[], SuggestionTarget::Ball, None).unwrap_err()
             .starts_with("模型返回的球面描述格式不正确，请重试。"));
         for failed in [json!({ "error": { "message": "private provider details" } }),
             json!({ "choices": [{ "finish_reason": "content_filter", "message": { "content": "" } }] }),
             json!({ "choices": [{ "finish_reason": "content_filter", "message": {} }] })]
         {
-            assert_eq!(parse_suggestion(failed.to_string().as_bytes(), "", &[], None).unwrap_err(),
+            assert_eq!(parse_suggestion(failed.to_string().as_bytes(), "", &[], SuggestionTarget::Ball, None).unwrap_err(),
                 SUGGESTION_FORMAT_ERROR);
         }
+    }
+
+    #[test]
+    fn shell_description_uses_whole_ball_prompt_and_its_own_quality_limits() {
+        let target: SuggestionTarget = serde_json::from_str("\"shell\"").unwrap();
+        let text = "平时让球体保持原位，每四秒向上轻抬球径的百分之二，稍作停顿再落回中心。指针移入时用半秒抬起，按下时快速收至原尺寸的百分之九十六，在按住期间保持这一幅度，让读数始终清晰。";
+        let (brief, prompt, input) = suggestion_prompt(target, "保留轻快的按键感", "test_motion1", "", &[]);
+        assert_eq!(prompt, SHELL_SUGGESTION_PROMPT);
+        assert!(input.contains("整颗悬笺球的运动") && input.contains("保留轻快的按键感") && input.contains(brief.concept));
+        let result = parse_suggestion(&response(&format!("球体动效描述：{text}")), "", &[], target, Some(brief)).unwrap();
+        assert_eq!(result.description, text);
+        assert_eq!(result.direction_id, Some(brief.id));
+        let history = [RecentSuggestion { description: result.description, direction_id: Some(brief.id.into()) }];
+        let (next, _, next_input) = suggestion_prompt(target, "", "test_motion2", text, &history);
+        assert_ne!(next.id, brief.id);
+        assert_eq!(next_input.matches(text).count(), 1);
+        assert_eq!(parse_suggestion(&response(text), text, &history, target, Some(next)).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
+        assert_eq!(parse_suggestion(&response("弹一下"), "", &[], target, None).unwrap_err(), target.rules().short);
+        assert_eq!(parse_suggestion(&response(""), "", &[], target, None).unwrap_err(), target.rules().empty);
     }
 
     #[test]
@@ -1894,8 +1961,8 @@ mod tests {
     #[test]
     fn suggestion_does_not_repeat_the_previous_text() {
         let content = json!({ "description": DETAILED_BALL_DESCRIPTION }).to_string();
-        assert!(parse_suggestion(&response(&content), DETAILED_BALL_DESCRIPTION, &[], None).is_err());
-        let ball = parse_suggestion(&response(&content), "保留石板色", &[], None).unwrap();
+        assert!(parse_suggestion(&response(&content), DETAILED_BALL_DESCRIPTION, &[], SuggestionTarget::Ball, None).is_err());
+        let ball = parse_suggestion(&response(&content), "保留石板色", &[], SuggestionTarget::Ball, None).unwrap();
         assert!(serde_json::to_value(ball).unwrap().get("directionId").is_none());
     }
 
@@ -1911,7 +1978,7 @@ mod tests {
 
     #[test]
     fn theme_suggestion_distinguishes_blank_truncated_and_invalid_model_text() {
-        let parse = |body: &[u8]| parse_suggestion(body, "", &[], Some(&PALETTE_BRIEFS[0]));
+        let parse = |body: &[u8]| parse_suggestion(body, "", &[], SuggestionTarget::Palette, Some(&PALETTE_BRIEFS[0]));
         let completed = |content: Value, reason: &str| json!({
             "choices": [{ "finish_reason": reason, "message": { "content": content } }]
         }).to_string();
@@ -1935,7 +2002,7 @@ mod tests {
             (r#"正文：{"description":"浅纸面"}"#, "描述中夹杂了代码或 JSON"),
             ("```python\nprint(123)\n```", "返回了代码块"),
         ] {
-            assert_eq!(parse(&response(wrong)).unwrap_err(), suggestion_format_error(true, detail));
+            assert_eq!(parse(&response(wrong)).unwrap_err(), suggestion_format_error(SuggestionTarget::Palette, detail));
         }
         for invalid in [r#"{"error":"service"}"#, r#"{"choices":[{"message":{}}]}"#] {
             assert_eq!(parse(invalid.as_bytes()).unwrap_err(), SUGGESTION_FORMAT_ERROR);
@@ -1945,7 +2012,7 @@ mod tests {
             SUGGESTION_FORMAT_ERROR,
         );
         assert_eq!(
-            parse_suggestion(&response("   "), "", &[], None).unwrap_err(),
+            parse_suggestion(&response("   "), "", &[], SuggestionTarget::Ball, None).unwrap_err(),
             BALL_SUGGESTION_EMPTY,
         );
     }
@@ -1957,14 +2024,14 @@ mod tests {
         let text = json!({ "description": format!("\t{first}\r\n  {second}\u{2028}  ") });
         let fenced = format!("```json\n{text}\n```");
         let active = Some(&PALETTE_BRIEFS[0]);
-        let theme = parse_suggestion(&response(&fenced), "", &[], active).unwrap();
+        let theme = parse_suggestion(&response(&fenced), "", &[], SuggestionTarget::Palette, active).unwrap();
         assert_eq!(theme.description, format!("{first} {second}"));
         assert_eq!(theme.direction_id, active.map(|brief| brief.id));
-        assert_eq!(parse_suggestion(&response(&fenced), "", &[], None).unwrap_err(), BALL_SUGGESTION_SHORT);
+        assert_eq!(parse_suggestion(&response(&fenced), "", &[], SuggestionTarget::Ball, None).unwrap_err(), BALL_SUGGESTION_SHORT);
         let control = json!({ "description": format!("{first}\u{0000}{second}") });
         assert_eq!(
-            parse_suggestion(&response(&control.to_string()), "", &[], active).unwrap_err(),
-            suggestion_format_error(true, "描述中含有无效字符"),
+            parse_suggestion(&response(&control.to_string()), "", &[], SuggestionTarget::Palette, active).unwrap_err(),
+            suggestion_format_error(SuggestionTarget::Palette, "描述中含有无效字符"),
         );
     }
 
@@ -1984,22 +2051,22 @@ mod tests {
             json!({ "description": description, "name": "夜航蓝" }).to_string(),
         ] {
             let body = response(&model_text);
-            assert_eq!(parse_suggestion(&body, "", &[], brief).unwrap().description, description);
-            assert_eq!(parse_suggestion(&body, description, &[], brief).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
+            assert_eq!(parse_suggestion(&body, "", &[], SuggestionTarget::Palette, brief).unwrap().description, description);
+            assert_eq!(parse_suggestion(&body, description, &[], SuggestionTarget::Palette, brief).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
         }
-        assert_eq!(parse_suggestion(&response(description), "", &[], None).unwrap().description, description);
+        assert_eq!(parse_suggestion(&response(description), "", &[], SuggestionTarget::Ball, None).unwrap().description, description);
 
         for invalid in [
             format!(r#"{{"error":{{"message":"{description}"}}}}"#),
             format!("Error 503: {description}"),
             format!("<html><body>{description}</body></html>"),
         ] {
-            assert_eq!(parse_suggestion(&response(&invalid), "", &[], brief).unwrap_err(), SUGGESTION_FORMAT_ERROR);
+            assert_eq!(parse_suggestion(&response(&invalid), "", &[], SuggestionTarget::Palette, brief).unwrap_err(), SUGGESTION_FORMAT_ERROR);
         }
         let truncated = format!("```text\n{description}");
-        assert_eq!(parse_suggestion(&response(&truncated), "", &[], brief).unwrap_err(), THEME_SUGGESTION_TRUNCATED);
+        assert_eq!(parse_suggestion(&response(&truncated), "", &[], SuggestionTarget::Palette, brief).unwrap_err(), THEME_SUGGESTION_TRUNCATED);
         let truncated = json!({"choices":[{"finish_reason":"length","message":{"content":description}}]}).to_string();
-        assert_eq!(parse_suggestion(truncated.as_bytes(), "", &[], brief).unwrap_err(), THEME_SUGGESTION_TRUNCATED);
+        assert_eq!(parse_suggestion(truncated.as_bytes(), "", &[], SuggestionTarget::Palette, brief).unwrap_err(), THEME_SUGGESTION_TRUNCATED);
     }
 
     #[test]
@@ -2008,18 +2075,18 @@ mod tests {
         assert!(generation_description(&detailed, PALETTE_DESCRIPTION_LIMIT).is_ok());
         assert!(generation_description(&detailed, BALL_REQUEST_LIMIT).is_ok());
         let body = response(&json!({"description": detailed}).to_string());
-        assert!(parse_suggestion(&body, "", &[], Some(&PALETTE_BRIEFS[0])).is_ok());
-        assert!(parse_suggestion(&body, "", &[], None).is_ok());
+        assert!(parse_suggestion(&body, "", &[], SuggestionTarget::Palette, Some(&PALETTE_BRIEFS[0])).is_ok());
+        assert!(parse_suggestion(&body, "", &[], SuggestionTarget::Ball, None).is_ok());
         let over_limit = "配".repeat(PALETTE_DESCRIPTION_LIMIT + 1);
         let full_theme = format!("{}末尾条件。偏好：采用深色纸面和浅色正文", "色".repeat(PALETTE_DESCRIPTION_LIMIT - 4));
         assert_eq!(generation_description(&full_theme, PALETTE_REQUEST_LIMIT).unwrap(), full_theme);
         assert!(generation_description(&"色".repeat(PALETTE_REQUEST_LIMIT + 1), PALETTE_REQUEST_LIMIT).is_err());
         let oversized = response(&json!({"description": over_limit}).to_string());
         assert!(generation_description(&over_limit, PALETTE_DESCRIPTION_LIMIT).is_err());
-        assert!(parse_suggestion(&oversized, "", &[], Some(&PALETTE_BRIEFS[0])).is_err());
+        assert!(parse_suggestion(&oversized, "", &[], SuggestionTarget::Palette, Some(&PALETTE_BRIEFS[0])).is_err());
         let lengthy = "主窗口用雾蓝灰，侧栏稍深，卡片和弹窗用银白色。按钮用群青配白字，正文用靛黑。输入控件用蓝灰描边；键盘焦点用高对比蓝色。完成用海绿，临期用琥珀，逾期用朱红。".repeat(6);
         assert!(lengthy.chars().count() > PALETTE_DESCRIPTION_LIMIT);
-        let shortened = parse_suggestion(&response(&lengthy), "", &[], Some(&PALETTE_BRIEFS[0])).unwrap().description;
+        let shortened = parse_suggestion(&response(&lengthy), "", &[], SuggestionTarget::Palette, Some(&PALETTE_BRIEFS[0])).unwrap().description;
         assert!(shortened.chars().count() <= PALETTE_DESCRIPTION_LIMIT);
         assert!(shortened.ends_with('。'));
         assert!(generation_description(&shortened, PALETTE_DESCRIPTION_LIMIT).is_ok());
@@ -2027,7 +2094,7 @@ mod tests {
         assert!(generation_description(&"球".repeat(BALL_REQUEST_LIMIT), BALL_REQUEST_LIMIT).is_ok());
         assert!(generation_description(&"球".repeat(BALL_REQUEST_LIMIT + 1), BALL_REQUEST_LIMIT).is_err());
         let oversized_ball = "球".repeat(BALL_DESCRIPTION_LIMIT + 1);
-        assert!(parse_suggestion(&response(&oversized_ball), "", &[], None).unwrap_err()
+        assert!(parse_suggestion(&response(&oversized_ball), "", &[], SuggestionTarget::Ball, None).unwrap_err()
             .starts_with(BALL_SUGGESTION_FORMAT));
     }
 
@@ -2062,7 +2129,7 @@ mod tests {
         let poster = "以深蓝夜航站的导视屏为参考，主窗口用沉静靛色，标题栏与侧栏稍深，卡片上浮到偏灰的蓝。正文是雾白，说明和占位用黛蓝灰。主按钮用亮琥珀配墨黑字，小链接和图标选青蓝。搜索、下拉和空复选都加细蓝边，选中开关与滑动轨道用明亮荧青。悬停呈云蓝晕，选中项加亮一阶，禁用态向灰取色，键盘焦点用明黄描边。完成、临期与逾期分用亮绿、杏黄和洋红，有辨识度的描线与字色保证操作清晰。";
         let history = [RecentSuggestion { description: archive.to_owned(), direction_id: Some("herbarium".into()) }];
         let parse = |description: &str| parse_suggestion(&response(&json!({ "description": description }).to_string()),
-            "最近一次用了清透湖蓝和金属冷灰。", &history, setup);
+            "最近一次用了清透湖蓝和金属冷灰。", &history, SuggestionTarget::Palette, setup);
         assert_eq!(parse("深色纸面配银字，按钮浅蓝。").unwrap_err(), PALETTE_SUGGESTION_SHORT);
         assert_eq!(parse(archive).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
         let edited = archive.replace("骨白与暖灰", "淡米白与暖石灰").replace("草绿、赭黄、暗红", "青绿、蜜黄、砖红");

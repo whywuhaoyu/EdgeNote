@@ -61,9 +61,14 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
     await bench.mouse.move(4,4);
     const layout = await bench.locator('.island-ball-appearance').evaluate(el=>{
       const faces=el.querySelector('.ball-preset-settings'), fx=el.querySelector('.ball-effect-library');
+      const controls=el.querySelector('.island-ball-controls'), fullPreview=el.querySelector('.island-appearance-aside');
+      const controlBox=controls.getBoundingClientRect(), previewBox=fullPreview.getBoundingClientRect(), faceBox=faces.getBoundingClientRect();
       const gallery=fx.querySelector('.ball-effect-choices'), prev=fx.querySelector('.ball-effect-detail');
       const tiles=[...gallery.children].map(child=>child.getBoundingClientRect());
-      return {first:el.firstElementChild===faces,ordered:faces.nextElementSibling?.getAttribute('aria-label')==='球体动效' && faces.nextElementSibling.nextElementSibling===fx,
+      return {first:el.firstElementChild===controls && controls.nextElementSibling===fullPreview && fullPreview.nextElementSibling===faces,
+        topRow:Math.abs(controlBox.top-previewBox.top)<2 && controlBox.right<=previewBox.left+1,
+        fullPreviewBeforeLibrary:Math.max(controlBox.bottom,previewBox.bottom)<=faceBox.top+1,
+        ordered:faces.nextElementSibling?.getAttribute('aria-label')==='球体动效' && faces.nextElementSibling.nextElementSibling===fx,
         itemHeight:tiles[0].height,
         inputs:faces.querySelector('.ball-preset-builtins').querySelectorAll('input[type=radio]').length,
         tiles:tiles.length,rows:new Set(tiles.map(r=>Math.round(r.top))).size,
@@ -72,9 +77,11 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
         overflow:document.documentElement.scrollWidth>innerWidth+1 || fx.scrollWidth>fx.clientWidth+1,
         scrollbar:gallery.scrollHeight>gallery.clientHeight+1,stage:fx.querySelector('.ball-effect-preview').dataset.backdrop};
     });
-    assert(layout.first && layout.ordered && layout.itemHeight <= 45 && layout.inputs===6 && layout.tiles===8 && !layout.overflow && !layout.scrollbar && layout.hasDots,JSON.stringify(layout));
-    if(label!=='narrow') assert.deepEqual([layout.rows,layout.previewPosition],[4,'beside']);
+    assert(layout.first && layout.fullPreviewBeforeLibrary && layout.ordered && layout.itemHeight <= 45 && layout.inputs===6 && layout.tiles===8 && !layout.overflow && !layout.scrollbar && layout.hasDots,JSON.stringify(layout));
+    if(label!=='narrow') assert.deepEqual([layout.topRow,layout.rows,layout.previewPosition],[true,4,'beside']);
     report.galleryLayouts.push({label,width,height,...layout});
+    await shot(bench,'ball-controls-and-preview-'+label,'allow');
+    await catalog().evaluate(node=>node.scrollIntoView({block:'center'}));
     await shot(bench,'ball-library-stitch-'+label,'allow');
     if(label==='narrow') {
       await catalog().locator('.ball-effect-detail').scrollIntoViewIfNeeded();

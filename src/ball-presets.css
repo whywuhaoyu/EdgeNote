@@ -97,9 +97,14 @@
   display: grid; align-items: center; grid-template-columns: auto minmax(32px, 1fr) 4.2ch; gap: 6px;
 }
 .ball-motif-sliders output { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ball-motif-submit { display: flex; align-items: center; gap: 7px; margin-inline-start: auto; }
+.ball-motif-submit small { min-inline-size: 3em; color: var(--settings-primary); font: var(--workbench-hint-font); }
 .ball-motif-sliders input:disabled { cursor: default; opacity: .56; }
-@container effects (max-width: 620px) {
-  .ball-motif-sliders { flex-basis: 100%; }
+@container effects (max-width: 730px) {
+  .ball-motif-tuning { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ball-motif-tuning .island-settings-segments { justify-self: start; }
+  .ball-motif-submit { grid-column: 3; grid-row: 1; }
+  .ball-motif-sliders { grid-column: 1 / -1; grid-row: 2; margin: 0; min-width: 0; }
 }
 @container effects (max-width: 395px) {
   .ball-motif-sliders { grid-template-columns: 1fr; }

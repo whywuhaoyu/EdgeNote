@@ -50,7 +50,7 @@ struct TemplateDraft {
     pending_step: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Composer {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -88,8 +88,13 @@ struct PaletteDraft {
 }
 
 #[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ShellDraft {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    composer: Option<Composer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from_ai: Option<bool>,
+    // 0.4.31 stored the handwritten prompt directly in this slot.
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,8 +173,15 @@ fn checked(slot: DraftSlot, value: Value) -> Result<Value, String> {
             serde_json::to_value(draft).map_err(format_error)
         }
         DraftSlot::Shell => {
-            let draft: ShellDraft = serde_json::from_value(value).map_err(format_error)?;
-            if !within(&draft.description, 800) { return Err("球体动效描述最多 800 字。".into()); }
+            let mut draft: ShellDraft = serde_json::from_value(value).map_err(format_error)?;
+            if let Some(description) = draft.description.take() {
+                draft.composer.get_or_insert_with(|| Composer {
+                    authored_direction: Some(description.clone()),
+                    description: Some(description),
+                    ..Composer::default()
+                });
+            }
+            if let Some(composer) = &draft.composer { composer.validate(800)?; }
             if let Some(candidate) = &draft.candidate { candidate.validate()?; }
             serde_json::to_value(draft).map_err(format_error)
         }
@@ -232,4 +244,24 @@ pub(super) fn finish_ball(drafts: &mut Drafts, id: &str, design: &BallDesign, ex
     if remaining.is_empty() { drafts.remove(&DraftSlot::Ball); }
     else { drafts.insert(DraftSlot::Ball, Arc::new(Value::Object(remaining))); }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn shell_drafts_keep_old_prompts_and_validate_new_suggestions() {
+        let saved = json!({"description":"移入时向上轻抬","candidate":{
+            "format":"edgenote.ball-shell-motion","version":1,"name":"轻抬",
+            "states":{"hover":{"durationMs":400,"frames":[{"at":0},{"at":1,"lift":-2}]}}
+        }});
+        let restored = checked(DraftSlot::Shell, saved.clone()).unwrap();
+        assert_eq!(restored["composer"]["description"], saved["description"]);
+        assert_eq!(restored["composer"]["authoredDirection"], saved["description"]);
+        assert_eq!(restored["candidate"]["name"], "轻抬");
+        assert_eq!(checked(DraftSlot::Shell, restored.clone()).unwrap(), restored);
+        assert!(checked(DraftSlot::Shell, json!({"composer":{"suggestion":"动".repeat(801)}})).is_err());
+    }
 }

@@ -893,28 +893,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
       </section>}
     </div>
     {isBall ? <div className="island-appearance-pane island-ball-appearance">
-      <BallPresetSettings key={generation} settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
-        themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
-        backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={effectiveMotion !== 'off'}
-        previewStage={ballDraft && <div className="ball-preset-preview-stage island-preview appearance-desktop-preview"
-          data-theme={theme} data-tone={themeTone} data-backdrop={backdrop} style={{
-            ...islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity),
-            '--ball-device-pixel': ballDevicePixel, '--material-alpha': `${ballPreviewAppearance.opacity}%`,
-            '--island-ball-size': `${previewBallSize}px`,
-          } as CSSProperties}>{renderBallPreview(ballPreviewAppearance, '当前方案预览')}</div>}
-        onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
-        onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
-        onRevealPreview={trigger => {
-          const scroller = trigger.closest<HTMLElement>('.workbench-settings');
-          if (!scroller) return;
-          setBallMode('compact');
-          setBallPreviewOrigin({ trigger, scrollTop: scroller.scrollTop });
-        }}
-        onPreview={draft => {
-          setBallPreviewOrigin(undefined);
-          if (draft) { setBallMode('compact'); if (!ballDraft) setBallPreviewState('idle'); }
-          setLibraryPreview(draft);
-        }} />
       <section className="island-appearance-options island-ball-controls" aria-labelledby="island-ball-title">
         <h2 id="island-ball-title">桌面悬笺球</h2>
         <label className="settings-row island-ball-auto-shape">
@@ -976,6 +954,28 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {playbackHint && <p id={previewMotionHintId} role="status" className="island-setting-hint">{playbackHint}</p>}
         <div className="island-preview-footer">{previewBackdrop}<small>桌面背景示意</small></div>
       </section></div>
+      <BallPresetSettings key={generation} settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
+        themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
+        backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={effectiveMotion !== 'off'}
+        previewStage={ballDraft && <div className="ball-preset-preview-stage island-preview appearance-desktop-preview"
+          data-theme={theme} data-tone={themeTone} data-backdrop={backdrop} style={{
+            ...islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity),
+            '--ball-device-pixel': ballDevicePixel, '--material-alpha': `${ballPreviewAppearance.opacity}%`,
+            '--island-ball-size': `${previewBallSize}px`,
+          } as CSSProperties}>{renderBallPreview(ballPreviewAppearance, '当前方案预览')}</div>}
+        onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
+        onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
+        onRevealPreview={trigger => {
+          const scroller = trigger.closest<HTMLElement>('.workbench-settings');
+          if (!scroller) return;
+          setBallMode('compact');
+          setBallPreviewOrigin({ trigger, scrollTop: scroller.scrollTop });
+        }}
+        onPreview={draft => {
+          setBallPreviewOrigin(undefined);
+          if (draft) { setBallMode('compact'); if (!ballDraft) setBallPreviewState('idle'); }
+          setLibraryPreview(draft);
+        }} />
     </div> : surface === 'theme' ? themeSettings
       : surface === 'wallpaper' ? <WallpaperSettings key={generation} image={settings.backgroundImage} update={update} />
       : surface === 'typography' ? <TypographySettings settings={settings} update={update} />

@@ -9,11 +9,11 @@ import { useSettingsDrafts } from './settings-drafts';
 import type { AiComposerDraft } from './types';
 import { useAppConfirmation } from './AppConfirmation';
 
-const descriptionLimits = { palette: 420, ball: 800 };
-const targetNames = { palette: '配色', ball: '悬笺球方案' };
+const descriptionLimits = { palette: 420, ball: 800, shell: 800 };
+const targetNames = { palette: '配色', ball: '悬笺球方案', shell: '球体动效' };
 function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
   if (typeof cause !== 'string') return false;
-  const subject = target === 'palette' ? '主题' : '球面';
+  const subject = {palette: '主题', ball: '球面', shell: '球体动效'}[target];
   return [
     '模型重复了上一条描述',
     `模型生成的${subject}描述不够详细，请重新生成。`,
@@ -25,6 +25,7 @@ function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
 
 const directions: Record<AiTarget, [string, string][]> = {
   palette: [['浅色纸面', '采用浅色纸面和深色正文'], ['深色纸面', '采用深色纸面和浅色正文']],
+  shell: [['柔和呼吸', '用小幅收缩与舒缓回位表现呼吸'], ['利落回弹', '按下短促收紧，悬停时轻抬，快速回稳']],
   ball: [['纸感留白', '纸质底面，留白清晰，外围细线收边'], ['科技仪表', '静态仪表刻度，冷色金属轮廓，数字清晰']],
 };
 
@@ -39,7 +40,7 @@ export function AiComposer<T>({
   onOpenServices: () => void;
   onDiscard?: () => void;
   disabled?: boolean;
-  requestEpoch?: number;
+  requestEpoch?: number | string;
 }) {
   const { current, connection, loading } = useAiServices();
   const { drafts, setDraft } = useSettingsDrafts();
@@ -122,10 +123,10 @@ export function AiComposer<T>({
     if (!connection || !available || disabled || activeRequest.current) return;
     const request = beginRequest('suggest');
     try {
-      const hasSeen = (text: string) => !text || text === description.trim() || recent.current.some(item => item.description === text);
+      const hasSeen = (text: string) => !text || text === description.trim() || text === suggestion || recent.current.some(item => item.description === text);
       const history = [...recent.current].reverse();
       const direction = withPreference(authoredDirection);
-      let previous = recent.current.at(-1)?.description;
+      let previous = recent.current.at(-1)?.description ?? (suggestion || undefined);
       let received: AiSuggestion = { description: '' };
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {

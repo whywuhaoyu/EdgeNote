@@ -27,9 +27,49 @@ module.exports = async function verifyBallTuning({main, bench, invoke, state, ch
     scale: Array.from(node.querySelector('[data-motif-scale]').transform.baseVal).find(transform => transform.type === 3)?.matrix.a,
     cycle: node.getAnimations({subtree:true})[0]?.effect.getTiming().duration,
   }));
+  async function dragFromCurrent(slider) {
+    await slider.scrollIntoViewIfNeeded();
+    const rect = await slider.boundingBox();
+    const ratio = await slider.evaluate(input => (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min)));
+    const y = rect.y + rect.height / 2, grip = 7;
+    await bench.mouse.move(rect.x + grip + (rect.width - grip * 2) * ratio, y);
+    await bench.mouse.down();
+    await bench.mouse.move(rect.x + rect.width - 1, y, {steps:12});
+    await bench.mouse.up();
+  }
   await open();
   await bench.emulateMedia({reducedMotion:'no-preference',forcedColors:'none'});
-  await updateSettings({dock:'float', floatingIslandSize:48, reducedMotion:false});
+  await updateSettings({dock:'float', floatingIslandSize:88, reducedMotion:false});
+  await choose('falling-petals');
+  await mode('应用动效').click();
+  await wait(async () => (await saved())?.defaultEffect === 'falling-petals', '实球使用自动花瓣');
+  const automatic = await counts(live());
+  for (const [key,label,maximum] of [['count','数量',12],['size','大小',180],['speed','速度',200]]) {
+    assert.equal(await mode('随球径').getAttribute('aria-pressed'),'true');
+    const slider = region().getByRole('slider',{name:label,exact:true});
+    assert(await slider.isEnabled());
+    await dragFromCurrent(slider);
+    assert.equal(await mode('手动').getAttribute('aria-pressed'),'true');
+    const expected = {...automatic, [key]:maximum};
+    expected.actual = expected.count;
+    assert.deepEqual(await counts(preview()),expected);
+    await region().getByText('待应用',{exact:true}).waitFor();
+    assert.deepEqual(await counts(live()),automatic);
+    await mode('随球径').click();
+    assert.deepEqual(await counts(preview()),automatic);
+  }
+  const size = region().getByRole('slider',{name:'大小',exact:true});
+  await size.focus();
+  await size.press('ArrowRight');
+  assert.equal(await size.inputValue(),String(automatic.size+1));
+  assert.equal(await mode('手动').getAttribute('aria-pressed'),'true');
+  await mode('应用动效').click();
+  await wait(async () => (await counts(live())).size === automatic.size+1, '当前花瓣的调整已应用到桌面球');
+  await mode('随球径').click();
+  await mode('应用动效').click();
+  await wait(async () => (await counts(live())).size === automatic.size && !(await saved()).tuning?.['falling-petals'], '花瓣恢复自动');
+  pass('自动花瓣的三条滑杆可直接从把手拖到末端，首次按方向键也切手动，试播后可一次应用或恢复随球径');
+  await updateSettings({floatingIslandSize:48});
   await choose('celadon-koi');
   assert.equal(await mode('随球径').getAttribute('aria-pressed'), 'true');
   const small = await wait(async () => { const result = await counts(preview()); return result.actual > 0 && result; }, '小球鱼群已就绪');
@@ -43,7 +83,6 @@ module.exports = async function verifyBallTuning({main, bench, invoke, state, ch
   const autoGeometry = await geometry(preview());
   pass('48 和 96 像素的预览随球径改变实际鱼群数量');
 
-  await mode('手动').click();
   await region().getByRole('group',{name:'动效预览背景'}).getByRole('button',{name:'浅色'}).click();
   for (const [label, fraction] of [['数量',.45],['大小',.58],['速度',.4]]) {
     const slider = region().getByRole('slider',{name:label,exact:true});
