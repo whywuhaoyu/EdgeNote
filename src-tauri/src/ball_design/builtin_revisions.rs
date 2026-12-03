@@ -1,4 +1,4 @@
-use super::{parse, BallDesign};
+use super::{parse, BallDesign, Geometry};
 use crate::storage::Settings;
 use sha2::{Digest, Sha256};
 
@@ -9,6 +9,11 @@ macro_rules! revisions {
     };
 }
 const PREVIOUS: &[(&str, &str, &[u8])] = revisions![
+    ("optical-prism", "04567fc2bb8334ab3fca298b6fec787bd574b19da3d4522059e804cdc074d5cb"),
+    ("paper-crane", "50c094f79575e89f1f7f71cc18042eb4c449f0de3a68f5707d94bbcc0cab15a5"),
+    ("lantern-firefly", "c74ef49da8e1b2d8d016c6ece851188ed3b02f34b6d70c1e4f810db2e916c484"),
+    ("celadon-koi", "1fa95095cb8d88a7aee10afd0cd514bcf79164374fa95356f4672661060e7579"),
+    ("ginkgo-breeze", "80bbb58b6234f9f4ca7f75de5685f1813a91ee9767bf14ef3eee3a1a77f51895"),
     ("falling-petals", "d5e5f09e3ea10e379295621e6f37bfaac10a7a8e4b6ae1138711a7fb3e83c142"),
     ("falling-petals", "998a007ae42bd5c1dc054f3fd65e6d0379f7ceadb013b5fb5f386e2d90bc27c0"),
     ("aurora-ribbon", "0d146cac37d186489bbdc2b2357340c4db188b1692f87b30c6ffd477fbb4abd6"),
@@ -56,14 +61,27 @@ fn shipped_petals_match_typed_fingerprints() {
     }
 }
 
-fn looks_like_old_petals(design: &BallDesign) -> bool {
-    // 0.4.27 的双瓣中有一层名为 small-petal。此处只筛选候选，替换前仍核对完整指纹。
-    design.name == "花瓣飘落" && (design.version == 1 || design.layers.iter().any(|layer| layer.id == "small-petal"))
+fn startup_candidate(design: &BallDesign) -> Option<&'static str> {
+    // 先检查旧图层的标记和尺寸，避免为已升级的贴图重复序列化和计算指纹。
+    let (id, layer_id, width, height) = match design.name.as_str() {
+        "花瓣飘落" => return (design.version == 1 || design.layers.iter().any(|layer| layer.id == "small-petal"))
+            .then_some("falling-petals"),
+        "雾蓝棱镜" => ("optical-prism", "prism", 26.0, 22.0),
+        "纸鹤乘风" => ("paper-crane", "crane", 33.0, 23.0),
+        "夏夜流萤" => ("lantern-firefly", "firefly", 27.0, 23.0),
+        "青池游鲤" => ("celadon-koi", "koi", 27.0, 32.0),
+        "银杏听风" => ("ginkgo-breeze", "ginkgo", 26.0, 28.0),
+        _ => return None,
+    };
+    (design.version == 2 && design.layers.iter().any(|layer| {
+        layer.id == layer_id && matches!(layer.geometry, Geometry::Image { width: w, height: h, .. } if w == width && h == height)
+    })).then_some(id)
 }
 
-fn refresh(design: &mut BallDesign, id: Option<&str>, petals_only: bool) -> Result<bool, String> {
-    if (design.version != 1 || petals_only) && (!looks_like_old_petals(design) || id.is_some_and(|key| key != "falling-petals")) {
-        return Ok(false);
+fn refresh(design: &mut BallDesign, id: Option<&str>, startup_only: bool) -> Result<bool, String> {
+    if startup_only || design.version != 1 {
+        let Some(candidate) = startup_candidate(design) else { return Ok(false) };
+        if id.is_some_and(|key| key != candidate) { return Ok(false); }
     }
     let bytes = serde_json::to_vec(design).map_err(|e| e.to_string())?;
     let digest = format!("{:x}", Sha256::digest(bytes));
@@ -76,23 +94,23 @@ fn refresh(design: &mut BallDesign, id: Option<&str>, petals_only: bool) -> Resu
     Ok(true)
 }
 
-pub(crate) fn might_have_old_petals(settings: &Settings) -> bool {
+pub(crate) fn has_startup_effect_candidate(settings: &Settings) -> bool {
     settings.active_ball_design.as_ref().is_some_and(|active| {
         let design = &active.design;
-        (active.id.is_none() && looks_like_old_petals(design)) ||
+        (active.id.is_none() && startup_candidate(design).is_some()) ||
             design.motion_mix.as_ref().is_some_and(|mix| mix.effects.iter().any(|entry|
-                entry.id == "falling-petals" && looks_like_old_petals(&entry.design)))
+                startup_candidate(&entry.design) == Some(entry.id.as_str())))
     })
 }
 
-pub(crate) fn refresh_active(settings: &mut Settings, petals_only: bool) -> Result<bool, String> {
+pub(crate) fn refresh_active(settings: &mut Settings, startup_only: bool) -> Result<bool, String> {
     let Some(active) = settings.active_ball_design.as_mut() else { return Ok(false) };
     let mut next = active.design.clone();
     let mut mix = next.motion_mix.take();
-    let mut changed = active.id.is_none() && refresh(&mut next, None, petals_only)?;
+    let mut changed = active.id.is_none() && refresh(&mut next, None, startup_only)?;
     if let Some(mix) = &mut mix {
         for entry in &mut mix.effects {
-            changed |= refresh(&mut entry.design, Some(&entry.id), petals_only)?;
+            changed |= refresh(&mut entry.design, Some(&entry.id), startup_only)?;
             next.version = next.version.max(entry.design.version);
         }
     }

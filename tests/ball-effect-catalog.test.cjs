@@ -111,3 +111,39 @@ test('细花瓣沿读数两侧分批落下，单瓣更小且日常落瓣频率�
     .map(t => t.keyframes.find(f => f.value === 0)?.offset);
   assert.ok(!phases.includes(undefined) && new Set(phases).size === tracks.length);
 });
+
+test('五款微动效在球缘分布多个小主体，各常驻状态均错峰移动', () => {
+  const designs = ['optical-prism', 'paper-crane', 'lantern-firefly', 'celadon-koi', 'ginkgo-breeze'];
+  for (const id of designs) {
+    const { design } = assets.find(asset => asset.id === id);
+    const translations = scene => scene.tracks.filter(track => track.repeat &&
+      ['translateX', 'translateY'].includes(track.property) && new Set(track.keyframes.map(frame => frame.value)).size > 1);
+    // 单独统计有移动轨道的透明贴图，球底纸纹和静态水纹不计入主体。
+    const moving = new Set(translations(design.states.idle).map(track => track.layerId));
+    const motifs = design.layers.filter(layer => layer.geometry.kind === 'image' && moving.has(layer.id));
+    assert.ok(motifs.length >= 4 && motifs.length <= 7, id);
+    const quadrants = new Set();
+    for (const layer of motifs) {
+      const { x, y, width, height } = layer.geometry;
+      const pixelsAt48 = Math.max(width, height) * 48 / 100;
+      assert.ok(pixelsAt48 >= 2 && pixelsAt48 <= 5, `${id}/${layer.id} ${pixelsAt48}px`);
+      const cx = x + width / 2, cy = y + height / 2;
+      assert.ok(Math.hypot(cx - 50, cy - 50) >= 25 && (layer.opacity ?? 1) >= .35, layer.id);
+      quadrants.add(`${cx < 50}/${cy < 50}`);
+    }
+    assert.ok(quadrants.size >= 3, `${id} 静态主体集中在同一侧`);
+    for (const name of ['idle', 'empty', 'upcoming', 'hover', 'focus', 'deadline']) {
+      const scene = design.states[name];
+      const tracks = translations(scene);
+      const rhythms = new Set();
+      for (const layer of motifs) {
+        const track = tracks.find(item => item.layerId === layer.id);
+        assert.ok(track && (!scene.layerIds || scene.layerIds.includes(layer.id)), `${id}/${name}/${layer.id}`);
+        const peak = Math.max(...track.keyframes.map(frame => frame.value));
+        const peakTime = track.keyframes.find(frame => frame.value === peak).offset;
+        rhythms.add(`${track.durationMs}/${peakTime}`);
+      }
+      assert.ok(rhythms.size >= 2, `${id}/${name} 主体同时同速移动`);
+    }
+  }
+});

@@ -555,7 +555,7 @@ pub enum Operation {
         style: FloatingIslandStyle,
     },
     #[serde(skip)]
-    RefreshInstalledBallEffects { petals_only: bool },
+    RefreshInstalledBallEffects { startup_only: bool },
     RestoreDefaultBallDesign,
     DeleteBallDesign {
         id: String,
@@ -2058,7 +2058,7 @@ fn change(
         Operation::ApplyBuiltinBallDesign { shape, style } => {
             return Ok(apply_builtin_ball_design(&mut snapshot.data.settings, shape, style, true));
         }
-        Operation::RefreshInstalledBallEffects { petals_only } => return ball_design::refresh_active(&mut snapshot.data.settings, petals_only),
+        Operation::RefreshInstalledBallEffects { startup_only } => return ball_design::refresh_active(&mut snapshot.data.settings, startup_only),
         Operation::RestoreDefaultBallDesign => {
             let settings = &mut snapshot.data.settings;
             let appearance_changed = apply_builtin_ball_design(
@@ -3362,7 +3362,7 @@ mod tests {
         let design = |value: &Value| ball_design::parse(&serde_json::to_vec(value).unwrap()).unwrap();
         let saved = apply(Operation::SaveBallDesign { id: "my-waves".into(), design: design(&old), activate: true, finish_draft: false, create_only: false });
         assert!(saved.applied);
-        assert_eq!(apply(Operation::RefreshInstalledBallEffects { petals_only: false }).snapshot.revision, saved.snapshot.revision);
+        assert_eq!(apply(Operation::RefreshInstalledBallEffects { startup_only: false }).snapshot.revision, saved.snapshot.revision);
         let library = saved.snapshot.data.settings.ball_designs;
         let mut customized = old.clone();
         customized["name"] = json!("我的潮汐");
@@ -3373,9 +3373,9 @@ mod tests {
         customized["motionMix"] = mix;
         assert!(apply(Operation::ApplyBallDesign { id: None, design: Some(design(&customized)), motion_only: false }).applied);
         customized["motionMix"]["effects"][0]["design"] = new;
-        let refreshed = apply(Operation::RefreshInstalledBallEffects { petals_only: false });
+        let refreshed = apply(Operation::RefreshInstalledBallEffects { startup_only: false });
         assert!(refreshed.applied);
-        assert_eq!(apply(Operation::RefreshInstalledBallEffects { petals_only: false }).snapshot.revision, refreshed.snapshot.revision);
+        assert_eq!(apply(Operation::RefreshInstalledBallEffects { startup_only: false }).snapshot.revision, refreshed.snapshot.revision);
         assert_eq!(refreshed.snapshot.data.settings.active_ball_design.as_ref().unwrap().design, design(&customized));
         assert_eq!(refreshed.snapshot.data.settings.ball_designs, library);
         drop(store);
@@ -3385,17 +3385,68 @@ mod tests {
 
     #[test]
     fn current_petals_upgrade_keeps_v1_library_copies_and_custom_layers_on_reopen() {
-        check_petals_upgrade("0426", include_bytes!("../../tests/fixtures/ball-effects-0.4.26/falling-petals.json"));
+        check_builtin_upgrade("falling-petals", "0426", include_bytes!("../../tests/fixtures/ball-effects-0.4.26/falling-petals.json"),
+            include_bytes!("../../src/ball-effects/falling-petals.json"));
     }
 
     #[test]
     fn fine_petals_upgrade_keeps_v2_library_copies_and_custom_layers_on_reopen() {
-        check_petals_upgrade("0427", include_bytes!("../../tests/fixtures/ball-effects-0.4.27/falling-petals.json"));
+        check_builtin_upgrade("falling-petals", "0427", include_bytes!("../../tests/fixtures/ball-effects-0.4.27/falling-petals.json"),
+            include_bytes!("../../src/ball-effects/falling-petals.json"));
     }
 
-    fn check_petals_upgrade(version: &str, old_bytes: &[u8]) {
+    #[test]
+    fn micro_effects_upgrade_only_shipped_0428_designs_on_reopen() {
+        macro_rules! check {
+            ($id:literal) => { check_builtin_upgrade($id, "0428",
+                include_bytes!(concat!("../../tests/fixtures/ball-effects-0.4.28/", $id, ".json")),
+                include_bytes!(concat!("../../src/ball-effects/", $id, ".json"))) };
+        }
+        check!("optical-prism");
+        check!("paper-crane");
+        check!("lantern-firefly");
+        check!("celadon-koi");
+        check!("ginkgo-breeze");
+    }
+
+    #[test]
+    fn oversized_micro_effects_upgrade_reopens_the_original_mix() {
         use serde_json::{json, Value};
-        let directory = c2_test_directory(&format!("upgrade-petals-{version}"));
+        let directory = c2_test_directory("upgrade-near-limit");
+        let store = Repository::new(directory.clone());
+        let generation = store.load_snapshot().unwrap().generation;
+        let old: Value = serde_json::from_slice(include_bytes!("../../tests/fixtures/ball-effects-0.4.28/optical-prism.json")).unwrap();
+        let mut effects = vec![json!({"id":"optical-prism", "design":old})];
+        let mut states = serde_json::Map::new();
+        // 五套各自合规的第三方贴图，占用接近 1 MiB 的混搭空间。
+        for (index, scene) in ["empty", "upcoming", "focus", "due", "overdue"].iter().enumerate() {
+            let id = format!("custom-{index}");
+            let layers: Vec<_> = (0..if index < 2 { 12 } else { 11 }).map(|layer| {
+                json!({"id":format!("texture-{layer}"), "geometry":old["layers"][1]["geometry"]})
+            }).collect();
+            effects.push(json!({"id":id, "design":{"format":ball_design::FORMAT, "version":2, "name":id, "layers":layers}}));
+            states.insert((*scene).into(), json!(id));
+        }
+        let source = json!({"format":ball_design::FORMAT, "version":2, "name":"大贴图混搭", "layers":[],
+            "motionMix":{"effects":effects, "states":states, "defaultEffect":"optical-prism"}});
+        let design = ball_design::parse(&serde_json::to_vec(&source).unwrap()).unwrap();
+        let old = store.apply(generation, Operation::ApplyBallDesign { id: None, design: Some(design), motion_only: false }).unwrap().snapshot;
+        assert!(ball_design::has_startup_effect_candidate(&old.data.settings));
+        let modified_at = fs::metadata(store.file()).unwrap().modified().unwrap();
+        let result = store.apply(generation, Operation::RefreshInstalledBallEffects { startup_only: true }).unwrap();
+        assert!(!result.applied);
+        assert!(result.error.as_deref().is_some_and(|error| error.contains("1 MiB")));
+        assert_eq!(result.snapshot.data.settings.active_ball_design, old.data.settings.active_ball_design);
+        assert_eq!(fs::metadata(store.file()).unwrap().modified().unwrap(), modified_at);
+        drop(store);
+        let reopened = Repository::new(directory).load_snapshot().unwrap();
+        assert_eq!(reopened.revision, old.revision);
+        assert_eq!(reopened.data.settings.active_ball_design, old.data.settings.active_ball_design);
+    }
+
+    fn check_builtin_upgrade(id: &str, version: &str, old_bytes: &[u8], current_bytes: &[u8]) {
+        use serde_json::{json, Value};
+        let directory = c2_test_directory(&format!("upgrade-{version}-{id}"));
         let store = Repository::new(directory.clone());
         let generation = store.load_snapshot().unwrap().generation;
         let apply = |op| {
@@ -3404,18 +3455,20 @@ mod tests {
             result.snapshot
         };
         let old: Value = serde_json::from_slice(old_bytes).unwrap();
-        let current: Value = serde_json::from_slice(include_bytes!("../../src/ball-effects/falling-petals.json")).unwrap();
+        let current: Value = serde_json::from_slice(current_bytes).unwrap();
         let design = |value: &Value| ball_design::parse(&serde_json::to_vec(value).unwrap()).unwrap();
-        let refresh = || apply(Operation::RefreshInstalledBallEffects { petals_only: true });
+        let refresh = || apply(Operation::RefreshInstalledBallEffects { startup_only: true });
         let activate = |value: &Value| apply(Operation::ApplyBallDesign { id: None, design: Some(design(value)), motion_only: false });
         let original = design(&old);
         let saved = apply(Operation::SaveBallDesign {
-            id: "my-petals".into(), design: original.clone(), activate: true, finish_draft: false, create_only: true,
+            id: "my-copy".into(), design: original.clone(), activate: true, finish_draft: false, create_only: true,
         });
-        assert!(!ball_design::might_have_old_petals(&saved.data.settings));
+        assert!(!ball_design::has_startup_effect_candidate(&saved.data.settings));
         assert_eq!(refresh().revision, saved.revision);
-        assert!(ball_design::might_have_old_petals(&activate(&old).data.settings));
-        assert_eq!(refresh().data.settings.active_ball_design.unwrap().design, design(&current));
+        assert!(ball_design::has_startup_effect_candidate(&activate(&old).data.settings));
+        let standalone = refresh();
+        assert!(!ball_design::has_startup_effect_candidate(&standalone.data.settings), "{id}");
+        assert_eq!(standalone.data.settings.active_ball_design.unwrap().design, design(&current));
 
         let mut tweaked = old.clone();
         tweaked["layers"][0]["opacity"] = json!(0.79);
@@ -3425,8 +3478,8 @@ mod tests {
 
         let mut base: Value = serde_json::from_slice(include_bytes!("../../docs/ball-design/examples/quiet-jade.json")).unwrap();
         base["version"] = old["version"].clone();
-        base["motionMix"] = json!({"effects":[{"id":"falling-petals","design":old},{"id":"personal","design":old}],
-            "defaultEffect":"falling-petals","states":{"focus":"personal"}});
+        base["motionMix"] = json!({"effects":[{"id":id,"design":old},{"id":"personal","design":old}],
+            "defaultEffect":id,"states":{"deadline":id,"focus":"personal"}});
         let before = activate(&base);
         let after = refresh();
         assert_eq!(before.saved_revision + 1, after.saved_revision);
@@ -3435,7 +3488,7 @@ mod tests {
         assert_eq!(after.data.settings.active_ball_design.as_ref().unwrap().design, design(&base));
         assert_eq!(after.data.settings.ball_designs, saved.data.settings.ball_designs);
         assert_eq!(refresh().revision, after.revision);
-        let backup = directory.join("v2-petals-backup.json");
+        let backup = directory.join("v2-effect-backup.json");
         store.export_snapshot(&backup, false).unwrap();
         activate(&tweaked);
         let preview = store.preview_backup(&backup).unwrap();
@@ -3445,6 +3498,7 @@ mod tests {
         drop(store);
         let reopened = Repository::new(directory).load_snapshot().unwrap();
         assert_eq!(reopened.data.settings.active_ball_design, after.data.settings.active_ball_design);
+        assert!(!ball_design::has_startup_effect_candidate(&reopened.data.settings), "{id}");
     }
 
     #[test]

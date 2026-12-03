@@ -48,19 +48,19 @@
   position: relative; display: block; flex: none; width: 34px; height: 34px; border-radius: 42%;
   border: 1px solid var(--settings-line); background: var(--settings-paper); overflow: hidden;
 }
-/* 取样原稿外围的图案，避免缩到列表尺寸后只剩底色。 */
+/* 局部取样只用于这三款。其他缩略图展示完整构图。 */
 .ball-effect-choices [data-effect-choice="falling-petals"] { --motif-x: -19%; --motif-y: -48%; --motif-scale: 2.35; --motif-paper: #F1DCD7; }
-.ball-effect-choices [data-effect-choice="optical-prism"] { --motif-x: -26%; --motif-y: -72%; --motif-scale: 2.45; --motif-paper: #A9BDCC; }
+.ball-effect-choices [data-effect-choice="optical-prism"] { --motif-paper: #A9BDCC; }
 .ball-effect-choices [data-effect-choice="phosphor-scope"] { --motif-x: -50%; --motif-y: -80%; --motif-scale: 1.9; --motif-paper: #213137; }
 .ball-effect-choices [data-effect-choice="eink-matrix"] { --motif-x: -50%; --motif-y: -82%; --motif-scale: 1.66; --motif-paper: #DCDCD8; }
-.ball-effect-choices [data-effect-choice="paper-crane"] { --motif-x: -51%; --motif-y: -23%; --motif-scale: 2.55; --motif-paper: #C3CEE0; }
-.ball-effect-choices [data-effect-choice="lantern-firefly"] { --motif-x: -26%; --motif-y: -70%; --motif-scale: 2.65; --motif-paper: #345754; }
-.ball-effect-choices [data-effect-choice="celadon-koi"] { --motif-x: -49%; --motif-y: -77%; --motif-scale: 2.2; --motif-paper: #CBD6C0; }
-.ball-effect-choices [data-effect-choice="ginkgo-breeze"] { --motif-x: -22%; --motif-y: -50%; --motif-scale: 2.5; --motif-paper: #EBDBC5; }
+.ball-effect-choices [data-effect-choice="paper-crane"] { --motif-paper: #C3CEE0; }
+.ball-effect-choices [data-effect-choice="lantern-firefly"] { --motif-paper: #345754; }
+.ball-effect-choices [data-effect-choice="celadon-koi"] { --motif-paper: #CBD6C0; }
+.ball-effect-choices [data-effect-choice="ginkgo-breeze"] { --motif-paper: #EBDBC5; }
 .ball-effect-swatch { background: var(--motif-paper); }
 .ball-effect-swatch > .ball-design-visual {
   inset: 0; transform-origin: 0 0;
-  transform: translate(50%, 50%) scale(var(--motif-scale)) translate(var(--motif-x), var(--motif-y));
+  transform: translate(50%, 50%) scale(var(--motif-scale, 1)) translate(var(--motif-x, -50%), var(--motif-y, -50%));
 }
 .ball-effect-choices button:hover { border-color: var(--settings-primary); }
 .ball-effect-choices button[aria-pressed=true] {

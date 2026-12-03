@@ -163,7 +163,8 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
       const arrival = await frameFor('due', id, design);
       assert.equal(arrival.activeTracks, design.states.due.tracks.length, design.name + ' 到期轨道全部运行');
       assert.equal(arrival.repeatTracks, 0, design.name + ' 到期轨道都只播放一次');
-      assert.equal(await face.locator('.island-ball-value').textContent(), '已到期');
+      assert.equal(await face.locator('.island-ball-value').textContent(), '到期');
+      assert.match(await ball.getAttribute('aria-label'), /已到期/);
       if (process.argv.includes('--ball-deadline-clips')) {
         const clip = await sample('due', id, design, arrival);
         assert(clip.changed > 0, design.name + ' 到期短片必须采到真实装饰运动');
@@ -175,7 +176,8 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
       await main.clock.setFixedTime(dueAt + 8_000);
       const overdue = await frameFor('overdue', id, design);
       assert.equal(overdue.activeTracks, 0, design.name + ' 逾期只有静态反馈');
-      assert.equal(await face.locator('.island-ball-value').textContent(), '已逾期');
+      assert.equal(await face.locator('.island-ball-value').textContent(), '逾期');
+      assert.match(await ball.getAttribute('aria-label'), /已逾期/);
       assert.equal(await face.getAttribute('data-ball-icon'), 'alert');
       await shot(main, '逾期-' + id, 'allow');
       report.ballDeadlineFrames.push({ id, name: design.name, deadlineTracks: countdown.activeTracks,

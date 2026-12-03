@@ -23,23 +23,50 @@
       "opacity": 0.32
     },
     {
-      "id": "air",
-      "geometry": {
-        "kind": "path",
-        "commands": [{"op": "M", "x": 12, "y": 29}, {"op": "Q", "x1": 23, "y1": 13, "x": 40, "y": 15}]
-      },
-      "stroke": {"color": "#FAF6EC", "width": 1.25},
-      "opacity": 0.85
-    },
-    {
-      "id": "crane",
+      "id": "crane-indigo",
       "geometry": {
         "kind": "image",
-        "x": 35,
-        "y": 11,
-        "width": 33,
-        "height": 23,
-        "png": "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"
+        "x": 16.9,
+        "y": 20.55,
+        "width": 10.2,
+        "height": 6.9,
+        "png": "iVBORw0KGgoAAAANSUhEUgAAACgAAAAYCAYAAACIhL/AAAAHEElEQVR42s1WaWxU1xk9373vzXjGHm/xSmxIgAJeCgWbsCUMVYEmQEgaeKO0ISx/TKFFFLqQNJWeXlJVLQl0YRNE/QEUQWcKjVS2tpFgACkUYlBDMYsxyRiM8djxMotnee++2x82ZU3i0KrJ+Xu/q3t0v3O+7wADgJSSAYCu6wxfKkhJAFD3S//gNW8f/iEAaH4//9IRrNT0rEVv7OxY/qZ/PgB49SPK//ghAkDQNA6AHork3NWbTy3/zTvJ53/022F97ZZsIPcGSO4ueL26gn45DfgnTMuykynhfCS/aG/ZRG0SgBSkJBDJB14gkp96DqCmrk6t30Zm1cwlczI9OT8lJrdFw+afgkEjhmBfzUD0xBAMysopc15KJJND8gvyS/IKi8u2/Lz2z15ACQWD9q1CXddZMBiUL+vba4dNfHrexRnj/6H5/bwhELiPpFfXlffWr7dqn1tWzhjbD8ZGSRvPM8VcWTpy/MjikTXtnqGTw7fb1Nf/++AFGAAQo4tMcVBHe3uyuHTQom8sfXNV0DAsr67f0YVpDAByc7K/5nZnr3tu9abygKbZuMf9Xl1XgoZhLX1911dsiYMgVizSyW4rnTgrpX0AUoZgQy3wKEyBpnFUVkoYhgAkQfMxBALiXqK2Da5yhkg0ynNyeq3i0pL105b96sxRY01Q8/t5wOcTVVXTJABwrj7h9jjUaE/3OhD5vLrOg4ANgDS/nwV8PmvVxoOzPmq6FCgfVuFOxLp/8XHH9Y3v79t6k+6RhFJ5Hjx9s+lZenKB2niC9iAAAegMWgPdSZRIWpCAwji1t3ex8rISGY3Gd81etWVCwOdr0TQ/9/lIrFrndwkpZqZiMcmdTu1lffsLO41F+2rqtqpDp+fZAZ9PvLBq448zMrPXlgwa3JKVnf2ztXXTf0dEgmgraZrGw+FKCk6DDcOwCZBUWrPUlemOb+FcqYAt11w6tuNIv6rY8BWd6pUNG1LPrt68zOHK3Gwm45ZlCaW0OE9I5uStrW3Hs3KLpue1dslt25aaK94KjOVOd313T4/8uDtCGQ4lVOBxjdvy6kvdAGT1jLrN46dOW1xQVPyaO5n6vbFyVuS2m+83FAcMirXWm53N5955ZPCYKdzh+nVeeeWE/CGjw52hDU2dp04JQGcjJrhqFIdzjm2aNuOMxRMpVlKYY6Vt9ngi2pm7e9PyA7qus96M0nlOl2dWOpUUsVhUqk53PnFFKamaGjRZ9r7q2kkLOlpblu18Y/Hm4OFdaa+u9xvN+ASHAhIAaZrGLx/bsdhMxjapjsxnGNjfRngX/XWEd9HTgGFnZLqit2YoESCEQFd3VMnzOE2mOFfMf+XtJYZh2DZorm0LKJwRI+LpVEJ2dXd9t/HMyfceG14xV2Uy+vc9Ow77/ZJD01jQMKxPHyH9/xsIBGxN0/iVE7u+n07GNjCuAMBMYuzQ0Mkv/qXl6tWhwkzZALiUgKpwdHT2wOlQFIdCdiSe2DjvJ1ufYUQjLTMNRsQcTielEnG6fOb9TK44xlaMHiOuha6eRKKx5fx5yAeZ8QEtvo2GhgZomsZPHNpzMG9wdSHnyhPCMtOMKRWA/fXcgkK6axURkEimaOrkMZASjli8d54nKzPHFoJluFzUduMGGj84i3g0ImsnP2VyVVXPHD+6Ntp2uR4AD4Vuz9ABEbyT5PFDuw/klVcVKWrGRGEmk6rTyfJKBhGkvJVwwBlDLJ6AJ9NN354/XQqbqT2RBHM4VISaGnHhbD3SqRRGVY/BiOrRygenT/ZePXt6pZUIR0KhIPrl9fkI3k1yz/68ssoirmZMkhBWbkExJyIQY2CcgzEOVVXRFu7EuXOXqaX5mgw1NVLTxQu4eukChCUwevwEVI0dJ3q6e+T5M6ePtV16d1P/xrEHsmI/aRf/R5OBwB++N2zKd+BUs5YzIosxjmRvnFtmmpLxOBKxCJK9vYhHo5C2TYwz2ELA4XSi1jsVj5YPEQSiluZmHovF/ABw9OhRhr7BjYf6wfs0efiP+7NLK4psiQluTw6L93TRRw3nRKSzHelEgoRlQlEVqA4HLMtCdk4unpzxTVlYXGK3h8P84r/+KZubLq21IDdGrmt2KLTdHmhIoYHV6AQY9qM135qd5clZWPzY4zM5V3PbQh8inYhLYkwCxCwzjdLywageN17EIj38wytX0N56/UR7840f9DQfqX+YpEifs1YCgCv/q2W1c+bNlsJe2BW+OdlMp2BbpsgvLGKFJaWyrfUm67jZ2iks87Vr9Xu3ApB9cvnssfLfEAQ0jWsA7nxoyouvzgi3XH9dUZ0TOSckehMQwtztzsp5peHdbc0ACLpOMAwb/z9I8np1BeiLUWUTNdeIpxbsHT51YdMo75I5t5OxV8EXDe2OHFnp1bL6kyt7UJT/IkGfFXwfFv8GsV0+BMTGH9MAAAAASUVORK5CYII="
+      },
+      "opacity": 1
+    },
+    {
+      "id": "crane-parchment",
+      "geometry": {
+        "kind": "image",
+        "x": 52.7,
+        "y": 9.1,
+        "width": 8.6,
+        "height": 5.8,
+        "png": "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"
+      },
+      "opacity": 1
+    },
+    {
+      "id": "crane-dusk",
+      "geometry": {
+        "kind": "image",
+        "x": 81.25,
+        "y": 35.65,
+        "width": 9.5,
+        "height": 6.7,
+        "png": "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"
+      },
+      "opacity": 1
+    },
+    {
+      "id": "crane-ivory",
+      "geometry": {
+        "kind": "image",
+        "x": 10.9,
+        "y": 63.15,
+        "width": 8.2,
+        "height": 5.7,
+        "png": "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"
       },
       "opacity": 1
     }
@@ -50,86 +77,231 @@
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateX",
-          "durationMs": 5800,
+          "durationMs": 4870,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -17},
-            {"offset": 0.143, "value": -12},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": 6},
-            {"offset": 0.571, "value": 18},
-            {"offset": 0.714, "value": 21},
-            {"offset": 0.857, "value": -17},
-            {"offset": 1.0, "value": -17}
+            {"offset": 0, "value": -6.628},
+            {"offset": 0.085, "value": -5.005},
+            {"offset": 0.21, "value": 0.0},
+            {"offset": 0.335, "value": 5.082},
+            {"offset": 0.46, "value": 7.7},
+            {"offset": 0.585, "value": 6.468},
+            {"offset": 0.71, "value": 1.694},
+            {"offset": 0.835, "value": -4.62},
+            {"offset": 0.96, "value": -7.392},
+            {"offset": 1, "value": -6.628}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateY",
-          "durationMs": 5800,
+          "durationMs": 4870,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 6},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": -5},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 6},
-            {"offset": 1.0, "value": 6}
+            {"offset": 0, "value": 0.609},
+            {"offset": 0.085, "value": 1.904},
+            {"offset": 0.21, "value": 2.8},
+            {"offset": 0.335, "value": 2.184},
+            {"offset": 0.46, "value": 0.42},
+            {"offset": 0.585, "value": -2.016},
+            {"offset": 0.71, "value": -2.576},
+            {"offset": 0.835, "value": -1.512},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 0.609}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "rotate",
-          "durationMs": 5800,
+          "durationMs": 4870,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -8},
-            {"offset": 0.143, "value": -3},
-            {"offset": 0.286, "value": 3},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 12},
-            {"offset": 0.714, "value": 10},
-            {"offset": 0.857, "value": -8},
-            {"offset": 1.0, "value": -8}
+            {"offset": 0, "value": 1.92},
+            {"offset": 0.085, "value": 6.0},
+            {"offset": 0.21, "value": 9.0},
+            {"offset": 0.335, "value": 7.0},
+            {"offset": 0.46, "value": 1.0},
+            {"offset": 0.585, "value": -6.0},
+            {"offset": 0.71, "value": -9.0},
+            {"offset": 0.835, "value": -6.0},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 1.92}
           ]
         },
         {
-          "layerId": "crane",
-          "property": "opacity",
-          "durationMs": 5800,
+          "layerId": "crane-parchment",
+          "property": "translateX",
+          "durationMs": 5820,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.82},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": 1},
-            {"offset": 0.429, "value": 1},
-            {"offset": 0.571, "value": 0.92},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0.82}
+            {"offset": 0, "value": 5.135},
+            {"offset": 0.09, "value": 6.8},
+            {"offset": 0.215, "value": 5.712},
+            {"offset": 0.34, "value": 1.496},
+            {"offset": 0.465, "value": -4.08},
+            {"offset": 0.59, "value": -6.528},
+            {"offset": 0.715, "value": -4.42},
+            {"offset": 0.84, "value": 0.0},
+            {"offset": 0.965, "value": 4.488},
+            {"offset": 1, "value": 5.135}
           ]
         },
         {
-          "layerId": "air",
-          "property": "opacity",
-          "durationMs": 5800,
+          "layerId": "crane-parchment",
+          "property": "translateY",
+          "durationMs": 5820,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.22},
-            {"offset": 0.2, "value": 0.7},
-            {"offset": 0.4, "value": 0.94},
-            {"offset": 0.6, "value": 0.58},
-            {"offset": 0.8, "value": 0.16},
-            {"offset": 1.0, "value": 0.22}
+            {"offset": 0, "value": -1.69},
+            {"offset": 0.09, "value": -0.42},
+            {"offset": 0.215, "value": 2.016},
+            {"offset": 0.34, "value": 2.576},
+            {"offset": 0.465, "value": 1.512},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -1.904},
+            {"offset": 0.84, "value": -2.8},
+            {"offset": 0.965, "value": -2.184},
+            {"offset": 1, "value": -1.69}
+          ]
+        },
+        {
+          "layerId": "crane-parchment",
+          "property": "rotate",
+          "durationMs": 5820,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -5.32},
+            {"offset": 0.09, "value": -1.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 9.0},
+            {"offset": 0.465, "value": 6.0},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -6.0},
+            {"offset": 0.84, "value": -9.0},
+            {"offset": 0.965, "value": -7.0},
+            {"offset": 1, "value": -5.32}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateX",
+          "durationMs": 5260,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1.466},
+            {"offset": 0.09, "value": 0.484},
+            {"offset": 0.215, "value": -1.32},
+            {"offset": 0.34, "value": -2.112},
+            {"offset": 0.465, "value": -1.43},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": 1.452},
+            {"offset": 0.84, "value": 2.2},
+            {"offset": 0.965, "value": 1.848},
+            {"offset": 1, "value": 1.466}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateY",
+          "durationMs": 5260,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 4.966},
+            {"offset": 0.09, "value": 5.888},
+            {"offset": 0.215, "value": 3.456},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -4.352},
+            {"offset": 0.59, "value": -6.4},
+            {"offset": 0.715, "value": -4.992},
+            {"offset": 0.84, "value": -0.96},
+            {"offset": 0.965, "value": 4.608},
+            {"offset": 1, "value": 4.966}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "rotate",
+          "durationMs": 5260,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.84},
+            {"offset": 0.09, "value": 9.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -6.0},
+            {"offset": 0.59, "value": -9.0},
+            {"offset": 0.715, "value": -7.0},
+            {"offset": 0.84, "value": -1.0},
+            {"offset": 0.965, "value": 6.0},
+            {"offset": 1, "value": 6.84}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateX",
+          "durationMs": 5590,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.166},
+            {"offset": 0.01, "value": 0.0},
+            {"offset": 0.135, "value": 2.112},
+            {"offset": 0.26, "value": 3.2},
+            {"offset": 0.385, "value": 2.688},
+            {"offset": 0.51, "value": 0.704},
+            {"offset": 0.635, "value": -1.92},
+            {"offset": 0.76, "value": -3.072},
+            {"offset": 0.885, "value": -2.08},
+            {"offset": 1, "value": -0.166}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateY",
+          "durationMs": 5590,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.236},
+            {"offset": 0.01, "value": 6.4},
+            {"offset": 0.135, "value": 4.992},
+            {"offset": 0.26, "value": 0.96},
+            {"offset": 0.385, "value": -4.608},
+            {"offset": 0.51, "value": -5.888},
+            {"offset": 0.635, "value": -3.456},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 4.352},
+            {"offset": 1, "value": 6.236}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "rotate",
+          "durationMs": 5590,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.76},
+            {"offset": 0.01, "value": 9.0},
+            {"offset": 0.135, "value": 7.0},
+            {"offset": 0.26, "value": 1.0},
+            {"offset": 0.385, "value": -6.0},
+            {"offset": 0.51, "value": -9.0},
+            {"offset": 0.635, "value": -6.0},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 6.0},
+            {"offset": 1, "value": 8.76}
           ]
         }
       ]
@@ -139,86 +311,231 @@
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateX",
-          "durationMs": 6728,
+          "durationMs": 5454,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -17},
-            {"offset": 0.143, "value": -12},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": 6},
-            {"offset": 0.571, "value": 18},
-            {"offset": 0.714, "value": 21},
-            {"offset": 0.857, "value": -17},
-            {"offset": 1.0, "value": -17}
+            {"offset": 0, "value": -6.628},
+            {"offset": 0.085, "value": -5.005},
+            {"offset": 0.21, "value": 0.0},
+            {"offset": 0.335, "value": 5.082},
+            {"offset": 0.46, "value": 7.7},
+            {"offset": 0.585, "value": 6.468},
+            {"offset": 0.71, "value": 1.694},
+            {"offset": 0.835, "value": -4.62},
+            {"offset": 0.96, "value": -7.392},
+            {"offset": 1, "value": -6.628}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateY",
-          "durationMs": 6728,
+          "durationMs": 5454,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 6},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": -5},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 6},
-            {"offset": 1.0, "value": 6}
+            {"offset": 0, "value": 0.609},
+            {"offset": 0.085, "value": 1.904},
+            {"offset": 0.21, "value": 2.8},
+            {"offset": 0.335, "value": 2.184},
+            {"offset": 0.46, "value": 0.42},
+            {"offset": 0.585, "value": -2.016},
+            {"offset": 0.71, "value": -2.576},
+            {"offset": 0.835, "value": -1.512},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 0.609}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "rotate",
-          "durationMs": 6728,
+          "durationMs": 5454,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -8},
-            {"offset": 0.143, "value": -3},
-            {"offset": 0.286, "value": 3},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 12},
-            {"offset": 0.714, "value": 10},
-            {"offset": 0.857, "value": -8},
-            {"offset": 1.0, "value": -8}
+            {"offset": 0, "value": 1.92},
+            {"offset": 0.085, "value": 6.0},
+            {"offset": 0.21, "value": 9.0},
+            {"offset": 0.335, "value": 7.0},
+            {"offset": 0.46, "value": 1.0},
+            {"offset": 0.585, "value": -6.0},
+            {"offset": 0.71, "value": -9.0},
+            {"offset": 0.835, "value": -6.0},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 1.92}
           ]
         },
         {
-          "layerId": "crane",
-          "property": "opacity",
-          "durationMs": 6728,
+          "layerId": "crane-parchment",
+          "property": "translateX",
+          "durationMs": 6518,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.82},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": 1},
-            {"offset": 0.429, "value": 1},
-            {"offset": 0.571, "value": 0.92},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0.82}
+            {"offset": 0, "value": 5.135},
+            {"offset": 0.09, "value": 6.8},
+            {"offset": 0.215, "value": 5.712},
+            {"offset": 0.34, "value": 1.496},
+            {"offset": 0.465, "value": -4.08},
+            {"offset": 0.59, "value": -6.528},
+            {"offset": 0.715, "value": -4.42},
+            {"offset": 0.84, "value": 0.0},
+            {"offset": 0.965, "value": 4.488},
+            {"offset": 1, "value": 5.135}
           ]
         },
         {
-          "layerId": "air",
-          "property": "opacity",
-          "durationMs": 6728,
+          "layerId": "crane-parchment",
+          "property": "translateY",
+          "durationMs": 6518,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.22},
-            {"offset": 0.2, "value": 0.7},
-            {"offset": 0.4, "value": 0.94},
-            {"offset": 0.6, "value": 0.58},
-            {"offset": 0.8, "value": 0.16},
-            {"offset": 1.0, "value": 0.22}
+            {"offset": 0, "value": -1.69},
+            {"offset": 0.09, "value": -0.42},
+            {"offset": 0.215, "value": 2.016},
+            {"offset": 0.34, "value": 2.576},
+            {"offset": 0.465, "value": 1.512},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -1.904},
+            {"offset": 0.84, "value": -2.8},
+            {"offset": 0.965, "value": -2.184},
+            {"offset": 1, "value": -1.69}
+          ]
+        },
+        {
+          "layerId": "crane-parchment",
+          "property": "rotate",
+          "durationMs": 6518,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -5.32},
+            {"offset": 0.09, "value": -1.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 9.0},
+            {"offset": 0.465, "value": 6.0},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -6.0},
+            {"offset": 0.84, "value": -9.0},
+            {"offset": 0.965, "value": -7.0},
+            {"offset": 1, "value": -5.32}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateX",
+          "durationMs": 5891,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1.466},
+            {"offset": 0.09, "value": 0.484},
+            {"offset": 0.215, "value": -1.32},
+            {"offset": 0.34, "value": -2.112},
+            {"offset": 0.465, "value": -1.43},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": 1.452},
+            {"offset": 0.84, "value": 2.2},
+            {"offset": 0.965, "value": 1.848},
+            {"offset": 1, "value": 1.466}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateY",
+          "durationMs": 5891,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 4.966},
+            {"offset": 0.09, "value": 5.888},
+            {"offset": 0.215, "value": 3.456},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -4.352},
+            {"offset": 0.59, "value": -6.4},
+            {"offset": 0.715, "value": -4.992},
+            {"offset": 0.84, "value": -0.96},
+            {"offset": 0.965, "value": 4.608},
+            {"offset": 1, "value": 4.966}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "rotate",
+          "durationMs": 5891,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.84},
+            {"offset": 0.09, "value": 9.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -6.0},
+            {"offset": 0.59, "value": -9.0},
+            {"offset": 0.715, "value": -7.0},
+            {"offset": 0.84, "value": -1.0},
+            {"offset": 0.965, "value": 6.0},
+            {"offset": 1, "value": 6.84}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateX",
+          "durationMs": 6261,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.166},
+            {"offset": 0.01, "value": 0.0},
+            {"offset": 0.135, "value": 2.112},
+            {"offset": 0.26, "value": 3.2},
+            {"offset": 0.385, "value": 2.688},
+            {"offset": 0.51, "value": 0.704},
+            {"offset": 0.635, "value": -1.92},
+            {"offset": 0.76, "value": -3.072},
+            {"offset": 0.885, "value": -2.08},
+            {"offset": 1, "value": -0.166}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateY",
+          "durationMs": 6261,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.236},
+            {"offset": 0.01, "value": 6.4},
+            {"offset": 0.135, "value": 4.992},
+            {"offset": 0.26, "value": 0.96},
+            {"offset": 0.385, "value": -4.608},
+            {"offset": 0.51, "value": -5.888},
+            {"offset": 0.635, "value": -3.456},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 4.352},
+            {"offset": 1, "value": 6.236}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "rotate",
+          "durationMs": 6261,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.76},
+            {"offset": 0.01, "value": 9.0},
+            {"offset": 0.135, "value": 7.0},
+            {"offset": 0.26, "value": 1.0},
+            {"offset": 0.385, "value": -6.0},
+            {"offset": 0.51, "value": -9.0},
+            {"offset": 0.635, "value": -6.0},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 6.0},
+            {"offset": 1, "value": 8.76}
           ]
         }
       ]
@@ -228,86 +545,231 @@
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateX",
-          "durationMs": 5800,
+          "durationMs": 4578,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -17},
-            {"offset": 0.143, "value": -12},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": 6},
-            {"offset": 0.571, "value": 18},
-            {"offset": 0.714, "value": 21},
-            {"offset": 0.857, "value": -17},
-            {"offset": 1.0, "value": -17}
+            {"offset": 0, "value": -6.628},
+            {"offset": 0.085, "value": -5.005},
+            {"offset": 0.21, "value": 0.0},
+            {"offset": 0.335, "value": 5.082},
+            {"offset": 0.46, "value": 7.7},
+            {"offset": 0.585, "value": 6.468},
+            {"offset": 0.71, "value": 1.694},
+            {"offset": 0.835, "value": -4.62},
+            {"offset": 0.96, "value": -7.392},
+            {"offset": 1, "value": -6.628}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateY",
-          "durationMs": 5800,
+          "durationMs": 4578,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 6},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": -5},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 6},
-            {"offset": 1.0, "value": 6}
+            {"offset": 0, "value": 0.609},
+            {"offset": 0.085, "value": 1.904},
+            {"offset": 0.21, "value": 2.8},
+            {"offset": 0.335, "value": 2.184},
+            {"offset": 0.46, "value": 0.42},
+            {"offset": 0.585, "value": -2.016},
+            {"offset": 0.71, "value": -2.576},
+            {"offset": 0.835, "value": -1.512},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 0.609}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "rotate",
-          "durationMs": 5800,
+          "durationMs": 4578,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -8},
-            {"offset": 0.143, "value": -3},
-            {"offset": 0.286, "value": 3},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 12},
-            {"offset": 0.714, "value": 10},
-            {"offset": 0.857, "value": -8},
-            {"offset": 1.0, "value": -8}
+            {"offset": 0, "value": 1.92},
+            {"offset": 0.085, "value": 6.0},
+            {"offset": 0.21, "value": 9.0},
+            {"offset": 0.335, "value": 7.0},
+            {"offset": 0.46, "value": 1.0},
+            {"offset": 0.585, "value": -6.0},
+            {"offset": 0.71, "value": -9.0},
+            {"offset": 0.835, "value": -6.0},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 1.92}
           ]
         },
         {
-          "layerId": "crane",
-          "property": "opacity",
-          "durationMs": 5800,
+          "layerId": "crane-parchment",
+          "property": "translateX",
+          "durationMs": 5471,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.82},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": 1},
-            {"offset": 0.429, "value": 1},
-            {"offset": 0.571, "value": 0.92},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0.82}
+            {"offset": 0, "value": 5.135},
+            {"offset": 0.09, "value": 6.8},
+            {"offset": 0.215, "value": 5.712},
+            {"offset": 0.34, "value": 1.496},
+            {"offset": 0.465, "value": -4.08},
+            {"offset": 0.59, "value": -6.528},
+            {"offset": 0.715, "value": -4.42},
+            {"offset": 0.84, "value": 0.0},
+            {"offset": 0.965, "value": 4.488},
+            {"offset": 1, "value": 5.135}
           ]
         },
         {
-          "layerId": "air",
-          "property": "opacity",
-          "durationMs": 5800,
+          "layerId": "crane-parchment",
+          "property": "translateY",
+          "durationMs": 5471,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.22},
-            {"offset": 0.2, "value": 0.7},
-            {"offset": 0.4, "value": 0.94},
-            {"offset": 0.6, "value": 0.58},
-            {"offset": 0.8, "value": 0.16},
-            {"offset": 1.0, "value": 0.22}
+            {"offset": 0, "value": -1.69},
+            {"offset": 0.09, "value": -0.42},
+            {"offset": 0.215, "value": 2.016},
+            {"offset": 0.34, "value": 2.576},
+            {"offset": 0.465, "value": 1.512},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -1.904},
+            {"offset": 0.84, "value": -2.8},
+            {"offset": 0.965, "value": -2.184},
+            {"offset": 1, "value": -1.69}
+          ]
+        },
+        {
+          "layerId": "crane-parchment",
+          "property": "rotate",
+          "durationMs": 5471,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -5.32},
+            {"offset": 0.09, "value": -1.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 9.0},
+            {"offset": 0.465, "value": 6.0},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -6.0},
+            {"offset": 0.84, "value": -9.0},
+            {"offset": 0.965, "value": -7.0},
+            {"offset": 1, "value": -5.32}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateX",
+          "durationMs": 4944,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1.466},
+            {"offset": 0.09, "value": 0.484},
+            {"offset": 0.215, "value": -1.32},
+            {"offset": 0.34, "value": -2.112},
+            {"offset": 0.465, "value": -1.43},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": 1.452},
+            {"offset": 0.84, "value": 2.2},
+            {"offset": 0.965, "value": 1.848},
+            {"offset": 1, "value": 1.466}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateY",
+          "durationMs": 4944,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 4.966},
+            {"offset": 0.09, "value": 5.888},
+            {"offset": 0.215, "value": 3.456},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -4.352},
+            {"offset": 0.59, "value": -6.4},
+            {"offset": 0.715, "value": -4.992},
+            {"offset": 0.84, "value": -0.96},
+            {"offset": 0.965, "value": 4.608},
+            {"offset": 1, "value": 4.966}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "rotate",
+          "durationMs": 4944,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.84},
+            {"offset": 0.09, "value": 9.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -6.0},
+            {"offset": 0.59, "value": -9.0},
+            {"offset": 0.715, "value": -7.0},
+            {"offset": 0.84, "value": -1.0},
+            {"offset": 0.965, "value": 6.0},
+            {"offset": 1, "value": 6.84}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateX",
+          "durationMs": 5255,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.166},
+            {"offset": 0.01, "value": 0.0},
+            {"offset": 0.135, "value": 2.112},
+            {"offset": 0.26, "value": 3.2},
+            {"offset": 0.385, "value": 2.688},
+            {"offset": 0.51, "value": 0.704},
+            {"offset": 0.635, "value": -1.92},
+            {"offset": 0.76, "value": -3.072},
+            {"offset": 0.885, "value": -2.08},
+            {"offset": 1, "value": -0.166}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateY",
+          "durationMs": 5255,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.236},
+            {"offset": 0.01, "value": 6.4},
+            {"offset": 0.135, "value": 4.992},
+            {"offset": 0.26, "value": 0.96},
+            {"offset": 0.385, "value": -4.608},
+            {"offset": 0.51, "value": -5.888},
+            {"offset": 0.635, "value": -3.456},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 4.352},
+            {"offset": 1, "value": 6.236}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "rotate",
+          "durationMs": 5255,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.76},
+            {"offset": 0.01, "value": 9.0},
+            {"offset": 0.135, "value": 7.0},
+            {"offset": 0.26, "value": 1.0},
+            {"offset": 0.385, "value": -6.0},
+            {"offset": 0.51, "value": -9.0},
+            {"offset": 0.635, "value": -6.0},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 6.0},
+            {"offset": 1, "value": 8.76}
           ]
         }
       ]
@@ -317,86 +779,231 @@
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateX",
-          "durationMs": 5104,
+          "durationMs": 4188,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -17},
-            {"offset": 0.143, "value": -12},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": 6},
-            {"offset": 0.571, "value": 18},
-            {"offset": 0.714, "value": 21},
-            {"offset": 0.857, "value": -17},
-            {"offset": 1.0, "value": -17}
+            {"offset": 0, "value": -6.628},
+            {"offset": 0.085, "value": -5.005},
+            {"offset": 0.21, "value": 0.0},
+            {"offset": 0.335, "value": 5.082},
+            {"offset": 0.46, "value": 7.7},
+            {"offset": 0.585, "value": 6.468},
+            {"offset": 0.71, "value": 1.694},
+            {"offset": 0.835, "value": -4.62},
+            {"offset": 0.96, "value": -7.392},
+            {"offset": 1, "value": -6.628}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateY",
-          "durationMs": 5104,
+          "durationMs": 4188,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 6},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": -5},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 6},
-            {"offset": 1.0, "value": 6}
+            {"offset": 0, "value": 0.609},
+            {"offset": 0.085, "value": 1.904},
+            {"offset": 0.21, "value": 2.8},
+            {"offset": 0.335, "value": 2.184},
+            {"offset": 0.46, "value": 0.42},
+            {"offset": 0.585, "value": -2.016},
+            {"offset": 0.71, "value": -2.576},
+            {"offset": 0.835, "value": -1.512},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 0.609}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "rotate",
-          "durationMs": 5104,
+          "durationMs": 4188,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -8},
-            {"offset": 0.143, "value": -3},
-            {"offset": 0.286, "value": 3},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 12},
-            {"offset": 0.714, "value": 10},
-            {"offset": 0.857, "value": -8},
-            {"offset": 1.0, "value": -8}
+            {"offset": 0, "value": 1.92},
+            {"offset": 0.085, "value": 6.0},
+            {"offset": 0.21, "value": 9.0},
+            {"offset": 0.335, "value": 7.0},
+            {"offset": 0.46, "value": 1.0},
+            {"offset": 0.585, "value": -6.0},
+            {"offset": 0.71, "value": -9.0},
+            {"offset": 0.835, "value": -6.0},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 1.92}
           ]
         },
         {
-          "layerId": "crane",
-          "property": "opacity",
-          "durationMs": 5104,
+          "layerId": "crane-parchment",
+          "property": "translateX",
+          "durationMs": 5005,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.82},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": 1},
-            {"offset": 0.429, "value": 1},
-            {"offset": 0.571, "value": 0.92},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0.82}
+            {"offset": 0, "value": 5.135},
+            {"offset": 0.09, "value": 6.8},
+            {"offset": 0.215, "value": 5.712},
+            {"offset": 0.34, "value": 1.496},
+            {"offset": 0.465, "value": -4.08},
+            {"offset": 0.59, "value": -6.528},
+            {"offset": 0.715, "value": -4.42},
+            {"offset": 0.84, "value": 0.0},
+            {"offset": 0.965, "value": 4.488},
+            {"offset": 1, "value": 5.135}
           ]
         },
         {
-          "layerId": "air",
-          "property": "opacity",
-          "durationMs": 5104,
+          "layerId": "crane-parchment",
+          "property": "translateY",
+          "durationMs": 5005,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.22},
-            {"offset": 0.2, "value": 0.7},
-            {"offset": 0.4, "value": 0.94},
-            {"offset": 0.6, "value": 0.58},
-            {"offset": 0.8, "value": 0.16},
-            {"offset": 1.0, "value": 0.22}
+            {"offset": 0, "value": -1.69},
+            {"offset": 0.09, "value": -0.42},
+            {"offset": 0.215, "value": 2.016},
+            {"offset": 0.34, "value": 2.576},
+            {"offset": 0.465, "value": 1.512},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -1.904},
+            {"offset": 0.84, "value": -2.8},
+            {"offset": 0.965, "value": -2.184},
+            {"offset": 1, "value": -1.69}
+          ]
+        },
+        {
+          "layerId": "crane-parchment",
+          "property": "rotate",
+          "durationMs": 5005,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -5.32},
+            {"offset": 0.09, "value": -1.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 9.0},
+            {"offset": 0.465, "value": 6.0},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -6.0},
+            {"offset": 0.84, "value": -9.0},
+            {"offset": 0.965, "value": -7.0},
+            {"offset": 1, "value": -5.32}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateX",
+          "durationMs": 4524,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1.466},
+            {"offset": 0.09, "value": 0.484},
+            {"offset": 0.215, "value": -1.32},
+            {"offset": 0.34, "value": -2.112},
+            {"offset": 0.465, "value": -1.43},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": 1.452},
+            {"offset": 0.84, "value": 2.2},
+            {"offset": 0.965, "value": 1.848},
+            {"offset": 1, "value": 1.466}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateY",
+          "durationMs": 4524,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 4.966},
+            {"offset": 0.09, "value": 5.888},
+            {"offset": 0.215, "value": 3.456},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -4.352},
+            {"offset": 0.59, "value": -6.4},
+            {"offset": 0.715, "value": -4.992},
+            {"offset": 0.84, "value": -0.96},
+            {"offset": 0.965, "value": 4.608},
+            {"offset": 1, "value": 4.966}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "rotate",
+          "durationMs": 4524,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.84},
+            {"offset": 0.09, "value": 9.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -6.0},
+            {"offset": 0.59, "value": -9.0},
+            {"offset": 0.715, "value": -7.0},
+            {"offset": 0.84, "value": -1.0},
+            {"offset": 0.965, "value": 6.0},
+            {"offset": 1, "value": 6.84}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateX",
+          "durationMs": 4807,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.166},
+            {"offset": 0.01, "value": 0.0},
+            {"offset": 0.135, "value": 2.112},
+            {"offset": 0.26, "value": 3.2},
+            {"offset": 0.385, "value": 2.688},
+            {"offset": 0.51, "value": 0.704},
+            {"offset": 0.635, "value": -1.92},
+            {"offset": 0.76, "value": -3.072},
+            {"offset": 0.885, "value": -2.08},
+            {"offset": 1, "value": -0.166}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateY",
+          "durationMs": 4807,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.236},
+            {"offset": 0.01, "value": 6.4},
+            {"offset": 0.135, "value": 4.992},
+            {"offset": 0.26, "value": 0.96},
+            {"offset": 0.385, "value": -4.608},
+            {"offset": 0.51, "value": -5.888},
+            {"offset": 0.635, "value": -3.456},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 4.352},
+            {"offset": 1, "value": 6.236}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "rotate",
+          "durationMs": 4807,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.76},
+            {"offset": 0.01, "value": 9.0},
+            {"offset": 0.135, "value": 7.0},
+            {"offset": 0.26, "value": 1.0},
+            {"offset": 0.385, "value": -6.0},
+            {"offset": 0.51, "value": -9.0},
+            {"offset": 0.635, "value": -6.0},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 6.0},
+            {"offset": 1, "value": 8.76}
           ]
         }
       ]
@@ -406,17 +1013,20 @@
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "crane",
-          "property": "scale",
-          "durationMs": 420,
+          "layerId": "crane-indigo",
+          "property": "rotate",
+          "durationMs": 450,
           "repeat": false,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0.0, "value": 1},
-            {"offset": 0.333, "value": 0.87},
-            {"offset": 0.667, "value": 0.96},
-            {"offset": 1.0, "value": 1}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.4, "value": -12}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "rotate",
+          "durationMs": 450,
+          "repeat": false,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.4, "value": 11}, {"offset": 1, "value": 0}]
         }
       ]
     },
@@ -425,86 +1035,231 @@
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateX",
-          "durationMs": 7830,
+          "durationMs": 6428,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -17},
-            {"offset": 0.143, "value": -12},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": 6},
-            {"offset": 0.571, "value": 18},
-            {"offset": 0.714, "value": 21},
-            {"offset": 0.857, "value": -17},
-            {"offset": 1.0, "value": -17}
+            {"offset": 0, "value": -6.628},
+            {"offset": 0.085, "value": -5.005},
+            {"offset": 0.21, "value": 0.0},
+            {"offset": 0.335, "value": 5.082},
+            {"offset": 0.46, "value": 7.7},
+            {"offset": 0.585, "value": 6.468},
+            {"offset": 0.71, "value": 1.694},
+            {"offset": 0.835, "value": -4.62},
+            {"offset": 0.96, "value": -7.392},
+            {"offset": 1, "value": -6.628}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateY",
-          "durationMs": 7830,
+          "durationMs": 6428,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 6},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": -5},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 6},
-            {"offset": 1.0, "value": 6}
+            {"offset": 0, "value": 0.609},
+            {"offset": 0.085, "value": 1.904},
+            {"offset": 0.21, "value": 2.8},
+            {"offset": 0.335, "value": 2.184},
+            {"offset": 0.46, "value": 0.42},
+            {"offset": 0.585, "value": -2.016},
+            {"offset": 0.71, "value": -2.576},
+            {"offset": 0.835, "value": -1.512},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 0.609}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "rotate",
-          "durationMs": 7830,
+          "durationMs": 6428,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -8},
-            {"offset": 0.143, "value": -3},
-            {"offset": 0.286, "value": 3},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 12},
-            {"offset": 0.714, "value": 10},
-            {"offset": 0.857, "value": -8},
-            {"offset": 1.0, "value": -8}
+            {"offset": 0, "value": 1.92},
+            {"offset": 0.085, "value": 6.0},
+            {"offset": 0.21, "value": 9.0},
+            {"offset": 0.335, "value": 7.0},
+            {"offset": 0.46, "value": 1.0},
+            {"offset": 0.585, "value": -6.0},
+            {"offset": 0.71, "value": -9.0},
+            {"offset": 0.835, "value": -6.0},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 1.92}
           ]
         },
         {
-          "layerId": "crane",
-          "property": "opacity",
-          "durationMs": 7830,
+          "layerId": "crane-parchment",
+          "property": "translateX",
+          "durationMs": 7682,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.82},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": 1},
-            {"offset": 0.429, "value": 1},
-            {"offset": 0.571, "value": 0.92},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0.82}
+            {"offset": 0, "value": 5.135},
+            {"offset": 0.09, "value": 6.8},
+            {"offset": 0.215, "value": 5.712},
+            {"offset": 0.34, "value": 1.496},
+            {"offset": 0.465, "value": -4.08},
+            {"offset": 0.59, "value": -6.528},
+            {"offset": 0.715, "value": -4.42},
+            {"offset": 0.84, "value": 0.0},
+            {"offset": 0.965, "value": 4.488},
+            {"offset": 1, "value": 5.135}
           ]
         },
         {
-          "layerId": "air",
-          "property": "opacity",
-          "durationMs": 7830,
+          "layerId": "crane-parchment",
+          "property": "translateY",
+          "durationMs": 7682,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.22},
-            {"offset": 0.2, "value": 0.7},
-            {"offset": 0.4, "value": 0.94},
-            {"offset": 0.6, "value": 0.58},
-            {"offset": 0.8, "value": 0.16},
-            {"offset": 1.0, "value": 0.22}
+            {"offset": 0, "value": -1.69},
+            {"offset": 0.09, "value": -0.42},
+            {"offset": 0.215, "value": 2.016},
+            {"offset": 0.34, "value": 2.576},
+            {"offset": 0.465, "value": 1.512},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -1.904},
+            {"offset": 0.84, "value": -2.8},
+            {"offset": 0.965, "value": -2.184},
+            {"offset": 1, "value": -1.69}
+          ]
+        },
+        {
+          "layerId": "crane-parchment",
+          "property": "rotate",
+          "durationMs": 7682,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -5.32},
+            {"offset": 0.09, "value": -1.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 9.0},
+            {"offset": 0.465, "value": 6.0},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -6.0},
+            {"offset": 0.84, "value": -9.0},
+            {"offset": 0.965, "value": -7.0},
+            {"offset": 1, "value": -5.32}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateX",
+          "durationMs": 6943,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1.466},
+            {"offset": 0.09, "value": 0.484},
+            {"offset": 0.215, "value": -1.32},
+            {"offset": 0.34, "value": -2.112},
+            {"offset": 0.465, "value": -1.43},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": 1.452},
+            {"offset": 0.84, "value": 2.2},
+            {"offset": 0.965, "value": 1.848},
+            {"offset": 1, "value": 1.466}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateY",
+          "durationMs": 6943,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 4.966},
+            {"offset": 0.09, "value": 5.888},
+            {"offset": 0.215, "value": 3.456},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -4.352},
+            {"offset": 0.59, "value": -6.4},
+            {"offset": 0.715, "value": -4.992},
+            {"offset": 0.84, "value": -0.96},
+            {"offset": 0.965, "value": 4.608},
+            {"offset": 1, "value": 4.966}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "rotate",
+          "durationMs": 6943,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.84},
+            {"offset": 0.09, "value": 9.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -6.0},
+            {"offset": 0.59, "value": -9.0},
+            {"offset": 0.715, "value": -7.0},
+            {"offset": 0.84, "value": -1.0},
+            {"offset": 0.965, "value": 6.0},
+            {"offset": 1, "value": 6.84}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateX",
+          "durationMs": 7379,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.166},
+            {"offset": 0.01, "value": 0.0},
+            {"offset": 0.135, "value": 2.112},
+            {"offset": 0.26, "value": 3.2},
+            {"offset": 0.385, "value": 2.688},
+            {"offset": 0.51, "value": 0.704},
+            {"offset": 0.635, "value": -1.92},
+            {"offset": 0.76, "value": -3.072},
+            {"offset": 0.885, "value": -2.08},
+            {"offset": 1, "value": -0.166}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateY",
+          "durationMs": 7379,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.236},
+            {"offset": 0.01, "value": 6.4},
+            {"offset": 0.135, "value": 4.992},
+            {"offset": 0.26, "value": 0.96},
+            {"offset": 0.385, "value": -4.608},
+            {"offset": 0.51, "value": -5.888},
+            {"offset": 0.635, "value": -3.456},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 4.352},
+            {"offset": 1, "value": 6.236}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "rotate",
+          "durationMs": 7379,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.76},
+            {"offset": 0.01, "value": 9.0},
+            {"offset": 0.135, "value": 7.0},
+            {"offset": 0.26, "value": 1.0},
+            {"offset": 0.385, "value": -6.0},
+            {"offset": 0.51, "value": -9.0},
+            {"offset": 0.635, "value": -6.0},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 6.0},
+            {"offset": 1, "value": 8.76}
           ]
         }
       ]
@@ -514,86 +1269,231 @@
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateX",
-          "durationMs": 4756,
+          "durationMs": 3993,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -17},
-            {"offset": 0.143, "value": -12},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": 6},
-            {"offset": 0.571, "value": 18},
-            {"offset": 0.714, "value": 21},
-            {"offset": 0.857, "value": -17},
-            {"offset": 1.0, "value": -17}
+            {"offset": 0, "value": -6.628},
+            {"offset": 0.085, "value": -5.005},
+            {"offset": 0.21, "value": 0.0},
+            {"offset": 0.335, "value": 5.082},
+            {"offset": 0.46, "value": 7.7},
+            {"offset": 0.585, "value": 6.468},
+            {"offset": 0.71, "value": 1.694},
+            {"offset": 0.835, "value": -4.62},
+            {"offset": 0.96, "value": -7.392},
+            {"offset": 1, "value": -6.628}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "translateY",
-          "durationMs": 4756,
+          "durationMs": 3993,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 6},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": -4},
-            {"offset": 0.429, "value": -5},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 6},
-            {"offset": 1.0, "value": 6}
+            {"offset": 0, "value": 0.609},
+            {"offset": 0.085, "value": 1.904},
+            {"offset": 0.21, "value": 2.8},
+            {"offset": 0.335, "value": 2.184},
+            {"offset": 0.46, "value": 0.42},
+            {"offset": 0.585, "value": -2.016},
+            {"offset": 0.71, "value": -2.576},
+            {"offset": 0.835, "value": -1.512},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 0.609}
           ]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-indigo",
           "property": "rotate",
-          "durationMs": 4756,
+          "durationMs": 3993,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -8},
-            {"offset": 0.143, "value": -3},
-            {"offset": 0.286, "value": 3},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 12},
-            {"offset": 0.714, "value": 10},
-            {"offset": 0.857, "value": -8},
-            {"offset": 1.0, "value": -8}
+            {"offset": 0, "value": 1.92},
+            {"offset": 0.085, "value": 6.0},
+            {"offset": 0.21, "value": 9.0},
+            {"offset": 0.335, "value": 7.0},
+            {"offset": 0.46, "value": 1.0},
+            {"offset": 0.585, "value": -6.0},
+            {"offset": 0.71, "value": -9.0},
+            {"offset": 0.835, "value": -6.0},
+            {"offset": 0.96, "value": 0.0},
+            {"offset": 1, "value": 1.92}
           ]
         },
         {
-          "layerId": "crane",
-          "property": "opacity",
-          "durationMs": 4756,
+          "layerId": "crane-parchment",
+          "property": "translateX",
+          "durationMs": 4772,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.82},
-            {"offset": 0.143, "value": 1},
-            {"offset": 0.286, "value": 1},
-            {"offset": 0.429, "value": 1},
-            {"offset": 0.571, "value": 0.92},
-            {"offset": 0.714, "value": 0},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0.82}
+            {"offset": 0, "value": 5.135},
+            {"offset": 0.09, "value": 6.8},
+            {"offset": 0.215, "value": 5.712},
+            {"offset": 0.34, "value": 1.496},
+            {"offset": 0.465, "value": -4.08},
+            {"offset": 0.59, "value": -6.528},
+            {"offset": 0.715, "value": -4.42},
+            {"offset": 0.84, "value": 0.0},
+            {"offset": 0.965, "value": 4.488},
+            {"offset": 1, "value": 5.135}
           ]
         },
         {
-          "layerId": "air",
-          "property": "opacity",
-          "durationMs": 4756,
+          "layerId": "crane-parchment",
+          "property": "translateY",
+          "durationMs": 4772,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.22},
-            {"offset": 0.2, "value": 0.7},
-            {"offset": 0.4, "value": 0.94},
-            {"offset": 0.6, "value": 0.58},
-            {"offset": 0.8, "value": 0.16},
-            {"offset": 1.0, "value": 0.22}
+            {"offset": 0, "value": -1.69},
+            {"offset": 0.09, "value": -0.42},
+            {"offset": 0.215, "value": 2.016},
+            {"offset": 0.34, "value": 2.576},
+            {"offset": 0.465, "value": 1.512},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -1.904},
+            {"offset": 0.84, "value": -2.8},
+            {"offset": 0.965, "value": -2.184},
+            {"offset": 1, "value": -1.69}
+          ]
+        },
+        {
+          "layerId": "crane-parchment",
+          "property": "rotate",
+          "durationMs": 4772,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -5.32},
+            {"offset": 0.09, "value": -1.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 9.0},
+            {"offset": 0.465, "value": 6.0},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": -6.0},
+            {"offset": 0.84, "value": -9.0},
+            {"offset": 0.965, "value": -7.0},
+            {"offset": 1, "value": -5.32}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateX",
+          "durationMs": 4313,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 1.466},
+            {"offset": 0.09, "value": 0.484},
+            {"offset": 0.215, "value": -1.32},
+            {"offset": 0.34, "value": -2.112},
+            {"offset": 0.465, "value": -1.43},
+            {"offset": 0.59, "value": 0.0},
+            {"offset": 0.715, "value": 1.452},
+            {"offset": 0.84, "value": 2.2},
+            {"offset": 0.965, "value": 1.848},
+            {"offset": 1, "value": 1.466}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "translateY",
+          "durationMs": 4313,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 4.966},
+            {"offset": 0.09, "value": 5.888},
+            {"offset": 0.215, "value": 3.456},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -4.352},
+            {"offset": 0.59, "value": -6.4},
+            {"offset": 0.715, "value": -4.992},
+            {"offset": 0.84, "value": -0.96},
+            {"offset": 0.965, "value": 4.608},
+            {"offset": 1, "value": 4.966}
+          ]
+        },
+        {
+          "layerId": "crane-dusk",
+          "property": "rotate",
+          "durationMs": 4313,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.84},
+            {"offset": 0.09, "value": 9.0},
+            {"offset": 0.215, "value": 6.0},
+            {"offset": 0.34, "value": 0.0},
+            {"offset": 0.465, "value": -6.0},
+            {"offset": 0.59, "value": -9.0},
+            {"offset": 0.715, "value": -7.0},
+            {"offset": 0.84, "value": -1.0},
+            {"offset": 0.965, "value": 6.0},
+            {"offset": 1, "value": 6.84}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateX",
+          "durationMs": 4584,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.166},
+            {"offset": 0.01, "value": 0.0},
+            {"offset": 0.135, "value": 2.112},
+            {"offset": 0.26, "value": 3.2},
+            {"offset": 0.385, "value": 2.688},
+            {"offset": 0.51, "value": 0.704},
+            {"offset": 0.635, "value": -1.92},
+            {"offset": 0.76, "value": -3.072},
+            {"offset": 0.885, "value": -2.08},
+            {"offset": 1, "value": -0.166}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "translateY",
+          "durationMs": 4584,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 6.236},
+            {"offset": 0.01, "value": 6.4},
+            {"offset": 0.135, "value": 4.992},
+            {"offset": 0.26, "value": 0.96},
+            {"offset": 0.385, "value": -4.608},
+            {"offset": 0.51, "value": -5.888},
+            {"offset": 0.635, "value": -3.456},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 4.352},
+            {"offset": 1, "value": 6.236}
+          ]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "rotate",
+          "durationMs": 4584,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.76},
+            {"offset": 0.01, "value": 9.0},
+            {"offset": 0.135, "value": 7.0},
+            {"offset": 0.26, "value": 1.0},
+            {"offset": 0.385, "value": -6.0},
+            {"offset": 0.51, "value": -9.0},
+            {"offset": 0.635, "value": -6.0},
+            {"offset": 0.76, "value": 0.0},
+            {"offset": 0.885, "value": 6.0},
+            {"offset": 1, "value": 8.76}
           ]
         }
       ]
@@ -603,30 +1503,36 @@
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "crane",
-          "property": "translateX",
-          "durationMs": 1320,
+          "layerId": "crane-indigo",
+          "property": "translateY",
+          "durationMs": 1580,
           "repeat": false,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0.0, "value": -10},
-            {"offset": 0.333, "value": 0},
-            {"offset": 0.667, "value": 7},
-            {"offset": 1.0, "value": 12}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.48, "value": -6}, {"offset": 1, "value": 0}]
         },
         {
-          "layerId": "crane",
+          "layerId": "crane-ivory",
           "property": "translateY",
-          "durationMs": 1320,
+          "durationMs": 1920,
           "repeat": false,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0.0, "value": 3},
-            {"offset": 0.333, "value": -5},
-            {"offset": 0.667, "value": -2},
-            {"offset": 1.0, "value": 1}
-          ]
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.48, "value": -6}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "crane-indigo",
+          "property": "rotate",
+          "durationMs": 1580,
+          "repeat": false,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.37, "value": -13}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "crane-ivory",
+          "property": "rotate",
+          "durationMs": 1920,
+          "repeat": false,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0}, {"offset": 0.37, "value": -13}, {"offset": 1, "value": 0}]
         }
       ]
     },

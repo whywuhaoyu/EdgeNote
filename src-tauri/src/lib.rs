@@ -1731,7 +1731,7 @@ pub fn run() {
                     });
                 } else if std::env::var("EDGENOTE_REFRESH_BUILTIN_BALL_EFFECTS").as_deref() == Ok("0.4.23") {
                     initial_snapshot = initial_snapshot.and_then(|snapshot| {
-                        let result = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects { petals_only: false })?;
+                        let result = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects { startup_only: false })?;
                         if let Some(error) = result.error { return Err(error); }
                         Ok(result.snapshot)
                     });
@@ -1754,10 +1754,10 @@ pub fn run() {
                     return Err(std::io::Error::other("启动数据未保存完成。").into());
                 }
             }
-            // 普通启动也能升级正在使用的原厂花瓣。资料库中的个人副本保持原样。
+            // 普通启动只刷新活动球面中的旧原厂动效，个人库中的副本保留原版。
             if let Ok(snapshot) = &initial_snapshot {
-                if ball_design::might_have_old_petals(&snapshot.data.settings) {
-                    if let Ok(result) = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects { petals_only: true }) {
+                if ball_design::has_startup_effect_candidate(&snapshot.data.settings) {
+                    if let Ok(result) = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects { startup_only: true }) {
                         initial_snapshot = Ok(result.snapshot);
                     }
                 }

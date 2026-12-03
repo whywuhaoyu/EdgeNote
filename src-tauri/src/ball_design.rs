@@ -1,6 +1,6 @@
 mod builtin_revisions;
 mod texture;
-pub(crate) use builtin_revisions::{might_have_old_petals, refresh_active};
+pub(crate) use builtin_revisions::{has_startup_effect_candidate, refresh_active};
 
 use crate::storage::{
     BallStandbyMotion, FloatingBallAppearance, FloatingBallEmptyMode, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle,

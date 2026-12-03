@@ -23,30 +23,76 @@
       "opacity": 0.32
     },
     {
-      "id": "prism",
+      "id": "facet-northwest",
       "geometry": {
         "kind": "image",
-        "x": 12,
-        "y": 62,
-        "width": 26,
-        "height": 22,
-        "png": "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"
+        "x": 17.4,
+        "y": 19.35,
+        "width": 9.2,
+        "height": 7.3,
+        "png": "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"
       },
-      "opacity": 1
+      "opacity": 0.91
     },
     {
-      "id": "refraction",
-      "geometry": {"kind": "ellipse", "cx": 54, "cy": 84, "rx": 11, "ry": 2.7},
-      "paint": {
-        "type": "linearGradient",
-        "angle": 90,
-        "stops": [
-          {"offset": 0, "color": "#57A7B3"},
-          {"offset": 0.36, "color": "#8BFCFF"},
-          {"offset": 0.68, "color": "#888EE7"},
-          {"offset": 1, "color": "#AD9FD8"}
-        ]
-      }
+      "id": "facet-crown",
+      "geometry": {
+        "kind": "image",
+        "x": 48.9,
+        "y": 8.1,
+        "width": 8.2,
+        "height": 3.8,
+        "png": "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"
+      },
+      "opacity": 0.77
+    },
+    {
+      "id": "facet-east",
+      "geometry": {
+        "kind": "image",
+        "x": 85.35,
+        "y": 33.85,
+        "width": 5.3,
+        "height": 8.3,
+        "png": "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"
+      },
+      "opacity": 0.91
+    },
+    {
+      "id": "facet-southeast",
+      "geometry": {
+        "kind": "image",
+        "x": 78.0,
+        "y": 65.7,
+        "width": 8,
+        "height": 6.6,
+        "png": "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"
+      },
+      "opacity": 0.77
+    },
+    {
+      "id": "facet-west",
+      "geometry": {
+        "kind": "image",
+        "x": 6.1,
+        "y": 52.5,
+        "width": 5.4,
+        "height": 7,
+        "png": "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"
+      },
+      "opacity": 0.91
+    },
+    {
+      "id": "facet-low",
+      "geometry": {
+        "kind": "image",
+        "x": 70.0,
+        "y": 78.65,
+        "width": 6,
+        "height": 4.7,
+        "png": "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"
+      },
+      "opacity": 0.77
     }
   ],
   "states": {
@@ -55,54 +101,288 @@
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
           "property": "translateX",
-          "durationMs": 4000,
+          "durationMs": 3400,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -11},
-            {"offset": 0.143, "value": -8},
-            {"offset": 0.286, "value": -1},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 15},
-            {"offset": 0.714, "value": 11},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": -11}
+            {"offset": 0, "value": -3.952},
+            {"offset": 0.095, "value": -3.8},
+            {"offset": 0.22, "value": -2.9},
+            {"offset": 0.345, "value": 0.3},
+            {"offset": 0.47, "value": 3.9},
+            {"offset": 0.595, "value": 4.8},
+            {"offset": 0.72, "value": 2.4},
+            {"offset": 0.845, "value": -1.4},
+            {"offset": 0.97, "value": -4.0},
+            {"offset": 1, "value": -3.952}
           ]
         },
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
+          "property": "opacity",
+          "durationMs": 3400,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.467},
+            {"offset": 0.095, "value": 0.52},
+            {"offset": 0.22, "value": 0.88},
+            {"offset": 0.345, "value": 1.0},
+            {"offset": 0.47, "value": 0.78},
+            {"offset": 0.595, "value": 0.52},
+            {"offset": 0.72, "value": 0.43},
+            {"offset": 0.845, "value": 0.42},
+            {"offset": 0.97, "value": 0.45},
+            {"offset": 1, "value": 0.467}
+          ]
+        },
+        {
+          "layerId": "facet-northwest",
+          "property": "rotate",
+          "durationMs": 3400,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -7.0},
+            {"offset": 0.095, "value": -7.0},
+            {"offset": 0.22, "value": -4.0},
+            {"offset": 0.345, "value": 0.0},
+            {"offset": 0.47, "value": 8.0},
+            {"offset": 0.595, "value": 10.0},
+            {"offset": 0.72, "value": 5.0},
+            {"offset": 0.845, "value": -3.0},
+            {"offset": 0.97, "value": -7.0},
+            {"offset": 1, "value": -7.0}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "translateX",
+          "durationMs": 3870,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -1.868},
+            {"offset": 0.06, "value": -3.354},
+            {"offset": 0.185, "value": -4.128},
+            {"offset": 0.31, "value": -2.064},
+            {"offset": 0.435, "value": 1.204},
+            {"offset": 0.56, "value": 3.44},
+            {"offset": 0.685, "value": 3.268},
+            {"offset": 0.81, "value": 2.494},
+            {"offset": 0.935, "value": -0.258},
+            {"offset": 1, "value": -1.868}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "opacity",
+          "durationMs": 3870,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.886},
+            {"offset": 0.06, "value": 0.78},
+            {"offset": 0.185, "value": 0.52},
+            {"offset": 0.31, "value": 0.43},
+            {"offset": 0.435, "value": 0.42},
+            {"offset": 0.56, "value": 0.45},
+            {"offset": 0.685, "value": 0.52},
+            {"offset": 0.81, "value": 0.88},
+            {"offset": 0.935, "value": 1.0},
+            {"offset": 1, "value": 0.886}
+          ]
+        },
+        {
+          "layerId": "facet-east",
           "property": "translateY",
-          "durationMs": 4000,
+          "durationMs": 3180,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.143, "value": 0.4},
-            {"offset": 0.286, "value": 0.8},
-            {"offset": 0.429, "value": -0.4},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": -1},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0}
+            {"offset": 0, "value": 3.936},
+            {"offset": 0.08, "value": 2.4},
+            {"offset": 0.205, "value": -1.4},
+            {"offset": 0.33, "value": -4.0},
+            {"offset": 0.455, "value": -3.8},
+            {"offset": 0.58, "value": -2.9},
+            {"offset": 0.705, "value": 0.3},
+            {"offset": 0.83, "value": 3.9},
+            {"offset": 0.955, "value": 4.8},
+            {"offset": 1, "value": 3.936}
           ]
         },
         {
-          "layerId": "refraction",
-          "property": "scale",
-          "durationMs": 4000,
+          "layerId": "facet-east",
+          "property": "opacity",
+          "durationMs": 3180,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.83},
-            {"offset": 0.143, "value": 0.97},
-            {"offset": 0.286, "value": 1.15},
-            {"offset": 0.429, "value": 1.09},
-            {"offset": 0.571, "value": 0.82},
-            {"offset": 0.714, "value": 0.91},
-            {"offset": 0.857, "value": 1},
-            {"offset": 1.0, "value": 0.83}
+            {"offset": 0, "value": 0.488},
+            {"offset": 0.08, "value": 0.43},
+            {"offset": 0.205, "value": 0.42},
+            {"offset": 0.33, "value": 0.45},
+            {"offset": 0.455, "value": 0.52},
+            {"offset": 0.58, "value": 0.88},
+            {"offset": 0.705, "value": 1.0},
+            {"offset": 0.83, "value": 0.78},
+            {"offset": 0.955, "value": 0.52},
+            {"offset": 1, "value": 0.488}
+          ]
+        },
+        {
+          "layerId": "facet-east",
+          "property": "rotate",
+          "durationMs": 3180,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.2},
+            {"offset": 0.08, "value": 5.0},
+            {"offset": 0.205, "value": -3.0},
+            {"offset": 0.33, "value": -7.0},
+            {"offset": 0.455, "value": -7.0},
+            {"offset": 0.58, "value": -4.0},
+            {"offset": 0.705, "value": 0.0},
+            {"offset": 0.83, "value": 8.0},
+            {"offset": 0.955, "value": 10.0},
+            {"offset": 1, "value": 8.2}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "translateX",
+          "durationMs": 3640,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 2.556},
+            {"offset": 0.01, "value": 2.494},
+            {"offset": 0.135, "value": -0.258},
+            {"offset": 0.26, "value": -3.354},
+            {"offset": 0.385, "value": -4.128},
+            {"offset": 0.51, "value": -2.064},
+            {"offset": 0.635, "value": 1.204},
+            {"offset": 0.76, "value": 3.44},
+            {"offset": 0.885, "value": 3.268},
+            {"offset": 1, "value": 2.556}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "opacity",
+          "durationMs": 3640,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.851},
+            {"offset": 0.01, "value": 0.88},
+            {"offset": 0.135, "value": 1.0},
+            {"offset": 0.26, "value": 0.78},
+            {"offset": 0.385, "value": 0.52},
+            {"offset": 0.51, "value": 0.43},
+            {"offset": 0.635, "value": 0.42},
+            {"offset": 0.76, "value": 0.45},
+            {"offset": 0.885, "value": 0.52},
+            {"offset": 1, "value": 0.851}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "rotate",
+          "durationMs": 3640,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -4.24},
+            {"offset": 0.01, "value": -4.0},
+            {"offset": 0.135, "value": 0.0},
+            {"offset": 0.26, "value": 8.0},
+            {"offset": 0.385, "value": 10.0},
+            {"offset": 0.51, "value": 5.0},
+            {"offset": 0.635, "value": -3.0},
+            {"offset": 0.76, "value": -7.0},
+            {"offset": 0.885, "value": -7.0},
+            {"offset": 1, "value": -4.24}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "translateY",
+          "durationMs": 3470,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.336},
+            {"offset": 0.035, "value": -1.4},
+            {"offset": 0.16, "value": -4.0},
+            {"offset": 0.285, "value": -3.8},
+            {"offset": 0.41, "value": -2.9},
+            {"offset": 0.535, "value": 0.3},
+            {"offset": 0.66, "value": 3.9},
+            {"offset": 0.785, "value": 4.8},
+            {"offset": 0.91, "value": 2.4},
+            {"offset": 1, "value": -0.336}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "opacity",
+          "durationMs": 3470,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.423},
+            {"offset": 0.035, "value": 0.42},
+            {"offset": 0.16, "value": 0.45},
+            {"offset": 0.285, "value": 0.52},
+            {"offset": 0.41, "value": 0.88},
+            {"offset": 0.535, "value": 1.0},
+            {"offset": 0.66, "value": 0.78},
+            {"offset": 0.785, "value": 0.52},
+            {"offset": 0.91, "value": 0.43},
+            {"offset": 1, "value": 0.423}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "translateX",
+          "durationMs": 4080,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3.726},
+            {"offset": 0.065, "value": -4.128},
+            {"offset": 0.19, "value": -2.064},
+            {"offset": 0.315, "value": 1.204},
+            {"offset": 0.44, "value": 3.44},
+            {"offset": 0.565, "value": 3.268},
+            {"offset": 0.69, "value": 2.494},
+            {"offset": 0.815, "value": -0.258},
+            {"offset": 0.94, "value": -3.354},
+            {"offset": 1, "value": -3.726}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "opacity",
+          "durationMs": 4080,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.655},
+            {"offset": 0.065, "value": 0.52},
+            {"offset": 0.19, "value": 0.43},
+            {"offset": 0.315, "value": 0.42},
+            {"offset": 0.44, "value": 0.45},
+            {"offset": 0.565, "value": 0.52},
+            {"offset": 0.69, "value": 0.88},
+            {"offset": 0.815, "value": 1.0},
+            {"offset": 0.94, "value": 0.78},
+            {"offset": 1, "value": 0.655}
           ]
         }
       ]
@@ -112,54 +392,288 @@
       "icon": "spark",
       "tracks": [
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
           "property": "translateX",
-          "durationMs": 4640,
+          "durationMs": 3808,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -11},
-            {"offset": 0.143, "value": -8},
-            {"offset": 0.286, "value": -1},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 15},
-            {"offset": 0.714, "value": 11},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": -11}
+            {"offset": 0, "value": -3.952},
+            {"offset": 0.095, "value": -3.8},
+            {"offset": 0.22, "value": -2.9},
+            {"offset": 0.345, "value": 0.3},
+            {"offset": 0.47, "value": 3.9},
+            {"offset": 0.595, "value": 4.8},
+            {"offset": 0.72, "value": 2.4},
+            {"offset": 0.845, "value": -1.4},
+            {"offset": 0.97, "value": -4.0},
+            {"offset": 1, "value": -3.952}
           ]
         },
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
+          "property": "opacity",
+          "durationMs": 3808,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.467},
+            {"offset": 0.095, "value": 0.52},
+            {"offset": 0.22, "value": 0.88},
+            {"offset": 0.345, "value": 1.0},
+            {"offset": 0.47, "value": 0.78},
+            {"offset": 0.595, "value": 0.52},
+            {"offset": 0.72, "value": 0.43},
+            {"offset": 0.845, "value": 0.42},
+            {"offset": 0.97, "value": 0.45},
+            {"offset": 1, "value": 0.467}
+          ]
+        },
+        {
+          "layerId": "facet-northwest",
+          "property": "rotate",
+          "durationMs": 3808,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -7.0},
+            {"offset": 0.095, "value": -7.0},
+            {"offset": 0.22, "value": -4.0},
+            {"offset": 0.345, "value": 0.0},
+            {"offset": 0.47, "value": 8.0},
+            {"offset": 0.595, "value": 10.0},
+            {"offset": 0.72, "value": 5.0},
+            {"offset": 0.845, "value": -3.0},
+            {"offset": 0.97, "value": -7.0},
+            {"offset": 1, "value": -7.0}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "translateX",
+          "durationMs": 4334,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -1.868},
+            {"offset": 0.06, "value": -3.354},
+            {"offset": 0.185, "value": -4.128},
+            {"offset": 0.31, "value": -2.064},
+            {"offset": 0.435, "value": 1.204},
+            {"offset": 0.56, "value": 3.44},
+            {"offset": 0.685, "value": 3.268},
+            {"offset": 0.81, "value": 2.494},
+            {"offset": 0.935, "value": -0.258},
+            {"offset": 1, "value": -1.868}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "opacity",
+          "durationMs": 4334,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.886},
+            {"offset": 0.06, "value": 0.78},
+            {"offset": 0.185, "value": 0.52},
+            {"offset": 0.31, "value": 0.43},
+            {"offset": 0.435, "value": 0.42},
+            {"offset": 0.56, "value": 0.45},
+            {"offset": 0.685, "value": 0.52},
+            {"offset": 0.81, "value": 0.88},
+            {"offset": 0.935, "value": 1.0},
+            {"offset": 1, "value": 0.886}
+          ]
+        },
+        {
+          "layerId": "facet-east",
           "property": "translateY",
-          "durationMs": 4640,
+          "durationMs": 3562,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.143, "value": 0.4},
-            {"offset": 0.286, "value": 0.8},
-            {"offset": 0.429, "value": -0.4},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": -1},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0}
+            {"offset": 0, "value": 3.936},
+            {"offset": 0.08, "value": 2.4},
+            {"offset": 0.205, "value": -1.4},
+            {"offset": 0.33, "value": -4.0},
+            {"offset": 0.455, "value": -3.8},
+            {"offset": 0.58, "value": -2.9},
+            {"offset": 0.705, "value": 0.3},
+            {"offset": 0.83, "value": 3.9},
+            {"offset": 0.955, "value": 4.8},
+            {"offset": 1, "value": 3.936}
           ]
         },
         {
-          "layerId": "refraction",
-          "property": "scale",
-          "durationMs": 4640,
+          "layerId": "facet-east",
+          "property": "opacity",
+          "durationMs": 3562,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.83},
-            {"offset": 0.143, "value": 0.97},
-            {"offset": 0.286, "value": 1.15},
-            {"offset": 0.429, "value": 1.09},
-            {"offset": 0.571, "value": 0.82},
-            {"offset": 0.714, "value": 0.91},
-            {"offset": 0.857, "value": 1},
-            {"offset": 1.0, "value": 0.83}
+            {"offset": 0, "value": 0.488},
+            {"offset": 0.08, "value": 0.43},
+            {"offset": 0.205, "value": 0.42},
+            {"offset": 0.33, "value": 0.45},
+            {"offset": 0.455, "value": 0.52},
+            {"offset": 0.58, "value": 0.88},
+            {"offset": 0.705, "value": 1.0},
+            {"offset": 0.83, "value": 0.78},
+            {"offset": 0.955, "value": 0.52},
+            {"offset": 1, "value": 0.488}
+          ]
+        },
+        {
+          "layerId": "facet-east",
+          "property": "rotate",
+          "durationMs": 3562,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.2},
+            {"offset": 0.08, "value": 5.0},
+            {"offset": 0.205, "value": -3.0},
+            {"offset": 0.33, "value": -7.0},
+            {"offset": 0.455, "value": -7.0},
+            {"offset": 0.58, "value": -4.0},
+            {"offset": 0.705, "value": 0.0},
+            {"offset": 0.83, "value": 8.0},
+            {"offset": 0.955, "value": 10.0},
+            {"offset": 1, "value": 8.2}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "translateX",
+          "durationMs": 4077,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 2.556},
+            {"offset": 0.01, "value": 2.494},
+            {"offset": 0.135, "value": -0.258},
+            {"offset": 0.26, "value": -3.354},
+            {"offset": 0.385, "value": -4.128},
+            {"offset": 0.51, "value": -2.064},
+            {"offset": 0.635, "value": 1.204},
+            {"offset": 0.76, "value": 3.44},
+            {"offset": 0.885, "value": 3.268},
+            {"offset": 1, "value": 2.556}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "opacity",
+          "durationMs": 4077,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.851},
+            {"offset": 0.01, "value": 0.88},
+            {"offset": 0.135, "value": 1.0},
+            {"offset": 0.26, "value": 0.78},
+            {"offset": 0.385, "value": 0.52},
+            {"offset": 0.51, "value": 0.43},
+            {"offset": 0.635, "value": 0.42},
+            {"offset": 0.76, "value": 0.45},
+            {"offset": 0.885, "value": 0.52},
+            {"offset": 1, "value": 0.851}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "rotate",
+          "durationMs": 4077,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -4.24},
+            {"offset": 0.01, "value": -4.0},
+            {"offset": 0.135, "value": 0.0},
+            {"offset": 0.26, "value": 8.0},
+            {"offset": 0.385, "value": 10.0},
+            {"offset": 0.51, "value": 5.0},
+            {"offset": 0.635, "value": -3.0},
+            {"offset": 0.76, "value": -7.0},
+            {"offset": 0.885, "value": -7.0},
+            {"offset": 1, "value": -4.24}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "translateY",
+          "durationMs": 3886,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.336},
+            {"offset": 0.035, "value": -1.4},
+            {"offset": 0.16, "value": -4.0},
+            {"offset": 0.285, "value": -3.8},
+            {"offset": 0.41, "value": -2.9},
+            {"offset": 0.535, "value": 0.3},
+            {"offset": 0.66, "value": 3.9},
+            {"offset": 0.785, "value": 4.8},
+            {"offset": 0.91, "value": 2.4},
+            {"offset": 1, "value": -0.336}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "opacity",
+          "durationMs": 3886,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.423},
+            {"offset": 0.035, "value": 0.42},
+            {"offset": 0.16, "value": 0.45},
+            {"offset": 0.285, "value": 0.52},
+            {"offset": 0.41, "value": 0.88},
+            {"offset": 0.535, "value": 1.0},
+            {"offset": 0.66, "value": 0.78},
+            {"offset": 0.785, "value": 0.52},
+            {"offset": 0.91, "value": 0.43},
+            {"offset": 1, "value": 0.423}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "translateX",
+          "durationMs": 4570,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3.726},
+            {"offset": 0.065, "value": -4.128},
+            {"offset": 0.19, "value": -2.064},
+            {"offset": 0.315, "value": 1.204},
+            {"offset": 0.44, "value": 3.44},
+            {"offset": 0.565, "value": 3.268},
+            {"offset": 0.69, "value": 2.494},
+            {"offset": 0.815, "value": -0.258},
+            {"offset": 0.94, "value": -3.354},
+            {"offset": 1, "value": -3.726}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "opacity",
+          "durationMs": 4570,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.655},
+            {"offset": 0.065, "value": 0.52},
+            {"offset": 0.19, "value": 0.43},
+            {"offset": 0.315, "value": 0.42},
+            {"offset": 0.44, "value": 0.45},
+            {"offset": 0.565, "value": 0.52},
+            {"offset": 0.69, "value": 0.88},
+            {"offset": 0.815, "value": 1.0},
+            {"offset": 0.94, "value": 0.78},
+            {"offset": 1, "value": 0.655}
           ]
         }
       ]
@@ -169,54 +683,288 @@
       "icon": "calendar",
       "tracks": [
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
           "property": "translateX",
-          "durationMs": 4000,
+          "durationMs": 3196,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -11},
-            {"offset": 0.143, "value": -8},
-            {"offset": 0.286, "value": -1},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 15},
-            {"offset": 0.714, "value": 11},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": -11}
+            {"offset": 0, "value": -3.952},
+            {"offset": 0.095, "value": -3.8},
+            {"offset": 0.22, "value": -2.9},
+            {"offset": 0.345, "value": 0.3},
+            {"offset": 0.47, "value": 3.9},
+            {"offset": 0.595, "value": 4.8},
+            {"offset": 0.72, "value": 2.4},
+            {"offset": 0.845, "value": -1.4},
+            {"offset": 0.97, "value": -4.0},
+            {"offset": 1, "value": -3.952}
           ]
         },
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
+          "property": "opacity",
+          "durationMs": 3196,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.467},
+            {"offset": 0.095, "value": 0.52},
+            {"offset": 0.22, "value": 0.88},
+            {"offset": 0.345, "value": 1.0},
+            {"offset": 0.47, "value": 0.78},
+            {"offset": 0.595, "value": 0.52},
+            {"offset": 0.72, "value": 0.43},
+            {"offset": 0.845, "value": 0.42},
+            {"offset": 0.97, "value": 0.45},
+            {"offset": 1, "value": 0.467}
+          ]
+        },
+        {
+          "layerId": "facet-northwest",
+          "property": "rotate",
+          "durationMs": 3196,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -7.0},
+            {"offset": 0.095, "value": -7.0},
+            {"offset": 0.22, "value": -4.0},
+            {"offset": 0.345, "value": 0.0},
+            {"offset": 0.47, "value": 8.0},
+            {"offset": 0.595, "value": 10.0},
+            {"offset": 0.72, "value": 5.0},
+            {"offset": 0.845, "value": -3.0},
+            {"offset": 0.97, "value": -7.0},
+            {"offset": 1, "value": -7.0}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "translateX",
+          "durationMs": 3638,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -1.868},
+            {"offset": 0.06, "value": -3.354},
+            {"offset": 0.185, "value": -4.128},
+            {"offset": 0.31, "value": -2.064},
+            {"offset": 0.435, "value": 1.204},
+            {"offset": 0.56, "value": 3.44},
+            {"offset": 0.685, "value": 3.268},
+            {"offset": 0.81, "value": 2.494},
+            {"offset": 0.935, "value": -0.258},
+            {"offset": 1, "value": -1.868}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "opacity",
+          "durationMs": 3638,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.886},
+            {"offset": 0.06, "value": 0.78},
+            {"offset": 0.185, "value": 0.52},
+            {"offset": 0.31, "value": 0.43},
+            {"offset": 0.435, "value": 0.42},
+            {"offset": 0.56, "value": 0.45},
+            {"offset": 0.685, "value": 0.52},
+            {"offset": 0.81, "value": 0.88},
+            {"offset": 0.935, "value": 1.0},
+            {"offset": 1, "value": 0.886}
+          ]
+        },
+        {
+          "layerId": "facet-east",
           "property": "translateY",
-          "durationMs": 4000,
+          "durationMs": 2989,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.143, "value": 0.4},
-            {"offset": 0.286, "value": 0.8},
-            {"offset": 0.429, "value": -0.4},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": -1},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0}
+            {"offset": 0, "value": 3.936},
+            {"offset": 0.08, "value": 2.4},
+            {"offset": 0.205, "value": -1.4},
+            {"offset": 0.33, "value": -4.0},
+            {"offset": 0.455, "value": -3.8},
+            {"offset": 0.58, "value": -2.9},
+            {"offset": 0.705, "value": 0.3},
+            {"offset": 0.83, "value": 3.9},
+            {"offset": 0.955, "value": 4.8},
+            {"offset": 1, "value": 3.936}
           ]
         },
         {
-          "layerId": "refraction",
-          "property": "scale",
-          "durationMs": 4000,
+          "layerId": "facet-east",
+          "property": "opacity",
+          "durationMs": 2989,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.83},
-            {"offset": 0.143, "value": 0.97},
-            {"offset": 0.286, "value": 1.15},
-            {"offset": 0.429, "value": 1.09},
-            {"offset": 0.571, "value": 0.82},
-            {"offset": 0.714, "value": 0.91},
-            {"offset": 0.857, "value": 1},
-            {"offset": 1.0, "value": 0.83}
+            {"offset": 0, "value": 0.488},
+            {"offset": 0.08, "value": 0.43},
+            {"offset": 0.205, "value": 0.42},
+            {"offset": 0.33, "value": 0.45},
+            {"offset": 0.455, "value": 0.52},
+            {"offset": 0.58, "value": 0.88},
+            {"offset": 0.705, "value": 1.0},
+            {"offset": 0.83, "value": 0.78},
+            {"offset": 0.955, "value": 0.52},
+            {"offset": 1, "value": 0.488}
+          ]
+        },
+        {
+          "layerId": "facet-east",
+          "property": "rotate",
+          "durationMs": 2989,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.2},
+            {"offset": 0.08, "value": 5.0},
+            {"offset": 0.205, "value": -3.0},
+            {"offset": 0.33, "value": -7.0},
+            {"offset": 0.455, "value": -7.0},
+            {"offset": 0.58, "value": -4.0},
+            {"offset": 0.705, "value": 0.0},
+            {"offset": 0.83, "value": 8.0},
+            {"offset": 0.955, "value": 10.0},
+            {"offset": 1, "value": 8.2}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "translateX",
+          "durationMs": 3422,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 2.556},
+            {"offset": 0.01, "value": 2.494},
+            {"offset": 0.135, "value": -0.258},
+            {"offset": 0.26, "value": -3.354},
+            {"offset": 0.385, "value": -4.128},
+            {"offset": 0.51, "value": -2.064},
+            {"offset": 0.635, "value": 1.204},
+            {"offset": 0.76, "value": 3.44},
+            {"offset": 0.885, "value": 3.268},
+            {"offset": 1, "value": 2.556}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "opacity",
+          "durationMs": 3422,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.851},
+            {"offset": 0.01, "value": 0.88},
+            {"offset": 0.135, "value": 1.0},
+            {"offset": 0.26, "value": 0.78},
+            {"offset": 0.385, "value": 0.52},
+            {"offset": 0.51, "value": 0.43},
+            {"offset": 0.635, "value": 0.42},
+            {"offset": 0.76, "value": 0.45},
+            {"offset": 0.885, "value": 0.52},
+            {"offset": 1, "value": 0.851}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "rotate",
+          "durationMs": 3422,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -4.24},
+            {"offset": 0.01, "value": -4.0},
+            {"offset": 0.135, "value": 0.0},
+            {"offset": 0.26, "value": 8.0},
+            {"offset": 0.385, "value": 10.0},
+            {"offset": 0.51, "value": 5.0},
+            {"offset": 0.635, "value": -3.0},
+            {"offset": 0.76, "value": -7.0},
+            {"offset": 0.885, "value": -7.0},
+            {"offset": 1, "value": -4.24}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "translateY",
+          "durationMs": 3262,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.336},
+            {"offset": 0.035, "value": -1.4},
+            {"offset": 0.16, "value": -4.0},
+            {"offset": 0.285, "value": -3.8},
+            {"offset": 0.41, "value": -2.9},
+            {"offset": 0.535, "value": 0.3},
+            {"offset": 0.66, "value": 3.9},
+            {"offset": 0.785, "value": 4.8},
+            {"offset": 0.91, "value": 2.4},
+            {"offset": 1, "value": -0.336}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "opacity",
+          "durationMs": 3262,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.423},
+            {"offset": 0.035, "value": 0.42},
+            {"offset": 0.16, "value": 0.45},
+            {"offset": 0.285, "value": 0.52},
+            {"offset": 0.41, "value": 0.88},
+            {"offset": 0.535, "value": 1.0},
+            {"offset": 0.66, "value": 0.78},
+            {"offset": 0.785, "value": 0.52},
+            {"offset": 0.91, "value": 0.43},
+            {"offset": 1, "value": 0.423}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "translateX",
+          "durationMs": 3835,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3.726},
+            {"offset": 0.065, "value": -4.128},
+            {"offset": 0.19, "value": -2.064},
+            {"offset": 0.315, "value": 1.204},
+            {"offset": 0.44, "value": 3.44},
+            {"offset": 0.565, "value": 3.268},
+            {"offset": 0.69, "value": 2.494},
+            {"offset": 0.815, "value": -0.258},
+            {"offset": 0.94, "value": -3.354},
+            {"offset": 1, "value": -3.726}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "opacity",
+          "durationMs": 3835,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.655},
+            {"offset": 0.065, "value": 0.52},
+            {"offset": 0.19, "value": 0.43},
+            {"offset": 0.315, "value": 0.42},
+            {"offset": 0.44, "value": 0.45},
+            {"offset": 0.565, "value": 0.52},
+            {"offset": 0.69, "value": 0.88},
+            {"offset": 0.815, "value": 1.0},
+            {"offset": 0.94, "value": 0.78},
+            {"offset": 1, "value": 0.655}
           ]
         }
       ]
@@ -226,54 +974,288 @@
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
           "property": "translateX",
-          "durationMs": 3520,
+          "durationMs": 2924,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -11},
-            {"offset": 0.143, "value": -8},
-            {"offset": 0.286, "value": -1},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 15},
-            {"offset": 0.714, "value": 11},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": -11}
+            {"offset": 0, "value": -3.952},
+            {"offset": 0.095, "value": -3.8},
+            {"offset": 0.22, "value": -2.9},
+            {"offset": 0.345, "value": 0.3},
+            {"offset": 0.47, "value": 3.9},
+            {"offset": 0.595, "value": 4.8},
+            {"offset": 0.72, "value": 2.4},
+            {"offset": 0.845, "value": -1.4},
+            {"offset": 0.97, "value": -4.0},
+            {"offset": 1, "value": -3.952}
           ]
         },
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
+          "property": "opacity",
+          "durationMs": 2924,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.467},
+            {"offset": 0.095, "value": 0.52},
+            {"offset": 0.22, "value": 0.88},
+            {"offset": 0.345, "value": 1.0},
+            {"offset": 0.47, "value": 0.78},
+            {"offset": 0.595, "value": 0.52},
+            {"offset": 0.72, "value": 0.43},
+            {"offset": 0.845, "value": 0.42},
+            {"offset": 0.97, "value": 0.45},
+            {"offset": 1, "value": 0.467}
+          ]
+        },
+        {
+          "layerId": "facet-northwest",
+          "property": "rotate",
+          "durationMs": 2924,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -7.0},
+            {"offset": 0.095, "value": -7.0},
+            {"offset": 0.22, "value": -4.0},
+            {"offset": 0.345, "value": 0.0},
+            {"offset": 0.47, "value": 8.0},
+            {"offset": 0.595, "value": 10.0},
+            {"offset": 0.72, "value": 5.0},
+            {"offset": 0.845, "value": -3.0},
+            {"offset": 0.97, "value": -7.0},
+            {"offset": 1, "value": -7.0}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "translateX",
+          "durationMs": 3328,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -1.868},
+            {"offset": 0.06, "value": -3.354},
+            {"offset": 0.185, "value": -4.128},
+            {"offset": 0.31, "value": -2.064},
+            {"offset": 0.435, "value": 1.204},
+            {"offset": 0.56, "value": 3.44},
+            {"offset": 0.685, "value": 3.268},
+            {"offset": 0.81, "value": 2.494},
+            {"offset": 0.935, "value": -0.258},
+            {"offset": 1, "value": -1.868}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "opacity",
+          "durationMs": 3328,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.886},
+            {"offset": 0.06, "value": 0.78},
+            {"offset": 0.185, "value": 0.52},
+            {"offset": 0.31, "value": 0.43},
+            {"offset": 0.435, "value": 0.42},
+            {"offset": 0.56, "value": 0.45},
+            {"offset": 0.685, "value": 0.52},
+            {"offset": 0.81, "value": 0.88},
+            {"offset": 0.935, "value": 1.0},
+            {"offset": 1, "value": 0.886}
+          ]
+        },
+        {
+          "layerId": "facet-east",
           "property": "translateY",
-          "durationMs": 3520,
+          "durationMs": 2735,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.143, "value": 0.4},
-            {"offset": 0.286, "value": 0.8},
-            {"offset": 0.429, "value": -0.4},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": -1},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0}
+            {"offset": 0, "value": 3.936},
+            {"offset": 0.08, "value": 2.4},
+            {"offset": 0.205, "value": -1.4},
+            {"offset": 0.33, "value": -4.0},
+            {"offset": 0.455, "value": -3.8},
+            {"offset": 0.58, "value": -2.9},
+            {"offset": 0.705, "value": 0.3},
+            {"offset": 0.83, "value": 3.9},
+            {"offset": 0.955, "value": 4.8},
+            {"offset": 1, "value": 3.936}
           ]
         },
         {
-          "layerId": "refraction",
-          "property": "scale",
-          "durationMs": 3520,
+          "layerId": "facet-east",
+          "property": "opacity",
+          "durationMs": 2735,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.83},
-            {"offset": 0.143, "value": 0.97},
-            {"offset": 0.286, "value": 1.15},
-            {"offset": 0.429, "value": 1.09},
-            {"offset": 0.571, "value": 0.82},
-            {"offset": 0.714, "value": 0.91},
-            {"offset": 0.857, "value": 1},
-            {"offset": 1.0, "value": 0.83}
+            {"offset": 0, "value": 0.488},
+            {"offset": 0.08, "value": 0.43},
+            {"offset": 0.205, "value": 0.42},
+            {"offset": 0.33, "value": 0.45},
+            {"offset": 0.455, "value": 0.52},
+            {"offset": 0.58, "value": 0.88},
+            {"offset": 0.705, "value": 1.0},
+            {"offset": 0.83, "value": 0.78},
+            {"offset": 0.955, "value": 0.52},
+            {"offset": 1, "value": 0.488}
+          ]
+        },
+        {
+          "layerId": "facet-east",
+          "property": "rotate",
+          "durationMs": 2735,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.2},
+            {"offset": 0.08, "value": 5.0},
+            {"offset": 0.205, "value": -3.0},
+            {"offset": 0.33, "value": -7.0},
+            {"offset": 0.455, "value": -7.0},
+            {"offset": 0.58, "value": -4.0},
+            {"offset": 0.705, "value": 0.0},
+            {"offset": 0.83, "value": 8.0},
+            {"offset": 0.955, "value": 10.0},
+            {"offset": 1, "value": 8.2}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "translateX",
+          "durationMs": 3130,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 2.556},
+            {"offset": 0.01, "value": 2.494},
+            {"offset": 0.135, "value": -0.258},
+            {"offset": 0.26, "value": -3.354},
+            {"offset": 0.385, "value": -4.128},
+            {"offset": 0.51, "value": -2.064},
+            {"offset": 0.635, "value": 1.204},
+            {"offset": 0.76, "value": 3.44},
+            {"offset": 0.885, "value": 3.268},
+            {"offset": 1, "value": 2.556}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "opacity",
+          "durationMs": 3130,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.851},
+            {"offset": 0.01, "value": 0.88},
+            {"offset": 0.135, "value": 1.0},
+            {"offset": 0.26, "value": 0.78},
+            {"offset": 0.385, "value": 0.52},
+            {"offset": 0.51, "value": 0.43},
+            {"offset": 0.635, "value": 0.42},
+            {"offset": 0.76, "value": 0.45},
+            {"offset": 0.885, "value": 0.52},
+            {"offset": 1, "value": 0.851}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "rotate",
+          "durationMs": 3130,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -4.24},
+            {"offset": 0.01, "value": -4.0},
+            {"offset": 0.135, "value": 0.0},
+            {"offset": 0.26, "value": 8.0},
+            {"offset": 0.385, "value": 10.0},
+            {"offset": 0.51, "value": 5.0},
+            {"offset": 0.635, "value": -3.0},
+            {"offset": 0.76, "value": -7.0},
+            {"offset": 0.885, "value": -7.0},
+            {"offset": 1, "value": -4.24}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "translateY",
+          "durationMs": 2984,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.336},
+            {"offset": 0.035, "value": -1.4},
+            {"offset": 0.16, "value": -4.0},
+            {"offset": 0.285, "value": -3.8},
+            {"offset": 0.41, "value": -2.9},
+            {"offset": 0.535, "value": 0.3},
+            {"offset": 0.66, "value": 3.9},
+            {"offset": 0.785, "value": 4.8},
+            {"offset": 0.91, "value": 2.4},
+            {"offset": 1, "value": -0.336}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "opacity",
+          "durationMs": 2984,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.423},
+            {"offset": 0.035, "value": 0.42},
+            {"offset": 0.16, "value": 0.45},
+            {"offset": 0.285, "value": 0.52},
+            {"offset": 0.41, "value": 0.88},
+            {"offset": 0.535, "value": 1.0},
+            {"offset": 0.66, "value": 0.78},
+            {"offset": 0.785, "value": 0.52},
+            {"offset": 0.91, "value": 0.43},
+            {"offset": 1, "value": 0.423}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "translateX",
+          "durationMs": 3509,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3.726},
+            {"offset": 0.065, "value": -4.128},
+            {"offset": 0.19, "value": -2.064},
+            {"offset": 0.315, "value": 1.204},
+            {"offset": 0.44, "value": 3.44},
+            {"offset": 0.565, "value": 3.268},
+            {"offset": 0.69, "value": 2.494},
+            {"offset": 0.815, "value": -0.258},
+            {"offset": 0.94, "value": -3.354},
+            {"offset": 1, "value": -3.726}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "opacity",
+          "durationMs": 3509,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.655},
+            {"offset": 0.065, "value": 0.52},
+            {"offset": 0.19, "value": 0.43},
+            {"offset": 0.315, "value": 0.42},
+            {"offset": 0.44, "value": 0.45},
+            {"offset": 0.565, "value": 0.52},
+            {"offset": 0.69, "value": 0.88},
+            {"offset": 0.815, "value": 1.0},
+            {"offset": 0.94, "value": 0.78},
+            {"offset": 1, "value": 0.655}
           ]
         }
       ]
@@ -283,17 +1265,20 @@
       "icon": "auto",
       "tracks": [
         {
-          "layerId": "refraction",
-          "property": "scale",
+          "layerId": "facet-northwest",
+          "property": "opacity",
           "durationMs": 420,
           "repeat": false,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0.0, "value": 1},
-            {"offset": 0.333, "value": 0.87},
-            {"offset": 0.667, "value": 0.96},
-            {"offset": 1.0, "value": 1}
-          ]
+          "keyframes": [{"offset": 0, "value": 0.8}, {"offset": 0.4, "value": 1}, {"offset": 1, "value": 0.8}]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "opacity",
+          "durationMs": 420,
+          "repeat": false,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0.8}, {"offset": 0.4, "value": 1}, {"offset": 1, "value": 0.8}]
         }
       ]
     },
@@ -302,54 +1287,288 @@
       "icon": "clock",
       "tracks": [
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
           "property": "translateX",
-          "durationMs": 5400,
+          "durationMs": 4488,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -11},
-            {"offset": 0.143, "value": -8},
-            {"offset": 0.286, "value": -1},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 15},
-            {"offset": 0.714, "value": 11},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": -11}
+            {"offset": 0, "value": -3.952},
+            {"offset": 0.095, "value": -3.8},
+            {"offset": 0.22, "value": -2.9},
+            {"offset": 0.345, "value": 0.3},
+            {"offset": 0.47, "value": 3.9},
+            {"offset": 0.595, "value": 4.8},
+            {"offset": 0.72, "value": 2.4},
+            {"offset": 0.845, "value": -1.4},
+            {"offset": 0.97, "value": -4.0},
+            {"offset": 1, "value": -3.952}
           ]
         },
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
+          "property": "opacity",
+          "durationMs": 4488,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.467},
+            {"offset": 0.095, "value": 0.52},
+            {"offset": 0.22, "value": 0.88},
+            {"offset": 0.345, "value": 1.0},
+            {"offset": 0.47, "value": 0.78},
+            {"offset": 0.595, "value": 0.52},
+            {"offset": 0.72, "value": 0.43},
+            {"offset": 0.845, "value": 0.42},
+            {"offset": 0.97, "value": 0.45},
+            {"offset": 1, "value": 0.467}
+          ]
+        },
+        {
+          "layerId": "facet-northwest",
+          "property": "rotate",
+          "durationMs": 4488,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -7.0},
+            {"offset": 0.095, "value": -7.0},
+            {"offset": 0.22, "value": -4.0},
+            {"offset": 0.345, "value": 0.0},
+            {"offset": 0.47, "value": 8.0},
+            {"offset": 0.595, "value": 10.0},
+            {"offset": 0.72, "value": 5.0},
+            {"offset": 0.845, "value": -3.0},
+            {"offset": 0.97, "value": -7.0},
+            {"offset": 1, "value": -7.0}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "translateX",
+          "durationMs": 5108,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -1.868},
+            {"offset": 0.06, "value": -3.354},
+            {"offset": 0.185, "value": -4.128},
+            {"offset": 0.31, "value": -2.064},
+            {"offset": 0.435, "value": 1.204},
+            {"offset": 0.56, "value": 3.44},
+            {"offset": 0.685, "value": 3.268},
+            {"offset": 0.81, "value": 2.494},
+            {"offset": 0.935, "value": -0.258},
+            {"offset": 1, "value": -1.868}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "opacity",
+          "durationMs": 5108,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.886},
+            {"offset": 0.06, "value": 0.78},
+            {"offset": 0.185, "value": 0.52},
+            {"offset": 0.31, "value": 0.43},
+            {"offset": 0.435, "value": 0.42},
+            {"offset": 0.56, "value": 0.45},
+            {"offset": 0.685, "value": 0.52},
+            {"offset": 0.81, "value": 0.88},
+            {"offset": 0.935, "value": 1.0},
+            {"offset": 1, "value": 0.886}
+          ]
+        },
+        {
+          "layerId": "facet-east",
           "property": "translateY",
-          "durationMs": 5400,
+          "durationMs": 4198,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.143, "value": 0.4},
-            {"offset": 0.286, "value": 0.8},
-            {"offset": 0.429, "value": -0.4},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": -1},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0}
+            {"offset": 0, "value": 3.936},
+            {"offset": 0.08, "value": 2.4},
+            {"offset": 0.205, "value": -1.4},
+            {"offset": 0.33, "value": -4.0},
+            {"offset": 0.455, "value": -3.8},
+            {"offset": 0.58, "value": -2.9},
+            {"offset": 0.705, "value": 0.3},
+            {"offset": 0.83, "value": 3.9},
+            {"offset": 0.955, "value": 4.8},
+            {"offset": 1, "value": 3.936}
           ]
         },
         {
-          "layerId": "refraction",
-          "property": "scale",
-          "durationMs": 5400,
+          "layerId": "facet-east",
+          "property": "opacity",
+          "durationMs": 4198,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.83},
-            {"offset": 0.143, "value": 0.97},
-            {"offset": 0.286, "value": 1.15},
-            {"offset": 0.429, "value": 1.09},
-            {"offset": 0.571, "value": 0.82},
-            {"offset": 0.714, "value": 0.91},
-            {"offset": 0.857, "value": 1},
-            {"offset": 1.0, "value": 0.83}
+            {"offset": 0, "value": 0.488},
+            {"offset": 0.08, "value": 0.43},
+            {"offset": 0.205, "value": 0.42},
+            {"offset": 0.33, "value": 0.45},
+            {"offset": 0.455, "value": 0.52},
+            {"offset": 0.58, "value": 0.88},
+            {"offset": 0.705, "value": 1.0},
+            {"offset": 0.83, "value": 0.78},
+            {"offset": 0.955, "value": 0.52},
+            {"offset": 1, "value": 0.488}
+          ]
+        },
+        {
+          "layerId": "facet-east",
+          "property": "rotate",
+          "durationMs": 4198,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.2},
+            {"offset": 0.08, "value": 5.0},
+            {"offset": 0.205, "value": -3.0},
+            {"offset": 0.33, "value": -7.0},
+            {"offset": 0.455, "value": -7.0},
+            {"offset": 0.58, "value": -4.0},
+            {"offset": 0.705, "value": 0.0},
+            {"offset": 0.83, "value": 8.0},
+            {"offset": 0.955, "value": 10.0},
+            {"offset": 1, "value": 8.2}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "translateX",
+          "durationMs": 4805,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 2.556},
+            {"offset": 0.01, "value": 2.494},
+            {"offset": 0.135, "value": -0.258},
+            {"offset": 0.26, "value": -3.354},
+            {"offset": 0.385, "value": -4.128},
+            {"offset": 0.51, "value": -2.064},
+            {"offset": 0.635, "value": 1.204},
+            {"offset": 0.76, "value": 3.44},
+            {"offset": 0.885, "value": 3.268},
+            {"offset": 1, "value": 2.556}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "opacity",
+          "durationMs": 4805,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.851},
+            {"offset": 0.01, "value": 0.88},
+            {"offset": 0.135, "value": 1.0},
+            {"offset": 0.26, "value": 0.78},
+            {"offset": 0.385, "value": 0.52},
+            {"offset": 0.51, "value": 0.43},
+            {"offset": 0.635, "value": 0.42},
+            {"offset": 0.76, "value": 0.45},
+            {"offset": 0.885, "value": 0.52},
+            {"offset": 1, "value": 0.851}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "rotate",
+          "durationMs": 4805,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -4.24},
+            {"offset": 0.01, "value": -4.0},
+            {"offset": 0.135, "value": 0.0},
+            {"offset": 0.26, "value": 8.0},
+            {"offset": 0.385, "value": 10.0},
+            {"offset": 0.51, "value": 5.0},
+            {"offset": 0.635, "value": -3.0},
+            {"offset": 0.76, "value": -7.0},
+            {"offset": 0.885, "value": -7.0},
+            {"offset": 1, "value": -4.24}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "translateY",
+          "durationMs": 4580,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.336},
+            {"offset": 0.035, "value": -1.4},
+            {"offset": 0.16, "value": -4.0},
+            {"offset": 0.285, "value": -3.8},
+            {"offset": 0.41, "value": -2.9},
+            {"offset": 0.535, "value": 0.3},
+            {"offset": 0.66, "value": 3.9},
+            {"offset": 0.785, "value": 4.8},
+            {"offset": 0.91, "value": 2.4},
+            {"offset": 1, "value": -0.336}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "opacity",
+          "durationMs": 4580,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.423},
+            {"offset": 0.035, "value": 0.42},
+            {"offset": 0.16, "value": 0.45},
+            {"offset": 0.285, "value": 0.52},
+            {"offset": 0.41, "value": 0.88},
+            {"offset": 0.535, "value": 1.0},
+            {"offset": 0.66, "value": 0.78},
+            {"offset": 0.785, "value": 0.52},
+            {"offset": 0.91, "value": 0.43},
+            {"offset": 1, "value": 0.423}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "translateX",
+          "durationMs": 5386,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3.726},
+            {"offset": 0.065, "value": -4.128},
+            {"offset": 0.19, "value": -2.064},
+            {"offset": 0.315, "value": 1.204},
+            {"offset": 0.44, "value": 3.44},
+            {"offset": 0.565, "value": 3.268},
+            {"offset": 0.69, "value": 2.494},
+            {"offset": 0.815, "value": -0.258},
+            {"offset": 0.94, "value": -3.354},
+            {"offset": 1, "value": -3.726}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "opacity",
+          "durationMs": 5386,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.655},
+            {"offset": 0.065, "value": 0.52},
+            {"offset": 0.19, "value": 0.43},
+            {"offset": 0.315, "value": 0.42},
+            {"offset": 0.44, "value": 0.45},
+            {"offset": 0.565, "value": 0.52},
+            {"offset": 0.69, "value": 0.88},
+            {"offset": 0.815, "value": 1.0},
+            {"offset": 0.94, "value": 0.78},
+            {"offset": 1, "value": 0.655}
           ]
         }
       ]
@@ -359,54 +1578,288 @@
       "icon": "hourglass",
       "tracks": [
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
           "property": "translateX",
-          "durationMs": 3280,
+          "durationMs": 2788,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": -11},
-            {"offset": 0.143, "value": -8},
-            {"offset": 0.286, "value": -1},
-            {"offset": 0.429, "value": 7},
-            {"offset": 0.571, "value": 15},
-            {"offset": 0.714, "value": 11},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": -11}
+            {"offset": 0, "value": -3.952},
+            {"offset": 0.095, "value": -3.8},
+            {"offset": 0.22, "value": -2.9},
+            {"offset": 0.345, "value": 0.3},
+            {"offset": 0.47, "value": 3.9},
+            {"offset": 0.595, "value": 4.8},
+            {"offset": 0.72, "value": 2.4},
+            {"offset": 0.845, "value": -1.4},
+            {"offset": 0.97, "value": -4.0},
+            {"offset": 1, "value": -3.952}
           ]
         },
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
+          "property": "opacity",
+          "durationMs": 2788,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.467},
+            {"offset": 0.095, "value": 0.52},
+            {"offset": 0.22, "value": 0.88},
+            {"offset": 0.345, "value": 1.0},
+            {"offset": 0.47, "value": 0.78},
+            {"offset": 0.595, "value": 0.52},
+            {"offset": 0.72, "value": 0.43},
+            {"offset": 0.845, "value": 0.42},
+            {"offset": 0.97, "value": 0.45},
+            {"offset": 1, "value": 0.467}
+          ]
+        },
+        {
+          "layerId": "facet-northwest",
+          "property": "rotate",
+          "durationMs": 2788,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -7.0},
+            {"offset": 0.095, "value": -7.0},
+            {"offset": 0.22, "value": -4.0},
+            {"offset": 0.345, "value": 0.0},
+            {"offset": 0.47, "value": 8.0},
+            {"offset": 0.595, "value": 10.0},
+            {"offset": 0.72, "value": 5.0},
+            {"offset": 0.845, "value": -3.0},
+            {"offset": 0.97, "value": -7.0},
+            {"offset": 1, "value": -7.0}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "translateX",
+          "durationMs": 3173,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -1.868},
+            {"offset": 0.06, "value": -3.354},
+            {"offset": 0.185, "value": -4.128},
+            {"offset": 0.31, "value": -2.064},
+            {"offset": 0.435, "value": 1.204},
+            {"offset": 0.56, "value": 3.44},
+            {"offset": 0.685, "value": 3.268},
+            {"offset": 0.81, "value": 2.494},
+            {"offset": 0.935, "value": -0.258},
+            {"offset": 1, "value": -1.868}
+          ]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "opacity",
+          "durationMs": 3173,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.886},
+            {"offset": 0.06, "value": 0.78},
+            {"offset": 0.185, "value": 0.52},
+            {"offset": 0.31, "value": 0.43},
+            {"offset": 0.435, "value": 0.42},
+            {"offset": 0.56, "value": 0.45},
+            {"offset": 0.685, "value": 0.52},
+            {"offset": 0.81, "value": 0.88},
+            {"offset": 0.935, "value": 1.0},
+            {"offset": 1, "value": 0.886}
+          ]
+        },
+        {
+          "layerId": "facet-east",
           "property": "translateY",
-          "durationMs": 3280,
+          "durationMs": 2608,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0},
-            {"offset": 0.143, "value": 0.4},
-            {"offset": 0.286, "value": 0.8},
-            {"offset": 0.429, "value": -0.4},
-            {"offset": 0.571, "value": -2},
-            {"offset": 0.714, "value": -1},
-            {"offset": 0.857, "value": 0},
-            {"offset": 1.0, "value": 0}
+            {"offset": 0, "value": 3.936},
+            {"offset": 0.08, "value": 2.4},
+            {"offset": 0.205, "value": -1.4},
+            {"offset": 0.33, "value": -4.0},
+            {"offset": 0.455, "value": -3.8},
+            {"offset": 0.58, "value": -2.9},
+            {"offset": 0.705, "value": 0.3},
+            {"offset": 0.83, "value": 3.9},
+            {"offset": 0.955, "value": 4.8},
+            {"offset": 1, "value": 3.936}
           ]
         },
         {
-          "layerId": "refraction",
-          "property": "scale",
-          "durationMs": 3280,
+          "layerId": "facet-east",
+          "property": "opacity",
+          "durationMs": 2608,
           "repeat": true,
           "easing": "linear",
           "keyframes": [
-            {"offset": 0.0, "value": 0.83},
-            {"offset": 0.143, "value": 0.97},
-            {"offset": 0.286, "value": 1.15},
-            {"offset": 0.429, "value": 1.09},
-            {"offset": 0.571, "value": 0.82},
-            {"offset": 0.714, "value": 0.91},
-            {"offset": 0.857, "value": 1},
-            {"offset": 1.0, "value": 0.83}
+            {"offset": 0, "value": 0.488},
+            {"offset": 0.08, "value": 0.43},
+            {"offset": 0.205, "value": 0.42},
+            {"offset": 0.33, "value": 0.45},
+            {"offset": 0.455, "value": 0.52},
+            {"offset": 0.58, "value": 0.88},
+            {"offset": 0.705, "value": 1.0},
+            {"offset": 0.83, "value": 0.78},
+            {"offset": 0.955, "value": 0.52},
+            {"offset": 1, "value": 0.488}
+          ]
+        },
+        {
+          "layerId": "facet-east",
+          "property": "rotate",
+          "durationMs": 2608,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 8.2},
+            {"offset": 0.08, "value": 5.0},
+            {"offset": 0.205, "value": -3.0},
+            {"offset": 0.33, "value": -7.0},
+            {"offset": 0.455, "value": -7.0},
+            {"offset": 0.58, "value": -4.0},
+            {"offset": 0.705, "value": 0.0},
+            {"offset": 0.83, "value": 8.0},
+            {"offset": 0.955, "value": 10.0},
+            {"offset": 1, "value": 8.2}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "translateX",
+          "durationMs": 2985,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 2.556},
+            {"offset": 0.01, "value": 2.494},
+            {"offset": 0.135, "value": -0.258},
+            {"offset": 0.26, "value": -3.354},
+            {"offset": 0.385, "value": -4.128},
+            {"offset": 0.51, "value": -2.064},
+            {"offset": 0.635, "value": 1.204},
+            {"offset": 0.76, "value": 3.44},
+            {"offset": 0.885, "value": 3.268},
+            {"offset": 1, "value": 2.556}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "opacity",
+          "durationMs": 2985,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.851},
+            {"offset": 0.01, "value": 0.88},
+            {"offset": 0.135, "value": 1.0},
+            {"offset": 0.26, "value": 0.78},
+            {"offset": 0.385, "value": 0.52},
+            {"offset": 0.51, "value": 0.43},
+            {"offset": 0.635, "value": 0.42},
+            {"offset": 0.76, "value": 0.45},
+            {"offset": 0.885, "value": 0.52},
+            {"offset": 1, "value": 0.851}
+          ]
+        },
+        {
+          "layerId": "facet-southeast",
+          "property": "rotate",
+          "durationMs": 2985,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -4.24},
+            {"offset": 0.01, "value": -4.0},
+            {"offset": 0.135, "value": 0.0},
+            {"offset": 0.26, "value": 8.0},
+            {"offset": 0.385, "value": 10.0},
+            {"offset": 0.51, "value": 5.0},
+            {"offset": 0.635, "value": -3.0},
+            {"offset": 0.76, "value": -7.0},
+            {"offset": 0.885, "value": -7.0},
+            {"offset": 1, "value": -4.24}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "translateY",
+          "durationMs": 2845,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -0.336},
+            {"offset": 0.035, "value": -1.4},
+            {"offset": 0.16, "value": -4.0},
+            {"offset": 0.285, "value": -3.8},
+            {"offset": 0.41, "value": -2.9},
+            {"offset": 0.535, "value": 0.3},
+            {"offset": 0.66, "value": 3.9},
+            {"offset": 0.785, "value": 4.8},
+            {"offset": 0.91, "value": 2.4},
+            {"offset": 1, "value": -0.336}
+          ]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "opacity",
+          "durationMs": 2845,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.423},
+            {"offset": 0.035, "value": 0.42},
+            {"offset": 0.16, "value": 0.45},
+            {"offset": 0.285, "value": 0.52},
+            {"offset": 0.41, "value": 0.88},
+            {"offset": 0.535, "value": 1.0},
+            {"offset": 0.66, "value": 0.78},
+            {"offset": 0.785, "value": 0.52},
+            {"offset": 0.91, "value": 0.43},
+            {"offset": 1, "value": 0.423}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "translateX",
+          "durationMs": 3346,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3.726},
+            {"offset": 0.065, "value": -4.128},
+            {"offset": 0.19, "value": -2.064},
+            {"offset": 0.315, "value": 1.204},
+            {"offset": 0.44, "value": 3.44},
+            {"offset": 0.565, "value": 3.268},
+            {"offset": 0.69, "value": 2.494},
+            {"offset": 0.815, "value": -0.258},
+            {"offset": 0.94, "value": -3.354},
+            {"offset": 1, "value": -3.726}
+          ]
+        },
+        {
+          "layerId": "facet-low",
+          "property": "opacity",
+          "durationMs": 3346,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.655},
+            {"offset": 0.065, "value": 0.52},
+            {"offset": 0.19, "value": 0.43},
+            {"offset": 0.315, "value": 0.42},
+            {"offset": 0.44, "value": 0.45},
+            {"offset": 0.565, "value": 0.52},
+            {"offset": 0.69, "value": 0.88},
+            {"offset": 0.815, "value": 1.0},
+            {"offset": 0.94, "value": 0.78},
+            {"offset": 1, "value": 0.655}
           ]
         }
       ]
@@ -416,30 +1869,36 @@
       "icon": "alarm",
       "tracks": [
         {
-          "layerId": "refraction",
+          "layerId": "facet-northwest",
           "property": "translateX",
-          "durationMs": 1320,
+          "durationMs": 1000,
           "repeat": false,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0.0, "value": -11},
-            {"offset": 0.333, "value": -3},
-            {"offset": 0.667, "value": 7},
-            {"offset": 1.0, "value": 15}
-          ]
+          "keyframes": [{"offset": 0, "value": -4}, {"offset": 0.48, "value": 4.5}, {"offset": 1, "value": 0}]
         },
         {
-          "layerId": "refraction",
-          "property": "scale",
-          "durationMs": 1320,
+          "layerId": "facet-southeast",
+          "property": "translateX",
+          "durationMs": 1240,
           "repeat": false,
           "easing": "linear",
-          "keyframes": [
-            {"offset": 0.0, "value": 0.79},
-            {"offset": 0.333, "value": 1.12},
-            {"offset": 0.667, "value": 1.04},
-            {"offset": 1.0, "value": 0.83}
-          ]
+          "keyframes": [{"offset": 0, "value": -4}, {"offset": 0.48, "value": 4.5}, {"offset": 1, "value": 0}]
+        },
+        {
+          "layerId": "facet-crown",
+          "property": "opacity",
+          "durationMs": 1000,
+          "repeat": false,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0.45}, {"offset": 0.39, "value": 1}, {"offset": 1, "value": 0.8}]
+        },
+        {
+          "layerId": "facet-west",
+          "property": "opacity",
+          "durationMs": 1240,
+          "repeat": false,
+          "easing": "linear",
+          "keyframes": [{"offset": 0, "value": 0.45}, {"offset": 0.39, "value": 1}, {"offset": 1, "value": 0.8}]
         }
       ]
     },
