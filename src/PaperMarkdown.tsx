@@ -5,8 +5,9 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import * as api from './api';
 import { Icon, StitchIcon } from './icons';
-import { FormattedTextarea, StyledText } from './TextFormatting';
-import { remapTextStyles, textareaDocument, type TextStyleSpan } from './text-styles';
+import { FormattedTextarea, StyledText, TextColorPicker } from './TextFormatting';
+import { remapTextStyles, selectionHasStyle, styleSelection, textareaDocument, type TextStyleSpan } from './text-styles';
+import { markPaperColors } from './markdown-colors';
 import type { BodyFormat } from './types';
 import './paper-markdown.css';
 
@@ -44,17 +45,23 @@ export const PaperTitleInput = forwardRef<HTMLInputElement, TitleProps>(function
   const hintId = useId();
   const { text, styles } = textareaDocument(rawText, textStyles, 0);
   const { title, body } = paperTextParts(text);
+  const color = styles[0]?.color;
+  const titleColor = color && selectionHasStyle(styles, {start: 0, end: title.length}, 'color', color) ? color : undefined;
   const missingTitle = bodyFormat === 'markdown' && !title.trim() && Boolean(body.trim());
   const suffix = text.slice(title.length);
   const titleLimit = Math.max(title.length, Math.min(120, maxLength - suffix.length));
-  return <><input type="text" aria-label="纸笺标题" placeholder="纸笺标题" {...inputProps}
+  return <><div className="paper-title-field"><input type="text" aria-label="纸笺标题" placeholder="纸笺标题" {...inputProps} data-text-color={titleColor}
+    style={titleColor ? {...inputProps.style, color: 'var(--chosen-text-color)'} : inputProps.style}
     aria-invalid={missingTitle || undefined} aria-describedby={missingTitle ? hintId : undefined}
     className={['paper-title-input', className].filter(Boolean).join(' ')} ref={ref} value={title}
     maxLength={titleLimit} onChange={event => {
       const nextTitle = event.currentTarget.value;
       const next = nextTitle + suffix;
-      onEdit(next, remapTextStyles(text, next, styles));
+      const remapped = remapTextStyles(text, next, styles);
+      onEdit(next, titleColor ? styleSelection(next, remapped, {start: 0, end: nextTitle.length}, {color: titleColor}) : remapped);
     }} />
+    <TextColorPicker label="标题颜色" value={titleColor} disabled={!title || inputProps.disabled || inputProps.readOnly}
+      onColor={color => onEdit(text, styleSelection(text, styles, {start: 0, end: title.length}, {color}))} /></div>
     {missingTitle && <small id={hintId} className="paper-title-required" role="status">请先填写纸笺标题。</small>}</>;
 });
 
@@ -72,11 +79,14 @@ const markdownPlugins = [remarkGfm];
 const markdownUrl = (url: string, key: string) => key === 'href' && /^#[a-z0-9_:.-]+$/i.test(url)
   ? url : httpLink(url);
 
-export const MarkdownContent = memo(function MarkdownContent({ value }: { value: string }) {
+export const MarkdownContent = memo(function MarkdownContent({ value, textStyles, start = 0 }: {
+  value: string; textStyles?: readonly TextStyleSpan[]; start?: number;
+}) {
   const prefix = `paper-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}-`;
   const [linkError, setLinkError] = useState(false);
   return <div className="paper-markdown">
-    <Markdown remarkPlugins={markdownPlugins} remarkRehypeOptions={{ clobberPrefix: prefix, footnoteLabel: '脚注', footnoteBackLabel: '返回引用' }}
+    <Markdown remarkPlugins={markdownPlugins} rehypePlugins={textStyles?.some(span => span.color && span.end > start) ? [[markPaperColors, textStyles, start]] : undefined}
+      remarkRehypeOptions={{ clobberPrefix: prefix, footnoteLabel: '脚注', footnoteBackLabel: '返回引用' }}
       urlTransform={markdownUrl} components={{
         a({ href, id, title, 'aria-label': label, 'aria-describedby': description, children }) {
           if (!href) return <span>{children}</span>;
@@ -106,7 +116,7 @@ export function PaperBody({ text, textStyles, bodyFormat, className }: {
 }) {
   const { bodyStart, body } = paperTextParts(text);
   return <div className={className}>
-    {bodyFormat === 'markdown' ? <MarkdownContent value={body} /> :
+    {bodyFormat === 'markdown' ? <MarkdownContent value={body} textStyles={textStyles} start={bodyStart} /> :
       <StyledText text={text} textStyles={textStyles} start={bodyStart} />}
   </div>;
 }
@@ -182,12 +192,13 @@ function markdownEdit(value: string, start: number, end: number, action: Markdow
 
 type MarkdownEditorProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
   value: string;
-  onChange: (value: string) => void;
+  text: string; textStyles?: TextStyleSpan[]; start?: number; writeText?: (value: string) => string;
+  onEdit: PaperTextProps['onEdit'];
   toolbarActions?: ReactNode;
 };
 
 export const MarkdownTextarea = forwardRef<HTMLTextAreaElement, MarkdownEditorProps>(function MarkdownTextarea({
-  value, onChange, toolbarActions, maxLength, disabled, readOnly, onKeyDown, onCompositionStart, onCompositionEnd,
+  value, text, textStyles = [], start = 0, writeText, onEdit, toolbarActions, maxLength, disabled, readOnly, onKeyDown, onCompositionStart, onCompositionEnd,
   ...textareaProps
 }, externalRef) {
   const input = useRef<HTMLTextAreaElement | null>(null);
@@ -202,33 +213,31 @@ export const MarkdownTextarea = forwardRef<HTMLTextAreaElement, MarkdownEditorPr
     node.focus({ preventScroll: true });
     node.setSelectionRange(change.start, change.end);
     // Use the native edit history when the WebView supports it.
-    if (!document.execCommand('insertText', false, change.replacement)) onChange(next);
+    if (!document.execCommand('insertText', false, change.replacement)) {
+      const full = writeText ? writeText(next) : next;
+      onEdit(full, remapTextStyles(text, full, textStyles));
+    }
     requestAnimationFrame(() => {
       if (node === input.current) node.setSelectionRange(change.selectionStart, change.selectionEnd);
     });
   };
-  return <div className="formatted-editor paper-markdown-editor" data-format-toolbar="true">
-    <div className="text-format-controls" role="group" aria-label="正文工具">
-      {markdownActions.map(({ action, label, mark }) =>
-        <button key={action} type="button" className="plain-button" aria-label={label} title={label}
-          disabled={disabled || readOnly || preview} onMouseDown={event => event.preventDefault()} onClick={() => format(action)}>
-          {mark}
-        </button>)}
-      <button type="button" className="plain-button paper-markdown-preview-toggle" aria-pressed={preview} disabled={disabled}
-        onClick={() => {
-          if (composing.current) return;
-          setPreview(!preview);
-          if (preview) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
-        }}>{preview ? '返回编辑' : '预览'}</button>
-      {toolbarActions && <div className="text-format-actions">{toolbarActions}</div>}
-    </div>
-    <textarea {...textareaProps} value={value} maxLength={maxLength} disabled={disabled} readOnly={readOnly} hidden={preview}
+  return <FormattedTextarea {...textareaProps} value={value} text={text} textStyles={textStyles} start={start}
+    writeText={writeText} onEdit={onEdit} maxLength={maxLength} disabled={disabled} readOnly={readOnly} hidden={preview}
+    markdownTools={markdownActions.map(({action, label, mark}) =>
+      <button key={action} type="button" className="plain-button" aria-label={label} title={label}
+        disabled={disabled || readOnly || preview} onMouseDown={event => event.preventDefault()} onClick={() => format(action)}>
+        {mark}</button>)}
+    toolbarActions={<><button type="button" className="plain-button paper-markdown-preview-toggle" aria-pressed={preview} disabled={disabled}
+      onClick={() => {
+        if (composing.current) return;
+        setPreview(!preview);
+        if (preview) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+      }}>{preview ? '返回编辑' : '预览'}</button>{toolbarActions}</>}
       ref={node => {
         input.current = node;
         if (typeof externalRef === 'function') externalRef(node);
         else if (externalRef) externalRef.current = node;
       }}
-      onChange={event => onChange(event.currentTarget.value)}
       onCompositionStart={event => { composing.current = true; onCompositionStart?.(event); }}
       onCompositionEnd={event => { composing.current = false; onCompositionEnd?.(event); }}
       onKeyDown={event => {
@@ -236,14 +245,14 @@ export const MarkdownTextarea = forwardRef<HTMLTextAreaElement, MarkdownEditorPr
         if (event.defaultPrevented || event.nativeEvent.isComposing || composing.current || event.altKey || !(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
         if (key === 'b' || key === 'i') { event.preventDefault(); format(key === 'b' ? 'bold' : 'italic'); }
-      }} />
+      }}>
     {preview && <div className="paper-markdown-editor-preview" aria-label="正文预览" role="region" tabIndex={0}>
-      {value.trim() ? <MarkdownContent value={value} /> : <p>还没有正文</p>}
+      {value.trim() ? <MarkdownContent value={value} textStyles={textStyles} start={start} /> : <p>还没有正文</p>}
     </div>}
-  </div>;
+  </FormattedTextarea>;
 });
 
-type BodyProps = PaperTextProps & Omit<MarkdownEditorProps, 'value' | 'maxLength' | 'onChange'> & {
+type BodyProps = PaperTextProps & Omit<MarkdownEditorProps, 'value' | 'maxLength' | 'writeText' | 'start'> & {
   bodyFormat?: 'markdown';
   onEnableMarkdown?: () => void;
 };
@@ -256,12 +265,9 @@ export const PaperBodyEditor = forwardRef<HTMLTextAreaElement, BodyProps>(functi
   const bodyLimit = Math.max(0, maxLength - bodyStart);
   const write = (value: string) => value || bodyStart <= text.length ? `${title}\n${value}` : title;
   const props = { 'aria-label': '纸笺正文', placeholder: '写下正文…', ...textareaProps, maxLength: bodyLimit };
-  if (bodyFormat === 'markdown') return <MarkdownTextarea {...props} ref={ref} value={body} toolbarActions={toolbarActions}
-    onChange={value => {
-      const next = value ? `${title}\n${value}` : title;
-      onEdit(next, remapTextStyles(text, next, styles));
-    }} />;
-  const hasLegacyFormat = styles.some(span => span.end > bodyStart);
+  if (bodyFormat === 'markdown') return <MarkdownTextarea {...props} ref={ref} value={body} text={text} textStyles={styles}
+    start={bodyStart} writeText={value => value ? `${title}\n${value}` : title} onEdit={onEdit} toolbarActions={toolbarActions} />;
+  const hasLegacyFormat = styles.some(span => span.end > bodyStart && (span.bold || span.italic));
   const actions = onEnableMarkdown ? <>
     {hasLegacyFormat ? <span className="paper-legacy-format" title="这张纸笺使用旧版文字样式，继续按原样编辑。">保留原格式</span>
       : <button type="button" className="plain-button paper-enable-markdown" disabled={textareaProps.disabled || textareaProps.readOnly}

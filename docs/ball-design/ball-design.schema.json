@@ -59,6 +59,18 @@
           }
         },
         "defaultEffect": {"$ref": "#/$defs/id"},
+        "tuning": {
+          "type": "object",
+          "propertyNames": {"enum": ["falling-petals", "optical-prism", "phosphor-scope", "eink-matrix", "paper-crane", "lantern-firefly", "celadon-koi", "ginkgo-breeze"]},
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["count", "size", "speed"],
+            "properties": {
+              "count": {"type": "integer", "minimum": 1, "maximum": 12},
+              "size": {"type": "integer", "minimum": 50, "maximum": 180},
+              "speed": {"type": "integer", "minimum": 50, "maximum": 200}
+            }
+          }
+        },
         "states": {
           "type": "object",
           "propertyNames": {"enum": ["idle", "empty", "upcoming", "hover", "pressed", "focus", "deadline", "due", "overdue"]},

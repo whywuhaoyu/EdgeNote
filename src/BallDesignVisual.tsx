@@ -4,6 +4,9 @@ import { ballScene, sameBallDesign } from './ball-design';
 import type { BallDesign, BallScenario } from './ball-design';
 import type { FloatingIslandShape } from './types';
 import BallReadoutMask from './BallReadoutMask';
+import { autoBallEffectTuning, placeBallMotifs, useBuiltinBallEffect } from './ball-effect-tuning';
+import type { MotifPlacement, PlacedLayer } from './ball-effect-tuning';
+import type { BallMotionMix } from './ball-design';
 
 type Layer = BallDesign['layers'][number];
 type Geometry = Layer['geometry'];
@@ -85,7 +88,7 @@ const PngLayer = memo(function PngLayer({ geometry }: { geometry: Extract<Geomet
     width={geometry.width} height={geometry.height} preserveAspectRatio="none" />;
 });
 
-function drawLayer(layer: Layer, paintId: string, tracks: readonly Track[], index: number, mask?: string): ReactNode {
+function drawLayer(layer: Layer, paintId: string, tracks: readonly Track[], index: number, mask?: string, motif?: MotifPlacement): ReactNode {
   const { geometry, paint, stroke, glow } = layer;
   const attributes = {
     fill: paint?.type === 'solid' ? paint.color : paint ? `url(#${paintId})` : 'none',
@@ -109,11 +112,14 @@ function drawLayer(layer: Layer, paintId: string, tracks: readonly Track[], inde
     case 'path':
       shape = <path {...attributes} d={pathData(geometry.commands)} />;
   }
+  if (motif) shape = <g data-motif-scale={motif.scale}
+    transform={`translate(${motif.cx} ${motif.cy}) scale(${motif.scale}) translate(${-motif.cx} ${-motif.cy})`}>{shape}</g>;
   // Each transform has a separate SVG group, so simultaneous tracks compose independently.
   const animatedShape = (['scale', 'rotate', 'translateX', 'translateY'] as const).reduce<ReactNode>((child, property) =>
     tracks.some(track => track.property === property) ? <g data-ball-track={`${index}-${property}`}
       className={property === 'scale' || property === 'rotate' ? 'ball-design-transform-local' : undefined}>{child}</g> : child, shape);
-  return <g key={layer.id} data-layer-id={layer.id} opacity={layer.opacity ?? 1} mask={mask}
+  return <g key={layer.id} data-layer-id={layer.id} data-ball-motif={motif ? layer.id : undefined} opacity={layer.opacity ?? 1} mask={mask}
+    transform={motif && (motif.dx || motif.dy) ? `translate(${motif.dx} ${motif.dy})` : undefined}
     data-ball-track={tracks.some(track => track.property === 'opacity') ? `${index}-opacity` : undefined}
     style={glow ? { filter: `drop-shadow(0 0 ${glow.blur}px ${glow.color})` } : undefined}>
     {animatedShape}
@@ -139,10 +145,14 @@ type VisualProps = {
   animate: boolean;
   paused?: boolean;
   overlay?: boolean;
+  effectId?: string;
+  tuning?: BallMotionMix['tuning'];
+  diameter?: number;
   playKey?: number;
 };
 
-function BallDesignVisual({ design: source, scenario, animate, paused = false, playKey, overlay = false }: VisualProps) {
+function BallDesignVisual({ design: source, scenario, animate, paused = false, playKey, overlay = false, effectId, tuning,
+  diameter = 56 }: VisualProps) {
   // The snapshot is deserialized again when another note is saved. Preserve the
   // artwork identity even when the next pointer event changes the other props.
   const previous = useRef(source);
@@ -156,8 +166,14 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
   const paintPrefix = useId().replace(/:/g, '-');
   const viewBox = useMemo(() => designViewBox(design), [design]);
   const scene = ballScene(design, scenario);
-  const layers = design.layers.map((layer, index) => ({ layer, index }))
-    .filter(({ layer }) => (!scene?.layerIds || scene.layerIds.includes(layer.id)) && (!overlay || isAccentLayer(layer)));
+  const builtin = useBuiltinBallEffect(effectId, design);
+  const adjustment = builtin && (tuning?.[builtin.id] ?? autoBallEffectTuning(builtin, diameter));
+  const layers = useMemo(() => {
+    const visible = design.layers.filter(layer => (!scene?.layerIds || scene.layerIds.includes(layer.id)) && (!overlay || isAccentLayer(layer)));
+    const placed: PlacedLayer[] = builtin && adjustment ? placeBallMotifs(visible, builtin.id, adjustment, boundsFor) :
+      visible.map(layer => ({ layer, sourceId: layer.id }));
+    return placed.map((item, index) => ({ ...item, index, tracks: scene?.tracks?.filter(track => track.layerId === item.sourceId) ?? [] }));
+  }, [design, scene, overlay, builtin, adjustment?.count, adjustment?.size]);
   const maskId = `${paintPrefix}-readout`;
   const mask = `url(#${maskId})`;
   const protectReadout = overlay || design.version === 2 && layers.some(({ layer }) => isAccentLayer(layer));
@@ -189,16 +205,19 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
       if (reduced.matches || forced.matches) return;
       const targets = new Map(Array.from(node.querySelectorAll<SVGElement>('[data-ball-track]'),
         element => [element.dataset.ballTrack, element]));
-      const indices = new Map(design.layers.map((layer, index) => [layer.id, index]));
-      for (const track of scene.tracks ?? []) {
-        const target = targets.get(`${indices.get(track.layerId)}-${track.property}`);
-        if (!target) continue;
-        const animation = target.animate(trackFrames(track), {
-          duration: track.durationMs, iterations: track.repeat ? Infinity : 1,
-          easing: track.easing ?? 'linear', fill: 'both',
-        });
-        if (hold.current || document.hidden) animation.pause();
-        playing.current.push(animation);
+      for (const { index, tracks, placement } of layers) {
+        for (const track of tracks) {
+          const target = targets.get(`${index}-${track.property}`);
+          if (!target) continue;
+          const duration = track.durationMs * 100 / (adjustment?.speed ?? 100);
+          const animation = target.animate(trackFrames(track), {
+            duration: scenario === 'due' && adjustment ? Math.min(6000, duration) : duration,
+            delay: track.repeat && placement ? -duration * placement.phase : 0,
+            iterations: track.repeat ? Infinity : 1, easing: track.easing ?? 'linear', fill: 'both',
+          });
+          if (hold.current || document.hidden) animation.pause();
+          playing.current.push(animation);
+        }
       }
     };
     sync();
@@ -210,20 +229,20 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
       playing.current.forEach(animation => animation.cancel());
       playing.current = [];
     };
-  }, [animate, design, scene, playKey, overlay]);
+  }, [animate, layers, scene, scenario, playKey, adjustment?.speed]);
 
   if (!layers.length) return null;
   return <span className="ball-design-visual" aria-hidden="true">
     <svg ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false"
-      data-ball-scenario={scenario} data-ball-artwork={design.name}>
+      data-ball-scenario={scenario} data-ball-artwork={design.name} data-ball-motif-count={adjustment?.count}
+      data-ball-motif-size={adjustment?.size} data-ball-motif-speed={adjustment?.speed}>
       <defs>
         {layers.map(({ layer, index }) => layer.paint && gradient(layer.paint, `${paintPrefix}-${index}`))}
         {protectReadout && <BallReadoutMask svg={svg} id={maskId} />}
       </defs>
       <g mask={overlay ? mask : undefined}>
-        {layers.map(({ layer, index }) => drawLayer(layer, `${paintPrefix}-${index}`,
-          scene?.tracks?.filter(track => track.layerId === layer.id) ?? [], index,
-          !overlay && protectReadout && isAccentLayer(layer) ? mask : undefined))}
+        {layers.map(({ layer, index, tracks, placement }) => drawLayer(layer, `${paintPrefix}-${index}`,
+          tracks, index, !overlay && protectReadout && isAccentLayer(layer) ? mask : undefined, placement))}
       </g>
     </svg>
   </span>;

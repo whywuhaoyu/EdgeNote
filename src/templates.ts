@@ -2,7 +2,7 @@ import { entryPriority } from './types';
 import type { AppData, Draft, Entry, EntryTemplate, TemplateContent } from './types';
 import { islandTextTitle } from './island-text';
 import { textareaDocument, type TextStyleSpan } from './text-styles';
-import { legacyBodyToMarkdown, readableMarkdown } from './template-markdown';
+import { coloredMarkdownCopy, readableMarkdown } from './template-markdown';
 import presets from './template-presets.json';
 
 export const builtInTemplates: EntryTemplate[] = presets.map(preset => ({
@@ -42,11 +42,12 @@ export function writeTemplateDocument(document: ReturnType<typeof templateDocume
 }
 
 export function toMarkdownTemplate(content: TemplateContent): TemplateContent {
-  if (content.bodyFormat === 'markdown') return { ...content, textStyles: undefined };
-  const { title, body, bodyStyles } = templateDocument(content);
-  const text = body ? `${title}\n${legacyBodyToMarkdown(body, bodyStyles)}` : title;
+  if (content.bodyFormat === 'markdown') return content;
+  const { title, titleStyles, body, bodyStyles } = templateDocument(content);
+  const converted = coloredMarkdownCopy(body, bodyStyles);
+  const {text, textStyles} = writeTemplateDocument({title, titleStyles, body: converted.text, bodyStyles: converted.textStyles}, '');
   if (text.length > 20_000) throw new Error('转换后的标题和正文超过模板草稿的 20000 字符上限。请分段复制正文，新建 Markdown 模板。');
-  return { ...content, text, textStyles: undefined, bodyFormat: 'markdown' };
+  return { ...content, text, textStyles, bodyFormat: 'markdown' };
 }
 
 export function templateContent(entry?: Entry): TemplateContent {
@@ -100,8 +101,9 @@ export function applyTemplate(template: EntryTemplate, draft: Draft, data: AppDa
   const markdown = draft.bodyFormat === 'markdown' || (template.bodyFormat === 'markdown' &&
     !text.slice(title.bodyStart).trim() && !styles.some(span => span.end > title.bodyStart));
   if (markdown && template.bodyFormat !== 'markdown') {
-    body = legacyBodyToMarkdown(body, bodyStyles);
-    bodyStyles = [];
+    const converted = coloredMarkdownCopy(body, bodyStyles);
+    body = converted.text;
+    bodyStyles = converted.textStyles;
   } else if (!markdown && template.bodyFormat === 'markdown') {
     body = readableMarkdown(body);
     if (!body.trim()) throw new Error('这个模板没有可插入的可见正文。');

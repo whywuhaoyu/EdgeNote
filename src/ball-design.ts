@@ -88,10 +88,12 @@ export interface BallDesign {
 }
 
 export type BallEffect = { id: string; design: BallDesign };
+export interface BallEffectTuning { count: number; size: number; speed: number }
 export interface BallMotionMix {
   effects: BallEffect[];
   defaultEffect?: string;
   states?: Partial<Record<BallScenario, string>>;
+  tuning?: Record<string, BallEffectTuning>;
 }
 
 // Snapshots from IPC can omit undefined fields or order keys differently.
@@ -112,27 +114,56 @@ export function sameBallDesign(left: BallDesign, right: BallDesign) {
   return equalDesignValue(left, right);
 }
 
+const normalizedBuiltins = new WeakMap<BallDesign, BallDesign>();
+const parsingBuiltins = new WeakMap<BallDesign, Promise<BallDesign>>();
+
+export function sameBuiltinArtwork(builtin: BallDesign, saved: BallDesign) {
+  const native = normalizedBuiltins.get(builtin);
+  return sameBallDesign(builtin, saved) || Boolean(native && sameBallDesign(native, saved));
+}
+
+export function normalizeBuiltinArtwork(builtin: BallDesign) {
+  let request = parsingBuiltins.get(builtin);
+  if (!request) {
+    // JSON 小数经两个解析器舍入时可能相差一位，仅与真实解析器的结果精确比对。
+    request = validateBallDesign(JSON.stringify(builtin)).then(value => {
+      normalizedBuiltins.set(builtin, value);
+      return value;
+    }).catch(error => { parsingBuiltins.delete(builtin); throw error; });
+    parsingBuiltins.set(builtin, request);
+  }
+  return request;
+}
+
+export function builtinIdMatches(builtin: string, saved?: string) {
+  return saved === builtin || Boolean(saved?.startsWith(builtin + '-') && /^\d+$/.test(saved.slice(builtin.length + 1)));
+}
+
 export function sceneEffect(design: BallDesign | undefined, scenario: BallScenario) {
   const mix = design?.motionMix;
   const id = mix?.states?.[scenario] ?? mix?.defaultEffect;
   return id ? mix?.effects.find(effect => effect.id === id) : undefined;
 }
 
-export function changeBallEffect(base: BallDesign, source: BallEffect, scope: BallScenario | 'all'): BallDesign {
+export function changeBallEffect(base: BallDesign, source: BallEffect, scope: BallScenario | 'all', adjustment?: BallEffectTuning | null): BallDesign {
   const { motionMix: previous, ...artwork } = base;
   const { motionMix: _nested, ...design } = source.design;
+  const tuning = { ...previous?.tuning };
+  if (adjustment === null) delete tuning[source.id];
+  else if (adjustment) tuning[source.id] = adjustment;
+  const savedTuning = Object.keys(tuning).length ? { tuning } : {};
   if (design.version === 2) artwork.version = 2;
-  if (scope === 'all') return { ...artwork, motionMix: { defaultEffect: source.id, effects: [{ id: source.id, design }] } };
+  if (scope === 'all') return { ...artwork, motionMix: { ...savedTuning, defaultEffect: source.id, effects: [{ id: source.id, design }] } };
   let id = source.id;
   let suffix = 1;
-  while (previous?.effects.some(item => item.id === id && !sameBallDesign(item.design, design))) {
+  while (previous?.effects.some(item => item.id === id && !sameBuiltinArtwork(source.design, item.design))) {
     id = source.id.slice(0, 59) + '-' + ++suffix;
   }
   const states = { ...previous?.states, [scope]: id };
   const used = new Set([previous?.defaultEffect, ...Object.values(states)]);
   const effects = (previous?.effects ?? []).filter(effect => used.has(effect.id) && effect.id !== id);
   effects.push({ id, design });
-  return { ...artwork, motionMix: { defaultEffect: previous?.defaultEffect, states, effects } };
+  return { ...artwork, motionMix: { ...savedTuning, defaultEffect: previous?.defaultEffect, states, effects } };
 }
 
 export function clearBallEffects(base: BallDesign, originals: readonly BallDesign[] = []): BallDesign {
@@ -213,10 +244,9 @@ export async function importedBallSurface(source: BallDesign): Promise<BallDesig
   if (source.motionMix) {
     const { ballEffectCatalog } = await import('./ball-effects');
     for (const entry of source.motionMix.effects) {
-      const builtin = ballEffectCatalog.find(item => item.id === entry.id);
-      // Rust 和 JS 读取十进制数的舍入可能相差一个浮点单位。通过同一个文件解析器再精确比较。
-      if (!builtin || (!sameBallDesign(builtin.design, entry.design) &&
-          !sameBallDesign(await validateBallDesign(JSON.stringify(builtin.design)), entry.design)))
+      const builtin = ballEffectCatalog.find(item => builtinIdMatches(item.id, entry.id));
+      if (!builtin || (!sameBuiltinArtwork(builtin.design, entry.design) &&
+          !sameBallDesign(await normalizeBuiltinArtwork(builtin.design), entry.design)))
         throw new Error('这份搭配含有自定义球内动效。请移除 motionMix 后导入球面，再从「球内动效」选择内置款式。');
     }
   }

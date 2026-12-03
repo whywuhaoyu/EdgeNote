@@ -9,6 +9,8 @@ macro_rules! revisions {
     };
 }
 const PREVIOUS: &[(&str, &str, &[u8])] = revisions![
+    ("phosphor-scope", "f91c78ab7a9b64281b25b30cdfa3e60a291e90caf59c29e5c6c00f2aaef4f245"),
+    ("eink-matrix", "1a39d606762f2906b7e1bd0c4fd15c74dcb5b827941e405045b0dc599c3fcc6c"),
     ("optical-prism", "04567fc2bb8334ab3fca298b6fec787bd574b19da3d4522059e804cdc074d5cb"),
     ("paper-crane", "50c094f79575e89f1f7f71cc18042eb4c449f0de3a68f5707d94bbcc0cab15a5"),
     ("lantern-firefly", "c74ef49da8e1b2d8d016c6ece851188ed3b02f34b6d70c1e4f810db2e916c484"),
@@ -64,6 +66,8 @@ fn shipped_petals_match_typed_fingerprints() {
 fn startup_candidate(design: &BallDesign) -> Option<&'static str> {
     // 先检查旧图层的标记和尺寸，避免为已升级的贴图重复序列化和计算指纹。
     let (id, layer_id, width, height) = match design.name.as_str() {
+        "磷光示波" if design.version == 2 => return Some("phosphor-scope"),
+        "墨屏点阵" if design.version == 2 => return Some("eink-matrix"),
         "花瓣飘落" => return (design.version == 1 || design.layers.iter().any(|layer| layer.id == "small-petal"))
             .then_some("falling-petals"),
         "雾蓝棱镜" => ("optical-prism", "prism", 26.0, 22.0),
@@ -78,14 +82,20 @@ fn startup_candidate(design: &BallDesign) -> Option<&'static str> {
     })).then_some(id)
 }
 
+// 同一搭配里遇到重名时，设置页会给内置标识追加数字序号。
+fn matches_id(builtin: &str, saved: &str) -> bool {
+    saved == builtin || saved.strip_prefix(builtin).and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_digit()))
+}
+
 fn refresh(design: &mut BallDesign, id: Option<&str>, startup_only: bool) -> Result<bool, String> {
     if startup_only || design.version != 1 {
         let Some(candidate) = startup_candidate(design) else { return Ok(false) };
-        if id.is_some_and(|key| key != candidate) { return Ok(false); }
+        if id.is_some_and(|key| !matches_id(candidate, key)) { return Ok(false); }
     }
     let bytes = serde_json::to_vec(design).map_err(|e| e.to_string())?;
     let digest = format!("{:x}", Sha256::digest(bytes));
-    let Some((_, _, source)) = PREVIOUS.iter().find(|(key, hash, _)| *hash == digest && id.is_none_or(|id| id == *key)) else {
+    let Some((_, _, source)) = PREVIOUS.iter().find(|(key, hash, _)| *hash == digest && id.is_none_or(|id| matches_id(key, id))) else {
         return Ok(false);
     };
     let next = parse(source)?;
@@ -99,8 +109,38 @@ pub(crate) fn has_startup_effect_candidate(settings: &Settings) -> bool {
         let design = &active.design;
         (active.id.is_none() && startup_candidate(design).is_some()) ||
             design.motion_mix.as_ref().is_some_and(|mix| mix.effects.iter().any(|entry|
-                startup_candidate(&entry.design) == Some(entry.id.as_str())))
+                startup_candidate(&entry.design).is_some_and(|key| matches_id(key, &entry.id))))
     })
+}
+
+// 旧版本导出的搭配也可能内嵌原厂图案。先核对内容，再交给当前内置库校验。
+pub(super) fn parse_import(bytes: &[u8]) -> Result<BallDesign, String> {
+    let mut design = parse(bytes)?;
+    if let Some(mix) = &mut design.motion_mix {
+        for entry in &mut mix.effects {
+            if refresh(&mut entry.design, Some(&entry.id), true)? {
+                design.version = design.version.max(entry.design.version);
+            }
+        }
+        design.validate()?;
+    }
+    Ok(design)
+}
+
+#[cfg(test)]
+#[test]
+fn exported_tech_mix_upgrades_only_exact_factory_artwork() {
+    use serde_json::{json, Value};
+    let old: Value = serde_json::from_slice(include_bytes!("../../../tests/fixtures/ball-effects-0.4.30/eink-matrix.json")).unwrap();
+    let mut source = json!({"format":"edgenote.ball-design","version":2,"name":"我的搭配","layers":[],
+        "motionMix":{"effects":[{"id":"eink-matrix-2","design":old}],"defaultEffect":"eink-matrix-2"}});
+    let bytes = serde_json::to_vec(&source).unwrap();
+    let updated = parse_import(&bytes).unwrap().motion_mix.unwrap();
+    assert_eq!(updated.effects[0].design, parse(include_bytes!("../../../src/ball-effects/eink-matrix.json")).unwrap());
+    assert_eq!(updated.default_effect.as_deref(), Some("eink-matrix-2"));
+    source["motionMix"]["effects"][0]["design"]["layers"][0]["opacity"] = json!(0.83);
+    let custom = serde_json::to_vec(&source).unwrap();
+    assert_eq!(parse_import(&custom).unwrap(), parse(&custom).unwrap());
 }
 
 pub(crate) fn refresh_active(settings: &mut Settings, startup_only: bool) -> Result<bool, String> {

@@ -51,11 +51,11 @@
   position: relative; display: block; flex: none; width: 25px; height: 25px; border-radius: 50%;
   border: 1px solid var(--settings-line); background: var(--settings-paper); overflow: hidden;
 }
-/* 贴图按缩略图尺寸呈现；示波与点阵取实际图案的一段。 */
+/* 贴图按缩略图尺寸呈现；两款矢量动效取一个完整图元。 */
 .ball-effect-choices [data-effect-choice="falling-petals"] { --motif-width: 14px; --motif-left: 43%; --motif-top: 56%; --motif-paper: #F1DCD7; }
 .ball-effect-choices [data-effect-choice="optical-prism"] { --motif-paper: #A9BDCC; }
-.ball-effect-choices [data-effect-choice="phosphor-scope"] { --motif-x: -50%; --motif-y: -80%; --motif-scale: 1.9; --motif-paper: #213137; }
-.ball-effect-choices [data-effect-choice="eink-matrix"] { --motif-x: -50%; --motif-y: -82%; --motif-scale: 1.66; --motif-paper: #DCDCD8; }
+.ball-effect-choices [data-effect-choice="phosphor-scope"] { --motif-x: -72.5%; --motif-y: -24%; --motif-scale: 3.55; --motif-paper: #F3F0E5; }
+.ball-effect-choices [data-effect-choice="eink-matrix"] { --motif-x: -22%; --motif-y: -26%; --motif-scale: 5.2; --motif-paper: #EEE8D9; }
 .ball-effect-choices [data-effect-choice="paper-crane"] { --motif-paper: #C3CEE0; }
 .ball-effect-choices [data-effect-choice="lantern-firefly"] { --motif-width: 22px; --motif-left: 44%; --motif-top: 56%; --motif-paper: #345754; }
 .ball-effect-choices [data-effect-choice="celadon-koi"] { --motif-width: 19px; --motif-paper: #CBD6C0; }
@@ -83,6 +83,27 @@
 .ball-effect-preview-heading { position: absolute; inset: 6px 8px auto; z-index: 1; justify-content: space-between; pointer-events: none; }
 .ball-effect-preview-heading h3 { width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 .ball-effect-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 5px 10px; }
+.ball-motif-tuning {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding-block-start: 8px; border-block-start: 1px solid var(--settings-line);
+  color: var(--settings-ink); font: var(--workbench-label-font);
+}
+.ball-motif-tuning > strong { font-weight: 500; }
+.ball-motif-sliders {
+  flex: 0 1 56%; margin-inline-start: auto; min-width: min(100%, 390px);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 13px;
+}
+.ball-motif-sliders label {
+  display: grid; align-items: center; grid-template-columns: auto minmax(32px, 1fr) 4.2ch; gap: 6px;
+}
+.ball-motif-sliders output { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ball-motif-sliders input:disabled { cursor: default; opacity: .56; }
+@container effects (max-width: 620px) {
+  .ball-motif-sliders { flex-basis: 100%; }
+}
+@container effects (max-width: 395px) {
+  .ball-motif-sliders { grid-template-columns: 1fr; }
+}
 .ball-effect-preview-heading h3:focus-visible { width: auto; height: auto; clip-path: none; padding: 2px 5px; background: var(--settings-paper); }
 .ball-effect-detail .ball-effect-preview[data-backdrop] {
   --stage: #f2ecde; --stage-dot: #d3c9b6;

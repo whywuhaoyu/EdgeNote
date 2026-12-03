@@ -2259,6 +2259,10 @@ function WorkbenchContent() {
               const match = hasSearch ? paperMatchExcerpt(item, title, displayQuery) : undefined;
               const summary = firstBreak < 0 ? '' : item.text.slice(firstBreak + 1).trim();
               const summaryStart = summary ? item.text.indexOf(summary, firstBreak + 1) : 0;
+              const firstMarkdownLine = item.bodyFormat === 'markdown' ? /^(?!```)(?=[^\n]*\S)([^\n]+)$/m.exec(summary) : null;
+              const summaryLine = item.bodyFormat === 'markdown'
+                ? firstMarkdownLine?.[0].replace(/^\s*(?:#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/, '') ?? '' : summary;
+              const summaryOffset = firstMarkdownLine ? summaryStart + firstMarkdownLine.index + firstMarkdownLine[0].length - summaryLine.length : summaryStart;
               const category = item.archived ? '归档' : item.categoryId && (categoryNames.get(item.categoryId) ?? '未分类');
               const modified = new Date(item.updatedAt);
               const canOperate = !item.archived && !item.trashed;
@@ -2347,9 +2351,8 @@ function WorkbenchContent() {
                 </div>
                 <div className="entry-card-content" data-indented={canOperate || undefined}>
                 {match ? <p className="entry-summary">{match.before}<mark>{match.hit}</mark>{match.after}</p>
-                  : summary && <p className="entry-summary">{item.bodyFormat === 'markdown'
-                  ? summary.split('\n').find(line => line.trim() && !line.startsWith('```'))?.replace(/^\s*(?:#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/, '')
-                  : <StyledText text={item.text} textStyles={item.textStyles} start={summaryStart} end={summaryStart + summary.length} />}</p>}
+                  : summaryLine && <p className="entry-summary"><StyledText text={item.text} textStyles={item.textStyles}
+                    start={summaryOffset} end={summaryOffset + summaryLine.length} /></p>}
                 <EntryReferences references={item.references ?? []}
                   entryId={item.trashed ? undefined : item.id} dragging={draggingReferenceEntry === item.id}
                   onOpen={item.trashed ? undefined : (reference, index) => { void api.openEntryReference(item.id, index, reference.target, snapshot.generation).catch(announce); }}

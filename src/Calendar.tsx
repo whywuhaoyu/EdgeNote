@@ -5,7 +5,7 @@ import { isDesktop } from './api';
 import { StitchIcon as Icon } from './icons';
 import PaperSelect from './PaperSelect';
 import TemplatePicker from './TemplatePicker';
-import { FormattedTextarea } from './TextFormatting';
+import { FormattedTextarea, StyledText } from './TextFormatting';
 import { activeIslandPalette, islandThemeTone } from './island-appearance';
 import { applyTemplate, templateInsertsText } from './templates';
 import { useDraftPersistence } from './draft-persistence';
@@ -524,7 +524,7 @@ export function CalendarView({ model, inline }: {
                     aria-label={`编辑纸笺 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
                     onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setSelected(date); void edit(value); }}>
                     <i className="calendar-priority-mark" data-priority={priority} aria-hidden="true" />
-                    <span className="event-time">{time}</span><span>{value.item.text.split('\n')[0]}</span>
+                    <span className="event-time">{time}</span><span><StyledText text={value.item.text} textStyles={value.item.textStyles} end={value.item.text.split('\n')[0].length} /></span>
                   </button>;
                 })}
                 {items.length > previewItems.length && <span className="more-events" title={`另有 ${items.length - previewItems.length} 项`}>
@@ -581,7 +581,7 @@ export function CalendarView({ model, inline }: {
                 <div className="agenda-item-content">
                   <button type="button" className="agenda-item" data-testid={`agenda-entry-${value.item.id}-${value.originalDate}`} onClick={() => { void edit(value); }}>
                     {agendaTime}
-                    <span className="agenda-item-title">{title}</span>
+                    <span className="agenda-item-title"><StyledText text={value.item.text} textStyles={value.item.textStyles} end={title.length} /></span>
                   </button>
                   <div className="agenda-meta">
                     {agendaTime}
@@ -613,7 +613,7 @@ export function CalendarView({ model, inline }: {
             </article>;
           })}
           {skippedItems.map(value => <div key={`${value.item.id}-${value.originalDate}-skipped`} className="agenda-card agenda-skipped">
-            <div><div className="agenda-item-title">{value.item.text.split('\n')[0]}</div><small>已跳过本次</small></div>
+            <div><div className="agenda-item-title"><StyledText text={value.item.text} textStyles={value.item.textStyles} end={value.item.text.split('\n')[0].length} /></div><small>已跳过本次</small></div>
             <button type="button" className="text-button" onClick={() => restoreOccurrence(value)}>还原</button>
           </div>)}
         </div>

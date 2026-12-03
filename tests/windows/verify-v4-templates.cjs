@@ -68,7 +68,10 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   await button(library, '返回编辑').click();
   await currentBody.fill(originalBody);
   await switchTo('工作复盘');
-  const browsed = await state();
+  const browsed = await wait(async () => {
+    const snapshot = await state();
+    return !snapshot.workspace.settingsDrafts?.template && snapshot;
+  }, '切换模板后的草稿清除已写盘');
   assert.deepEqual(browsed.data.templates, baselineTemplates, '单纯浏览、预览或还原修改不更新模板或版本');
   assert(!browsed.workspace.settingsDrafts?.template, '切换后没有无意义的模板草稿');
   pass('浏览内置、搜索两组和修改后还原均可直接切换，原件和草稿状态正确');
@@ -123,10 +126,12 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   const legacyPreview = library.getByRole('region', { name: '正文预览' });
   assert.equal(await legacyPreview.getByRole('heading').count(), 0, '旧纸笺的井号在副本中保留为字面文本');
   assert.equal(await legacyPreview.locator('strong').innerText(), '强调字');
+  assert.equal(await legacyPreview.locator('strong [data-text-color=red]').innerText(), '强调字');
   await button(library, '保存模板').click();
   const copy = await wait(async () => (await state()).data.templates.find(item => item.name === legacyTitle + '（Markdown）'), '保存 Markdown 副本');
   assert.notEqual(copy.id, legacySource.id);
   assert.equal(copy.bodyFormat, 'markdown');
+  assert(copy.textStyles.some(span => span.color === 'red'), '旧模板字色在 Markdown 副本中可继续编辑');
   assert.deepEqual((await state()).data.templates.find(item => item.id === legacySource.id), legacySource);
   pass('旧格式副本保留字面内容和可表达样式，原模板 ID、版本及自定义字色完整保留');
   const longId = 'qa-markdown-expansion';

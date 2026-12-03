@@ -137,7 +137,7 @@ export default function SalesContentPack({ snapshot, onApply }: {
                 <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface={previewSurface}
                   data-ball-style={design.base?.style ?? 'paper'} data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}
                   data-activity={urgent ? 'deadline' : undefined} data-urgent={urgent || undefined}>
-                  <FloatingBallFace design={design} scenario={phase} shape={shape} display="smart" count={3} totalCount={3}
+                  <FloatingBallFace design={design} diameter={design.base?.size ?? 96} scenario={phase} shape={shape} display="smart" count={3} totalCount={3}
                     kind={urgent ? 'deadline' : undefined} deadlinePhase={urgent ? 'deadline' : undefined}
                     timerAvailable={urgent} value={urgent ? '02:40' : 3} label={urgent ? '临近截止' : undefined}
                     subject={urgent ? '周报交付' : undefined} progress={urgent ? 160 / 300 : undefined}

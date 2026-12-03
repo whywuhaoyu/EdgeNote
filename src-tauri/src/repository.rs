@@ -3438,6 +3438,14 @@ mod tests {
     }
 
     #[test]
+    fn tech_effects_upgrade_only_shipped_0430_designs_on_reopen() {
+        check_builtin_upgrade("phosphor-scope", "0430", include_bytes!("../../tests/fixtures/ball-effects-0.4.30/phosphor-scope.json"),
+            include_bytes!("../../src/ball-effects/phosphor-scope.json"));
+        check_builtin_upgrade("eink-matrix", "0430", include_bytes!("../../tests/fixtures/ball-effects-0.4.30/eink-matrix.json"),
+            include_bytes!("../../src/ball-effects/eink-matrix.json"));
+    }
+
+    #[test]
     fn micro_effects_upgrade_only_shipped_0428_designs_on_reopen() {
         macro_rules! check {
             ($id:literal) => { check_builtin_upgrade($id, "0428",

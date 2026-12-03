@@ -10,6 +10,35 @@ const { resolveBallInteraction, changeBallEffect, clearBallEffects, clearBallSta
 const base = { name: '原图', states: { focus: { icon: 'clock', content: 'timer', layerIds: ['focus'] } } };
 const source = { id: 'orbit', design: require('../src/ball-effects/cinnabar-orbit.json') };
 
+test('每款球内图案保留各自调节，恢复自动只影响选中款式', () => {
+  const fish = { id: 'celadon-koi', design: require('../src/ball-effects/celadon-koi.json') };
+  const petals = { id: 'falling-petals', design: require('../src/ball-effects/falling-petals.json') };
+  const sizes = { count: 12, size: 180, speed: 50 };
+  const second = changeBallEffect(changeBallEffect(base, fish, 'all', sizes), petals, 'all', { count: 1, size: 50, speed: 200 });
+  assert.deepEqual(second.motionMix.effects.map(effect => effect.id), [petals.id]);
+  const saved = JSON.parse(JSON.stringify(second));
+  const again = changeBallEffect(saved, fish, 'all');
+  assert.deepEqual(again.motionMix.tuning[fish.id], sizes);
+  const automatic = changeBallEffect(again, fish, 'all', null);
+  assert.deepEqual(automatic.motionMix.tuning, { [petals.id]: { count: 1, size: 50, speed: 200 } });
+  assert.deepEqual(automatic.motionMix.effects[0].design, fish.design);
+});
+
+test('自动图元随球径调整，手动加至十二个后仍保留原图与错开的外围位置', () => {
+  const { autoBallEffectTuning, placeBallMotifs } = require('../src/ball-effect-tuning.ts');
+  const fish = { id: 'celadon-koi', design: require('../src/ball-effects/celadon-koi.json') };
+  const small = autoBallEffectTuning(fish, 48), large = autoBallEffectTuning(fish, 96);
+  assert(small.count < large.count && small.size > large.size);
+  const motifs = fish.design.layers.filter(layer => layer.id.startsWith('koi-'));
+  const bounds = g => ({left:g.x, right:g.x + g.width, top:g.y, bottom:g.y + g.height});
+  const placed = placeBallMotifs(motifs, fish.id, {count:12, size:180, speed:50}, bounds);
+  assert.equal(new Set(placed.map(item => item.layer.id)).size, 12);
+  assert.equal(new Set(placed.map(({placement:p}) => Math.atan2(p.cy + p.dy - 50, p.cx + p.dx - 50).toFixed(3))).size,12);
+  assert.deepEqual(placed.slice(0,4).map(item => item.layer), motifs);
+  assert(placed.every(({placement:p}) => Math.hypot(p.cx+p.dx-50,p.cy+p.dy-50) >= 30 && p.scale===1.8));
+  assert(placed.slice(motifs.length).every(({placement:p}) => p.phase > 0 && p.phase < 1));
+});
+
 test('旧底面混搭贴图后提升外层版本，保留原图及各状态插件的独立版本', () => {
   const original = { ...base, version: 1, layers: [] };
   const v2 = { id: 'texture', design: { ...source.design, version: 2, layers: [

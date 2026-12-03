@@ -38,7 +38,8 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
   const all = await choices.evaluateAll(nodes => nodes.map(n => n.dataset.effectChoice));
   const illustrated = process.argv.includes('--illustrated-effects');
   assert.deepEqual([...all].sort(), ['falling-petals','paper-crane','lantern-firefly','celadon-koi','ginkgo-breeze','optical-prism','phosphor-scope','eink-matrix'].sort());
-  const options = illustrated ? all : ['falling-petals'];
+  const techEffects = process.argv.includes('--tech-effects');
+  const options = techEffects ? ['phosphor-scope', 'eink-matrix'] : illustrated ? all : ['falling-petals'];
   const fullCycle = process.argv.includes('--ball-full-cycle');
   const deadlineFrames = process.argv.includes('--ball-deadline-frames');
   async function frameFor(scene, id, design) {
@@ -80,8 +81,12 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
           for (const box of range.getClientRects()) addVisibleBox(box, text.parentElement);
         }
         const tracks = svg.getAnimations({ subtree: true });
+        const layerIds = [...svg.querySelectorAll('[data-layer-id]')].map(layer =>
+          layer.dataset.layerId.replace(/-copy-\d+$/, ''));
+        const expectedTracks = layerIds.reduce((count, layerId) =>
+          count + (design.states?.[scene]?.tracks ?? []).filter(track => track.layerId === layerId).length, 0);
         return { size: [innerWidth, innerHeight].map(v => Math.round(v * devicePixelRatio)), shape: surface.dataset.shape,
-          surface: rect(surface.getBoundingClientRect()), foreground, activeTracks: tracks.length,
+          surface: rect(surface.getBoundingClientRect()), foreground, expectedTracks, activeTracks: tracks.length,
           repeatTracks: tracks.filter(track => track.effect.getTiming().iterations !== 1).length };
       }, { scene, design });
       return dom && win?.width === dom.size[0] && win.height === dom.size[1] && { ...dom, hwnd: win.hwnd };
@@ -158,10 +163,16 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
       const countdown = await frameFor('deadline', id, design);
       assert(countdown.activeTracks > 0, design.name + ' 临期动效已运行');
       assert.equal(await face.locator('.island-ball-value').textContent(), '00:30');
+      if (techEffects) {
+        const motion = await sample('deadline', id, design, countdown);
+        assert(motion.ratio >= .01, design.name + ' 倒计时旁的装饰须有可辨的位移');
+        if (overlayFrames) assert.equal(motion.ink.peakChanged, 0, '倒计时文字应保持清晰');
+      }
 
       await main.clock.setFixedTime(dueAt + 4_200);
       const arrival = await frameFor('due', id, design);
-      assert.equal(arrival.activeTracks, design.states.due.tracks.length, design.name + ' 到期轨道全部运行');
+      assert(arrival.expectedTracks > 0);
+      assert.equal(arrival.activeTracks, arrival.expectedTracks, design.name + ' 每个可见图元的到期轨道都已运行');
       assert.equal(arrival.repeatTracks, 0, design.name + ' 到期轨道都只播放一次');
       assert.equal(await face.locator('.island-ball-value').textContent(), '到期');
       assert.match(await ball.getAttribute('aria-label'), /已到期/);

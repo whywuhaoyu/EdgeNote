@@ -27,3 +27,32 @@ test('删除表情与多个字按 UTF-16 长度计算，旧 CRLF 折算后使用
   assert.deepEqual(remapTextStyles('甲甲甲甲甲', '甲甲甲', [{ start: 2, end: 4, italic: true }],
     { start: 4, end: 4 }, 'deleteWordBackward'), []);
 });
+
+test('Markdown 源码字色跨链接、粗体、转义和代码后仍只落在选中文字', async () => {
+  const { unified } = await import('unified');
+  const { default: parse } = await import('remark-parse');
+  const { default: gfm } = await import('remark-gfm');
+  const { default: rehype } = await import('remark-rehype');
+  const { markPaperColors } = require('../src/markdown-colors.ts');
+  const { coloredMarkdownCopy } = require('../src/template-markdown.ts');
+  function coloredText(source, spans, start = 0) {
+    const pipeline = unified().use(parse).use(gfm).use(rehype).use(markPaperColors, spans, start);
+    const text = [];
+    function collect(node) {
+      if (node.properties?.['data-text-color']) text.push(node.children[0].value);
+      node.children?.forEach(collect);
+    }
+    collect(pipeline.runSync(pipeline.parse(source), source));
+    return text.join('');
+  }
+  for (const [source, selection, visible] of [
+    ['# 前**甲**与[乙](https://example.com)尾', '甲**与[乙', '甲与乙'],
+    ['> 第一行\n> 纸🌱色', '纸🌱', '纸🌱'], ['题 \\* 与 &amp;', '\\* 与 &amp;', '* 与 &'],
+    ['| 甲 | 乙 |\n|---|---|\n| 格 | 色 |', '色', '色'], ['```js\nconst ok = true\n```', 'ok', 'ok'],
+  ]) {
+    const at = 3 + source.indexOf(selection);
+    assert.equal(coloredText(source, [{start:at, end:at + selection.length, color:'blue'}], 3), visible);
+  }
+  const copy = coloredMarkdownCopy('字 🌱*&\n\n字', [{start:2, end:6, color:'red', bold:true}]);
+  assert.equal(coloredText(copy.text, copy.textStyles), '🌱*&');
+});

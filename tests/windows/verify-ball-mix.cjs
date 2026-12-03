@@ -234,7 +234,7 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   assert.equal((await state()).data.settings.floatingIslandSize,96);
   pass('Windows 文件选择器导出及导入完整搭配并保留实际尺寸，重启与一键恢复原动效通过');
   await catalog().getByLabel('应用范围').selectOption('focus');
-  await button(catalog(),'磷光示波').click();
+  await button(catalog(),'极光掠影').click();
   await button(catalog(),'应用动效').click();
   await expectUi('focus','phosphor-scope');
   const beforeShape = (await active()).motionMix;

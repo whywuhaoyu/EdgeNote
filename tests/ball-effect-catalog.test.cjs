@@ -147,3 +147,20 @@ test('五款微动效在球缘分布多个小主体，各常驻状态均错峰�
     }
   }
 });
+
+test('两款科技效果的三组矢量图元各自围绕球缘运动', () => {
+  for (const id of ['phosphor-scope', 'eink-matrix']) {
+    const { design } = assets.find(asset => asset.id === id);
+    const motifs = design.layers.filter(layer => layer.id.startsWith('motif-'));
+    assert.equal(motifs.length, 3);
+    for (const motif of motifs) {
+      assert.equal(motif.geometry.kind, 'path');
+      const points = motif.geometry.commands.filter(point => point.op !== 'Z');
+      assert.ok(points.every(({x,y}) => Math.hypot(x - 50, y - 50) > 22), '中央预留读数');
+      const components = points.filter(point => point.op === 'M').length;
+      assert.equal(id === 'phosphor-scope' ? components === 2 : components >= 3, true, '双刃流光或三至四片色块');
+      const track = design.states.idle.tracks.find(item => item.layerId === motif.id && item.property === 'translateX');
+      assert.ok(track?.repeat && track.keyframes.some(frame => frame.value !== 0));
+    }
+  }
+});

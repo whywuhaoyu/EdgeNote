@@ -5,12 +5,11 @@ import { Icon } from './icons';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import PaperSelect from './PaperSelect';
 import { StyledText } from './TextFormatting';
-import { MarkdownTextarea } from './PaperMarkdown';
+import { MarkdownTextarea, PaperTitleInput } from './PaperMarkdown';
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { TemplateRows } from './TemplatePicker';
 import { builtInTemplates, searchTemplates, templateContent, templateDocument, toMarkdownTemplate, writeTemplateDocument } from './templates';
 import { templateEditIsDirty } from './template-edit';
-import { remapTextStyles } from './text-styles';
 import { priorityLabels, priorityLevels, templateNameLimit, templateTextLimit } from './types';
 import type { Entry, EntryTemplate, Snapshot, TemplateContent, TemplateEditorDraft, V2Operation } from './types';
 import './templates.css';
@@ -204,8 +203,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
     catch (reason) { setStatus(reason instanceof Error ? reason.message : '无法转换模板，请先缩短原正文。'); return; }
     setEdit({ revision: null, template: { ...current.template, ...converted, id: crypto.randomUUID(), name },
       pendingTag: current.pendingTag, pendingStep: current.pendingStep });
-    setStatus(current.template.textStyles?.some(span => span.color)
-      ? '已生成 Markdown 副本草稿。粗体和斜体已转换，自定义字色保留在原模板。' : '已生成 Markdown 副本草稿，请检查后保存。');
+    setStatus('已生成 Markdown 副本草稿，请检查后保存。');
   };
 
   return <section className="template-library" aria-label="纸笺模板">
@@ -251,11 +249,10 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
           <label>模板名称<input value={current.template.name} maxLength={templateNameLimit * 2}
             placeholder="例如：每周项目复盘" disabled={locked || legacy} aria-invalid={taken || nameLength > templateNameLimit || undefined}
             onChange={event => change({ name: event.target.value })} /></label>
-          <label>纸笺标题<input value={content.title} maxLength={Math.max(80, content.title.length)}
-            placeholder="留空时使用模板名称" disabled={locked || legacy} onChange={event => {
-              const title = event.target.value;
-              changeDocument({ title, titleStyles: remapTextStyles(content.title, title, content.titleStyles) });
-            }} /></label>
+          <div className="template-title-field"><label htmlFor={bodyId + '-title'}>纸笺标题</label>
+            <PaperTitleInput id={bodyId + '-title'} text={content.title} textStyles={content.titleStyles}
+              maxLength={Math.max(80, content.title.length)} placeholder="留空时使用模板名称" disabled={locked || legacy}
+              onEdit={(title, titleStyles) => changeDocument({title, titleStyles})} /></div>
         </div>
         {!legacy && <PaperDraftAssistant target="template" disabled={locked} onApply={result => {
           const title = content.title.trim() ? content.title : result.title;
@@ -269,7 +266,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
           <label htmlFor={bodyId}>{legacy ? '纸笺正文' : '纸笺正文 · Markdown'}</label>
           {current.template.bodyFormat === 'markdown' ? <MarkdownTextarea id={bodyId} aria-label="纸笺正文" value={content.body}
             maxLength={templateTextLimit} disabled={locked} placeholder="填写可重复使用的内容…"
-            onChange={body => changeDocument({ body, bodyStyles: remapTextStyles(content.body, body, content.bodyStyles) })} />
+            text={content.body} textStyles={content.bodyStyles} onEdit={(body, bodyStyles) => changeDocument({ body, bodyStyles })} />
           : <><div className="template-legacy-body"><StyledText text={content.body} textStyles={content.bodyStyles} /></div>
             <div className="template-convert"><span>旧格式模板</span><button type="button" className="plain-button" disabled={locked} onClick={convert}>转为 Markdown 副本</button></div></>}
         </div>

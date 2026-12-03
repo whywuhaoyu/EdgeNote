@@ -70,12 +70,17 @@ test('完整搭配只认内置标识和图层内容，外部文件名和作品�
   const design = { format: 'edgenote.ball-design', version: 2, name: '独立命名的搭配', layers: [],
     motionMix: { defaultEffect: entry.id, effects: [entry] } };
   assert.equal(await importedBallSurface(design), design);
+  const numbered = structuredClone(design);
+  numbered.motionMix.defaultEffect = numbered.motionMix.effects[0].id = 'optical-prism-2';
+  assert.equal(await importedBallSurface(numbered), numbered);
   const oldWindow = global.window;
   global.window = { __TAURI_INTERNALS__: { invoke: async (_name, { json }) => JSON.parse(json) } };
   t.after(() => { if (oldWindow === undefined) delete global.window; else global.window = oldWindow; });
   const different = structuredClone(design);
   different.motionMix.effects[0].design.layers[0].opacity = .51;
   await assert.rejects(importedBallSurface(different), /自定义球内动效/);
+  numbered.motionMix.effects[0].design.layers[0].opacity = .51;
+  await assert.rejects(importedBallSurface(numbered), /自定义球内动效/);
   const renamed = structuredClone(design);
   renamed.motionMix.effects[0].id = renamed.motionMix.defaultEffect = 'foreign-prism';
   await assert.rejects(importedBallSurface(renamed), /自定义球内动效/);

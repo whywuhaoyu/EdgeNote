@@ -536,7 +536,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         data-ball-style={draftBase?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={material}
         data-design-surface={ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
         data-activity={ballPreviewActivity} data-urgent={Boolean(ballPreviewPhase) || undefined} data-display={previewBallDisplay}>
-        <FloatingBallFace shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
+        <FloatingBallFace diameter={previewBallSize} shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
           count={previewBallCount} totalCount={previewBallTotal}
           timerAvailable={ballPreviewActivity === 'focus' || ballPreviewPhase === 'deadline'}
           appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} resolvedScene={resolvedScene}

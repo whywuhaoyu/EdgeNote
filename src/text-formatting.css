@@ -1,8 +1,8 @@
-[data-text-color=red] { color: var(--text-format-red, #9b3f35); }
-[data-text-color=amber] { color: var(--text-format-amber, #79551f); }
-[data-text-color=green] { color: var(--text-format-green, #2f6252); }
-[data-text-color=blue] { color: var(--text-format-blue, #2d5885); }
-[data-text-color=violet] { color: var(--text-format-violet, #735079); }
+[data-text-color=red] { --chosen-text-color: var(--text-format-red, #9b3f35); color: var(--chosen-text-color); }
+[data-text-color=amber] { --chosen-text-color: var(--text-format-amber, #79551f); color: var(--chosen-text-color); }
+[data-text-color=green] { --chosen-text-color: var(--text-format-green, #2f6252); color: var(--chosen-text-color); }
+[data-text-color=blue] { --chosen-text-color: var(--text-format-blue, #2d5885); color: var(--chosen-text-color); }
+[data-text-color=violet] { --chosen-text-color: var(--text-format-violet, #735079); color: var(--chosen-text-color); }
 [data-text-bold=true] { font-weight: 700; }
 [data-text-italic=true] { font-style: italic; font-synthesis: style; }
 

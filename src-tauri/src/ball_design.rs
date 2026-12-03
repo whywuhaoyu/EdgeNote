@@ -56,6 +56,16 @@ struct MotionMix {
     default_effect: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     states: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    tuning: BTreeMap<String, EffectTuning>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EffectTuning {
+    count: u8,
+    size: u8,
+    speed: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +80,14 @@ impl MotionMix {
         // Nine states plus an independently selectable default. Exports carry each effect only once.
         if self.effects.is_empty() || self.effects.len() > 10 {
             return Err("混搭方案须包含 1 至 10 款动效。".into());
+        }
+        // 换款时保留同一搭配里调过的其它内置动效，切回后可以继续使用。
+        for (id, value) in &self.tuning {
+            if !matches!(id.as_str(), "falling-petals" | "optical-prism" | "phosphor-scope" | "eink-matrix"
+                | "paper-crane" | "lantern-firefly" | "celadon-koi" | "ginkgo-breeze")
+                || !(1..=12).contains(&value.count) || !(50..=180).contains(&value.size) || !(50..=200).contains(&value.speed) {
+                return Err("动效调节仅适用于内置作品，数量须为 1–12，大小 50%–180%，速度 50%–200%。".into());
+            }
         }
         let mut ids = HashSet::new();
         for effect in &self.effects {
@@ -1267,6 +1285,7 @@ impl BallDesign {
             effects: vec![EmbeddedEffect { id: id.clone(), design: effect }],
             default_effect: Some(id),
             states: BTreeMap::new(),
+            tuning: BTreeMap::new(),
         };
         if self.motion_mix.as_ref().is_some_and(|existing| existing != &next) {
             return Err("当前球面已经使用其他混搭，请在设置中选择动效。".into());
@@ -1537,7 +1556,7 @@ pub(crate) fn validate_ball_design(
     if window.label() != "workbench" {
         return Err("请从纸笺中心设置管理球面方案。".into());
     }
-    parse(json.as_bytes())
+    builtin_revisions::parse_import(json.as_bytes())
 }
 
 #[tauri::command]
@@ -1556,7 +1575,7 @@ pub(crate) async fn import_ball_design(
         file.take((MIX_FILE_LIMIT + 1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|_| "无法读取所选球面方案。")?;
-        parse(&bytes).map(Some)
+        builtin_revisions::parse_import(&bytes).map(Some)
     })
     .await
     .map_err(|_| "无法读取球面方案。".to_owned())?
@@ -1676,6 +1695,25 @@ mod tests {
         oversized.resize(FILE_LIMIT + 1, b' ');
         assert_eq!(parse(&oversized).unwrap_err(), FILE_SIZE_ERROR);
         assert_eq!(parse(&vec![b' '; MIX_FILE_LIMIT + 1]).unwrap_err(), MIX_SIZE_ERROR);
+    }
+
+    #[test]
+    fn builtin_tuning_round_trips_with_inactive_preferences_and_rejects_invalid_values() {
+        let reject = |document: &Value| parse(&serde_json::to_vec(document).unwrap()).unwrap_err();
+        let mut file = serde_json::to_value(parse(JADE).unwrap().with_install_orbit().unwrap()).unwrap();
+        file["motionMix"]["tuning"] = json!({
+            "falling-petals":{"count":1,"size":50,"speed":50},
+            "celadon-koi":{"count":12,"size":180,"speed":200}
+        });
+        let parsed = parse(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(parsed).unwrap()["motionMix"]["tuning"], file["motionMix"]["tuning"]);
+        for (key, value) in [("count",0),("count",13),("size",49),("size",181),("speed",49),("speed",201)] {
+            let mut invalid = file.clone();
+            invalid["motionMix"]["tuning"]["celadon-koi"][key] = json!(value);
+            assert!(reject(&invalid).contains("动效调节"));
+        }
+        file["motionMix"]["tuning"]["personal-effect"] = json!({"count":2,"size":100,"speed":100});
+        assert!(reject(&file).contains("动效调节"));
     }
 
     #[test]

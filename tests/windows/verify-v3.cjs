@@ -32,7 +32,8 @@ const ballDrag = process.argv.includes('--ball-drag');
 const windowHeartbeat = process.argv.includes('--window-heartbeat');
 const shellPlayback = process.argv.includes('--ball-shell-playback');
 const shellFiles = process.argv.includes('--ball-shell-plugins');
-const ballMix = process.argv.includes('--ball-mix') || shellPlayback || shellFiles;
+const ballTuning = process.argv.includes('--ball-tuning');
+const ballMix = process.argv.includes('--ball-mix') || shellPlayback || shellFiles || ballTuning;
 const desktopEntry = ballTextFit || ballEffectFrames || ballMix || ballPlayback || ballDrag || windowHeartbeat || process.argv.includes('--desktop-entry');
 const realCaptureInput = process.argv.includes('--daily-capture-input');
 const dailyCapture = realCaptureInput || process.argv.includes('--daily-capture');
@@ -52,7 +53,8 @@ const libraryRecovery = process.argv.includes('--library-recovery');
 const rescheduledReminder = process.argv.includes('--rescheduled-reminder');
 const libraryHistory = process.argv.includes('--library-history') || libraryRecovery || rescheduledReminder || settingsPolish || layoutPolish || salesContent;
 const workbenchEdit = process.argv.includes('--workbench-edit');
-const paperReading = process.argv.includes('--paper-reading');
+const paperColors = process.argv.includes('--paper-colors');
+const paperReading = process.argv.includes('--paper-reading') || paperColors;
 const templates = process.argv.includes('--templates');
 const quickFind = process.argv.includes('--quick-find');
 const popupTheme = process.argv.includes('--popup-theme');
@@ -583,7 +585,7 @@ async function verify() {
   if (ballMix) {
     report.scope = 'windows-ball-mix';
     await invoke(main,'open_workbench',{section:'settings'});
-    const verifyMix = shellPlayback ? require('./verify-ball-shell-playback.cjs') :
+    const verifyMix = ballTuning ? require('./verify-ball-tuning.cjs') : shellPlayback ? require('./verify-ball-shell-playback.cjs') :
       shellFiles ? require('./verify-ball-shell-files.cjs') : require('./verify-ball-mix.cjs');
     await verifyMix({main, bench:await getPage('workbench'), invoke, state, change, wait, shot, pass, restart, getPage, probe, windowFor, report, getPid:()=>child.pid, day, run});
     return;
@@ -640,10 +642,11 @@ async function verify() {
     return;
   }
   if (paperReading) {
-    report.scope = 'windows-paper-reading';
+    report.scope = paperColors ? 'windows-paper-colors' : 'windows-paper-reading';
     await invoke(main, 'open_workbench', { section: 'all' });
     const bench = await getPage('workbench');
-    await require('./verify-paper-reading.cjs')({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, day });
+    const verify = paperColors ? require('./verify-paper-colors.cjs') : require('./verify-paper-reading.cjs');
+    await verify({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPage, day, restart, report });
     return;
   }
   if (savedViews) {

@@ -12,7 +12,7 @@
 
 `base.emptyMode` 可选 `next`（今日无待办时显示下一件）或 `idle`（空闲）。省略时沿用应用设置。
 
-v2 的 `geometry.kind` 支持 `image`。用 `x`、`y`、`width`、`height` 指定图片在画布上的位置，用 `png` 存放静态 PNG 的标准 Base64 正文，省略 data URI 前缀。每张图片宽高均为 1–256 像素，PNG 文件最大 128 KiB。导出的 JSON 自带图片，可以离线导入。静态外观可将底纹和装饰分层设置透明度。真实标题、数量和时间都交给应用绘制。[纸本五款分镜](illustrated-motion.webp) · [科技三款分镜](instrument-motion.webp)
+v2 的 `geometry.kind` 支持 `image`。用 `x`、`y`、`width`、`height` 指定图片在画布上的位置，用 `png` 存放静态 PNG 的标准 Base64 正文，省略 data URI 前缀。每张图片宽高均为 1–256 像素，PNG 文件最大 128 KiB。导出的 JSON 自带图片，可以离线导入。静态外观可将底纹和装饰分层设置透明度。真实标题、数量和时间都交给应用绘制。[纸本五款分镜](illustrated-motion.webp) · [初版科技分镜](instrument-motion.webp) · [极光掠影与铜墨跳格分镜](tech-motion-0431.webp)
 
 | 状态 | 触发条件 |
 | --- | --- |
@@ -31,6 +31,8 @@ v2 的 `geometry.kind` 支持 `image`。用 `x`、`y`、`width`、`height` 指�
 把球面 Schema 和示例交给外部 AI 也可以生成球面，再粘贴到「JSON 编辑」中预览。整个球的呼吸、起落与轻转使用另一种文件格式。[球体动效格式与示例](ball-shell-motion.md)
 
 ## 球面与动效
+
+0.4.31 起，完整搭配可在 `motionMix.tuning` 里按内置动效标识记录手动设置。例如 `"celadon-koi": {"count": 6, "size": 125, "speed": 110}` 表示六条鱼、原画大小的 125%、1.1 倍速。省略某款的记录即随球径调节。切换款式会保留已设的手动值，旧版本程序无法导入含有该字段的文件。
 
 [五款细动效分镜](fine-motion-study.webp)按棱镜、纸鹤、流萤、游鲤、银杏从上到下排列，每行展示三个时刻。桌面球和列表缩略图使用同一组图案。[Windows 实窗动图](fine-motion-windows.gif)并排展示五款动效，上下两排分别取自 48px 和 96px 的窗口，均放大两倍。
 

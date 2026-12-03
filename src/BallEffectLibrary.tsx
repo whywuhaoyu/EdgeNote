@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ballEffectCatalog } from './ball-effects';
-import { ballScenarios, ballTimerLabel, changeBallEffect, clearBallEffects, clearBallStateEffect, exportBallDesign, sameBallDesign } from './ball-design';
-import type { BallDesign, BallDesignAction, BallEffect, BallScenario } from './ball-design';
+import { ballScenarios, ballTimerLabel, changeBallEffect, clearBallEffects, clearBallStateEffect, exportBallDesign } from './ball-design';
+import type { BallDesign, BallDesignAction, BallEffect, BallEffectTuning, BallScenario } from './ball-design';
+import { autoBallEffectTuning, useBuiltinBallEffect } from './ball-effect-tuning';
 import { FloatingBallFace } from './FloatingIslandButton';
 import BallDesignVisual from './BallDesignVisual';
 import { Icon } from './icons';
@@ -45,6 +46,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
   const [scenario, setScenario] = useState<BallScenario>('idle');
   const [replay, setReplay] = useState(0);
   const [choice, setChoice] = useState<BallEffect>();
+  const [tuningDraft, setTuningDraft] = useState<{id: string; value: BallEffectTuning | null}>();
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const applyControls = useRef<HTMLDivElement>(null);
   const [copyName, setCopyName] = useState<string>();
@@ -59,11 +61,13 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
     [settings.ballDesigns, defaultFace]);
   const selectedMix = active?.motionMix;
   const current = selectedMix?.effects.find(effect => effect.id === selectedMix.defaultEffect);
-  const currentBuiltin = useMemo(() => current && ballEffectCatalog.find(item =>
-    item.id === current.id && sameBallDesign(item.design, current.design)), [current]);
+  const currentBuiltin = useBuiltinBallEffect(current?.id, current?.design);
   const selected = choice ?? currentBuiltin ?? ballEffectCatalog[0];
-  const mixed = useMemo(() => changeBallEffect(base, selected, scope), [base, selected, scope]);
-  const design = useMemo(() => changeBallEffect(base, selected, 'all'), [base, selected]);
+  const diameter = settings.floatingIslandSize ?? 56;
+  const tuning = tuningDraft?.id === selected.id ? tuningDraft.value : selectedMix?.tuning?.[selected.id];
+  const values = tuning ?? autoBallEffectTuning(selected, diameter);
+  const mixed = useMemo(() => changeBallEffect(base, selected, scope, tuning), [base, selected, scope, tuning]);
+  const design = useMemo(() => changeBallEffect(base, selected, 'all', tuning), [base, selected, tuning]);
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     if (scenario !== 'deadline' && scenario !== 'focus') return;
@@ -107,21 +111,24 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
   }
   function choose(item: BallEffect) {
     setChoice(item);
+    if (item.id !== selected.id) setTuningDraft(undefined);
+    setFeedback(undefined);
+  }
+  function adjust(value: BallEffectTuning | null) {
+    setTuningDraft({id:selected.id, value});
     setFeedback(undefined);
   }
   function bindingButton(target: Scope, id?: string) {
     const effect = selectedMix?.effects.find(item => item.id === id);
     if (!effect) return <span className="ball-effect-inherited">默认 · 原动效</span>;
     const label = (target === 'all' ? '默认' : sceneNames[target]) + ' · ' + effect.design.name;
-    const original = ballEffectCatalog.find(item => item.id === effect.id && sameBallDesign(item.design, effect.design));
-    if (!original) return <span key={target} className="ball-effect-inherited">{label}（旧版）</span>;
-    return <button type="button" key={target} className="plain-button" disabled={locked} title={'查看' + label}
-      onClick={() => {
+    return <EffectBinding key={target} effect={effect} label={label} disabled={locked}
+      onChoose={original => {
         choose(original);
         setScope(target);
         setScenario(target === 'all' ? 'idle' : target);
         requestAnimationFrame(() => previewHeading.current?.focus());
-      }}>{label}</button>;
+      }} />;
   }
   return <section className="island-appearance-options ball-preset-settings ball-effect-library" aria-label="球内动效">
     <header className="ball-preset-library-title"><div className="ball-preset-library-name"><h2>球内动效</h2><small>{ballEffectCatalog.length} 款内置</small></div>
@@ -161,7 +168,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
               data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}
               data-display={display} data-urgent={Boolean(phase) || undefined}
               data-activity={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}>
-              <FloatingBallFace shellMotion={activeBallShell(settings)} design={design} shape={shape} scenario={scenario} kind={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}
+              <FloatingBallFace diameter={diameter} shellMotion={activeBallShell(settings)} design={design} shape={shape} scenario={scenario} kind={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}
                 display={display} upcoming={display === 'smart' ? upcoming : undefined} playKey={replay}
                 interaction={scenario === 'hover' || scenario === 'pressed' ? scenario : undefined}
                 deadlinePhase={phase} timerAvailable={scenario === 'focus' || phase === 'deadline'} label={sceneNames[scenario]}
@@ -202,11 +209,28 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
           <div className="ball-preset-actions">
             <button type="button" className="primary-button" disabled={locked} onClick={() => void run(async () => {
               await onChange({ type: 'applyBallDesign', design: mixed, motionOnly: true });
+              setTuningDraft(undefined);
               return '已将「' + selected.design.name + '」用于' + (scope === 'all' ? '全部状态' : sceneNames[scope]) + '。';
             })}>应用动效</button>
           </div>
         </div>
         </div>
+      </div>
+    </div>
+    <div className="ball-motif-tuning" role="group" aria-label="图案调节">
+      <strong>图案调节</strong>
+      <div className="island-settings-segments" role="group" aria-label="图案调节模式">
+        <button type="button" disabled={locked} aria-pressed={!tuning} onClick={() => adjust(null)}>随球径</button>
+        <button type="button" disabled={locked} aria-pressed={!!tuning} onClick={() => adjust(values)}>手动</button>
+      </div>
+      <div className="ball-motif-sliders">
+        {motifControls.map(({key, label, min, max, step}) => <label key={key}>
+          <span>{label}</span><span className="island-width-track"><input type="range" aria-label={label} min={min} max={max} step={step} value={values[key]}
+            style={{'--island-width-fill': (values[key] - min) * 100 / (max - min) + '%'} as CSSProperties}
+            disabled={locked || !tuning} aria-valuetext={motifValue(key, values[key])}
+            onChange={event => adjust({...values, [key]:event.currentTarget.valueAsNumber})} /></span>
+          <output>{motifValue(key, values[key])}</output>
+        </label>)}
       </div>
     </div>
     {selectedMix && <div className="ball-effect-current"><div className="ball-effect-bindings" role="group" aria-label="当前搭配">
@@ -239,4 +263,24 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
     {feedback && <p className="ball-preset-feedback" data-error={feedback.error || undefined}
       role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
   </section>;
+}
+
+const motifControls = [
+  {key:'count', label:'数量', min:1, max:12, step:1},
+  {key:'size', label:'大小', min:50, max:180, step:1},
+  {key:'speed', label:'速度', min:50, max:200, step:1},
+] as const;
+
+function motifValue(key: keyof BallEffectTuning, value: number) {
+  if (key === 'count') return value + ' 个';
+  return key === 'speed' ? value / 100 + '×' : value + '%';
+}
+
+function EffectBinding({effect, label, disabled, onChoose}: {
+  effect: BallEffect; label: string; disabled: boolean; onChoose: (effect: BallEffect) => void;
+}) {
+  const builtin = useBuiltinBallEffect(effect.id, effect.design);
+  return builtin
+    ? <button type="button" className="plain-button" disabled={disabled} title={'查看' + label} onClick={() => onChoose(builtin)}>{label}</button>
+    : <span className="ball-effect-inherited">{label}（旧版）</span>;
 }

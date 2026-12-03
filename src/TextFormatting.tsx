@@ -3,6 +3,45 @@ import { remapTextStyles, sameTextStyles, selectionHasStyle, styleSelection, tex
   type TextColor, type TextSelection, type TextStyle, type TextStyleSpan } from './text-styles';
 import './text-formatting.css';
 
+export function TextColorPicker({ label, value, disabled, onColor }: {
+  label: string; value?: TextColor; disabled?: boolean; onColor: (color?: TextColor) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const host = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function outside(event: PointerEvent) { if (!host.current?.contains(event.target as Node)) setOpen(false); }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); event.stopPropagation(); setOpen(false); trigger.current?.focus();
+    }
+    document.addEventListener('pointerdown', outside, true);
+    window.addEventListener('keydown', escape, true);
+    return () => { document.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', escape, true); };
+  }, [open]);
+  function choose(color?: TextColor) {
+    setOpen(false);
+    trigger.current?.focus({preventScroll:true});
+    onColor(color);
+  }
+  return <span className="paper-color-picker" ref={host}
+    onBlur={e => { if (e.relatedTarget && !host.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
+    <button type="button" className="plain-button paper-color-trigger" aria-expanded={open && !disabled}
+      ref={trigger} disabled={disabled} title={disabled ? '先填写标题或选中正文文字' : label} onClick={() => setOpen(!open)}>
+      <i data-text-color={value} aria-hidden="true"/>{label}<span aria-hidden="true">⌄</span>
+    </button>
+    {open && !disabled && <span className="paper-color-menu" role="group" aria-label={label+'选项'}>
+      <span className="paper-color-caption">{label}
+        <button type="button" className="plain-button" onClick={() => choose()}>恢复默认</button></span>
+      <span className="text-format-swatches">{([['', '默认字色'], ...Object.entries(textColors)] as const).map(([tone, name]) =>
+        <button type="button" className="plain-button text-format-color" key={tone} title={name} aria-label={name}
+          aria-pressed={value === (tone || undefined)} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(tone as TextColor || undefined)}>
+          <i data-text-color={tone || undefined}/></button>)}</span>
+    </span>}
+  </span>;
+}
+
 export function StyledText({ text, textStyles, start = 0, end = text.length }: {
   text: string; textStyles?: readonly TextStyleSpan[]; start?: number; end?: number;
 }) {
@@ -31,6 +70,7 @@ type FormatterProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' 
   start?: number;
   showToolbar?: boolean;
   toolbarActions?: ReactNode;
+  markdownTools?: ReactNode;
   writeText?: (value: string) => string;
   onEdit: (text: string, styles: TextStyleSpan[]) => void;
 };
@@ -55,7 +95,7 @@ function alignInk(input: HTMLTextAreaElement, ink: HTMLDivElement) {
 }
 
 export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>(function FormattedTextarea({
-  value: rawValue, text: rawText, textStyles: rawStyles = [], start: rawStart = 0, showToolbar = true, toolbarActions, writeText, onEdit,
+  value: rawValue, text: rawText, textStyles: rawStyles = [], start: rawStart = 0, showToolbar = true, toolbarActions, markdownTools, children, writeText, onEdit,
   onCompositionStart, onCompositionEnd, disabled, ...textareaProps
 }, externalRef) {
   const { text, styles: textStyles, start } = textareaDocument(rawText, rawStyles, rawStart);
@@ -68,9 +108,9 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
   const [selected, setSelected] = useState<TextSelection>({ start: 0, end: 0 });
   const [composing, setComposing] = useState(false);
   const selectedWord = selected.start < selected.end;
-  const canFormat = !disabled && selectedWord;
+  const canFormat = !disabled && !textareaProps.readOnly && !textareaProps.hidden && selectedWord;
   const visibleStyles = textStyles.filter(span => span.end > start && span.start < start + value.length);
-  const showInk = visibleStyles.length > 0 && !composing;
+  const showInk = visibleStyles.length > 0 && !composing && !textareaProps.hidden;
 
   // Keep the actual textarea for selection, keyboard editing and Windows IME. The ink layer
   // paints formatting over the same text area and stays outside interaction and accessibility.
@@ -136,7 +176,7 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
 
   function applyStyle(patch: TextStyle) {
     const node = input.current;
-    if (!node || disabled || composition.current) return;
+    if (!node || disabled || textareaProps.readOnly || composition.current) return;
     const range = selection(node);
     if (range.start >= range.end) return;
     const next = styleSelection(text, textStyles, range, patch);
@@ -151,10 +191,12 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
     if (input.current) applyStyle({ [field]: !selectionHasStyle(textStyles, selection(input.current), field, true) });
   }
 
-  return <div className="formatted-editor" data-format-toolbar={showToolbar}>
+  return <div className={markdownTools ? 'formatted-editor paper-markdown-editor' : 'formatted-editor'} data-format-toolbar={showToolbar}>
     {(showToolbar || toolbarActions) && <div className="text-format-controls" role="group"
       aria-label={toolbarActions ? '正文工具' : '正文格式'} title={selectedWord || toolbarActions ? undefined : '先选中文字，再设置格式'}>
-      {showToolbar && <>
+      {markdownTools ? <>{markdownTools}<TextColorPicker label="文字颜色" disabled={!canFormat}
+        value={(Object.keys(textColors) as TextColor[]).find(color => selectionHasStyle(textStyles, selected, 'color', color))}
+        onColor={color => applyStyle({ color })} /></> : showToolbar && <>
       <button type="button" className="plain-button text-format-bold" title="加粗（Ctrl+B）" aria-label="加粗" disabled={!canFormat}
         aria-pressed={selectionHasStyle(textStyles, selected, 'bold', true)} onMouseDown={event => event.preventDefault()} onClick={() => setStyle('bold')}>B</button>
       <button type="button" className="plain-button text-format-italic" title="斜体（Ctrl+I）" aria-label="斜体" disabled={!canFormat}
@@ -213,12 +255,13 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
         textareaProps.onKeyDown?.(event);
         if (event.defaultPrevented || event.nativeEvent.isComposing || composition.current || event.altKey || !(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
-        if (key === 'b' || key === 'i') { event.preventDefault(); setStyle(key === 'b' ? 'bold' : 'italic'); }
+        if (!markdownTools && (key === 'b' || key === 'i')) { event.preventDefault(); setStyle(key === 'b' ? 'bold' : 'italic'); }
         if ((key === 'z' || key === 'y') && undo(key === 'y' || event.shiftKey)) event.preventDefault();
       }} />
     {showInk && <div className="text-format-ink" ref={ink} aria-hidden="true">
       <StyledText text={value} textStyles={visibleStyles.map(span => ({ ...span, start: span.start - start, end: span.end - start }))} />
       {value.endsWith('\n') ? '\u200b' : null}
     </div>}
+    {children}
   </div>;
 });

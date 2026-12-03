@@ -35,7 +35,7 @@ type UpcomingReadout = { label: string; title: string; calendar?: { day: string;
 export function FloatingBallFace({ value, count, totalCount = count, kind, deadlinePhase, timerAvailable = false, progress = 0,
   subject, label, upcoming, display = 'smart',
   shape = 'circle', feedbackKey, motionEnabled = true, appearance, standby, design, scenario, playKey,
-  resolvedScene, surfaceOpacity = 60, interaction, shellMotion }: {
+  resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter }: {
   value: string | number;
   count: number;
   totalCount?: number;
@@ -54,6 +54,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   standby?: boolean;
   design?: BallDesign;
   shellMotion?: BallShellMotion;
+  diameter?: number;
   scenario?: BallScenario;
   playKey?: number;
   resolvedScene?: ReturnType<typeof resolveBallInteraction>;
@@ -140,6 +141,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     </span>}
     {effect && <span className="ball-effect-overlay" data-effect-id={effect.id} aria-hidden="true">
       <BallDesignVisual design={effect.design} scenario={effectScenario} animate={motionEnabled}
+        effectId={effect.id} tuning={design?.motionMix?.tuning} diameter={diameter}
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
     </span>}
     {defaultFinish && !shellMotion && !(protectedReadout && ring > 0) && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
@@ -191,7 +193,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
 type Interaction = { hovering: boolean; interacting: boolean };
 
 export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, upcoming, material, skin, display, generation, appearance,
-  design, shellMotion, scenario = 'idle', surfaceOpacity,
+  design, shellMotion, scenario = 'idle', surfaceOpacity, diameter,
   shape = 'circle', feedbackKey, motionEnabled = true, onInteractionChange, onExpand, onQuickActions, onResize, onError }: {
   pendingTaskCount: number;
   totalCount: number;
@@ -209,6 +211,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   appearance?: FloatingBallAppearance;
   design?: BallDesign;
   shellMotion?: BallShellMotion;
+  diameter?: number;
   scenario?: BallScenario;
   surfaceOpacity?: number;
   onInteractionChange?: (state: Interaction) => void;
@@ -378,7 +381,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     <span className="island-ball-surface" data-shape={shape} data-surface={material} data-ball-style={skin} data-display={display}
       data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}
       data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
-      <FloatingBallFace kind={shownActivity?.kind} deadlinePhase={shownActivity?.phase} count={pendingTaskCount} totalCount={totalCount} upcoming={upcoming}
+      <FloatingBallFace diameter={diameter} kind={shownActivity?.kind} deadlinePhase={shownActivity?.phase} count={pendingTaskCount} totalCount={totalCount} upcoming={upcoming}
         timerAvailable={shownActivity?.timerAvailable}
         value={shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label}
