@@ -114,8 +114,11 @@ export function useOrderDrag(move: Move, saving: boolean, scrollSelector: string
         const rows = grip.closest(orderRow)?.parentElement;
         const scroll = rows?.closest<HTMLElement>(scrollSelector);
         if (!rows || !scroll) return;
-        event.preventDefault();
-        grip.focus({ preventScroll: true });
+        // 设置页签兼作切页按钮，让浏览器按实际输入区分鼠标聚焦和键盘聚焦。
+        if (grip.getAttribute('role') !== 'tab') {
+          event.preventDefault();
+          grip.focus({ preventScroll: true });
+        }
         grip.setPointerCapture(event.pointerId);
         session.current = { id, pointer: event.pointerId, grip, rows, scroll,
           startX: event.clientX, startY: event.clientY, x: event.clientX, y: event.clientY, dragging: false };

@@ -86,8 +86,6 @@
   padding: 16px var(--reader-gutter) 20px;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--reader-line) transparent;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;

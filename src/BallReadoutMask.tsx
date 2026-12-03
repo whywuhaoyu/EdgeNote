@@ -22,6 +22,8 @@ export default function BallReadoutMask({ svg, id }: { svg: RefObject<SVGSVGElem
         boxes.push([view.x + (left - box.left - 1) * sx, view.y + (top - box.top - 1) * sy,
           (right - left + 2) * sx, (bottom - top + 2) * sy]);
       };
+      const icon = face.querySelector(':scope > .glyph')?.getBoundingClientRect();
+      if (icon) reserve(icon.left, icon.right, icon.top, icon.bottom);
       const text = document.createTreeWalker(face, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
       for (let node = text.nextNode(); node; node = text.nextNode()) {

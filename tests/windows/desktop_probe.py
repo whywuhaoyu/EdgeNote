@@ -2,7 +2,9 @@
 import ctypes
 import ctypes.wintypes as w
 import json
+import os
 import sys
+import time
 
 sys.stdout.reconfigure(encoding='utf-8')
 
@@ -59,6 +61,43 @@ elif cmd == 'ball-title-tip':
         u.SendMessageTimeoutW(handle, 13, len(text), ctypes.byref(text), 2, 500, ctypes.byref(received))
         result.append(dict(frame, title=text.value))
     print(json.dumps(result, ensure_ascii=False))
+elif cmd == 'drag-reminder':
+    owner, pid = map(int, sys.argv[2:4])
+    assert os.environ.get('EDGENOTE_QA_DESKTOP', '').startswith('EdgeNoteQA')
+    assert any(frame['hwnd'] == owner and frame['title'] == '悬笺 EdgeNote' for frame in windows(pid))
+    children = []
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def find_render(child, _):
+        name = ctypes.create_unicode_buffer(128)
+        u.GetClassNameW(child, name, 128)
+        if name.value == 'Chrome_RenderWidgetHostHWND' and u.IsWindowVisible(child):
+            children.append(child)
+        return True
+    u.EnumChildWindows(owner, find_render, 0)
+    assert len(children) == 1, children
+    target = children[0]
+    u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+    u.ScreenToClient.argtypes = [w.HWND, ctypes.POINTER(w.POINT)]
+    rect = w.RECT()
+    assert u.GetWindowRect(owner, ctypes.byref(rect))
+    center = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+    def post(message, buttons, dx, dy):
+        point = w.POINT(center[0] + dx, center[1] + dy)
+        assert u.ScreenToClient(target, ctypes.byref(point))
+        assert u.PostMessageW(target, message, buttons, (point.y & 65535) << 16 | (point.x & 65535))
+    frames = []
+    post(0x200, 0, 0, 0)
+    time.sleep(.55)
+    post(0x201, 1, 0, 0)
+    try:
+        for step in range(1, 21):
+            post(0x200, 1, -6 * step, -3 * step)
+            time.sleep(.02)
+            assert u.GetWindowRect(owner, ctypes.byref(rect))
+            frames.append([rect.left, rect.top])
+    finally:
+        post(0x202, 0, -120, -60)
+    print(json.dumps(frames))
 elif cmd == 'window-state':
     hwnd = w.HWND(int(sys.argv[2]))
     rect = w.RECT()

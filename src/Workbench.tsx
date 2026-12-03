@@ -2151,33 +2151,35 @@ function WorkbenchContent() {
         </section>}
         {islandSettingsSection === 'templates' && snapshot && <TemplateLibrary key={snapshot.generation}
           snapshot={snapshot} dispatch={dispatch} clearError={clearError} edit={templateEdit} onEdit={setTemplateEdit} />}
-        {islandSettingsSection === 'data' && <LibrarySettings busy={busy} onChanged={async () => {
-          setGroup('all');
-          setSearch('');
-          setNotice('');
-          setSettingsFailure('');
-          clearError();
-          await reload();
-        }}>
-          <div className="library-row"><span>导出资料库备份<small>包含纸笺、分类、模板、草稿和设置。外部文件需另行复制，模型密钥需在新机重新配置。</small>
-            {snapshot && <small>纸笺和草稿中的外部文件引用共 {[...snapshot.data.items, ...Object.values(snapshot.data.drafts ?? {})]
-              .reduce((count, entry) => count + (entry.references?.filter(reference => reference.kind === 'file').length ?? 0), 0)} 条。</small>}</span>
-            <button type="button" className="primary-button" aria-label="导出资料库备份" disabled={busy || !snapshot} onClick={() => { void backup(); }}><Icon name="archive" size={15} />导出备份</button>
-          </div>
-          <div className="library-row"><span>从备份恢复<small>预览备份后恢复到当前库</small></span>
-            <button type="button" className="plain-button" aria-label="恢复备份" disabled={busy} onClick={() => { void importPreview(); }}><Icon name="folderOpen" size={15} />选择备份文件…</button>
-          </div>
-          <div className="library-row"><span>救出当前内容<small>保存异常时导出当前数据</small></span>
-            <button type="button" className="plain-button" aria-label="救出当前内容" disabled={busy || !snapshot} onClick={() => { void backup(true); }}><OutlineIcon name="rescue" size={15} />导出救援文件</button>
-          </div>
-          {snapshot && <FileReferenceRecovery key={snapshot.generation} snapshot={snapshot} onApply={dispatch} />}
-        </LibrarySettings>}
-        {islandSettingsSection === 'data' && snapshot && <SalesContentPack key={snapshot.generation} snapshot={snapshot}
-          onApply={async operation => {
-            const next = await dispatch(operation, snapshot.generation);
-            if (next.saveError) throw new Error(next.saveError);
-            return next;
-          }} />}
+        {islandSettingsSection === 'data' && <div className="library-settings">
+          <LibrarySettings busy={busy} onChanged={async () => {
+            setGroup('all');
+            setSearch('');
+            setNotice('');
+            setSettingsFailure('');
+            clearError();
+            await reload();
+          }}>
+            <div className="library-row"><span>导出资料库备份<small>包含纸笺、分类、模板、草稿和设置。外部文件需另行复制，模型密钥需在新机重新配置。</small>
+              {snapshot && <small>纸笺和草稿中的外部文件引用共 {[...snapshot.data.items, ...Object.values(snapshot.data.drafts ?? {})]
+                .reduce((count, entry) => count + (entry.references?.filter(reference => reference.kind === 'file').length ?? 0), 0)} 条。</small>}</span>
+              <button type="button" className="primary-button" aria-label="导出资料库备份" disabled={busy || !snapshot} onClick={() => { void backup(); }}><Icon name="archive" size={15} />导出备份</button>
+            </div>
+            <div className="library-row"><span>从备份恢复<small>预览备份后恢复到当前库</small></span>
+              <button type="button" className="plain-button" aria-label="恢复备份" disabled={busy} onClick={() => { void importPreview(); }}><Icon name="folderOpen" size={15} />选择备份文件…</button>
+            </div>
+            <div className="library-row"><span>救出当前内容<small>保存异常时导出当前数据</small></span>
+              <button type="button" className="plain-button" aria-label="救出当前内容" disabled={busy || !snapshot} onClick={() => { void backup(true); }}><OutlineIcon name="rescue" size={15} />导出救援文件</button>
+            </div>
+            {snapshot && <FileReferenceRecovery key={snapshot.generation} snapshot={snapshot} onApply={dispatch} />}
+          </LibrarySettings>
+          {snapshot && <SalesContentPack key={snapshot.generation} snapshot={snapshot}
+            onApply={async operation => {
+              const next = await dispatch(operation, snapshot.generation);
+              if (next.saveError) throw new Error(next.saveError);
+              return next;
+            }} />}
+        </div>}
         </div>
       </div></section> : !reviewOpen && snapshot && <section className="workbench-main" aria-label={selectedTitle}>
         {(reviewReturn || originalList) && <div className="workbench-review-return">

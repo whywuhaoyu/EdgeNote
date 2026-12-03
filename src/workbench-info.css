@@ -37,7 +37,6 @@
 .workbench-info-content {
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   padding: 4px 18px 12px;
   color: var(--muted);
   line-height: 1.65;
@@ -129,7 +128,6 @@
   overflow: auto;
   border-inline-end: 1px solid var(--workbench-divider);
   background: var(--surface);
-  scrollbar-width: thin;
 }
 .workbench-guide-nav > button {
   display: inline-flex; flex: none; align-items: center; justify-content: start; gap: 8px; min-height: 33px;

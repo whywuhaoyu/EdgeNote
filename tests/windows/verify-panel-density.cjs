@@ -73,6 +73,11 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     assert.ok(capture.native, name + ' 缺少原生窗口');
     capture.windowFile = name + '-hwnd.png';
   };
+  const assertResizeDirection = async rising => {
+    const cursor = rising ? 'nesw-resize' : 'nwse-resize';
+    assert.equal(await grip().evaluate(node => getComputedStyle(node).cursor), cursor);
+    assert.equal(await grip().locator('svg path').getAttribute('transform'), rising ? 'rotate(90 12 12)' : null);
+  };
   const choose = async (name, query = name, isShortcut = true) => {
     await button(main, '全部分类').click();
     const dialog = main.getByRole('dialog', { name: '全部分类', exact: true });
@@ -362,7 +367,8 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
 
   // CDP 给隔离 WebView 发送真实鼠标序列，不移动 Windows 系统鼠标。向内拖动可让轨迹留在小窗内。
   await set({ islandPanelWidth: 624, islandPanelHeight: 510 });
-  await frame(624, 510);
+  const topBounds = await frame(624, 510);
+  await assertResizeDirection(false);
   const handle = await grip().boundingBox();
   assert.ok(handle && handle.width > 0 && handle.height > 0);
   await grip().hover();
@@ -390,7 +396,8 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     const { islandPanelWidth: width, islandPanelHeight: height } = snap.data.settings;
     return width < 624 && height < 510 && width >= 360 && height >= 320 && snap.savedRevision === snap.revision && { width, height };
   }, '拖动固定手柄保存宽高');
-  await frame(resized.width, resized.height);
+  const topResized = await frame(resized.width, resized.height);
+  assert.equal(topResized.top, topBounds.top, '顶部固定时缩小面板，下沿移动，顶边保持原位');
   await grip().press('ArrowDown');
   const afterKey = await wait(async () => {
     const s = await state();
@@ -399,6 +406,18 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
   await frame(resized.width, afterKey);
   report.panelDrag = { initial: [624, 510], afterPointer: resized, afterKeyboard: [resized.width, afterKey] };
   await capture(main, 'panel-density-05-resized');
+  await grip().focus();
+  for (let step = 0; step < 4; step++) await main.keyboard.press('ArrowRight');
+  await saved({ islandPanelWidth: resized.width + 32, islandPanelHeight: afterKey });
+  await frame(resized.width + 32, afterKey);
+  await set({ islandPanelWidth: 360, islandPanelHeight: 320 });
+  await frame(360, 320);
+  await grip().press('ArrowLeft');
+  await grip().press('ArrowUp');
+  await main.locator('.panel-resize-readout').waitFor({ state: 'hidden' });
+  await saved({ islandPanelWidth: 360, islandPanelHeight: 320 });
+  await set({ islandPanelWidth: resized.width, islandPanelHeight: afterKey });
+  await frame(resized.width, afterKey);
   await set({ islandPanelCategoryMode: 'selected', islandPanelCategoryLimit: 2,
     islandPanelCategoryIds: ['panel-cat-1'], islandPanelCategoryDirectory: 'hide' });
   main = await restart();
@@ -435,6 +454,7 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
     await open();
     const hwnd = await frame(resized.width, afterKey);
     await assertFixedGrip();
+    if (dock !== 'float') await assertResizeDirection(dock === 'right');
     const work = probe('monitor-work', hwnd.hwnd);
     if (dock === 'float') {
       assert(hwnd.left >= work.left && hwnd.top >= work.top && hwnd.left + hwnd.width <= work.right && hwnd.top + hwnd.height <= work.bottom);
@@ -445,29 +465,46 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
         await change(main, { type: 'setPaperPanelPosition', position: { x, y }, dock: 'float' });
         await open();
         await assertFixedGrip();
+        const growsLeft = x > 5000, growsUp = y > 5000;
+        await assertResizeDirection(growsLeft !== growsUp);
+        const beforeGrow = await frame(resized.width, afterKey);
         const lineup = await toolbar().evaluate(node => [...node.querySelectorAll('.island-feed-actions > button, .island-feed-window-actions > button, .panel-resize-grip')]
           .map(button => { const { x, y, width, height } = button.getBoundingClientRect(); return { x, y, width, height }; }));
         assert.equal(lineup.length, 7);
         assert(lineup.every(rect => Math.abs(rect.y - lineup[0].y) <= 1 && rect.height === lineup[0].height), '固定缩放手柄与顶栏按钮共用同一纵向位置和高度');
         (report.floatingPanelToolbars ??= {})[corner] = lineup;
         await capture(main, 'panel-density-floating-toolbar-' + corner);
-        if (corner === 'bottom-right') {
-          const handle = await grip().boundingBox();
-          const x = handle.x + handle.width / 2;
-          const y = handle.y + handle.height / 2;
-          await main.mouse.move(x, y);
-          await main.mouse.down();
-          await main.mouse.move(x - 20, y - 12);
-          await main.mouse.up();
-          const larger = await wait(async () => {
-            const snap = await state();
-            const { islandPanelWidth: width, islandPanelHeight: height } = snap.data.settings;
-            return width > resized.width && height > afterKey && snap.savedRevision === snap.revision && { width, height };
-          }, '右下固定原生落点时，向桌面内侧拉大真实窗口');
-          await frame(larger.width, larger.height);
-          await set({ islandPanelWidth: resized.width, islandPanelHeight: afterKey });
-          await frame(resized.width, afterKey);
-        }
+        const handle = await grip().boundingBox();
+        const gripX = handle.x + handle.width / 2, gripY = handle.y + handle.height / 2;
+        await main.mouse.move(gripX, gripY);
+        await main.mouse.down();
+        await main.mouse.move(gripX + (growsLeft ? -16 : 16), gripY + (growsUp ? -10 : 10));
+        await main.mouse.up();
+        const larger = await wait(async () => {
+          const snap = await state();
+          const { islandPanelWidth: width, islandPanelHeight: height } = snap.data.settings;
+          return width > resized.width && height > afterKey && snap.savedRevision === snap.revision && { width, height };
+        }, `${corner} 向桌面内侧拉大真实窗口`);
+        const afterGrow = await frame(larger.width, larger.height);
+        const edgeChange = {
+          left: beforeGrow.left - afterGrow.left, top: beforeGrow.top - afterGrow.top,
+          right: afterGrow.left + afterGrow.width - beforeGrow.left - beforeGrow.width,
+          bottom: afterGrow.top + afterGrow.height - beforeGrow.top - beforeGrow.height,
+        };
+        assert(growsLeft ? edgeChange.left > edgeChange.right : edgeChange.right > edgeChange.left,
+          `${corner} 拉动方向对应主要移动的水平边沿`);
+        assert(growsUp ? edgeChange.top > edgeChange.bottom : edgeChange.bottom > edgeChange.top,
+          `${corner} 拉动方向对应主要移动的垂直边沿`);
+        await grip().press(growsLeft ? 'ArrowRight' : 'ArrowLeft');
+        await grip().press(growsUp ? 'ArrowDown' : 'ArrowUp');
+        await saved({ islandPanelWidth: larger.width - 8, islandPanelHeight: larger.height - 8 });
+        await frame(larger.width - 8, larger.height - 8);
+        (report.floatingPanelResize ??= {})[corner] = {
+          cursor: growsLeft !== growsUp ? 'nesw-resize' : 'nwse-resize', grown: larger, edgeChange,
+          shrunk: { width: larger.width - 8, height: larger.height - 8 },
+        };
+        await set({ islandPanelWidth: resized.width, islandPanelHeight: afterKey });
+        await frame(resized.width, afterKey);
         for (const width of corner.startsWith('bottom') ? [360, 431, 480] : []) {
           await set({ islandPanelWidth: width });
           await frame(width, afterKey);
@@ -490,7 +527,7 @@ async function verify({ main, invoke, state, change, wait, shot, pass, restart, 
       }
     } else assert.equal(dock === 'left' ? hwnd.left : hwnd.left + hwnd.width, dock === 'left' ? work.left : work.right);
   }
-  pass('四种停靠与四种浮动落点下缩放固定在顶栏右端，360、431 和 480 像素宽、120% 字号下控件无重叠');
+  pass('四种停靠与四种浮动落点下缩放固定在顶栏右端，图标、光标、拖动和方向键一致，360、431 和 480 像素宽、120% 字号下控件无重叠');
 
   await button(main, '收起纸笺面板').click();
   await wait(async () => await app().getAttribute('data-mode') === 'compact', '收起浮动纸笺面板');

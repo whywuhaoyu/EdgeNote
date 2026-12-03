@@ -73,7 +73,25 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
   assert(!browsed.workspace.settingsDrafts?.template, '切换后没有无意义的模板草稿');
   pass('浏览内置、搜索两组和修改后还原均可直接切换，原件和草稿状态正确');
   const leave = bench.getByRole('dialog', { name: '保存模板修改？' });
+  const checkLeaveLayout = () => leave.evaluate(dialog => {
+    const style = getComputedStyle(dialog);
+    const header = dialog.querySelector('header');
+    const close = header.querySelector('button');
+    const paper = getComputedStyle(document.querySelector('.workbench')).getPropertyValue('--island-paper').trim();
+    const box = dialog.getBoundingClientRect();
+    return style.borderTopWidth === '1px' && style.borderRadius === '8px' &&
+      style.getPropertyValue('--data-paper').trim() === paper && getComputedStyle(header).display === 'flex' &&
+      close.getBoundingClientRect().left > box.left + box.width / 2 &&
+      dialog.scrollWidth <= dialog.clientWidth + 1 &&
+      document.activeElement === dialog.querySelector('[data-continue-editing]');
+  });
   await currentBody.fill('仅待放弃的修改');
+  await pickRow('会议纪要').click();
+  assert(await checkLeaveLayout(), '未保存确认沿用主题纸色、细边框、右上角关闭和安全初始焦点');
+  await shot(bench, 'template-leave-dialog-rice');
+  await bench.keyboard.press('Escape');
+  await leave.waitFor({ state: 'hidden' });
+  assert.equal(await currentBody.inputValue(), '仅待放弃的修改');
   await pickRow('会议纪要').click();
   await button(leave, '继续编辑').click();
   assert.equal(await currentBody.inputValue(), '仅待放弃的修改');
@@ -446,6 +464,15 @@ module.exports = async function verifyTemplates({ main, bench, invoke, state, ch
     return reached;
   }), '窄窗模板列表可滚到末尾');
   await shot(bench, 'template-library-narrow-dark');
+  await button(library, '新建模板').click();
+  await currentName.fill('窄窗未保存的模板');
+  await button(library, '取消').click();
+  assert(await checkLeaveLayout(), '石墨窄窗大字号的确认框主题正确且没有横向溢出');
+  await button(leave, '保存修改').waitFor();
+  await shot(bench, 'template-leave-dialog-dark-narrow');
+  await button(leave, '关闭确认框').click();
+  assert.equal(await currentName.inputValue(), '窄窗未保存的模板');
+  await discardCurrent();
   await attributes(library);
   await library.getByRole('textbox', { name: '新清单项' }).scrollIntoViewIfNeeded();
   await shot(bench, 'template-properties-narrow-dark');

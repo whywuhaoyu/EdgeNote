@@ -10,22 +10,22 @@ const assets = readdirSync(folder).filter(file => file.endsWith('.json')).map(fi
 });
 const states = ['idle', 'empty', 'upcoming', 'hover', 'pressed', 'focus', 'deadline', 'due', 'overdue'];
 
-test('内置目录的六组名称和单独发行的 30 份插件逐项对应', () => {
+test('内置库展示八个插画及科技动效，停用作品不随设置页加载', () => {
   const index = readFileSync(path.join(folder, 'index.ts'), 'utf8');
-  const groups = [...index.matchAll(/category: '([^']+)', ids: \[([^\]]+)\]/g)].map(([, category, ids]) =>
-    ({ category, ids: [...ids.matchAll(/'([^']+)'/g)].map(match => match[1]) }));
-  assert.deepEqual(groups.map(group => group.category), ['环绕', '扫描', '水波', '机械', '纸墨', '微景']);
-  assert.ok(groups.every(group => group.ids.length === 5));
-  assert.deepEqual(groups.flatMap(group => group.ids).sort(), assets.map(asset => asset.id).sort());
-  assert.equal(new Set(assets.map(({ design }) => design.name)).size, 30);
-  assert.equal(assets.find(asset => asset.id === 'cinnabar-orbit')?.design.name, '朱砂绕珠');
+  const files = [...index.matchAll(/from '\.\/([^']+)\.json'/g)].map(([, id]) => id);
+  assert.deepEqual(files, ['falling-petals', 'optical-prism', 'phosphor-scope', 'eink-matrix',
+    'paper-crane', 'lantern-firefly', 'celadon-koi', 'ginkgo-breeze']);
+  assert.deepEqual([...index.matchAll(/\bid: '([^']+)', design:/g)].map(([, id]) => id), files);
+  assert.equal(new Set(assets.map(({ design }) => design.name)).size, assets.length);
 });
 
-test('每款内置动效符合独立 v1 文件预算且所有状态只引用可见图层', () => {
+test('内置与历史动效符合对应版本预算，各状态只引用可见图层', () => {
+  const illustrated = new Set(['falling-petals', 'paper-crane', 'lantern-firefly', 'celadon-koi', 'ginkgo-breeze',
+    'optical-prism', 'phosphor-scope', 'eink-matrix']);
   for (const { id, bytes, design } of assets) {
-    assert.equal(design.version, 1, id);
+    assert.equal(design.version, illustrated.has(id) ? 2 : 1, id);
     assert.equal(design.format, 'edgenote.ball-design', id);
-    assert.ok(bytes <= 64 * 1024, id);
+    assert.ok(bytes <= (design.version === 2 ? 256 : 64) * 1024, id);
     const layers = new Map(design.layers.map(layer => [layer.id, layer]));
     assert.ok(layers.size === design.layers.length && layers.size <= 16, id);
     assert.deepEqual(Object.keys(design.states).sort(), [...states].sort(), id);
@@ -47,7 +47,7 @@ test('每款内置动效符合独立 v1 文件预算且所有状态只引用可�
   }
 });
 
-test('内置插件的常驻读数各有可见的循环位移或轮廓变化，到期效果在六秒内结束', () => {
+test('各动效的常驻读数伴随可见的循环位移或轮廓变化，到期效果在六秒内结束', () => {
   const designs = new Set();
   for (const { id, design } of assets) {
     const layers = new Map(design.layers.map(layer => [layer.id, layer]));
@@ -91,4 +91,23 @@ test('沙漏到期时壳体和砂面绕同一转轴同步翻转', () => {
     });
   });
   assert.deepEqual(axes[0], axes[1]);
+});
+
+test('细花瓣沿读数两侧分批落下，单瓣更小且日常落瓣频率提高', () => {
+  const current = assets.find(asset => asset.id === 'falling-petals').design;
+  const previous = require('./fixtures/ball-effects-0.4.27/falling-petals.json');
+  const falling = design => design.states.idle.tracks.filter(t => t.repeat && t.property === 'translateY');
+  const frequency = tracks => tracks.reduce((sum, t) => sum + 1000 / t.durationMs, 0);
+  const tracks = falling(current);
+  assert.equal(tracks.length, 6);
+  assert.ok(frequency(tracks) >= 4 * frequency(falling(previous)));
+  for (const track of tracks) {
+    const g = current.layers.find(layer => layer.id === track.layerId).geometry;
+    assert.equal(g.kind, 'image');
+    assert.ok(Math.max(g.width, g.height) <= 9.5);
+    assert.ok(g.x + g.width < 45 || g.x > 55);
+  }
+  const phases = current.states.idle.tracks.filter(t => t.property === 'opacity')
+    .map(t => t.keyframes.find(f => f.value === 0)?.offset);
+  assert.ok(!phases.includes(undefined) && new Set(phases).size === tracks.length);
 });

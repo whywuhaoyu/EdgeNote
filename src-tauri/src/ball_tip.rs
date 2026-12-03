@@ -128,21 +128,24 @@ pub(crate) fn set_ball_title_tip(
     if source.label() != "main" {
         return Err("只有悬笺球可以显示标题。".into());
     }
-    let valid = {
-        let state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+    let text = text.filter(|s| !s.trim().is_empty() && !s.contains('\0') && s.chars().count() <= 20_100);
+    // 关闭提示必须随按下立即生效。窗口正在切换时跳过这一次悬停提示，避免阻塞消息循环。
+    let text = text.filter(|_| runtime.window.try_lock().is_ok_and(|state| {
         state.mode == IslandMode::Compact && state.dock == "float" && !state.suppressed
+    }));
+    let tip = if let Some(text) = text {
+        let owner = source.hwnd().map_err(|e| e.to_string())?.0 as usize;
+        let scale = source.scale_factor().map_err(|e| e.to_string())?;
+        Some((owner, text, scale))
+    } else {
+        None
     };
-    let text = text.filter(|s| {
-        valid && !s.trim().is_empty() && !s.contains('\0') && s.chars().count() <= 20_100
-    });
-    let owner = source.hwnd().map_err(|e| e.to_string())?.0 as usize;
-    let scale = source.scale_factor().map_err(|e| e.to_string())?;
     source
         .run_on_main_thread(move || {
             TIP.with(|slot| {
                 let mut slot = slot.borrow_mut();
                 slot.take();
-                if let Some(text) = text {
+                if let Some((owner, text, scale)) = tip {
                     *slot = unsafe { BallTip::show(owner as HWND, text, scale) };
                 }
             })

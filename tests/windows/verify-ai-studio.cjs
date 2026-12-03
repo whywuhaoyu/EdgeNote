@@ -719,7 +719,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
 
     await button(bench, '悬笺球').click();
     const ballStudio = bench.locator('.ball-preset-settings');
-    await ballStudio.locator('summary').click();
+    const customBallSummary = ballStudio.locator('.ball-preset-custom > summary');
+    await customBallSummary.click();
     const ballPrompt = ballStudio.getByRole('textbox', { name: '悬笺球方案描述' });
     const shortBallSeed = '细环，低速涟漪，颜色松绿';
     assert.equal(await ballPrompt.getAttribute('maxlength'), '800');
@@ -837,7 +838,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         probe('resize', host.hwnd, Math.round(width * scale), Math.round(height * scale));
         await wait(async () => await bench.evaluate(expected => Math.abs(innerWidth - expected) <= 2, width),
           '插件库原生窗口宽度 ' + width);
-        await ballStudio.locator('summary').evaluate(node => node.scrollIntoView({ block: 'start' }));
+        await customBallSummary.evaluate(node => node.scrollIntoView({ block: 'start' }));
         const layout = await ballStudio.evaluate(node => {
           const library = node.querySelector('.ball-preset-library');
           const editor = node.querySelector('.ball-preset-editor');
@@ -1150,7 +1151,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(freshStudio, '验证并预览').click();
     await freshStudio.getByText('验证通过。', { exact: true }).waitFor();
     const draft = JSON.parse(await draftEditor.inputValue());
-    const otherPreview = credentialPage.locator('.island-ball-preview-settings .ball-design-visual ellipse[stroke="' + draft.layers[0].stroke.color + '"]');
+    const otherPreview = credentialPage.locator('.island-ball-preview-settings .ball-design-visual')
+      .locator(`[data-layer-id="${draft.layers[0].id}"] [stroke="${draft.layers[0].stroke.color}"]`);
     await otherPreview.waitFor();
     const draftText = JSON.stringify({ ...draft, name: '还没保存的草稿' });
     await draftEditor.fill(draftText);

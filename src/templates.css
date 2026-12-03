@@ -59,7 +59,7 @@
   background: transparent;
   color: var(--template-ink);
 }
-.template-options { min-height: 0; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.template-options { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .template-picker-presets { align-self: flex-start; color: var(--template-accent); }
 .template-option-group + .template-option-group { margin-top: 7px; }
 .template-option-group > p { margin: 5px 7px; color: var(--template-muted); font-size: 1.1rem; }
@@ -201,7 +201,8 @@
 .template-legacy-body { min-height: 174px; max-height: 40vh; overflow: auto; white-space: pre-wrap; padding: 12px; border: 1px solid var(--template-line); border-radius: 4px; }
 .template-convert { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--template-muted); }
 .template-convert button { border: 1px solid var(--template-line); }
-.template-leave-dialog footer > div { flex-wrap: wrap; }
+.confirmation-dialog.template-leave-dialog { width: 400px; }
+.template-leave-dialog > footer > div { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 860px) {
   .template-fields { grid-template-columns: minmax(0, 1fr); }
   .template-attributes .template-properties, .template-attributes .template-details { grid-template-columns: minmax(0, 1fr); }

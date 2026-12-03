@@ -14,7 +14,7 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
     return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' ? route.continue() : route.abort('internetdisconnected');
   });
   await offline(main);
-  const section = bench.getByRole('region', { name: '内容包', exact: true });
+  const section = bench.getByRole('region', { name: '导入球面与模板', exact: true });
   const button = name => section.getByRole('button', { name, exact: true });
   const names = snapshot => ({
     ball: snapshot.data.settings.ballDesigns?.map(preset => preset.design.name) ?? [],
@@ -29,7 +29,31 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
   const settings = async patch => change(bench, { type: 'setSettings', settings: { ...(await state()).data.settings, ...patch } });
   await bench.getByRole('tab', { name: '数据与备份', exact: true }).click();
   assert.equal(await bench.getByRole('heading', { name: '购买与授权' }).count(), 0);
-  await button('查看内容包').click();
+  const checkFrame = async () => {
+    await bench.mouse.move(4, 4);
+    return section.evaluate(pack => {
+      const style = getComputedStyle(pack);
+      const buttonStyle = getComputedStyle(pack.querySelector('button:not(.sales-pack-toggle)'));
+      const adjacentStyle = getComputedStyle(pack.previousElementSibling);
+      const bounds = pack.getBoundingClientRect();
+      const preview = pack.querySelector('.sales-pack-content')?.getBoundingClientRect();
+      return style.borderTopWidth === '1px' && style.borderTopColor === adjacentStyle.borderTopColor &&
+        style.backgroundColor === adjacentStyle.backgroundColor && style.borderRadius === adjacentStyle.borderRadius &&
+        buttonStyle.borderTopWidth === '1px' && buttonStyle.borderTopColor === style.borderTopColor &&
+        (!preview || (preview.left > bounds.left && preview.right < bounds.right && preview.bottom < bounds.bottom));
+    });
+  };
+  await button('查看示例').scrollIntoViewIfNeeded();
+  assert(await checkFrame(), '收起的内容包与相邻卡片边框、圆角及纸色一致');
+  await shot(bench, 'free-content-collapsed');
+  assert.equal(await section.locator('.sales-pack-content').count(), 0);
+  const openFromCollapsed = bench.waitForEvent('filechooser');
+  await button('打开内容包文件').click();
+  const fileChooser = await openFromCollapsed;
+  await fileChooser.setFiles(packPath);
+  await section.getByRole('status').filter({ hasText: '已打开内容包，共 12 项。' }).waitFor();
+  assert.equal(await section.locator('.sales-pack-choices button').count(), 12);
+  await button('返回内置示例').click();
   const input = section.locator('input[type=file]');
   const open = async (file, count) => {
     await input.setInputFiles(file);
@@ -38,6 +62,13 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
   };
   assert.equal(await section.locator('.sales-pack-choices button').count(), 2);
   await button('打开内容包文件').waitFor();
+  assert(await checkFrame(), '展开后的文件入口、列表与预览仍在同一张卡片内');
+  await section.scrollIntoViewIfNeeded();
+  await shot(bench, 'free-content-expanded', 'allow');
+  await button('收起预览').click();
+  await section.locator('.sales-pack-content').waitFor({ state: 'detached' });
+  assert(await checkFrame(), '再次收起后仍保留卡片和按钮边框');
+  await button('查看示例').click();
   for (const item of catalog.items.filter(value => value.sample)) await save(item);
   await section.locator('.sales-pack-detail').scrollIntoViewIfNeeded();
   await shot(bench, 'free-content-samples', 'allow');
@@ -94,7 +125,7 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
   await section.getByRole('status').filter({ hasText: '球面已应用。' }).waitFor();
   assert.equal((await state()).data.settings.ballDesigns.length, 24);
   assert.equal((await state()).data.settings.activeBallDesign.design.name, '个人样式');
-  await button('返回内置样例').click();
+  await button('返回内置示例').click();
   assert.equal(await section.locator('.sales-pack-choices button').count(), 2);
   await open(packPath, 12);
   pass('第三方独立编写的内容包可打开，24槽满时可直接应用且不挤占或覆盖已有球面');
@@ -221,8 +252,8 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
   await invoke(main, 'open_workbench', { section: 'settings' });
   const reopenedBench = await getPage('workbench');
   await reopenedBench.getByRole('tab', { name: '数据与备份', exact: true }).click();
-  const reopenedPack = reopenedBench.getByRole('region', { name: '内容包', exact: true });
-  await reopenedPack.getByRole('button', { name: '查看内容包', exact: true }).click();
+  const reopenedPack = reopenedBench.getByRole('region', { name: '导入球面与模板', exact: true });
+  await reopenedPack.getByRole('button', { name: '查看示例', exact: true }).click();
   await reopenedPack.getByText('已保存，保留你的版本').waitFor();
   pass('隔离 WebView2 拦截公网请求，正常重启后 24 款球面和自行编辑的样例均可重开');
 };

@@ -45,7 +45,7 @@
   position: fixed; inset: auto; margin: 0; padding: 0; overflow: auto; overscroll-behavior: contain;
   border: 1px solid var(--schedule-line); border-radius: 7px; color: var(--schedule-ink);
   background: var(--schedule-popup); box-shadow: 0 3px 10px #18140f23;
-  font: 400 1.2rem/1.8rem var(--stitch-sans); scrollbar-width: thin;
+  font: 400 1.2rem/1.8rem var(--stitch-sans);
 }
 .schedule-picker-head {
   display: grid; grid-template-columns: 28px 1fr 28px; gap: 6px; align-items: center;
@@ -80,7 +80,7 @@
 .schedule-time-head strong { padding: 2px 5px; border-radius: 3px; background: var(--schedule-paper); color: var(--schedule-accent); font-size: 1.4rem; }
 .schedule-time-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 5px 12px 8px; }
 .schedule-time-columns > div > span { display: block; text-align: center; color: var(--schedule-muted); margin-bottom: 3px; }
-.schedule-time-columns [role=group] { position: relative; display: grid; gap: 1px; height: 167px; overflow: auto; scrollbar-width: thin; }
+.schedule-time-columns [role=group] { position: relative; display: grid; gap: 1px; height: 167px; overflow: auto; }
 .schedule-time-clear { display: inline-flex; gap: 4px; align-items: center; }
 .schedule-picker .schedule-time-clear input { width: 14px; height: 14px; min-height: 14px; margin: 0; accent-color: var(--schedule-selected); }
 @media (forced-colors: active) {

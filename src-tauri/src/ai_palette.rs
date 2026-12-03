@@ -465,19 +465,17 @@ fn design_repair_context(bytes: &[u8]) -> Option<String> {
 
 async fn generate_design_with_correction<F>(
     description: &str,
-    validate_motion: impl Fn(&crate::ball_design::BallDesign) -> Result<(), String>,
+    prepare_motion: impl Fn(crate::ball_design::BallDesign, bool) -> Result<crate::ball_design::BallDesign, String>,
     mut complete: impl FnMut(String) -> F,
 ) -> Result<crate::ball_design::BallDesign, String>
 where
     F: Future<Output = Result<Vec<u8>, String>> + Send,
 {
-    let parse = |bytes: &[u8]| -> Result<crate::ball_design::BallDesign, String> {
-        let design = parse_design_response(bytes)?;
-        validate_motion(&design)?;
-        Ok(design)
+    let parse = |bytes: &[u8], after_correction| -> Result<crate::ball_design::BallDesign, String> {
+        prepare_motion(parse_design_response(bytes)?, after_correction)
     };
     let first_response = complete(description.to_owned()).await?;
-    let error = match parse(&first_response) {
+    let error = match parse(&first_response, false) {
         Ok(design) => return Ok(design),
         Err(error) => error,
     };
@@ -507,7 +505,7 @@ where
         "{description}\n\n请根据上述要求重新生成。校验问题：{guidance}\n保留用户指定的形状、配色和主要意象，用满足当前档位要求的最少图层和轨道。\n{details}{context}{surface_fix}"
     );
     let content = complete(correction).await?;
-    parse(&content).map_err(|error| {
+    parse(&content, true).map_err(|error| {
         let detail = if error.contains("duplicate field") {
             "同一个对象仍含重复字段。可减少路径装饰，或换一个模型。"
         } else if safe_design_diagnostic(&error) {
@@ -969,17 +967,11 @@ base 可选字段 shape(circle/rounded/capsule)，size(整数48–96)，material
 paint 为 {type:"solid",color}、{type:"linearGradient",angle,stops} 或 {type:"radialGradient",stops}。angle 0–360，每个 stops 是 2 到 8 个 {offset,color}，offset 在 0 到 1 间严格递增。
 states 只可包含 idle(日常)、empty(空闲)、upcoming(下一件)、hover(悬停)、pressed(按下)、focus(专注)、deadline(临近截止五分钟内)、due(到期后六秒)、overdue(逾期)。每个状态可包含 content(auto 自动、icon 仅图标、count 数量、title 标题、timer 倒计时、status 状态)、icon(auto/none/note/clock/hourglass/alarm/calendar/check/spark/alert/bell)、layerIds（展示的图层 id，缺省显示全部）和 tracks（最多16轨）。未设置对应可读字段时由应用回退，不可指定任意文字或伪造数据。可用文字或计时旁的内置小图标表达状态。每轨 {layerId,property,durationMs,repeat?,easing?,keyframes}，layerId 必须是该状态显示的图层，同层同属性只有一轨。property 取 opacity(0–1)、scale(0.5–1.5)、rotate(-360–360)、translateX/translateY(-25–25) 或 color(仅用于 solid 填色，值为颜色)。durationMs 是 300–20000 的整数，repeat 是布尔值，easing 取 linear/ease-in/ease-out/ease-in-out。keyframes 是 2 到 12 个 {offset,value}，第一 offset=0，最后 offset=1，严格递增。输出前核对每个引用、首尾和取值。视觉元素与需求对应，避免高频闪烁。
 
-动态状态搭配示意，复用同一外围有效图层，按用户实际设计调整颜色与节奏：
-"idle":{"icon":"note","tracks":[{"layerId":"spark","property":"translateX","durationMs":2800,"repeat":true,"keyframes":[{"offset":0,"value":-12},{"offset":0.5,"value":12},{"offset":1,"value":-12}]}]}，spark 可为靠近上缘、半径 4、有填色的光点。未单独声明 empty/upcoming 时两态沿用这条循环。若声明了这两态，分别保留实际可见的循环。
-"deadline":{"content":"timer","icon":"clock","tracks":[{"layerId":"rim","property":"opacity","durationMs":2000,"repeat":true,"keyframes":[{"offset":0,"value":0.4},{"offset":0.5,"value":1},{"offset":1,"value":0.4}]}]}，
-"due":{"content":"status","icon":"alarm","tracks":[{"layerId":"rim","property":"opacity","durationMs":1200,"keyframes":[{"offset":0,"value":0.3},{"offset":0.4,"value":1},{"offset":1,"value":0.8}]}]}，
-"overdue":{"content":"status","icon":"alert"}。
-
 胶囊的坐标示例（应用会横向展开这份正方形绘图，填色高度仍取90；所有细环和光点也用同一坐标系）：
 {"format":"edgenote.ball-design","version":1,"name":"夜航胶囊","base":{"shape":"capsule","showSurface":false},"layers":[{"id":"body","geometry":{"kind":"rect","x":5,"y":5,"width":90,"height":90,"radius":45},"paint":{"type":"solid","color":"#1D2840"},"stroke":{"color":"#82B0AC","width":1}}]}
 
-下面是用于说明图层、主体与单条轨道写法的最小结构，生成时仍须遵守上下文档位要求：
-{"format":"edgenote.ball-design","version":1,"name":"暮湾微光","base":{"shape":"circle","showSurface":false},"layers":[{"id":"surface","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":46,"ry":46},"paint":{"type":"solid","color":"#183B43"}},{"id":"rim","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":45,"ry":45},"stroke":{"color":"#7AAEA5","width":1.2}}],"states":{"idle":{"tracks":[{"layerId":"rim","property":"opacity","durationMs":4200,"repeat":true,"easing":"ease-in-out","keyframes":[{"offset":0,"value":0.45},{"offset":0.5,"value":0.85},{"offset":1,"value":0.45}]}]}}}"##;
+下面是完整的动态结构示例。日常用有填色的光点平移，空闲和下一件可沿用日常循环。若单独声明 empty 或 upcoming，也要为该状态保留可见循环。临近截止可用外围描边呼吸，细描边的最高和最低透明度至少相差 0.48。到期只播一次。请根据用户描述调整外形和配色。静态档只参考非动画字段，省略所有 tracks。
+{"format":"edgenote.ball-design","version":1,"name":"暮湾微光","base":{"shape":"circle","showSurface":false},"layers":[{"id":"surface","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":46,"ry":46},"paint":{"type":"solid","color":"#183B43"}},{"id":"rim","geometry":{"kind":"ellipse","cx":50,"cy":50,"rx":45,"ry":45},"stroke":{"color":"#7AAEA5","width":1.2}},{"id":"light","geometry":{"kind":"ellipse","cx":50,"cy":16,"rx":4,"ry":2.6},"paint":{"type":"solid","color":"#CBE5CE"}}],"states":{"idle":{"tracks":[{"layerId":"light","property":"translateX","durationMs":6200,"repeat":true,"easing":"ease-in-out","keyframes":[{"offset":0,"value":-12},{"offset":0.5,"value":12},{"offset":1,"value":-12}]}]},"deadline":{"content":"timer","icon":"clock","tracks":[{"layerId":"rim","property":"opacity","durationMs":3000,"repeat":true,"keyframes":[{"offset":0,"value":0.3},{"offset":0.5,"value":0.96},{"offset":1,"value":0.3}]}]},"due":{"content":"status","icon":"alarm","tracks":[{"layerId":"rim","property":"opacity","durationMs":1400,"keyframes":[{"offset":0,"value":0.28},{"offset":0.34,"value":1},{"offset":1,"value":0.68}]}]},"overdue":{"content":"status","icon":"alert"}}}"##;
 
 #[tauri::command]
 pub(crate) async fn generate_theme_palette(
@@ -1131,7 +1123,7 @@ pub(crate) async fn generate_ball_design(
     } else {
         "本次使用动态档。鼠标移开后，idle、empty、upcoming 均须有肉眼可辨的循环。优先使用可见色块或非对称弧线，给光点位置变化；完全透明的图层、正圆原地自转、细线轻微变暗都无法体现运动。空闲与下一件可省略状态以沿用日常循环。给 deadline 一条临近动效，给 due 一条 6 秒以内的单次动效，用 overdue 的状态读数、图标或图层区别逾期。建议 deadline.content=timer、due.content=status、overdue.content=status。"
     };
-    generate_design_with_correction(description, |design| design.validate_generated_motion(static_only), |input| async move {
+    generate_design_with_correction(description, |design, after_correction| design.prepare_generated_motion(static_only, after_correction), |input| async move {
         let prompt = format!("{profile}\n\n{input}");
         model_response(
             window,
@@ -1157,7 +1149,7 @@ mod tests {
         complete: impl FnMut(String) -> F,
     ) -> Result<crate::ball_design::BallDesign, String>
     where F: Future<Output = Result<Vec<u8>, String>> + Send {
-        super::generate_design_with_correction(description, |_| Ok(()), complete).await
+        super::generate_design_with_correction(description, |design, _| Ok(design), complete).await
     }
 
     const DETAILED_BALL_DESCRIPTION: &str = "以雨夜的航海仪表为灵感，采用饱满圆形轮廓与低饱和深海蓝主体，外围一圈细薄的雾银刻度，青绿只作为单一强调色。材质呈轻微磨砂感，透明度独立保持当前设置，不擅自改变大小和显示模式。中心留出连续、安静的阅读区域，由应用显示真实标题、数量与倒计时，文字用清晰的浅灰白，徽标使用较深的青绿底和浅色数字，避免边框或光晕压住文字。待机时只有一粒微光沿外缘缓慢行进，悬停略微提亮轮廓，按下短暂收缩后恢复；专注时用平稳呼吸的细环，临近截止改用克制的琥珀色强调，退出状态后回到日常。所有状态保持完整主体，不闪烁、不晃动读数，减少动效时保留静态画面。小尺寸仍保持矢量轮廓清晰、字体大小协调，并检查浅深桌面上的对比。";
@@ -1710,6 +1702,13 @@ mod tests {
     }
 
     #[test]
+    fn complete_dynamic_prompt_sample_passes_the_generation_rules_on_first_response() {
+        let example = BALL_DESIGN_PROMPT.lines().last().unwrap();
+        let design = parse_design_response(&response(example)).unwrap();
+        design.prepare_generated_motion(false, false).unwrap();
+    }
+
+    #[test]
     fn generated_motion_corrects_static_output_once_and_preserves_static_choice() {
         let static_design = r#"{"format":"edgenote.ball-design","version":1,"name":"静态纸面","layers":[]}"#;
         let dynamic_design = include_str!("../../docs/ball-design/examples/dusk-orbit.json");
@@ -1721,7 +1720,7 @@ mod tests {
         assert!(parsed.validate_generated_motion(false).unwrap_err().contains("idle"));
         let mut calls = 0;
         let corrected = tauri::async_runtime::block_on(super::generate_design_with_correction(
-            "动态暮色", |design| design.validate_generated_motion(false), |prompt| {
+            "动态暮色", |design, after_correction| design.prepare_generated_motion(false, after_correction), |prompt| {
                 calls += 1;
                 if calls == 1 {
                     return std::future::ready(Ok(response(static_design)));
@@ -1733,6 +1732,43 @@ mod tests {
         assert_eq!(calls, 2);
         assert_eq!(corrected.name, "暮色环线");
         assert!(corrected.validate_generated_motion(true).is_err());
+    }
+
+    #[test]
+    fn generated_motion_recovers_after_two_invisible_circumference_rotations() {
+        let mut candidate: Value = serde_json::from_str(include_str!("../../docs/ball-design/examples/dusk-orbit.json")).unwrap();
+        candidate["name"] = json!("琥珀仪表");
+        candidate["states"]["idle"]["tracks"][0]["layerId"] = json!("track");
+        candidate["states"]["idle"]["layerIds"] = json!(["silhouette", "track"]);
+        candidate["states"]["empty"] = json!({ "layerIds": ["silhouette", "track"], "icon": "spark" });
+        candidate["states"]["deadline"]["tracks"] = json!([]);
+        candidate["states"]["overdue"] = json!({});
+        let original = parse_design_response(&response(&candidate.to_string())).unwrap();
+        assert!(original.validate_generated_motion(false).unwrap_err().contains("idle"));
+
+        let mut calls = 0;
+        let design = tauri::async_runtime::block_on(super::generate_design_with_correction(
+            "温润的琥珀仪表球，反光点缓慢绕过外圈",
+            |design, after_correction| design.prepare_generated_motion(false, after_correction), |prompt| {
+                calls += 1;
+                if calls == 2 { assert!(prompt.contains("关键帧实际变化")); }
+                std::future::ready(Ok(response(&candidate.to_string())))
+            },
+        )).unwrap();
+        assert_eq!(calls, 2);
+        assert!(design.validate_generated_motion(false).is_ok());
+        let actual = serde_json::to_value(&design).unwrap();
+        let expected = serde_json::to_value(&original).unwrap();
+        assert_eq!(actual["name"], expected["name"]);
+        assert_eq!(actual["base"], expected["base"]);
+        assert_eq!(actual["layout"], expected["layout"]);
+        let layers = expected["layers"].as_array().unwrap();
+        assert_eq!(actual["layers"].as_array().unwrap()[..layers.len()], layers[..]);
+        assert_eq!(actual["states"]["upcoming"], expected["states"]["upcoming"]);
+        assert_eq!(actual["states"]["due"], expected["states"]["due"]);
+        assert_eq!(actual["states"]["empty"]["icon"], "spark");
+        assert_eq!(actual["states"]["overdue"]["content"], "status");
+        assert_eq!(crate::ball_design::parse(&serde_json::to_vec(&design).unwrap()).unwrap(), design);
     }
 
     #[test]

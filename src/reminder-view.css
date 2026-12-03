@@ -58,8 +58,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: 12px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--reminder-line) transparent;
 }
 .reminder-row + .reminder-row { margin-top: 9px; }
 .reminder-card {
@@ -156,8 +154,6 @@
   color: var(--reminder-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  scrollbar-width: thin;
-  scrollbar-color: var(--reminder-line) transparent;
 }
 .reminder-featured .reminder-body { text-align: center; }
 .reminder-details { margin-top: 6px; color: var(--reminder-muted); font-size: 1.2rem; }

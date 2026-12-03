@@ -371,10 +371,9 @@ fn panel_bounds(area: RECT, width: i32, height: i32) -> RECT {
         bottom: (area.bottom - height).max(area.top) }
 }
 
-fn move_island_window(window: &WebviewWindow, next: POINT, error: &str) -> Result<(), String> {
-    let hwnd = window.hwnd().map_err(|reason| reason.to_string())?.0;
+fn move_island_window(hwnd: HWND, next: POINT) -> Result<(), String> {
     if unsafe { SetWindowPos(hwnd, null_mut(), next.x, next.y, 0, 0, SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER) } == 0 {
-        return Err(error.into());
+        return Err("暂时无法移动桌面入口。".into());
     }
     Ok(())
 }
@@ -458,7 +457,8 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
         }).unwrap_or(from)
     } else { from };
     let screen = drag.cross_monitor.then(|| monitor_id(to));
-    if monitor_id(from) == monitor_id(to) && !drag.cross_monitor {
+    let hwnd = window.hwnd().map_err(|reason| reason.to_string())?.0;
+    if !drag.cross_monitor {
         let (offset_x, offset_y) = ((f64::from(pointer.0) - f64::from(anchor.0)) / scale,
                                    (f64::from(pointer.1) - f64::from(anchor.1)) / scale);
         let (next, position) = if ball {
@@ -468,22 +468,31 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
             let next = shift_window_origin(origin, bounds, scale, offset_x, offset_y);
             (next, relative_position(next, bounds))
         };
-        move_island_window(window, next, "暂时无法移动桌面入口。")?;
+        move_island_window(hwnd, next)?;
         return Ok((position, screen));
     }
 
     let target_area = monitor_work_area(to);
     let target_scale = to.scale_factor();
     let requested = scaled_drag_origin(pointer, anchor, origin, scale, target_scale);
-    let saved = if ball {
+    let (next, saved, expected_width, expected_height) = if ball {
         let target = FloatingFrame::new(target_area, target_scale, drag.ball_size, drag.shape);
         let next = clamped_drag_origin(requested, target.bounds);
-        target.saved_position(next)
+        (next, target.saved_position(next), target.width, target.height)
     } else {
         let (w, h) = fit_panel(target_area, target_scale, drag.panel_width, drag.panel_height);
         let bounds = panel_bounds(target_area, w, h);
-        relative_position(clamped_drag_origin(requested, bounds), bounds)
+        let next = clamped_drag_origin(requested, bounds);
+        (next, relative_position(next, bounds), w, h)
     };
+    // 已处于目标工作区且尺寸正确时，只移动 HWND，保留鼠标捕获、原生轮廓与层级。
+    let current = hwnd_rect(hwnd)?;
+    if current.left >= target_area.left && current.top >= target_area.top
+        && current.right <= target_area.right && current.bottom <= target_area.bottom
+        && current.right - current.left == expected_width && current.bottom - current.top == expected_height {
+        move_island_window(hwnd, next)?;
+        return Ok((saved, screen));
+    }
     arrange(
         window, drag.mode, false, "float", [screen.as_deref(), None, None], 0, 0,
         drag.panel_width, drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape,
@@ -651,8 +660,12 @@ fn work_area(point: POINT) -> Result<RECT, String> {
 }
 
 pub fn window_rect(window: &WebviewWindow) -> Result<RECT, String> {
-    let mut rect: RECT = unsafe { std::mem::zeroed() };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
+    hwnd_rect(hwnd)
+}
+
+fn hwnd_rect(hwnd: HWND) -> Result<RECT, String> {
+    let mut rect = RECT::default();
     if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
         return Err("无法读取窗口位置。".into());
     }

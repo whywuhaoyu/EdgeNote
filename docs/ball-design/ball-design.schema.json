@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "悬笺球方案 v1",
-  "description": "普通方案上限 64 KiB，含 motionMix 的独立文件上限 1 MiB。图层 ID 需唯一，状态中的引用需存在，同一状态下同一图层的同一属性只能有一条轨道。关键帧与渐变偏移须严格递增。悬笺额外检查这些跨字段约束。",
+  "title": "悬笺球方案 v1 / v2",
+  "description": "v1 独立方案上限 64 KiB，v2 独立方案上限 256 KiB，含 motionMix 的文件上限 1 MiB。图层 ID 需唯一，状态中的引用需存在，同一状态下同一图层的同一属性只能有一条轨道。关键帧与渐变偏移须严格递增。悬笺额外检查这些跨字段约束。",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,7 +15,7 @@
       "const": "edgenote.ball-design"
     },
     "version": {
-      "const": 1
+      "enum": [1, 2]
     },
     "name": {
       "type": "string",
@@ -67,7 +67,15 @@
       }
     }
   },
+  "if": {"properties": {"version": {"const": 1}}},
+  "then": {
+    "properties": {
+      "layers": {"items": {"not": {"$ref": "#/$defs/imageLayer"}}},
+      "motionMix": {"properties": {"effects": {"items": {"properties": {"design": {"properties": {"version": {"const": 1}}}}}}}}
+    }
+  },
   "$defs": {
+    "imageLayer": {"properties": {"geometry": {"properties": {"kind": {"const": "image"}}}}},
     "color": {
       "type": "string",
       "pattern": "^#[0-9A-Fa-f]{6}$"
@@ -345,21 +353,33 @@
           }
         }
       },
-      "anyOf": [
-        {
-          "required": [
-            "paint"
-          ]
-        },
-        {
-          "required": [
-            "stroke"
-          ]
-        }
-      ]
+      "if": {"$ref": "#/$defs/imageLayer"},
+      "then": {"not": {"anyOf": [{"required": ["paint"]}, {"required": ["stroke"]}]}},
+      "else": {"anyOf": [{"required": ["paint"]}, {"required": ["stroke"]}]}
     },
     "geometry": {
       "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "x", "y", "width", "height", "png"],
+          "properties": {
+            "kind": {"const": "image"},
+            "x": {"$ref": "#/$defs/coordinate"},
+            "y": {"$ref": "#/$defs/coordinate"},
+            "width": {"type": "number", "minimum": 0.1, "maximum": 100},
+            "height": {"type": "number", "minimum": 0.1, "maximum": 100},
+            "png": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "contentMediaType": "image/png",
+              "minLength": 4,
+              "maxLength": 174764,
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+              "description": "标准 Base64 编码的静态 PNG，有效图片宽高各为 1 至 256 像素，文件最大 128 KiB。"
+            }
+          }
+        },
         {
           "type": "object",
           "additionalProperties": false,

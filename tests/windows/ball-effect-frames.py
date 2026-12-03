@@ -3,6 +3,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import time
@@ -31,6 +32,15 @@ def outline(size, description, exclude_readout):
 
 
 def capture(config, target):
+    if config.get("recordClip"):
+        # Keep the sampler in one process to avoid a Python startup delay per native frame.
+        original = sys.argv
+        try:
+            sys.argv = [str(HERE / "print-owned.py"), str(config["hwnd"]), str(config["pid"]), str(target)]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        finally:
+            sys.argv = original
+        return
     subprocess.run([sys.executable, str(HERE / "print-owned.py"), str(config["hwnd"]),
                     str(config["pid"]), str(target)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -42,10 +52,13 @@ def grab(config):
     images = []
     elapsed = []
     cycle = config.get("cycleMs", 0) / 1000
-    sample_times = tuple(cycle * i / 7 for i in range(8)) if cycle else SAMPLES
+    sample_count = max(8, round(cycle * 12.5)) if config.get("recordClip") else 8
+    sample_times = tuple(cycle * i / (sample_count - 1) for i in range(sample_count)) if cycle else SAMPLES
+    capture_folder = folder / "clip" if config.get("recordClip") else folder
+    capture_folder.mkdir(exist_ok=True)
     for i, offset in enumerate(sample_times):
         time.sleep(max(0, start + offset - time.monotonic()))
-        target = folder / f"{i:02}.png"
+        target = capture_folder / f"{i:02}.png"
         capture(config, target)
         with Image.open(target) as image:
             images.append(image.convert("RGB"))
@@ -57,7 +70,11 @@ def grab(config):
     assert area > 200, "读数区域之外可测像素过少"
     best = 0
     pair = [0, 0]
-    for i, j in itertools.combinations(range(len(images)), 2):
+    measured = [round(i * (len(images)-1) / 7) for i in range(8)]
+    if capture_folder != folder:
+        for index, source in enumerate(measured):
+            images[source].save(folder / f"{index:02}.png")
+    for i, j in itertools.combinations(measured, 2):
         red, green, blue = ImageChops.difference(images[i], images[j]).split()
         color_change = ImageChops.lighter(red, ImageChops.lighter(green, blue))
         changed = color_change.point(lambda x: 255 if x >= 16 else 0)
@@ -107,9 +124,9 @@ def ink(config):
 def gallery(config):
     root = Path(config["folder"])
     scene = config.get("scene", "idle")
-    titles = {"idle": "30-款实球动效", "empty": "30-款空闲动效", "upcoming": "30-款下一件动效"}
+    titles = {"idle": "实球动效", "empty": "空闲动效", "upcoming": "下一件动效"}
     rows = config["rows"]
-    assert len(rows) == 30
+    assert rows
     fonts = Path(os.environ["WINDIR"]) / "Fonts"
     ink = "#243934"
     normal = ImageFont.truetype(str(fonts / "msyh.ttc"), 16)
@@ -121,7 +138,7 @@ def gallery(config):
         sample = json.loads((folder / "capture.json").read_text(encoding="utf-8"))
         captures.append((row, folder, outline(tuple(sample["size"]), sample, False)))
     for i in range(len(SAMPLES)):
-        page = Image.new("RGB", (880, 730), "#F5F3E9")
+        page = Image.new("RGB", (880, 10 + 120 * ((len(rows) + 4) // 5)), "#F5F3E9")
         drawer = ImageDraw.Draw(page)
         for n, (row, folder, mask) in enumerate(captures):
             col, line = n % 5, n // 5

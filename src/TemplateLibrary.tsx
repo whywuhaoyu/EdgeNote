@@ -43,7 +43,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   const [failedTemplate, setFailedTemplate] = useState<string>();
   const [status, setStatus] = useState('');
   const [showPresets, setShowPresets] = useState(false);
-  const [nextSelection, setNextSelection] = useState<(() => void)>();
+  const [nextSelection, setNextSelection] = useState<{ run: () => void; saveLabel: string }>();
   const leaveDialog = useRef<HTMLDialogElement>(null);
   const pendingInput = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -84,7 +84,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
     const node = leaveDialog.current;
     if (!nextSelection || !node) return;
     node.showModal();
-    node.querySelector<HTMLButtonElement>('[data-continue-editing]')?.focus();
+    node.querySelector<HTMLButtonElement>('[data-continue-editing]')?.focus({ preventScroll: true });
     return () => node.close();
   }, [nextSelection]);
   useLayoutEffect(() => {
@@ -121,8 +121,8 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
       });
     },
   });
-  const navigate = (next: () => void) => {
-    if (dirty) setNextSelection(() => next);
+  const navigate = (next: () => void, saveLabel = '保存并切换') => {
+    if (dirty) setNextSelection({ run: next, saveLabel });
     else { setEdit(undefined); next(); }
   };
   const closeLeave = () => {
@@ -324,7 +324,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
               });
             }}><Icon name="trash" size={15} />删除模板</button>}
           {edit && <button type="button" className="plain-button" disabled={locked} onClick={async () => {
-            navigate(() => { setEdit(undefined); setStatus(''); });
+            navigate(() => { setEdit(undefined); setStatus(''); }, '保存修改');
           }}>取消</button>}
           {!legacy && <button type="submit" className="primary-button" disabled={locked || (!dirty && !preset) || !name || Boolean(conflict || validation)}>
             {failedTemplate === current.template.id ? '重试保存模板' : preset && !edit ? '添加到我的模板' : '保存模板'}</button>}
@@ -332,21 +332,21 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
       </form> : <div className="template-library-empty"><Icon name="copy" size={25} /><p>选择模板，或创建一份新的。</p></div>}
     </div>
     <p role="status" className="template-status">{failedTemplate && failedTemplate === current?.template.id ? '' : status}</p>
-    {nextSelection && <dialog ref={leaveDialog} className="app-confirmation template-leave-dialog" aria-labelledby={`${bodyId}-leave`}
+    {nextSelection && <dialog ref={leaveDialog} className="data-dialog confirmation-dialog template-leave-dialog"
+      aria-labelledby={`${bodyId}-leave`} aria-describedby={`${bodyId}-leave-message`}
       onCancel={event => { event.preventDefault(); closeLeave(); }}>
       <header><h2 id={`${bodyId}-leave`}>保存模板修改？</h2><button type="button" className="icon-button small" aria-label="关闭确认框" onClick={closeLeave}><Icon name="close" size={16} /></button></header>
-      <p>{conflict ? '原模板已在别处更新或删除。请继续编辑并另存为新模板，或放弃这份修改。'
+      <p id={`${bodyId}-leave-message`}>{conflict ? '原模板已在别处更新或删除。请继续编辑并另存为新模板，或放弃这份修改。'
         : legacy ? '这份旧格式草稿尚未保存。请继续编辑并转为 Markdown 副本，或放弃修改。'
           : `「${current?.template.name || '新模板'}」有尚未保存的修改。`}</p>
       <footer><div>
         <button type="button" className="plain-button" data-continue-editing onClick={closeLeave}>继续编辑</button>
-        <button type="button" className="plain-button" onClick={() => { const next = nextSelection; closeLeave(); next(); }}>放弃修改</button>
+        <button type="button" className="plain-button" onClick={() => { closeLeave(); nextSelection.run(); }}>放弃修改</button>
         <button type="button" className="primary-button" disabled={Boolean(conflict) || legacy} onClick={() => {
-          const next = nextSelection;
           closeLeave();
           if (!name || validation) { setStatus(validation || '请填写模板名称。'); form.current?.querySelector<HTMLInputElement>('input')?.focus(); return; }
-          void save(next);
-        }}>保存并切换</button>
+          void save(nextSelection.run);
+        }}>{nextSelection.saveLabel}</button>
       </div></footer>
     </dialog>}
   </section>;

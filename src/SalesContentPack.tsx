@@ -77,14 +77,15 @@ export default function SalesContentPack({ snapshot, onApply }: {
   }
 
   return <section className="library-section sales-pack" aria-labelledby={heading}>
-    <h2 id={heading}>内容包</h2>
-    <div className="library-row">
-      <span>球面与办公模板<small>可先预览内置样例，也可打开自己的内容包。</small></span>
-      <button type="button" className="plain-button" aria-expanded={opened} aria-controls={previewHeading}
-        onClick={() => setOpened(value => !value)}>{opened ? '收起内容包' : '查看内容包'}</button>
-    </div>
-    {opened && <div id={previewHeading} className="sales-pack-content">
-      <div className="sales-pack-file">
+    <header className="sales-pack-header">
+      <div><h2 id={heading}>导入球面与模板</h2>
+        <p>打开悬笺内容包，预览后把需要的项目保存到自己的库。</p>
+      </div>
+      <div className="sales-pack-actions">
+        <button type="button" className="plain-button sales-pack-toggle" aria-expanded={opened} aria-controls={opened ? previewHeading : undefined}
+          onClick={() => { setOpened(value => !value); setFeedback(undefined); }}>
+          {opened ? '收起预览' : pack ? '查看预览' : '查看示例'}
+        </button>
         <input ref={input} type="file" accept=".edgenote-pack.json,.json,application/json" hidden onChange={event => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = '';
@@ -93,15 +94,22 @@ export default function SalesContentPack({ snapshot, onApply }: {
             const items = await readContentPack(file);
             setPack({ name: file.name, items });
             choose(items[0]);
+            setOpened(true);
             return '已打开内容包，共 ' + items.length + ' 项。';
           });
         }} />
         <button type="button" className="plain-button" disabled={busy} onClick={() => input.current?.click()}>
           <Icon name="archive" size={15} />打开内容包文件
         </button>
+      </div>
+    </header>
+    {feedback && <p className="library-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+    {opened && <div id={previewHeading} className="sales-pack-content">
+      <div className="sales-pack-file">
+        <strong>{pack?.name ?? '内置示例'}</strong>
+        <small>{items.filter(item => item.kind === 'ball').length} 个球面 / {items.filter(item => item.kind === 'template').length} 个模板</small>
         {pack && <button type="button" className="plain-button" disabled={busy}
-          onClick={() => { setPack(undefined); choose(sampleItems[0]); }}>返回内置样例</button>}
-        <small>{pack?.name ?? '内置样例'}</small>
+          onClick={() => { setPack(undefined); choose(sampleItems[0]); }}>返回内置示例</button>}
       </div>
       <div className="sales-pack-grid">
         <div className="sales-pack-choices">
@@ -163,7 +171,6 @@ export default function SalesContentPack({ snapshot, onApply }: {
           {!installed && content.kind === 'ball' && ballLibraryFull && <small>已保存 24 套球面。仍可直接应用套装球面。</small>}
         </section>
       </div>
-      {feedback && <p className="library-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
     </div>}
   </section>;
 }

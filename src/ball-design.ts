@@ -31,6 +31,7 @@ export type BallPathCommand =
 type BallGeometry =
   | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
   | { kind: 'rect'; x: number; y: number; width: number; height: number; radius?: number }
+  | { kind: 'image'; x: number; y: number; width: number; height: number; png: string }
   | { kind: 'path'; commands: BallPathCommand[] };
 type ColorStop = { offset: number; color: string };
 type BallPaint =
@@ -60,7 +61,7 @@ export type BallTrack = TrackOptions & (
 type Slot = { x: number; y: number; scale: number; color?: string };
 export interface BallDesign {
   format: 'edgenote.ball-design';
-  version: 1;
+  version: 1 | 2;
   name: string;
   base?: {
     shape?: FloatingIslandShape;
@@ -93,10 +94,22 @@ export interface BallMotionMix {
   states?: Partial<Record<BallScenario, string>>;
 }
 
+// Snapshots from IPC can omit undefined fields or order keys differently.
+// Compare the stored values directly so large PNG strings are never re-serialized.
+function equalDesignValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left) || Array.isArray(right))
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length &&
+      left.every((value, index) => equalDesignValue(value, right[index]));
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  return Object.keys(a).every(key => equalDesignValue(a[key], b[key])) &&
+    Object.keys(b).every(key => b[key] === undefined || Object.hasOwn(a, key));
+}
+
 export function sameBallDesign(left: BallDesign, right: BallDesign) {
-  const sorted = (_key: string, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value;
-  return left === right || JSON.stringify(left, sorted) === JSON.stringify(right, sorted);
+  return equalDesignValue(left, right);
 }
 
 export function sceneEffect(design: BallDesign | undefined, scenario: BallScenario) {
@@ -108,6 +121,7 @@ export function sceneEffect(design: BallDesign | undefined, scenario: BallScenar
 export function changeBallEffect(base: BallDesign, source: BallEffect, scope: BallScenario | 'all'): BallDesign {
   const { motionMix: previous, ...artwork } = base;
   const { motionMix: _nested, ...design } = source.design;
+  if (design.version === 2) artwork.version = 2;
   if (scope === 'all') return { ...artwork, motionMix: { defaultEffect: source.id, effects: [{ id: source.id, design }] } };
   let id = source.id;
   let suffix = 1;
@@ -121,12 +135,22 @@ export function changeBallEffect(base: BallDesign, source: BallEffect, scope: Ba
   return { ...artwork, motionMix: { defaultEffect: previous?.defaultEffect, states, effects } };
 }
 
-export function clearBallStateEffect(base: BallDesign, scene: BallScenario): BallDesign {
+export function clearBallEffects(base: BallDesign, originals: readonly BallDesign[] = []): BallDesign {
+  const { motionMix, ...artwork } = base;
+  if (!motionMix) return base;
+  if (artwork.version !== 2 || artwork.layers.some(layer => layer.geometry.kind === 'image')) return artwork;
+  const previousVersion = { ...artwork, version: 1 as const };
+  // A v2 plugin may have lifted a saved v1 face to v2 just for the mix.
+  return originals.find(original => sameBallDesign(original, artwork)) ??
+    originals.find(original => sameBallDesign(original, previousVersion)) ?? artwork;
+}
+
+export function clearBallStateEffect(base: BallDesign, scene: BallScenario, originals: readonly BallDesign[] = []): BallDesign {
   const { motionMix, ...artwork } = base;
   if (!motionMix?.states?.[scene]) return base;
   const { [scene]: _removed, ...states } = motionMix.states;
   const remaining = Object.values(states);
-  if (!motionMix.defaultEffect && !remaining.length) return artwork;
+  if (!motionMix.defaultEffect && !remaining.length) return clearBallEffects(base, originals);
   const used = new Set([motionMix.defaultEffect, ...remaining]);
   const { states: _previous, ...rest } = motionMix;
   return { ...artwork, motionMix: { ...rest, ...(remaining.length ? { states } : {}),

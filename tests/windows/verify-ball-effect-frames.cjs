@@ -15,6 +15,7 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
   assert.match(process.env.EDGENOTE_QA_DESKTOP, /^EdgeNoteQA\d+$/);
   assert.equal((await state()).data.items.length, 0);
   const output = path.join(run, 'ball-effect-frames');
+  const countGallery = process.argv.includes('--ball-count-gallery');
   const records = [];
   const catalog = [];
   const update = async patch => change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, ...patch } });
@@ -24,29 +25,32 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
   report.ballEffectFrames = { threshold: { minChannelDifference: 16, minChangedRatio: .01 }, records };
   await main.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' });
   await update({ dock: 'float', islandMotion: 'soft', reducedMotion: false, floatingIslandAutoShape: false,
-    floatingIslandSize: overlayFrames ? 48 : 96, islandCompactContent: 'detail', islandContent: 'today', floatingIslandDisplay: 'smart',
+    floatingIslandSize: overlayFrames ? 48 : 96, islandCompactContent: 'detail', islandContent: 'today', floatingIslandDisplay: countGallery ? 'count' : 'smart',
     floatingBallEmptyMode: 'next' });
   const ball = main.getByTestId('floating-island-ball');
   await ball.waitFor();
   await main.mouse.move(-8, -8);
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
   await bench.getByRole('group', { name: '外观对象' }).getByRole('button', { name: '悬笺球', exact: true }).click();
-  const library = bench.getByRole('region', { name: '动态插件', exact: true });
-  const groups = library.getByRole('group', { name: '动效类别' });
-  const categories = ['环绕', '扫描', '水波', '机械', '纸墨', '微景'];
+  const library = bench.getByRole('region', { name: '内置动效', exact: true });
+  const choices = library.locator('button[data-effect-choice]');
+  await choices.first().waitFor();
+  const all = await choices.evaluateAll(nodes => nodes.map(n => n.dataset.effectChoice));
+  const illustrated = process.argv.includes('--illustrated-effects');
+  assert.deepEqual([...all].sort(), ['falling-petals','paper-crane','lantern-firefly','celadon-koi','ginkgo-breeze','optical-prism','phosphor-scope','eink-matrix'].sort());
+  const options = illustrated ? all : ['falling-petals'];
   const fullCycle = process.argv.includes('--ball-full-cycle');
   const deadlineFrames = process.argv.includes('--ball-deadline-frames');
-
   async function frameFor(scene, id, design) {
     return wait(async () => {
       const win = windowFor('悬笺 EdgeNote');
-      const dom = await ball.evaluate((button, { scene, design, overlayFrames }) => {
+      const dom = await ball.evaluate((button, { scene, design }) => {
         const surface = button.querySelector('.island-ball-surface');
-        const svg = surface?.querySelector('.ball-design-visual svg');
+        const svg = surface?.querySelector('.ball-effect-overlay svg');
         if (button.matches(':hover') || !svg || svg.dataset.ballScenario !== scene ||
             svg.dataset.ballArtwork !== design.name ||
             !svg.querySelector('[data-layer-id]') ||
-            surface.dataset.shape !== (overlayFrames ? 'circle' : design.base.shape)) return null;
+            surface.dataset.shape !== 'circle') return null;
         const rect = b => [b.x, b.y, b.right, b.bottom].map(value => Math.round(value * devicePixelRatio));
         const face = surface.querySelector('.island-ball-face');
         const foreground = [];
@@ -79,7 +83,7 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
         return { size: [innerWidth, innerHeight].map(v => Math.round(v * devicePixelRatio)), shape: surface.dataset.shape,
           surface: rect(surface.getBoundingClientRect()), foreground, activeTracks: tracks.length,
           repeatTracks: tracks.filter(track => track.effect.getTiming().iterations !== 1).length };
-      }, { scene, design, overlayFrames });
+      }, { scene, design });
       return dom && win?.width === dom.size[0] && win.height === dom.size[1] && { ...dom, hwnd: win.hwnd };
     }, '等候桌面球实际加载 ' + id + '/' + scene);
   }
@@ -90,7 +94,7 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
     const tracks = design.states?.[scene]?.tracks ?? [];
     const cycleMs = fullCycle && id !== 'motion-off-control' || deadlineFrames && scene === 'due'
       ? Math.max(0, ...tracks.filter(track => scene === 'due' || track.repeat).map(track => track.durationMs)) : 0;
-    const config = { ...frame, folder, pid: getPid(), cycleMs };
+    const config = { ...frame, folder, pid: getPid(), cycleMs, recordClip: countGallery && cycleMs > 0 };
     const result = nativeFrames('grab', config);
     if (overlayFrames) {
       const settledPaint = () => main.evaluate(() => new Promise(resolve =>
@@ -98,7 +102,8 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
       // Removing the composited layer switches WebView2 text from grey antialiasing to ClearType.
       // Suppress the shapes' paint while preserving the animated SVG and its compositing context.
       const hideOverlay = await main.addStyleTag({ content:
-        '.ball-effect-overlay [data-layer-id] :is(path,ellipse,rect) { fill-opacity: 0 !important; stroke-opacity: 0 !important; }' });
+        '.ball-effect-overlay [data-layer-id] :is(path,ellipse,rect) { fill-opacity: 0 !important; stroke-opacity: 0 !important; } ' +
+        '.ball-effect-overlay image { opacity: 0 !important; }' });
       try {
         await settledPaint();
         nativeFrames('reference', { ...config, file: 'no-effect.png' });
@@ -116,22 +121,14 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
     return result;
   }
 
-  async function categoryOptions(category) {
-    await groups.getByRole('button', { name: category, exact: true }).click();
-    const options = await library.locator('button[data-effect-choice]').evaluateAll(nodes => nodes.map(n => n.dataset.effectChoice));
-    assert.equal(options.length, 5, category);
-    return options;
-  }
-
   async function apply(id) {
     const design = JSON.parse(fs.readFileSync(path.join(__dirname, '../../src/ball-effects', id + '.json'), 'utf8'));
     await library.locator('button[data-effect-choice="' + id + '"]').click();
-    await library.getByRole('button', { name: overlayFrames ? '只用动效' : '应用整套', exact: true }).click();
+    await library.getByRole('button', {name:'应用动效',exact:true}).click();
     const active = await wait(async () => {
-      const value = (await state()).data.settings.activeBallDesign?.design;
-      if (overlayFrames) return value?.motionMix?.defaultEffect === id && value.motionMix.effects.find(item => item.id === id)?.design;
-      return value?.name === design.name && value;
-    }, '设置插件实际应用 ' + design.name);
+      const mix = (await state()).data.settings.activeBallDesign?.design.motionMix;
+      return mix?.defaultEffect === id && mix.effects.find(item => item.id === id)?.design;
+    }, '设置动效实际应用 ' + design.name);
     const comparable = value => JSON.parse(JSON.stringify(value, (_, item) =>
       typeof item === 'number' ? Math.round(item * 1e9) / 1e9 : item));
     assert.deepEqual(comparable(active), comparable(design), '候选程序内置资源对应独立插件文件 ' + id);
@@ -147,73 +144,72 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
     await ball.waitFor();
     await main.mouse.move(-8, -8);
     const face = ball.locator('.island-ball-face');
-    const artwork = ball.locator('.ball-design-visual svg');
-    const sampleIds = new Set(['moving-louvers', 'raindrop-pool']);
+    const artwork = ball.locator('.ball-effect-overlay svg');
     report.ballDeadlineFrames = [];
-    for (const category of categories) {
-      for (const id of await categoryOptions(category)) {
-        const design = await apply(id);
-        const dueAt = start + (report.ballDeadlineFrames.length + 1) * 60_000;
-        await main.clock.setFixedTime(dueAt - 30_000);
-        const { data } = await state();
-        const entry = data.items.find(item => item.id === 'qa-deadline');
-        await change(main, { type: 'saveEntry', id: 'qa-deadline', expectedRevision: entry?.revision ?? null,
-          kind: 'task', categoryId: data.defaultCategories.task, text: '每周四完成周报发给张总',
-          schedule: { date: testDay, time: new Date(dueAt).toTimeString().slice(0, 5), repeat: 'none', remind: false } });
-        const countdown = await frameFor('deadline', id, design);
-        assert(countdown.activeTracks > 0, design.name + ' 临期动效已运行');
-        assert.equal(await face.locator('.island-ball-value').textContent(), '00:30');
+    for (const id of options) {
+      const design = await apply(id);
+      const dueAt = start + (report.ballDeadlineFrames.length + 1) * 60_000;
+      await main.clock.setFixedTime(dueAt - 30_000);
+      const { data } = await state();
+      const entry = data.items.find(item => item.id === 'qa-deadline');
+      await change(main, { type: 'saveEntry', id: 'qa-deadline', expectedRevision: entry?.revision ?? null,
+        kind: 'task', categoryId: data.defaultCategories.task, text: '每周四完成周报发给张总',
+        schedule: { date: testDay, time: new Date(dueAt).toTimeString().slice(0, 5), repeat: 'none', remind: false } });
+      const countdown = await frameFor('deadline', id, design);
+      assert(countdown.activeTracks > 0, design.name + ' 临期动效已运行');
+      assert.equal(await face.locator('.island-ball-value').textContent(), '00:30');
 
-        await main.clock.setFixedTime(dueAt + 4_200);
-        const arrival = await frameFor('due', id, design);
-        assert.equal(arrival.activeTracks, design.states.due.tracks.length, design.name + ' 到期轨道全部运行');
-        assert.equal(arrival.repeatTracks, 0, design.name + ' 到期轨道都只播放一次');
-        assert.equal(await face.locator('.island-ball-value').textContent(), '已到期');
-        if (process.argv.includes('--ball-deadline-clips') && sampleIds.has(id)) {
-          const clip = await sample('due', id, design, arrival);
-          assert(clip.changed > 0, design.name + ' 到期短片必须采到真实装饰运动');
-        }
-        await shot(main, '到期-' + id, 'allow');
-        await wait(() => artwork.evaluate(svg => [...svg.getAnimations({ subtree: true })]
-          .every(track => track.playState === 'finished')), design.name + ' 动效播放结束');
-
-        await main.clock.setFixedTime(dueAt + 8_000);
-        const overdue = await frameFor('overdue', id, design);
-        assert.equal(overdue.activeTracks, 0, design.name + ' 逾期只有静态反馈');
-        assert.equal(await face.locator('.island-ball-value').textContent(), '已逾期');
-        assert.equal(await face.getAttribute('data-ball-icon'), 'alert');
-        await shot(main, '逾期-' + id, 'allow');
-        report.ballDeadlineFrames.push({ id, name: design.name, deadlineTracks: countdown.activeTracks,
-          arrivalTracks: arrival.activeTracks, overdueTracks: overdue.activeTracks,
-          dueCapture: '到期-' + id + '-hwnd.png', overdueCapture: '逾期-' + id + '-hwnd.png' });
+      await main.clock.setFixedTime(dueAt + 4_200);
+      const arrival = await frameFor('due', id, design);
+      assert.equal(arrival.activeTracks, design.states.due.tracks.length, design.name + ' 到期轨道全部运行');
+      assert.equal(arrival.repeatTracks, 0, design.name + ' 到期轨道都只播放一次');
+      assert.equal(await face.locator('.island-ball-value').textContent(), '已到期');
+      if (process.argv.includes('--ball-deadline-clips')) {
+        const clip = await sample('due', id, design, arrival);
+        assert(clip.changed > 0, design.name + ' 到期短片必须采到真实装饰运动');
       }
-      pass(category + '五款已从临期播放到期短动效，各拍一张到期及逾期实球图');
+      await shot(main, '到期-' + id, 'allow');
+      await wait(() => artwork.evaluate(svg => [...svg.getAnimations({ subtree: true })]
+        .every(track => track.playState === 'finished')), design.name + ' 动效播放结束');
+
+      await main.clock.setFixedTime(dueAt + 8_000);
+      const overdue = await frameFor('overdue', id, design);
+      assert.equal(overdue.activeTracks, 0, design.name + ' 逾期只有静态反馈');
+      assert.equal(await face.locator('.island-ball-value').textContent(), '已逾期');
+      assert.equal(await face.getAttribute('data-ball-icon'), 'alert');
+      await shot(main, '逾期-' + id, 'allow');
+      report.ballDeadlineFrames.push({ id, name: design.name, deadlineTracks: countdown.activeTracks,
+        arrivalTracks: arrival.activeTracks, overdueTracks: overdue.activeTracks,
+        dueCapture: '到期-' + id + '-hwnd.png', overdueCapture: '逾期-' + id + '-hwnd.png' });
     }
-    assert.equal(report.ballDeadlineFrames.length, 30);
-    pass('30 款都显示真实倒计时、到期只演一次并回到逾期静态状态，采集 60 张原生窗口实拍');
+    assert.equal(report.ballDeadlineFrames.length, options.length);
+    pass(options.length + ' 款动效显示真实倒计时、到期只演一次并回到逾期静态状态，每款采集两张原生窗口实拍');
     return;
   }
 
   const scenes = fullCycle ? ['idle'] : ['empty', 'upcoming', 'idle'];
+  if (countGallery) {
+    assert.ok(fullCycle);
+    await addTask('qa-count-second', 0);
+    await addTask('qa-count-third', 0);
+  }
   for (const scene of scenes) {
     if (fullCycle) await addTask('qa-today', 0);
     if (scene === 'upcoming') await addTask('qa-next', 1);
     if (scene === 'idle') await addTask('qa-today', 0);
-    for (const category of categories) {
-      for (const id of await categoryOptions(category)) {
-        const design = await apply(id);
-        await sample(scene, id, design);
-        if (scene === 'idle') catalog.push({ id, category, name: design.name });
-      }
+    for (const id of options) {
+      const design = await apply(id);
+      await sample(scene, id, design);
+      if (scene === 'idle') catalog.push({ id, category:'内置', name: design.name });
     }
-    pass(fullCycle ? '从设置入口逐个应用 30 款，按各款自身时长记录日常完整循环'
-      : '从设置入口逐个应用 30 款，在 ' + scene + ' 实球采样原生窗口画面');
+    pass(fullCycle ? '从设置入口应用动效，按效果时长记录日常完整循环'
+      : '从设置入口应用动效，在 ' + scene + ' 实球采样原生窗口画面');
   }
   await update({ reducedMotion: true });
   const last = (await state()).data.settings.activeBallDesign.design;
-  await wait(() => ball.locator('.ball-design-visual svg').evaluate(svg =>
+  await wait(() => ball.locator('.ball-effect-overlay svg').evaluate(svg =>
     svg.getAnimations({ subtree: true }).length === 0), '减少动效后停止真实球面的装饰');
-  const off = await sample('idle', 'motion-off-control', overlayFrames ? last.motionMix.effects[0].design : last);
+  const off = await sample('idle', 'motion-off-control', last.motionMix.effects[0].design);
   assert.equal(off.changed, 0, '关闭动效的相同场景在装饰区域应完全稳定');
   report.ballEffectFrames.galleries = Object.fromEntries(scenes.map(scene => {
     const summary = nativeFrames('gallery', { folder: output, rows: catalog, scene });
@@ -222,7 +218,7 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
   report.ballEffectFrames.gallery = report.ballEffectFrames.galleries.idle;
   if (overlayFrames) {
     const dated = records.filter(row => row.scene === 'upcoming');
-    assert(dated.length === 30 && dated.every(row => row.ink.pixels > 0), '每款下一件状态都须采到实际日期和标题字形');
+    assert(dated.length === options.length && dated.every(row => row.ink.pixels > 0), '每款下一件状态都须采到实际日期和标题字形');
     const affected = records.filter(row => row.ink.peakChanged > 0).map(row => ({ id: row.id, scene: row.scene, ...row.ink }));
     assert.deepEqual(affected, [], '叠加动效时纸笺读数的实际字形不应被染色');
     pass('逐项隐藏装饰再隐藏文字，使用两份原生参考帧提取实际字形，与各款动效多帧对照');

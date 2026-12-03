@@ -2,14 +2,15 @@ use super::{parse, BallDesign};
 use crate::storage::Settings;
 use sha2::{Digest, Sha256};
 
-// Fingerprints of the typed, serialized designs shipped in 0.4.23.
-// Match the complete artwork before refreshing an embedded copy.
+// 完整匹配历史版本的内容，避免覆盖同名的个人作品。
 macro_rules! revisions {
     ($(($id:literal, $hash:literal)),+ $(,)?) => {
         &[$(($id, $hash, include_bytes!(concat!("../../../src/ball-effects/", $id, ".json")).as_slice())),+]
     };
 }
 const PREVIOUS: &[(&str, &str, &[u8])] = revisions![
+    ("falling-petals", "d5e5f09e3ea10e379295621e6f37bfaac10a7a8e4b6ae1138711a7fb3e83c142"),
+    ("falling-petals", "998a007ae42bd5c1dc054f3fd65e6d0379f7ceadb013b5fb5f386e2d90bc27c0"),
     ("aurora-ribbon", "0d146cac37d186489bbdc2b2357340c4db188b1692f87b30c6ffd477fbb4abd6"),
     ("bead-relay", "182a136449f62f94be12bd38d115e95912df57e15d30e3cc3bf5ff3d0c23b33d"),
     ("brush-tip", "9bef5bfa1475050bf345a462ebe5134d47d308d2b38e8fb7042b914061493e76"),
@@ -42,7 +43,28 @@ const PREVIOUS: &[(&str, &str, &[u8])] = revisions![
     ("water-ripples", "6e5b728a0c8b613e9271ba82c293bc4067b161d92e6a61ba9c6bc707589bfe74"),
 ];
 
-fn refresh(design: &mut BallDesign, id: Option<&str>) -> Result<bool, String> {
+#[cfg(test)]
+#[test]
+fn shipped_petals_match_typed_fingerprints() {
+    for source in [
+        include_bytes!("../../../tests/fixtures/ball-effects-0.4.26/falling-petals.json").as_slice(),
+        include_bytes!("../../../tests/fixtures/ball-effects-0.4.27/falling-petals.json").as_slice(),
+    ] {
+        let old = parse(source).unwrap();
+        let fingerprint = format!("{:x}", Sha256::digest(serde_json::to_vec(&old).unwrap()));
+        assert!(PREVIOUS.iter().any(|(key, hash, _)| *key == "falling-petals" && *hash == fingerprint), "{fingerprint}");
+    }
+}
+
+fn looks_like_old_petals(design: &BallDesign) -> bool {
+    // 0.4.27 的双瓣中有一层名为 small-petal。此处只筛选候选，替换前仍核对完整指纹。
+    design.name == "花瓣飘落" && (design.version == 1 || design.layers.iter().any(|layer| layer.id == "small-petal"))
+}
+
+fn refresh(design: &mut BallDesign, id: Option<&str>, petals_only: bool) -> Result<bool, String> {
+    if (design.version != 1 || petals_only) && (!looks_like_old_petals(design) || id.is_some_and(|key| key != "falling-petals")) {
+        return Ok(false);
+    }
     let bytes = serde_json::to_vec(design).map_err(|e| e.to_string())?;
     let digest = format!("{:x}", Sha256::digest(bytes));
     let Some((_, _, source)) = PREVIOUS.iter().find(|(key, hash, _)| *hash == digest && id.is_none_or(|id| id == *key)) else {
@@ -54,14 +76,24 @@ fn refresh(design: &mut BallDesign, id: Option<&str>) -> Result<bool, String> {
     Ok(true)
 }
 
-pub(crate) fn refresh_active(settings: &mut Settings) -> Result<bool, String> {
+pub(crate) fn might_have_old_petals(settings: &Settings) -> bool {
+    settings.active_ball_design.as_ref().is_some_and(|active| {
+        let design = &active.design;
+        (active.id.is_none() && looks_like_old_petals(design)) ||
+            design.motion_mix.as_ref().is_some_and(|mix| mix.effects.iter().any(|entry|
+                entry.id == "falling-petals" && looks_like_old_petals(&entry.design)))
+    })
+}
+
+pub(crate) fn refresh_active(settings: &mut Settings, petals_only: bool) -> Result<bool, String> {
     let Some(active) = settings.active_ball_design.as_mut() else { return Ok(false) };
     let mut next = active.design.clone();
     let mut mix = next.motion_mix.take();
-    let mut changed = active.id.is_none() && refresh(&mut next, None)?;
+    let mut changed = active.id.is_none() && refresh(&mut next, None, petals_only)?;
     if let Some(mix) = &mut mix {
         for entry in &mut mix.effects {
-            changed |= refresh(&mut entry.design, Some(&entry.id))?;
+            changed |= refresh(&mut entry.design, Some(&entry.id), petals_only)?;
+            next.version = next.version.max(entry.design.version);
         }
     }
     if !changed { return Ok(false); }

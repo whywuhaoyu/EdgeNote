@@ -1,8 +1,6 @@
 .weekly-review {
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 48%, transparent) transparent;
 }
 
 .weekly-review[hidden] { display: none; }

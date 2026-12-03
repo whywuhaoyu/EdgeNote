@@ -1,5 +1,6 @@
 mod builtin_revisions;
-pub(crate) use builtin_revisions::refresh_active;
+mod texture;
+pub(crate) use builtin_revisions::{might_have_old_petals, refresh_active};
 
 use crate::storage::{
     BallStandbyMotion, FloatingBallAppearance, FloatingBallEmptyMode, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle,
@@ -15,6 +16,7 @@ use tauri::WebviewWindow;
 
 pub(crate) const FORMAT: &str = "edgenote.ball-design";
 pub(crate) const FILE_LIMIT: usize = 64 * 1024;
+const TEXTURE_FILE_LIMIT: usize = 256 * 1024;
 pub(crate) const MIX_FILE_LIMIT: usize = 1024 * 1024;
 pub(crate) const LIBRARY_LIMIT: usize = 24;
 const LAYER_LIMIT: usize = 16;
@@ -24,6 +26,7 @@ const KEYFRAME_LIMIT: usize = 12;
 const NORMAL_TEXT_CONTRAST: f64 = 4.5;
 const FORMAT_ERROR: &str = "球面方案格式无效，请检查字段或参考示例。";
 const FILE_SIZE_ERROR: &str = "球面方案最大为 64 KiB。";
+const TEXTURE_FILE_SIZE_ERROR: &str = "v2 球面方案最大为 256 KiB。";
 const MIX_SIZE_ERROR: &str = "混搭球面方案最大为 1 MiB。";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,6 +202,13 @@ struct Layer {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Geometry {
+    Image {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        png: texture::Texture,
+    },
     Ellipse {
         cx: f64,
         cy: f64,
@@ -314,7 +324,7 @@ impl States {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scene {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -469,6 +479,9 @@ fn validate_path(commands: &[PathCommand]) -> bool {
 impl Geometry {
     fn is_valid(&self) -> bool {
         match self {
+            Self::Image { x, y, width, height, .. } => {
+                coordinates(&[*x, *y]) && between(*width, 0.1, 100.0) && between(*height, 0.1, 100.0)
+            }
             Self::Ellipse { cx, cy, rx, ry } => {
                 coordinates(&[*cx, *cy]) && between(*rx, 0.1, 50.0) && between(*ry, 0.1, 50.0)
             }
@@ -491,7 +504,7 @@ impl Geometry {
     fn bounds(&self) -> (f64, f64, f64, f64) {
         match self {
             Self::Ellipse { cx, cy, rx, ry } => (cx - rx, cy - ry, cx + rx, cy + ry),
-            Self::Rect {
+            Self::Image { x, y, width, height, .. } | Self::Rect {
                 x,
                 y,
                 width,
@@ -569,7 +582,7 @@ impl Geometry {
                     && y < bottom - 4.0
                     && (x - closest_x).hypot(y - closest_y) <= corner
             }
-            Self::Path { .. } => false,
+            Self::Path { .. } | Self::Image { .. } => false,
         }
     }
 }
@@ -643,14 +656,17 @@ fn contrast(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl Layer {
-    fn validate(&self) -> Result<(), &'static str> {
+    fn validate(&self, version: u32) -> Result<(), &'static str> {
         if !id_is_valid(&self.id) {
             return Err("id 须为 1–64 个 ASCII 字母、数字、_ 或 -。");
         }
         if !self.geometry.is_valid() {
             return Err("geometry 无效。坐标须在 0–100；椭圆半径取 0.1–50；矩形宽高取 0.1–100、圆角取 0–50；路径须以 M 开始、包含 L/Q/C 且共有 2–64 个命令。");
         }
-        if self.paint.is_none() && self.stroke.is_none() {
+        if matches!(self.geometry, Geometry::Image { .. }) {
+            if version < 2 { return Err("PNG 贴图需要 v2 球面格式。"); }
+            if self.paint.is_some() || self.stroke.is_some() { return Err("PNG 贴图自带颜色，请移除 paint 和 stroke。"); }
+        } else if self.paint.is_none() && self.stroke.is_none() {
             return Err("paint 或 stroke 至少提供一个，glow 不能单独组成图层。");
         }
         if self.paint.as_ref().is_some_and(|paint| !paint.is_valid()) {
@@ -820,6 +836,22 @@ impl Scene {
 
 // Model output gets composition limits. Files and previously saved designs keep the v1 bounds.
 impl BallDesign {
+    fn builtin(legacy_appearance: Option<FloatingBallAppearance>) -> Self {
+        Self {
+            format: FORMAT.into(), version: 1, name: "当前球面".into(),
+            base: None, layout: None, layers: Vec::new(), states: None,
+            legacy_appearance, motion_mix: None,
+        }
+    }
+
+    pub(crate) fn motion_on_builtin_face(&self) -> Option<ActiveBallDesign> {
+        let mix = self.motion_mix.as_ref()?;
+        let mut design = Self::builtin(None);
+        design.version = mix.effects.iter().map(|effect| effect.design.version).max().unwrap_or(1);
+        design.motion_mix = Some(mix.clone());
+        Some(ActiveBallDesign { id: None, design })
+    }
+
     fn prepare_generated(mut self) -> Result<Self, String> {
         self.check_generated_surface()?;
         let Some(mut layout) = self.layout.take() else {
@@ -872,6 +904,87 @@ impl BallDesign {
         unreadable
     }
 
+    pub(crate) fn prepare_generated_motion(self, static_only: bool, after_correction: bool) -> Result<Self, String> {
+        match self.validate_generated_motion(static_only) {
+            Ok(()) => Ok(self),
+            Err(error) if !static_only && after_correction => self.complete_generated_motion().ok_or(error),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn complete_generated_motion(mut self) -> Option<Self> {
+        let mut states = self.states.take().unwrap_or_default();
+        let missing_idle = !self.has_scene_motion(states.idle.as_ref(), looping_track);
+        let missing_empty = states.empty.is_some() && !self.has_scene_motion(states.empty.as_ref(), looping_track);
+        let missing_upcoming = states.upcoming.is_some() && !self.has_scene_motion(states.upcoming.as_ref(), looping_track);
+        let missing_deadline = !self.has_scene_motion(states.deadline.as_ref(), |_| true);
+        let missing_due = !self.has_scene_motion(states.due.as_ref(), single_arrival_track);
+        let idle_layers = states.idle.as_ref().and_then(|scene| scene.layer_ids.clone());
+
+        if missing_idle || missing_empty || missing_upcoming || missing_deadline || missing_due {
+            if self.layers.len() >= LAYER_LIMIT { return None; }
+            let id = (1..=LAYER_LIMIT).map(|index| format!("edgenote-light-{index}"))
+                .find(|id| self.layers.iter().all(|layer| layer.id != *id))?;
+            // 一个局部反光沿上缘往返，按需在对应状态显示，保留中心读数和现有绘图。
+            self.layers.push(Layer {
+                id: id.clone(),
+                geometry: Geometry::Ellipse { cx: 50.0, cy: 20.0, rx: 3.6, ry: 2.1 },
+                paint: Some(Paint::Solid { color: "#FFE4AC".into() }),
+                stroke: Some(Stroke { color: "#83573D".into(), width: 1.5 }),
+                opacity: Some(0.0),
+                glow: None,
+            });
+            for (missing, slot, duration_ms, repeat, status) in [
+                (missing_idle, &mut states.idle, 6800, true, None),
+                (missing_empty, &mut states.empty, 6800, true, None),
+                (missing_upcoming, &mut states.upcoming, 6800, true, None),
+                (missing_deadline, &mut states.deadline, 3200, true, Some((SceneContent::Timer, SceneIcon::Clock))),
+                (missing_due, &mut states.due, 1400, false, Some((SceneContent::Status, SceneIcon::Alarm))),
+            ] {
+                if !missing { continue; }
+                // 到期时原先会回退到待机的图层选择。
+                let scene = slot.get_or_insert_with(|| Scene {
+                    layer_ids: if repeat { None } else { idle_layers.clone() }, ..Scene::default()
+                });
+                if let Some(ids) = &mut scene.layer_ids { ids.push(id.clone()); }
+                if let Some((content, icon)) = status {
+                    scene.content.get_or_insert(content);
+                    scene.icon.get_or_insert(icon);
+                }
+                let track = |property, values: &[(f64, f64)]| Track {
+                    layer_id: id.clone(), property, duration_ms, repeat: Some(repeat),
+                    easing: Some(if repeat { Easing::Linear } else { Easing::EaseInOut }),
+                    keyframes: values.iter().map(|&(offset, value)| Keyframe { offset, value: KeyframeValue::Number(value) }).collect(),
+                };
+                if repeat {
+                    if scene.tracks.len() + 2 <= TRACK_LIMIT {
+                        scene.tracks.push(track(AnimatedProperty::TranslateX, &[
+                            (0.0, -17.0), (0.1, -14.0), (0.25, 0.0), (0.4, 14.0), (0.5, 17.0),
+                            (0.6, 14.0), (0.75, 0.0), (0.9, -14.0), (1.0, -17.0),
+                        ]));
+                    }
+                    scene.tracks.push(track(AnimatedProperty::Opacity, &[(0.0, 0.54), (0.25, 0.95), (0.5, 0.54), (0.75, 0.95), (1.0, 0.54)]));
+                } else {
+                    scene.tracks.push(track(AnimatedProperty::Opacity, &[(0.0, 0.0), (0.34, 0.96), (1.0, 0.0)]));
+                }
+            }
+        }
+        if !states.overdue.as_ref().is_some_and(has_overdue_feedback) {
+            let overdue = states.overdue.get_or_insert_with(|| Scene { layer_ids: idle_layers, ..Scene::default() });
+            overdue.content = Some(SceneContent::Status);
+            overdue.icon = Some(SceneIcon::Alert);
+        }
+        self.states = Some(states);
+        self.validate().ok()?;
+        self.check_generated_surface().ok()?;
+        self.validate_generated_motion(false).ok()?;
+        Some(self)
+    }
+
+    fn has_scene_motion(&self, scene: Option<&Scene>, uses_track: impl Fn(&Track) -> bool) -> bool {
+        scene.is_some_and(|scene| scene.tracks.iter().any(|track| uses_track(track) && self.has_visible_motion(scene, track)))
+    }
+
     pub(crate) fn validate_generated_motion(&self, static_only: bool) -> Result<(), String> {
         let states = self.states.as_ref();
         if static_only {
@@ -888,22 +1001,17 @@ impl BallDesign {
             ("empty", states.and_then(|states| states.empty.as_ref()).or(idle)),
             ("upcoming", states.and_then(|states| states.upcoming.as_ref()).or(idle)),
         ] {
-            if !scene.is_some_and(|scene| scene.tracks.iter().any(|track|
-                track.repeat == Some(true) && self.has_visible_motion(scene, track))) {
+            if !self.has_scene_motion(scene, looping_track) {
                 return Err(format!("生成方案的 {name} 需要关键帧实际变化的可见循环轨道。请用有填色的光点平移或不对称的外圈扫过，避免透明图层、正圆原地自转及细线轻微变暗。"));
             }
         }
-        if !states.and_then(|states| states.deadline.as_ref()).is_some_and(|scene|
-            scene.tracks.iter().any(|track| self.has_visible_motion(scene, track))) {
+        if !self.has_scene_motion(states.and_then(|states| states.deadline.as_ref()), |_| true) {
             return Err("生成方案的 deadline 需要至少一条可见的临近截止动效轨道。".into());
         }
-        if !states.and_then(|states| states.due.as_ref()).is_some_and(|scene|
-            scene.tracks.iter().any(|track| track.repeat != Some(true) && track.duration_ms <= 6_000
-                && self.has_visible_motion(scene, track))) {
+        if !self.has_scene_motion(states.and_then(|states| states.due.as_ref()), single_arrival_track) {
             return Err("生成方案的 due 需要至少一条 6 秒内完成、关键帧实际变化的单次到期动效轨道。".into());
         }
-        if !states.and_then(|states| states.overdue.as_ref()).is_some_and(|scene|
-            scene.content.is_some() || scene.icon.is_some() || scene.layer_ids.is_some() || !scene.tracks.is_empty()) {
+        if !states.and_then(|states| states.overdue.as_ref()).is_some_and(has_overdue_feedback) {
             return Err("生成方案的 overdue 需要声明逾期时的状态读数、图标或强调图层。".into());
         }
         Ok(())
@@ -1044,7 +1152,7 @@ impl BallDesign {
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.format != FORMAT || self.version != 1 {
+        if self.format != FORMAT || !matches!(self.version, 1 | 2) {
             return Err("不支持此球面方案格式或版本。".into());
         }
         if self.name.trim() != self.name
@@ -1078,7 +1186,7 @@ impl BallDesign {
             return Err("球面图层无效或重复。每套最多 16 层，图层颜色仅支持 #RRGGBB。".into());
         }
         for (index, layer) in self.layers.iter().enumerate() {
-            layer.validate().map_err(|reason| format!("球面图层 layers[{index}].{reason}"))?;
+            layer.validate(self.version).map_err(|reason| format!("球面图层 layers[{index}].{reason}"))?;
             if !layer_ids.insert(&layer.id) {
                 return Err(format!("球面图层 layers[{index}].id 重复，每个图层须使用唯一 id。"));
             }
@@ -1092,16 +1200,22 @@ impl BallDesign {
             }
         }
         if let Some(mix) = &self.motion_mix {
+            if mix.effects.iter().any(|entry| entry.design.version > self.version) {
+                return Err("混搭中包含 v2 动效，请将外层方案版本设为 2。".into());
+            }
             mix.validate()?;
         }
-        if serde_json::to_vec(self).map_err(|_| FORMAT_ERROR)?.len() > self.file_limit() {
-            return Err(if self.motion_mix.is_some() { MIX_SIZE_ERROR } else { FILE_SIZE_ERROR }.into());
+        let (limit, error) = self.file_limit();
+        if serde_json::to_vec(self).map_err(|_| FORMAT_ERROR)?.len() > limit {
+            return Err(error.into());
         }
         Ok(())
     }
 
-    fn file_limit(&self) -> usize {
-        if self.motion_mix.is_some() { MIX_FILE_LIMIT } else { FILE_LIMIT }
+    fn file_limit(&self) -> (usize, &'static str) {
+        if self.motion_mix.is_some() { (MIX_FILE_LIMIT, MIX_SIZE_ERROR) }
+        else if self.version == 2 { (TEXTURE_FILE_LIMIT, TEXTURE_FILE_SIZE_ERROR) }
+        else { (FILE_LIMIT, FILE_SIZE_ERROR) }
     }
 
     pub(super) fn refresh_install_effects(mut self) -> Result<Option<Self>, String> {
@@ -1123,6 +1237,7 @@ impl BallDesign {
             if entry.design == parse(old)? {
                 let next = parse(current)?;
                 if entry.design != next {
+                    self.version = self.version.max(next.version);
                     entry.design = next;
                     changed = true;
                 }
@@ -1150,13 +1265,22 @@ impl BallDesign {
     }
 }
 
+fn looping_track(track: &Track) -> bool { track.repeat == Some(true) }
+
+fn single_arrival_track(track: &Track) -> bool { !looping_track(track) && track.duration_ms <= 6_000 }
+
+fn has_overdue_feedback(scene: &Scene) -> bool {
+    scene.content.is_some() || scene.icon.is_some() || scene.layer_ids.is_some() || !scene.tracks.is_empty()
+}
+
 fn decode(bytes: &[u8]) -> Result<BallDesign, String> {
     if bytes.len() > MIX_FILE_LIMIT {
         return Err(MIX_SIZE_ERROR.into());
     }
     let value: BallDesign = serde_json::from_slice(bytes).map_err(|error| format!("{FORMAT_ERROR} {error}"))?;
-    if bytes.len() > value.file_limit() {
-        return Err(FILE_SIZE_ERROR.into());
+    let (limit, error) = value.file_limit();
+    if bytes.len() > limit {
+        return Err(error.into());
     }
     Ok(value)
 }
@@ -1170,6 +1294,9 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<BallDesign, String> {
 pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallDesign, String> {
     if bytes.len() > FILE_LIMIT { return Err(FILE_SIZE_ERROR.into()); }
     let mut design = decode(bytes)?;
+    if design.version != 1 {
+        return Err("生成方案的版本请使用 1，PNG 贴图可通过文件导入。".into());
+    }
     if design.motion_mix.is_some() {
         return Err("生成方案的图层与状态请直接写入 layers、states；混搭在设置中组合。".into());
     }
@@ -1340,18 +1467,23 @@ pub(crate) fn apply_motion_only(
     let mut design = design.filter(|_| id.is_none()).ok_or("只用动效时请提交当前球面的完整方案。")?;
     design.validate()?;
     let mix = design.motion_mix.take();
-    let builtin = BallDesign {
-        format: FORMAT.into(), version: 1, name: "当前球面".into(),
-        base: None, layout: None, layers: vec![], states: None,
-        legacy_appearance: settings.floating_ball_appearance.clone(), motion_mix: None,
-    };
+    let builtin = BallDesign::builtin(settings.floating_ball_appearance.clone());
     let mut baseline = settings.active_ball_design.as_ref().map_or_else(|| builtin.clone(), |active| active.design.clone());
     baseline.motion_mix = None;
+    // v1 底面混入 v2 动效时，只提升外层版本；仍须核对其余每个底面字段。
+    baseline.version = design.version;
     if baseline != design {
         return Err("当前球面已经更换，请重新预览动效。".into());
     }
     design.motion_mix = mix;
-    let linked = settings.ball_designs.iter().find(|preset| preset.design == design).map(|preset| preset.id.clone());
+    let source_id = |design: &BallDesign| settings.ball_designs.iter().find(|preset| &preset.design == design).map(|preset| preset.id.clone());
+    let mut linked = source_id(&design);
+    if linked.is_none() && design.version == 2 && design.motion_mix.is_none() {
+        // 移除最后一个 v2 动效后，可以重新关联与底面完全相同的旧版方案。
+        design.version = 1;
+        linked = source_id(&design);
+        if linked.is_none() && design != builtin { design.version = 2; }
+    }
     let next = (linked.is_some() || design != builtin).then_some(ActiveBallDesign { id: linked, design });
     if settings.active_ball_design == next { return Ok(false); }
     settings.active_ball_design = next;
@@ -1427,7 +1559,7 @@ pub(crate) async fn export_ball_design(
         let owner = owner(&window)?;
         design.validate()?;
         let formatted = serde_json::to_vec_pretty(&design).map_err(|_| FORMAT_ERROR)?;
-        let bytes = if formatted.len() <= design.file_limit() {
+        let bytes = if formatted.len() <= design.file_limit().0 {
             formatted
         } else {
             serde_json::to_vec(&design).map_err(|_| FORMAT_ERROR)?
@@ -1512,7 +1644,7 @@ mod tests {
             assert!(error.contains(field) && error.contains("line"));
         }
         let mut newer = jade.clone();
-        newer["version"] = json!(2);
+        newer["version"] = json!(3);
         assert!(reject(&newer).contains("版本"));
         let mut unknown_layer = jade.clone();
         unknown_layer["states"]["idle"]["tracks"][0]["layerId"] = json!("missing");
@@ -1557,7 +1689,7 @@ mod tests {
     }
 
     #[test]
-    fn all_shipped_effect_files_are_standalone_v1_plugins() {
+    fn all_shipped_effect_files_are_valid_standalone_plugins() {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/ball-effects");
         let mut names = HashSet::new();
         for entry in std::fs::read_dir(directory).unwrap().flatten() {
@@ -1566,7 +1698,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{}: {error}", entry.path().display()));
             assert!(design.motion_mix.is_none() && names.insert(design.name));
         }
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 37);
     }
 
     #[test]

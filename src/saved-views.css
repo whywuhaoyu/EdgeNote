@@ -81,8 +81,6 @@
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 55%, transparent) transparent;
 }
 .saved-view-condition-list:focus-visible { outline-offset: -1px; }
 .saved-view-condition-list > * { flex: none; }
@@ -172,8 +170,6 @@
   padding: 15px var(--saved-dialog-edge) 16px;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--muted) 46%, transparent) transparent;
 }
 .saved-views-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .saved-views-dialog-actions.saved-views-dialog-end { margin-inline-start: auto; }

@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { categoryNameLengthRange, defaultPanelWidth, entryPriority, floatingIslandShapes, floatingIslandSizeRange, islandPanelHeightRange, priorityLabels, priorityLevels } from './types';
 import type { CaptureReference, Draft, Entry, Schedule } from './types';
-import { ballDeadlineScenario, ballDueFeedbackMs, ballTimerLabel } from './ball-design';
+import { ballDeadlineScenario, ballDueFeedbackMs, ballTimerLabel, sameBallDesign } from './ball-design';
 import type { BallDesignAction, BallScenario } from './ball-design';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, upcomingOccurrence } from './calendar-utils';
 import type { Occurrence } from './calendar-utils';
@@ -1486,9 +1486,9 @@ export default function Island() {
   }
   const panelBackground = mode === 'peek' ? settings?.backgroundImage : undefined;
   const resizeGrip = api.isDesktop && mode === 'peek' && snapshot && !captureInPanel && !categoryForm && !categoryDirectoryOpen && !previewTrigger &&
-    <PanelResizeGrip key={`${snapshot.generation}:${dock}`} dock={dock} generation={snapshot.generation} workspace={snapshot.workspace}
+    <PanelResizeGrip key={`${snapshot.generation}:${dock}`} dock={dock} generation={snapshot.generation} workspace={snapshot.workspace} revision={snapshot.revision}
       preferred={[settings?.islandPanelWidth ?? defaultPanelWidth(dock), settings?.islandPanelHeight ?? islandPanelHeightRange.default]}
-      onSave={async ([width, height]) => { await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation); }}
+      onSave={async ([width, height]) => (await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation)).revision}
       onError={report} onActivity={active => {
         resizingPanel.current = active;
         if (active) { closeBodyPreview(); cancelLeave(); }
@@ -1635,7 +1635,7 @@ export default function Island() {
           <Icon name="note" size={15} /><span>恢复默认圆球</span>
         </button>
         {savedBallDesigns.map(({ id, design }) => {
-          const active = settings?.activeBallDesign?.id === id && JSON.stringify(ballDesign) === JSON.stringify(design);
+          const active = settings?.activeBallDesign?.id === id && ballDesign && sameBallDesign(ballDesign, design);
           return <button key={id} type="button" role="menuitemradio" tabIndex={-1} aria-checked={active} title={design.name}
             disabled={applyingFloatDesign} onClick={() => { void applyFloatDesign({ type: 'applyBallDesign', id }); }}>
             <Icon name={active ? 'check' : 'note'} size={15} /><span>{design.name}</span>

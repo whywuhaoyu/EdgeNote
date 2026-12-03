@@ -1,15 +1,20 @@
-import type { BallDesign } from '../ball-design';
+import type { BallDesign, BallEffect } from '../ball-design';
+import fallingPetals from './falling-petals.json';
+import opticalPrism from './optical-prism.json';
+import phosphorScope from './phosphor-scope.json';
+import einkMatrix from './eink-matrix.json';
+import paperCrane from './paper-crane.json';
+import lanternFirefly from './lantern-firefly.json';
+import celadonKoi from './celadon-koi.json';
+import ginkgoBreeze from './ginkgo-breeze.json';
 
-const designs = import.meta.glob<BallDesign>('./*.json', { eager: true, import: 'default' });
-
-const groups = [
-  { category: '环绕', ids: ['cinnabar-orbit', 'chasing-stars', 'comet-tail', 'crossing-satellites', 'bead-relay'] },
-  { category: '扫描', ids: ['radar-sweep', 'graduation-reader', 'aurora-ribbon', 'moving-louvers', 'descending-raster'] },
-  { category: '水波', ids: ['water-ripples', 'rising-tide', 'raindrop-pool', 'meeting-waves', 'rising-bubbles'] },
-  { category: '机械', ids: ['clock-hand', 'meshing-gears', 'swinging-pendulum', 'sandglass', 'flip-clock'] },
-  { category: '纸墨', ids: ['ink-bloom', 'brush-tip', 'folded-corner', 'seal-impression', 'folding-fan'] },
-  { category: '微景', ids: ['firefly-walk', 'passing-meteor', 'falling-petals', 'layered-clouds', 'equalizer'] },
+export const ballEffectCatalog: readonly BallEffect[] = [
+  { id: 'falling-petals', design: fallingPetals as BallDesign },
+  { id: 'optical-prism', design: opticalPrism as BallDesign },
+  { id: 'phosphor-scope', design: phosphorScope as BallDesign },
+  { id: 'eink-matrix', design: einkMatrix as BallDesign },
+  { id: 'paper-crane', design: paperCrane as BallDesign },
+  { id: 'lantern-firefly', design: lanternFirefly as BallDesign },
+  { id: 'celadon-koi', design: celadonKoi as BallDesign },
+  { id: 'ginkgo-breeze', design: ginkgoBreeze as BallDesign },
 ];
-
-export const ballEffectCatalog = groups.flatMap(({ category, ids }) =>
-  ids.map(id => ({ id, category, design: designs[`./${id}.json`] })));

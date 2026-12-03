@@ -1,0 +1,1482 @@
+{
+  "format": "edgenote.ball-design",
+  "version": 1,
+  "name": "花瓣飘落",
+  "base": {"shape": "circle", "style": "paper", "material": "frosted", "showSurface": false},
+  "layout": {"progress": {"color": "#85536B", "width": 2.8}, "badge": {"x": 72, "y": 28, "scale": 0.92, "background": "#F1DDE0"}},
+  "layers": [
+    {
+      "id": "material",
+      "geometry": {"kind": "ellipse", "cx": 50, "cy": 50, "rx": 49.5, "ry": 49.5},
+      "paint": {
+        "type": "linearGradient",
+        "angle": 22,
+        "stops": [{"offset": 0.0, "color": "#F9EBE7"}, {"offset": 0.5, "color": "#E9DCD8"}, {"offset": 1.0, "color": "#D4C8CD"}]
+      }
+    },
+    {
+      "id": "distant-branch",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 13.0, "y": 60.0},
+          {"op": "Q", "x1": 16.0, "y1": 72.0, "x": 31.0, "y": 82.0},
+          {"op": "Q", "x1": 21.0, "y1": 71.0, "x": 28.0, "y": 66.0},
+          {"op": "M", "x": 75.0, "y": 18.0},
+          {"op": "Q", "x1": 80.0, "y1": 22.0, "x": 85.0, "y": 36.0}
+        ]
+      },
+      "stroke": {"color": "#B89D9D", "width": 1.1},
+      "opacity": 0.57
+    },
+    {
+      "id": "folding-rose",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 10.0, "y": 45.0},
+          {"op": "C", "x1": 7.0, "y1": 39.0, "x2": 9.0, "y2": 33.0, "x": 13.0, "y": 34.0},
+          {"op": "Q", "x1": 16.0, "y1": 35.0, "x": 16.0, "y": 38.0},
+          {"op": "Q", "x1": 21.0, "y1": 33.0, "x": 23.0, "y": 37.0},
+          {"op": "C", "x1": 25.0, "y1": 43.0, "x2": 18.0, "y2": 48.0, "x": 14.0, "y": 52.0},
+          {"op": "Q", "x1": 11.0, "y1": 49.0, "x": 10.0, "y": 45.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 125,
+        "stops": [{"offset": 0.0, "color": "#A45D6F"}, {"offset": 0.5, "color": "#C78791"}, {"offset": 1.0, "color": "#ECC1B1"}]
+      }
+    },
+    {
+      "id": "pale-peach",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 78.0, "y": 42.0},
+          {"op": "C", "x1": 74.0, "y1": 36.0, "x2": 77.0, "y2": 31.0, "x": 81.0, "y": 32.0},
+          {"op": "Q", "x1": 83.0, "y1": 32.0, "x": 84.0, "y": 36.0},
+          {"op": "C", "x1": 88.0, "y1": 31.0, "x2": 92.0, "y2": 33.0, "x": 92.0, "y": 37.0},
+          {"op": "C", "x1": 92.0, "y1": 43.0, "x2": 86.0, "y2": 46.0, "x": 81.0, "y": 49.0},
+          {"op": "Q", "x1": 80.0, "y1": 45.0, "x": 78.0, "y": 42.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 130,
+        "stops": [{"offset": 0.0, "color": "#AB6B62"}, {"offset": 0.5, "color": "#DAA297"}, {"offset": 1.0, "color": "#F6D1BB"}]
+      }
+    },
+    {
+      "id": "far-petal",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 44.0, "y": 85.0},
+          {"op": "C", "x1": 40.0, "y1": 80.0, "x2": 42.0, "y2": 77.0, "x": 45.0, "y": 78.0},
+          {"op": "Q", "x1": 48.0, "y1": 78.0, "x": 49.0, "y": 81.0},
+          {"op": "Q", "x1": 51.0, "y1": 77.0, "x": 54.0, "y": 79.0},
+          {"op": "C", "x1": 57.0, "y1": 85.0, "x2": 50.0, "y2": 89.0, "x": 47.0, "y": 90.0},
+          {"op": "Z"}
+        ]
+      },
+      "paint": {
+        "type": "linearGradient",
+        "angle": 135,
+        "stops": [{"offset": 0.0, "color": "#A16C78"}, {"offset": 1.0, "color": "#DBA5A0"}]
+      },
+      "opacity": 0.65
+    },
+    {
+      "id": "pollen",
+      "geometry": {
+        "kind": "path",
+        "commands": [
+          {"op": "M", "x": 18.0, "y": 21.0},
+          {"op": "Q", "x1": 20.0, "y1": 18.0, "x": 23.0, "y": 20.0},
+          {"op": "M", "x": 76.0, "y": 68.0},
+          {"op": "Q", "x1": 79.0, "y1": 65.0, "x": 82.0, "y": 65.0}
+        ]
+      },
+      "stroke": {"color": "#CEAA9B", "width": 1.5},
+      "opacity": 0.66
+    },
+    {
+      "id": "past-due",
+      "geometry": {
+        "kind": "path",
+        "commands": [{"op": "M", "x": 42.0, "y": 88.0}, {"op": "Q", "x1": 51.0, "y1": 91.0, "x": 58.0, "y": 88.0}]
+      },
+      "stroke": {"color": "#9F535E", "width": 2.5}
+    }
+  ],
+  "states": {
+    "idle": {
+      "layerIds": ["material", "distant-branch", "folding-rose", "pale-peach", "far-petal", "pollen"],
+      "content": "auto",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "translateX",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "translateY",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -13},
+            {"offset": 0.62, "value": 16},
+            {"offset": 0.78, "value": 18},
+            {"offset": 1, "value": -13}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "rotate",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "scale",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateX",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.23, "value": -4},
+            {"offset": 0.44, "value": -2},
+            {"offset": 0.7, "value": 3},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateY",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.62, "value": 11},
+            {"offset": 0.78, "value": 13},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "rotate",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 28},
+            {"offset": 0.27, "value": -18},
+            {"offset": 0.49, "value": -35},
+            {"offset": 0.72, "value": -55},
+            {"offset": 1, "value": 28}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "scale",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "opacity",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateX",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateY",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2.3499999999999996},
+            {"offset": 0.62, "value": 2.82},
+            {"offset": 0.78, "value": 3.76},
+            {"offset": 1, "value": -2.3499999999999996}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "rotate",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "scale",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "opacity",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        }
+      ]
+    },
+    "empty": {
+      "layerIds": ["material", "distant-branch", "folding-rose", "pale-peach", "far-petal", "pollen"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "translateX",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "translateY",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -13},
+            {"offset": 0.62, "value": 16},
+            {"offset": 0.78, "value": 18},
+            {"offset": 1, "value": -13}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "rotate",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "scale",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateX",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.23, "value": -4},
+            {"offset": 0.44, "value": -2},
+            {"offset": 0.7, "value": 3},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateY",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.62, "value": 11},
+            {"offset": 0.78, "value": 13},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "rotate",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 28},
+            {"offset": 0.27, "value": -18},
+            {"offset": 0.49, "value": -35},
+            {"offset": 0.72, "value": -55},
+            {"offset": 1, "value": 28}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "scale",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "opacity",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateX",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateY",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2.3499999999999996},
+            {"offset": 0.62, "value": 2.82},
+            {"offset": 0.78, "value": 3.76},
+            {"offset": 1, "value": -2.3499999999999996}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "rotate",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "scale",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "opacity",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        }
+      ]
+    },
+    "upcoming": {
+      "layerIds": ["material", "distant-branch", "folding-rose", "pale-peach", "far-petal", "pollen"],
+      "content": "title",
+      "icon": "calendar",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "translateX",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "translateY",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -13},
+            {"offset": 0.62, "value": 16},
+            {"offset": 0.78, "value": 18},
+            {"offset": 1, "value": -13}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "rotate",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "scale",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateX",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.23, "value": -4},
+            {"offset": 0.44, "value": -2},
+            {"offset": 0.7, "value": 3},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateY",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.62, "value": 11},
+            {"offset": 0.78, "value": 13},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "rotate",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 28},
+            {"offset": 0.27, "value": -18},
+            {"offset": 0.49, "value": -35},
+            {"offset": 0.72, "value": -55},
+            {"offset": 1, "value": 28}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "scale",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "opacity",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateX",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateY",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2.3499999999999996},
+            {"offset": 0.62, "value": 2.82},
+            {"offset": 0.78, "value": 3.76},
+            {"offset": 1, "value": -2.3499999999999996}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "rotate",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "scale",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "opacity",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        }
+      ]
+    },
+    "hover": {
+      "layerIds": ["material", "distant-branch", "folding-rose", "pale-peach", "far-petal", "pollen"],
+      "content": "title",
+      "icon": "auto",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "translateX",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "translateY",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -13},
+            {"offset": 0.62, "value": 16},
+            {"offset": 0.78, "value": 18},
+            {"offset": 1, "value": -13}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "rotate",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "scale",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 6700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateX",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.23, "value": -4},
+            {"offset": 0.44, "value": -2},
+            {"offset": 0.7, "value": 3},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateY",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.62, "value": 11},
+            {"offset": 0.78, "value": 13},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "rotate",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 28},
+            {"offset": 0.27, "value": -18},
+            {"offset": 0.49, "value": -35},
+            {"offset": 0.72, "value": -55},
+            {"offset": 1, "value": 28}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "scale",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "opacity",
+          "durationMs": 7410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateX",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateY",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2.3499999999999996},
+            {"offset": 0.62, "value": 2.82},
+            {"offset": 0.78, "value": 3.76},
+            {"offset": 1, "value": -2.3499999999999996}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "rotate",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "scale",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "opacity",
+          "durationMs": 8120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        }
+      ]
+    },
+    "pressed": {
+      "layerIds": ["material", "distant-branch", "folding-rose", "pale-peach", "far-petal", "pollen"],
+      "content": "icon",
+      "icon": "spark",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 320,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.9}, {"offset": 0.34, "value": 0.63}, {"offset": 1, "value": 0.9}]
+        }
+      ]
+    },
+    "focus": {
+      "layerIds": ["material", "distant-branch", "folding-rose", "pale-peach", "far-petal", "pollen"],
+      "content": "timer",
+      "icon": "clock",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "translateX",
+          "durationMs": 9715,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "translateY",
+          "durationMs": 9715,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -13},
+            {"offset": 0.62, "value": 16},
+            {"offset": 0.78, "value": 18},
+            {"offset": 1, "value": -13}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "rotate",
+          "durationMs": 9715,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "scale",
+          "durationMs": 9715,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 9715,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateX",
+          "durationMs": 10744,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.23, "value": -4},
+            {"offset": 0.44, "value": -2},
+            {"offset": 0.7, "value": 3},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateY",
+          "durationMs": 10744,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.62, "value": 11},
+            {"offset": 0.78, "value": 13},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "rotate",
+          "durationMs": 10744,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 28},
+            {"offset": 0.27, "value": -18},
+            {"offset": 0.49, "value": -35},
+            {"offset": 0.72, "value": -55},
+            {"offset": 1, "value": 28}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "scale",
+          "durationMs": 10744,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "opacity",
+          "durationMs": 10744,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateX",
+          "durationMs": 11774,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateY",
+          "durationMs": 11774,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2.3499999999999996},
+            {"offset": 0.62, "value": 2.82},
+            {"offset": 0.78, "value": 3.76},
+            {"offset": 1, "value": -2.3499999999999996}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "rotate",
+          "durationMs": 11774,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "scale",
+          "durationMs": 11774,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "opacity",
+          "durationMs": 11774,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.52},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.52}
+          ]
+        }
+      ]
+    },
+    "deadline": {
+      "layerIds": ["material", "distant-branch", "folding-rose", "pale-peach", "far-petal", "pollen"],
+      "content": "timer",
+      "icon": "hourglass",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "translateX",
+          "durationMs": 4700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "translateY",
+          "durationMs": 4700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -13},
+            {"offset": 0.62, "value": 16},
+            {"offset": 0.78, "value": 18},
+            {"offset": 1, "value": -13}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "rotate",
+          "durationMs": 4700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "scale",
+          "durationMs": 4700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 4700,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.6900000000000001},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.6900000000000001}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateX",
+          "durationMs": 5410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 3},
+            {"offset": 0.23, "value": -4},
+            {"offset": 0.44, "value": -2},
+            {"offset": 0.7, "value": 3},
+            {"offset": 1, "value": 3}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "translateY",
+          "durationMs": 5410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -9},
+            {"offset": 0.62, "value": 11},
+            {"offset": 0.78, "value": 13},
+            {"offset": 1, "value": -9}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "rotate",
+          "durationMs": 5410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 28},
+            {"offset": 0.27, "value": -18},
+            {"offset": 0.49, "value": -35},
+            {"offset": 0.72, "value": -55},
+            {"offset": 1, "value": 28}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "scale",
+          "durationMs": 5410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "pale-peach",
+          "property": "opacity",
+          "durationMs": 5410,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.6900000000000001},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.6900000000000001}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateX",
+          "durationMs": 6120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -3},
+            {"offset": 0.23, "value": 4},
+            {"offset": 0.44, "value": 2},
+            {"offset": 0.7, "value": -3},
+            {"offset": 1, "value": -3}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "translateY",
+          "durationMs": 6120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -2.3499999999999996},
+            {"offset": 0.62, "value": 2.82},
+            {"offset": 0.78, "value": 3.76},
+            {"offset": 1, "value": -2.3499999999999996}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "rotate",
+          "durationMs": 6120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": -28},
+            {"offset": 0.27, "value": 18},
+            {"offset": 0.49, "value": 35},
+            {"offset": 0.72, "value": 55},
+            {"offset": 1, "value": -28}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "scale",
+          "durationMs": 6120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.79},
+            {"offset": 0.21, "value": 1.08},
+            {"offset": 0.46, "value": 0.63},
+            {"offset": 0.66, "value": 0.94},
+            {"offset": 1, "value": 0.79}
+          ]
+        },
+        {
+          "layerId": "far-petal",
+          "property": "opacity",
+          "durationMs": 6120,
+          "repeat": true,
+          "easing": "linear",
+          "keyframes": [
+            {"offset": 0, "value": 0.6900000000000001},
+            {"offset": 0.21, "value": 0.99},
+            {"offset": 0.57, "value": 0.88},
+            {"offset": 0.78, "value": 0},
+            {"offset": 0.92, "value": 0},
+            {"offset": 1, "value": 0.6900000000000001}
+          ]
+        },
+        {
+          "layerId": "pollen",
+          "property": "opacity",
+          "durationMs": 3300,
+          "repeat": true,
+          "easing": "ease-in-out",
+          "keyframes": [{"offset": 0, "value": 0.53}, {"offset": 0.5, "value": 0.94}, {"offset": 1, "value": 0.53}]
+        }
+      ]
+    },
+    "due": {
+      "layerIds": ["material", "folding-rose", "past-due"],
+      "content": "status",
+      "icon": "alarm",
+      "tracks": [
+        {
+          "layerId": "folding-rose",
+          "property": "translateX",
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -4}, {"offset": 1, "value": 5}]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "translateY",
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 4}, {"offset": 0.69, "value": 24}, {"offset": 1, "value": 25}]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "rotate",
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": -21}, {"offset": 0.66, "value": 48}, {"offset": 1, "value": 57}]
+        },
+        {
+          "layerId": "folding-rose",
+          "property": "opacity",
+          "durationMs": 1200,
+          "repeat": false,
+          "easing": "ease-out",
+          "keyframes": [{"offset": 0, "value": 0.58}, {"offset": 0.62, "value": 0.92}, {"offset": 1, "value": 0.5}]
+        }
+      ]
+    },
+    "overdue": {"layerIds": ["material", "distant-branch", "pollen", "past-due"], "content": "status", "icon": "alert"}
+  }
+}

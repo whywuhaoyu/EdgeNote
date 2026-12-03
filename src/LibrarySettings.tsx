@@ -97,7 +97,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     });
   }
 
-  return <div className="library-settings">
+  return <>
     <section className="library-section" aria-labelledby="library-heading">
       <div className="library-section-heading">
         <h2 id="library-heading">数据目录</h2>
@@ -174,5 +174,5 @@ export default function LibrarySettings({ children, busy, onChanged }: {
           <OutlineIcon name="swap" size={15} />{working ? '正在备份…' : preview.rollback ? '备份并回退' : '备份并切换'}</button>
       </div></footer>
     </dialog>}
-  </div>;
+  </>;
 }

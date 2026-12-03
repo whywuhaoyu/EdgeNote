@@ -6,9 +6,37 @@ require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, file);
 
-const { resolveBallInteraction, changeBallEffect, clearBallStateEffect, sceneEffect } = require('../src/ball-design.ts');
+const { resolveBallInteraction, changeBallEffect, clearBallEffects, clearBallStateEffect, sceneEffect, sameBallDesign } = require('../src/ball-design.ts');
 const base = { name: '原图', states: { focus: { icon: 'clock', content: 'timer', layerIds: ['focus'] } } };
 const source = { id: 'orbit', design: require('../src/ball-effects/cinnabar-orbit.json') };
+
+test('旧底面混搭贴图后提升外层版本，保留原图及各状态插件的独立版本', () => {
+  const original = { ...base, version: 1, layers: [] };
+  const v2 = { id: 'texture', design: { ...source.design, version: 2, layers: [
+    { id: 'petal', geometry: { kind: 'image', x: 5, y: 22, width: 12, height: 9, png: 'iVBORw0KGgo=' } },
+  ] } };
+  const first = changeBallEffect(original, v2, 'all');
+  assert.equal(first.version, 2);
+  const overrides = changeBallEffect(first, source, 'hover');
+  assert.equal(overrides.version, 2);
+  assert.equal(sceneEffect(overrides, 'hover').design.version, 1);
+  assert.deepEqual(sceneEffect(overrides, 'idle').design, v2.design);
+  const focusOnly = changeBallEffect(original, v2, 'focus');
+  assert.equal(focusOnly.version, 2);
+  assert.equal(clearBallStateEffect(focusOnly, 'focus', [original]), original);
+  assert.equal(clearBallEffects(first, [original]), original);
+  assert.equal(clearBallEffects(changeBallEffect(v2.design, source, 'all'), [original]).version, 2);
+  assert.deepEqual(original, { ...base, version: 1, layers: [] });
+});
+
+test('从 IPC 重读的贴图方案忽略字段顺序，但能区分图片和轨道变化', () => {
+  const left = { version: 2, layout: undefined, layers: [{ id: 'glaze', geometry: { kind: 'image', png: 'a'.repeat(80000) } }] };
+  const right = { layers: [{ geometry: { png: 'a'.repeat(80000), kind: 'image' }, id: 'glaze' }], version: 2 };
+  assert.equal(sameBallDesign(left, right), true);
+  assert.equal(sameBallDesign(left, { ...right, states: {} }), false);
+  right.layers[0].geometry.png += 'b';
+  assert.equal(sameBallDesign(left, right), false);
+});
 
 test('导入插件与内置插件同标识时，替换一个状态保留其他状态原有的嵌入快照', () => {
   const imported = { id: source.id, design: { ...source.design, name: '另一个版本' } };

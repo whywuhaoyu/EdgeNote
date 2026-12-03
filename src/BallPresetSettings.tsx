@@ -28,7 +28,7 @@ function isValidDesignName(name: string) {
 
 function readDesignText(design: BallDesign) {
   const formatted = JSON.stringify(design, null, 2);
-  const limit = design.motionMix ? designFileLimit : 64 * 1024;
+  const limit = design.motionMix ? designFileLimit : (design.version === 2 ? 256 : 64) * 1024;
   return jsonEncoder.encode(formatted).length <= limit ? formatted : JSON.stringify(design);
 }
 
@@ -127,7 +127,10 @@ export default function BallPresetSettings({
     }
   }, [busy, page, visiblePage]);
 
-  const builtin = !active && !settings.floatingBallAppearance;
+  const artwork = active?.design;
+  const defaultBase = artwork?.motionMix && !active?.id && artwork.name === '当前球面' && !artwork.layers.length &&
+    !artwork.base && !artwork.layout && !artwork.states && !artwork.legacyAppearance;
+  const builtin = (!active || Boolean(defaultBase)) && !settings.floatingBallAppearance;
   const builtinShape = builtin ? settings.floatingIslandShape ?? 'circle' : 'circle';
   const builtinStyle = builtin ? settings.floatingIslandStyle ?? 'paper' : 'paper';
   const nameForSave = name.trim();
@@ -328,25 +331,15 @@ export default function BallPresetSettings({
     else if (bounds.top < top) scroller.scrollTop += bounds.top - top;
   });
 
-  return <section className="island-appearance-options ball-preset-settings" aria-labelledby={id}>
+  return <><section className="island-appearance-options ball-preset-settings" aria-labelledby={id}>
     <header className="ball-preset-heading">
       <div className="ball-preset-library-name">
-        <h2 id={id}>悬笺球插件库</h2>
+        <h2 id={id}>球面方案</h2>
         {active && <small className="ball-preset-current" title={active.design.name}>使用中 · {active.design.name}</small>}
       </div>
       <button type="button" className="plain-button" disabled={Boolean(busy)}
         onClick={() => applyBuiltin({ type: 'restoreDefaultBallDesign' })}>恢复默认圆球</button>
     </header>
-    <Suspense fallback={<p role="status">正在载入动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
-        backdrop={backdrop} onBackdrop={onBackdrop} motionEnabled={motionEnabled} busy={Boolean(busy)}
-      onChange={async action => {
-        const snapshot = await onChange(action);
-        if (mounted.current && action.type === 'applyBallDesign') {
-          if (slot?.preview) setDraft('ball', current => current && ({ ...current, preview: undefined }));
-          onPreview(undefined);
-        }
-        return snapshot;
-      }} /></Suspense>
     <div className="ball-preset-builtins">
       <fieldset className="island-appearance-row" disabled={Boolean(busy)}>
         <legend>内置形态</legend>
@@ -354,9 +347,8 @@ export default function BallPresetSettings({
           {floatingIslandShapes.map(([shape, label]) => <label key={shape} className="island-ball-style-choice">
             <input type="radio" className="sr-only" name="悬笺球形态" value={shape} checked={builtin && builtinShape === shape}
               onChange={() => applyBuiltin({ type: 'applyBuiltinBallDesign', shape, style: builtinStyle })} />
-            <span className="island-ball-shape-sample" data-shape={shape} aria-hidden="true"><Icon name="note" size={13} /></span>
+            <span className="island-ball-shape-sample" data-shape={shape} aria-hidden="true" />
             <span>{label}</span>
-            {builtin && builtinShape === shape && <span className="island-ball-shape-selected" aria-hidden="true"><Icon name="check" size={10} /></span>}
           </label>)}
         </div>
       </fieldset>
@@ -366,6 +358,7 @@ export default function BallPresetSettings({
           {floatingIslandStyles.map(([style, label]) => <label key={style} className="island-ball-style-choice">
             <input type="radio" className="sr-only" name="球面样式" value={style} checked={builtin && builtinStyle === style}
               onChange={() => applyBuiltin({ type: 'applyBuiltinBallDesign', shape: builtinShape, style })} />
+            <span className="ball-preset-material-sample" data-style={style} aria-hidden="true" />
             <span>{label}</span>
           </label>)}
         </div>
@@ -505,7 +498,7 @@ export default function BallPresetSettings({
               {busy === 'validate' ? '正在验证…' : '验证并预览'}
             </button>
           </div>
-          {!canValidate && Boolean(json.trim()) && <p className="island-setting-hint">搭配文件最大 1 MiB，每个独立方案最大 64 KiB。</p>}
+          {!canValidate && Boolean(json.trim()) && <p className="island-setting-hint">搭配文件最大 1 MiB，独立方案第 1 版最大 64 KiB，第 2 版最大 256 KiB。</p>}
         </div>}
 
         {(candidate || uncheckedJson) && <div className="ball-preset-result" aria-label="方案预览与保存" role="group">
@@ -557,5 +550,16 @@ export default function BallPresetSettings({
       </section>
       </div>
     </details>
-  </section>;
+  </section>
+    <Suspense fallback={<p role="status">正在载入动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
+        backdrop={backdrop} onBackdrop={onBackdrop} motionEnabled={motionEnabled} busy={Boolean(busy)}
+      onChange={async action => {
+        const snapshot = await onChange(action);
+        if (mounted.current && action.type === 'applyBallDesign') {
+          if (slot?.preview) setDraft('ball', current => current && ({ ...current, preview: undefined }));
+          onPreview(undefined);
+        }
+        return snapshot;
+      }} /></Suspense>
+  </>;
 }

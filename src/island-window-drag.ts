@@ -33,11 +33,15 @@ export function useIslandWindowDrag(enabled: boolean, move: (x: number, y: numbe
       while (gesture.current === active && active.pending) {
         const next = active.pending;
         active.pending = undefined;
-        await move(next.x, next.y, next.commit, next.nativePointer);
+        try {
+          await move(next.x, next.y, next.commit, next.nativePointer);
+        } catch (reason) {
+          if (gesture.current === active) onError(reason);
+          // 预览失败时仍需处理已排队的松手或取消。
+          continue;
+        }
         if (gesture.current === active && next.commit && next.nativePointer !== 'cancel') onDrop?.();
       }
-    } catch (reason) {
-      onError(reason);
     } finally {
       active.sending = false;
       if (gesture.current === active && active.ended) clear();

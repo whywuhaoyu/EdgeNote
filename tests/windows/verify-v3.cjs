@@ -10,7 +10,8 @@ if (!run || !process.env.EDGENOTE_QA_DESKTOP) throw Error('请通过 isolated-v3
 const islandAppearance = process.argv.includes('--island-appearance');
 const surfaceMaterial = process.argv.includes('--surface-material');
 const wallpaper = process.argv.includes('--wallpaper');
-const settingsPolish = process.argv.includes('--settings-polish');
+const settingsChrome = process.argv.includes('--settings-chrome');
+const settingsPolish = settingsChrome || process.argv.includes('--settings-polish');
 const salesContent = process.argv.includes('--sales-content');
 const firstRunPath = ['write', 'ball', 'skip', 'existing'].find(value => process.argv.includes('--first-run-' + value));
 const perfScale = [100, 1000, 10000].find(value => process.argv.includes('--desktop-perf-' + value));
@@ -27,8 +28,10 @@ const overlayFrames = process.argv.includes('--ball-overlay-frames');
 const ballEffectFrames = overlayFrames || process.argv.includes('--ball-effect-frames') || process.argv.includes('--ball-full-cycle') ||
   process.argv.includes('--ball-deadline-frames');
 const ballPlayback = process.argv.includes('--ball-playback');
+const ballDrag = process.argv.includes('--ball-drag');
+const windowHeartbeat = process.argv.includes('--window-heartbeat');
 const ballMix = process.argv.includes('--ball-mix');
-const desktopEntry = ballTextFit || ballEffectFrames || ballMix || ballPlayback || process.argv.includes('--desktop-entry');
+const desktopEntry = ballTextFit || ballEffectFrames || ballMix || ballPlayback || ballDrag || windowHeartbeat || process.argv.includes('--desktop-entry');
 const realCaptureInput = process.argv.includes('--daily-capture-input');
 const dailyCapture = realCaptureInput || process.argv.includes('--daily-capture');
 if (realCaptureInput) {
@@ -578,7 +581,7 @@ async function verify() {
   if (ballMix) {
     report.scope = 'windows-ball-mix';
     await invoke(main,'open_workbench',{section:'settings'});
-    await require('./verify-ball-mix.cjs')({main, bench:await getPage('workbench'), invoke, state, change, wait, shot, pass, restart, getPage, report, getPid:()=>child.pid, day, run});
+    await require('./verify-ball-mix.cjs')({main, bench:await getPage('workbench'), invoke, state, change, wait, shot, pass, restart, getPage, probe, windowFor, report, getPid:()=>child.pid, day, run});
     return;
   }
   if (panelDensity) {
@@ -592,10 +595,12 @@ async function verify() {
     return;
   }
   if (settingsPolish || layoutPolish) {
-    report.scope = settingsPolish ? 'windows-settings-polish' : 'windows-layout-polish';
+    report.scope = settingsChrome ? 'windows-settings-chrome' : settingsPolish ? 'windows-settings-polish' : 'windows-layout-polish';
     await invoke(main, 'open_workbench', { section: settingsPolish ? 'settings' : 'all' });
     const bench = await getPage('workbench');
-    await require(settingsPolish ? './verify-settings-polish.cjs' : './verify-layout-polish.cjs')({
+    const verifySettings = settingsChrome ? require('./verify-settings-chrome.cjs')
+      : settingsPolish ? require('./verify-settings-polish.cjs') : require('./verify-layout-polish.cjs');
+    await verifySettings({
       main, bench, invoke, state, change, wait, shot, pass, restart, getPage, day, report, run, dataDir, sleep, probe, windowFor,
     });
     return;
@@ -722,7 +727,7 @@ async function verify() {
         });
         return;
       }
-      const verify = ballPlayback ? require('./verify-ball-playback.cjs')
+      const verify = windowHeartbeat ? require('./verify-window-heartbeat.cjs') : ballDrag ? require('./verify-ball-drag.cjs') : ballPlayback ? require('./verify-ball-playback.cjs')
         : ballTextFit ? require('./verify-ball-text-fit.cjs') : require('./verify-desktop-entry.cjs');
       await verify({ main, bench, invoke, state, change, wait, shot, pass, probe, windowFor, getPid: () => child.pid, restart, getPage, report, sleep, run });
       return;

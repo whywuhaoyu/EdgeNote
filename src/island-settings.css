@@ -46,18 +46,20 @@
 .island-settings-tabs {
   display: flex; align-items: stretch; gap: 0 clamp(8px, 1.5vw, 20px); min-width: 0;
   padding-inline: 4px; overflow-x: auto; overscroll-behavior-x: contain;
-  scrollbar-width: thin; scrollbar-color: var(--settings-outline) var(--settings-table);
 }
 .island-settings-tabs button {
   position: relative; flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0; white-space: nowrap;
   color: var(--settings-muted); font: var(--workbench-body-font);
 }
-.island-settings-tabs button:focus-visible { outline-offset: -3px; }
+.island-settings-tabs button:focus-visible { outline: none; }
+.island-settings-tabs button:focus-visible .settings-tab-label {
+  text-decoration: underline 2px var(--palette-focus, var(--settings-primary)); text-underline-offset: 4px;
+}
 .settings-tab-label {
   display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 4px;
 }
 .settings-tab-label > .glyph { flex: none; color: var(--settings-primary); }
-.island-settings-tabs button[aria-keyshortcuts] { cursor: grab; touch-action: pan-y; }
+.island-settings-tabs button[aria-keyshortcuts] { cursor: grab; touch-action: pan-y; user-select: none; }
 .island-settings-tabs button[aria-keyshortcuts]:active { cursor: grabbing; }
 .island-settings-tabs button[aria-keyshortcuts]:is(:hover, [data-order-dragging]) .settings-tab-label {
   translate: 0 -2px; background: var(--settings-selection);
@@ -332,7 +334,7 @@
   background: var(--settings-paper); box-shadow: 0 6px 20px #0002;
 }
 .appearance-order-scroll {
-  max-height: min(281px, 48vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  max-height: min(281px, 48vh); overflow-y: auto; overscroll-behavior: contain;
 }
 .appearance-order-list { display: grid; gap: 3px; margin: 0; padding: 2px 3px; list-style: none; }
 .appearance-order-list > li {
@@ -730,7 +732,7 @@
 .island-preview-directory { display: inline-flex; color: var(--island-brass); }
 .island-preview-tab-list {
   display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0;
-  overflow: hidden auto; scrollbar-width: thin; scroll-snap-type: y mandatory;
+  overflow: hidden auto; scroll-snap-type: y mandatory;
 }
 .island-preview[data-category-placement=top] .island-preview-tab-list {
   flex-direction: row; height: auto; overflow: auto hidden; scroll-snap-type: x mandatory;
@@ -749,7 +751,7 @@
 .island-preview-group-heading small { margin-inline-start: .4em; color: var(--island-muted); font-weight: 400; }
 .island-preview-list {
   display: grid; align-content: start; flex: 1; gap: .45em; padding: .65em; min-width: 0; min-height: 0;
-  overflow: hidden auto; scrollbar-width: thin;
+  overflow: hidden auto;
 }
 .island-preview-current { display: grid; gap: .8em; padding-block: .32em .55em; }
 .island-preview-current > div, .island-preview-agenda > div { display: flex; align-items: center; gap: .55em; white-space: nowrap; overflow: hidden; }
@@ -833,6 +835,8 @@
 .island .island-head-capture { width: 24px; height: 24px; border-radius: 4px; color: var(--island-muted); }
 
 @media (forced-colors: active) {
+  .island-settings-tabs button:focus-visible .settings-tab-label { text-decoration-color: Highlight; }
+  .island-settings-tabs button[aria-selected=true]::after { background: Highlight; forced-color-adjust: none; }
   .workbench[data-settings-section] .settings-row input[role=switch] { width: 16px; height: 16px; padding: 0; box-shadow: none; }
   .settings-trigger-options > label:has(input:checked)::before { forced-color-adjust: none; border-color: Highlight; background: Highlight; box-shadow: inset 0 0 0 2px Canvas; }
   .island-content-target:has(select:focus-visible) { outline-color: Highlight; }

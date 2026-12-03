@@ -661,7 +661,7 @@
 .island-float-menu > button > .glyph { flex: none; color: var(--island-brass); }
 .island-float-menu > button:not(:disabled):is(:hover, :focus-visible) { background: var(--palette-hover, var(--island-tint)); }
 .island-float-menu > button:focus-visible { outline-offset: -2px; }
-.island-float-menu[data-design-picker] { overflow-y: auto; scrollbar-width: thin; }
+.island-float-menu[data-design-picker] { overflow-y: auto; }
 .island-float-menu[data-design-picker] > button { flex: none; min-height: 26px; }
 .island-float-menu[data-design-picker] > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .island-float-menu[data-design-picker] > small { flex: none; padding-inline: 9px; }
@@ -778,7 +778,7 @@
 .island-capture-summary { flex: none; margin: 0; padding-inline: 4px; color: var(--island-muted); font: 500 1.1rem/1.6rem var(--island-body); }
 .island-capture-body {
   display: flex; flex: 1; flex-direction: column; gap: 5px;
-  min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--island-line) transparent;
+  min-width: 0; min-height: 0; overflow-y: auto;
 }
 .island-capture-editor.inline {
   gap: 0; margin: 12px; border: 1px solid var(--island-line); border-radius: 7px; background: var(--island-field-paper);
@@ -796,7 +796,7 @@
 .island-capture-editor .island-capture-line { flex: 1 0 76px; height: auto; min-height: 76px; padding: 0; }
 .island-capture-editor .island-capture {
   height: 100%; min-height: 76px; resize: none; padding: 9px 10px; border: 1px solid var(--island-line); border-radius: 4px;
-  background: var(--island-paper); scrollbar-width: thin;
+  background: var(--island-paper);
 }
 .island-capture-editor .island-capture:focus-visible { border-color: var(--palette-focus, var(--island-brass)); box-shadow: none; }
 .island-capture-editor.inline > .island-message { flex: none; margin: 0; padding: 3px 12px; }
@@ -806,7 +806,7 @@
 .island-feed-content > [hidden] { display: none; }
 .island-feed-scroll {
   flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
-  padding: 10px 12px 14px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--island-line) transparent;
+  padding: 10px 12px 14px; overscroll-behavior: contain;
 }
 .island-side-peek .island-feed-scroll { padding-inline: 7px; }
 .island-feed-current {
@@ -941,6 +941,7 @@
   padding: 0; border: 0; border-radius: 4px;
   color: inherit; background: transparent; cursor: nwse-resize; touch-action: none; user-select: none;
 }
+.panel-resize-grip[data-diagonal=nesw] { cursor: nesw-resize; }
 .panel-resize-grip:is(:hover, :focus-visible, :active) { background: var(--island-panel-hover, var(--island-tint)); color: var(--island-ink); }
 .panel-resize-grip:focus-visible { outline: 1px solid var(--island-brass); outline-offset: -2px; }
 .panel-resize-readout {
@@ -1011,7 +1012,7 @@
 }
 .island-tag-chips {
   display: flex; flex-wrap: wrap; gap: 5px; max-height: 70px; padding: 2px; margin: 0; overflow-y: auto;
-  scrollbar-width: thin; list-style: none;
+   list-style: none;
 }
 .island-tag-chip {
   display: flex; align-items: center; max-width: 100%; gap: 2px; padding: 0 3px 0 7px;
@@ -1114,7 +1115,6 @@
 }
 .island-reference-chips {
   display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; padding-inline: 4px; overflow-x: auto;
-  scrollbar-width: thin;
 }
 .island-reference-chip {
   display: flex; flex: 0 0 auto; align-items: center; gap: 6px; max-width: 210px; padding: 1px 5px 1px 10px;

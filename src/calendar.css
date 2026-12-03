@@ -139,7 +139,6 @@
 .calendar-content { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .calendar-grid-area {
   display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: auto;
-  scrollbar-width: thin;
   scroll-padding-block-start: 32px;
   container: calendar-grid / inline-size;
 }
@@ -304,7 +303,7 @@
 .agenda-solar-term { color: var(--calendar-green); }
 .agenda-list {
   display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; gap: 7px; padding: 8px 10px;
-  overflow: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--calendar-muted) 52%, var(--calendar-paper)) transparent;
+  overflow: auto;
   background: var(--calendar-grid-paper);
 }
 .agenda-card {

@@ -1,4 +1,9 @@
-.sales-pack-content { display: grid; gap: 10px; padding-top: 10px; }
+.sales-pack-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.sales-pack-header h2 { margin: 0 0 3px; }
+.sales-pack-header p { margin: 0; color: var(--data-muted); font-size: 1.3rem; }
+.library-section.sales-pack .sales-pack-toggle:not(:hover) { border-color: transparent; background: transparent; color: var(--data-accent); }
+.sales-pack-content { display: grid; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--data-rule); }
+.sales-pack-file strong { min-width: 0; overflow-wrap: anywhere; }
 .sales-pack-file, .sales-pack-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .sales-pack-file small, .sales-pack-actions span, .sales-pack-detail > small { color: var(--settings-muted); }
 .sales-pack-grid { display: grid; align-items: start; grid-template-columns: minmax(160px, .6fr) minmax(0, 1.4fr); gap: 12px; }

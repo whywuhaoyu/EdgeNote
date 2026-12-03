@@ -268,8 +268,14 @@
 :is(.island, .island-preview) .island-ball-surface .island-ball-face[data-design-readout][data-fit-copy]::after {
   inset: 19% 12%;
 }
+.island-ball-face[data-design-readout] > :is(.island-ball-caption, .island-ball-upcoming, .island-ball-count-label),
+.island-ball-face[data-design-readout]:not([data-has-badge]) > .island-ball-value {
+  paint-order: stroke fill;
+  -webkit-text-stroke: var(--design-ink-edge, 0);
+}
 .island-ball-surface .island-ball-face[data-design-readout] > .glyph {
   color: var(--design-icon-ink);
+  filter: var(--design-icon-edge, none);
   background: transparent;
   --ball-glyph-size: clamp(15px, calc(32 * var(--design-short-unit)), 28px);
   --ball-glyph-render-size: clamp(13px, calc(var(--ball-glyph-size) * clamp(.85, var(--design-icon-scale, 1), 1.15)), 29px);

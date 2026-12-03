@@ -12,13 +12,18 @@ type Track = NonNullable<Scene['tracks']>[number];
 type Bounds = { left: number; top: number; right: number; bottom: number };
 type Rgb = [number, number, number];
 type ColorRange = { low: Rgb; high: Rgb };
+const readoutCenter: Bounds = { left: 34, right: 66, top: 34, bottom: 66 };
+
+function isAccentLayer(layer: Layer): boolean {
+  return (!layer.paint && layer.geometry.kind !== 'image') || !covers(layer.geometry, readoutCenter, 0);
+}
 
 function boundsFor(geometry: Geometry): Bounds {
   if (geometry.kind === 'ellipse') {
     return { left: geometry.cx - geometry.rx, right: geometry.cx + geometry.rx,
       top: geometry.cy - geometry.ry, bottom: geometry.cy + geometry.ry };
   }
-  if (geometry.kind === 'rect') {
+  if (geometry.kind === 'rect' || geometry.kind === 'image') {
     return { left: geometry.x, right: geometry.x + geometry.width, top: geometry.y, bottom: geometry.y + geometry.height };
   }
   const points = geometry.commands.flatMap(command => {
@@ -38,7 +43,7 @@ function designViewBox(design: BallDesign): string {
   if (design.base?.showSurface !== false) return original;
   const layers = design.layers.filter(layer => (layer.opacity ?? 1) >= .1);
   const bounds = layers.map(layer => boundsFor(layer.geometry));
-  if (!layers.some(layer => layer.paint) || !bounds.length) return original;
+  if (!layers.some(layer => layer.paint || layer.geometry.kind === 'image') || !bounds.length) return original;
   const left = Math.min(...bounds.map(box => box.left));
   const right = Math.max(...bounds.map(box => box.right));
   const top = Math.min(...bounds.map(box => box.top));
@@ -75,7 +80,12 @@ function gradient(paint: NonNullable<Layer['paint']>, id: string) {
     y1={`${50 + y}%`} y2={`${50 - y}%`}>{stops}</linearGradient>;
 }
 
-function drawLayer(layer: Layer, paintId: string, tracks: readonly Track[], index: number): ReactNode {
+const PngLayer = memo(function PngLayer({ geometry }: { geometry: Extract<Geometry, { kind: 'image' }> }) {
+  return <image href={`data:image/png;base64,${geometry.png}`} x={geometry.x} y={geometry.y}
+    width={geometry.width} height={geometry.height} preserveAspectRatio="none" />;
+});
+
+function drawLayer(layer: Layer, paintId: string, tracks: readonly Track[], index: number, mask?: string): ReactNode {
   const { geometry, paint, stroke, glow } = layer;
   const attributes = {
     fill: paint?.type === 'solid' ? paint.color : paint ? `url(#${paintId})` : 'none',
@@ -85,16 +95,25 @@ function drawLayer(layer: Layer, paintId: string, tracks: readonly Track[], inde
     strokeLinecap: 'round' as const,
     'data-ball-track': tracks.some(track => track.property === 'color') ? `${index}-color` : undefined,
   };
-  const shape = geometry.kind === 'ellipse'
-    ? <ellipse {...attributes} cx={geometry.cx} cy={geometry.cy} rx={geometry.rx} ry={geometry.ry} />
-    : geometry.kind === 'rect'
-      ? <rect {...attributes} x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height} rx={geometry.radius} />
-      : <path {...attributes} d={pathData(geometry.commands)} />;
+  let shape: ReactNode;
+  switch (geometry.kind) {
+    case 'ellipse':
+      shape = <ellipse {...attributes} cx={geometry.cx} cy={geometry.cy} rx={geometry.rx} ry={geometry.ry} />;
+      break;
+    case 'rect':
+      shape = <rect {...attributes} x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height} rx={geometry.radius} />;
+      break;
+    case 'image':
+      shape = <PngLayer geometry={geometry} />;
+      break;
+    case 'path':
+      shape = <path {...attributes} d={pathData(geometry.commands)} />;
+  }
   // Each transform has a separate SVG group, so simultaneous tracks compose independently.
   const animatedShape = (['scale', 'rotate', 'translateX', 'translateY'] as const).reduce<ReactNode>((child, property) =>
     tracks.some(track => track.property === property) ? <g data-ball-track={`${index}-${property}`}
       className={property === 'scale' || property === 'rotate' ? 'ball-design-transform-local' : undefined}>{child}</g> : child, shape);
-  return <g key={layer.id} data-layer-id={layer.id} opacity={layer.opacity ?? 1}
+  return <g key={layer.id} data-layer-id={layer.id} opacity={layer.opacity ?? 1} mask={mask}
     data-ball-track={tracks.some(track => track.property === 'opacity') ? `${index}-opacity` : undefined}
     style={glow ? { filter: `drop-shadow(0 0 ${glow.blur}px ${glow.color})` } : undefined}>
     {animatedShape}
@@ -138,8 +157,10 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
   const viewBox = useMemo(() => designViewBox(design), [design]);
   const scene = ballScene(design, scenario);
   const layers = design.layers.map((layer, index) => ({ layer, index }))
-    .filter(({ layer }) => (!scene?.layerIds || scene.layerIds.includes(layer.id)) &&
-      !(overlay && layer.paint && covers(layer.geometry, { left: 34, right: 66, top: 34, bottom: 66 }, 0)));
+    .filter(({ layer }) => (!scene?.layerIds || scene.layerIds.includes(layer.id)) && (!overlay || isAccentLayer(layer)));
+  const maskId = `${paintPrefix}-readout`;
+  const mask = `url(#${maskId})`;
+  const protectReadout = overlay || design.version === 2 && layers.some(({ layer }) => isAccentLayer(layer));
 
   useLayoutEffect(() => {
     hold.current = paused;
@@ -197,11 +218,12 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
       data-ball-scenario={scenario} data-ball-artwork={design.name}>
       <defs>
         {layers.map(({ layer, index }) => layer.paint && gradient(layer.paint, `${paintPrefix}-${index}`))}
-        {overlay && <BallReadoutMask svg={svg} id={`${paintPrefix}-readout`} />}
+        {protectReadout && <BallReadoutMask svg={svg} id={maskId} />}
       </defs>
-      <g mask={overlay ? `url(#${paintPrefix}-readout)` : undefined}>
+      <g mask={overlay ? mask : undefined}>
         {layers.map(({ layer, index }) => drawLayer(layer, `${paintPrefix}-${index}`,
-          scene?.tracks?.filter(track => track.layerId === layer.id) ?? [], index))}
+          scene?.tracks?.filter(track => track.layerId === layer.id) ?? [], index,
+          !overlay && protectReadout && isAccentLayer(layer) ? mask : undefined))}
       </g>
     </svg>
   </span>;
@@ -278,6 +300,7 @@ function covers(geometry: Geometry, region: Bounds, inset: number): boolean {
   const top = geometry.y + inset;
   const bottom = geometry.y + geometry.height - inset;
   if (region.left < left || region.right > right || region.top < top || region.bottom > bottom) return false;
+  if (geometry.kind === 'image') return true;
   const curve = Math.min(geometry.radius ?? 0, (right - left) / 2, (bottom - top) / 2);
   return (region.left >= left + curve && region.right <= right - curve) ||
     (region.top >= top + curve && region.bottom <= bottom - curve);
@@ -334,7 +357,9 @@ function paintedCenter(design: BallDesign, scenario: BallScenario, shape: Floati
 
   // Bound each channel across the central area, including partially covered pixels, motion, and gradient stops.
   let range = desktops;
+  let hasCenterImage = false;
   for (const layer of layers) {
+    if (design.version === 2 && isAccentLayer(layer)) continue;
     const tracks = scene?.tracks?.filter(track => track.layerId === layer.id) ?? [];
     const moves = tracks.some(track => track.property !== 'color' && track.property !== 'opacity');
     const box = boundsFor(layer.geometry);
@@ -345,6 +370,15 @@ function paintedCenter(design: BallDesign, scenario: BallScenario, shape: Floati
     const opacityValues = tracks.flatMap(track => track.property === 'opacity' ? track.keyframes.map(frame => frame.value) : []);
     const opacity = layer.opacity ?? 1;
     const upper = Math.max(opacity, ...opacityValues);
+    if (layer.geometry.kind === 'image') {
+      // The remaining image covers the readout. Allow every PNG color and alpha
+      // without decoding pixels on the UI thread.
+      if (upper > 0) {
+        hasCenterImage = true;
+        range = blendRange(range, desktops, 0, upper);
+      }
+      continue;
+    }
     const fillsBox = !moves && covers(layer.geometry, region, (layer.stroke?.width ?? 0) / 2);
     const fills = layer.paint?.type === 'solid' ? [layer.paint.color] : layer.paint?.stops.map(stop => stop.color) ?? [];
     const animatedFills = tracks.flatMap(track => track.property === 'color' ? track.keyframes.map(frame => frame.value) : []);
@@ -359,7 +393,7 @@ function paintedCenter(design: BallDesign, scenario: BallScenario, shape: Floati
     if (trim.length) range = blendRange(range, colorRange(trim.map(rgb)), 0, upper);
   }
   const opacity = surfaceOpacity / 100;
-  return { pigment, range: blendRange(desktops, range, opacity, opacity), centerFill };
+  return { pigment, range: blendRange(desktops, range, opacity, opacity), hasCustomCenter: Boolean(centerFill) || hasCenterImage };
 }
 
 function readableCenter(pigment: Rgb, range: ColorRange, preferred: string | undefined) {
@@ -400,11 +434,11 @@ export function ballLayoutStyle(design: BallDesign | undefined, scenario: BallSc
   surfaceOpacity: number): CSSProperties | undefined {
   if (!design) return undefined;
   const layout = design.layout;
-  const { pigment, range, centerFill } = paintedCenter(design, scenario, shape, surfaceOpacity);
+  const { pigment, range, hasCustomCenter } = paintedCenter(design, scenario, shape, surfaceOpacity);
   const center = readableCenter(pigment, range, layout?.readout?.color ?? layout?.icon?.color);
   const icon = layout?.icon?.color;
   // With a system-drawn surface and peripheral artwork the existing theme already supplies the readout contrast.
-  const themeInk = design.base?.showSurface !== false && !centerFill && !layout?.readout?.color && !icon;
+  const themeInk = design.base?.showSurface !== false && !hasCustomCenter && !layout?.readout?.color && !icon;
   const badge = layout?.badge;
   const badgePigment = badge?.background ? rgb(badge.background) : blend(pigment, rgb(center.ink), .16);
   const badgePaper = hex(badgePigment);
@@ -418,7 +452,11 @@ export function ballLayoutStyle(design: BallDesign | undefined, scenario: BallSc
   };
   if (center.tint && !themeInk) {
     variables['--design-readout-tint'] = center.tint;
-    variables['--design-readout-tint-strength'] = `${centerTintOpacity * 100}%`;
+    if (design.version === 2) {
+      variables['--design-readout-tint-strength'] = '28%';
+      variables['--design-ink-edge'] = `clamp(1.5px, 2.6cqw, 2.5px) color-mix(in srgb, ${center.tint} 78%, transparent)`;
+      variables['--design-icon-edge'] = `drop-shadow(0 0 1px ${center.tint})`;
+    } else variables['--design-readout-tint-strength'] = `${centerTintOpacity * 100}%`;
   }
   for (const role of ['readout', 'icon', 'badge'] as const) {
     const slot = layout?.[role];

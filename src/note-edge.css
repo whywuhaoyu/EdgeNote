@@ -52,8 +52,7 @@
 .note-drag > .glyph { color: var(--accent); pointer-events: none; }
 .note-content {
   flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px;
-  padding: 16px 16px 10px; background: var(--paper); scrollbar-width: thin;
-  scrollbar-color: var(--note-control-line) transparent;
+  padding: 16px 16px 10px; background: var(--paper);
 }
 .note-heading { flex: none; padding-bottom: 6px; }
 .note-heading-title { margin: 0; overflow-wrap: anywhere; font: 650 1.75rem/2.4rem var(--stitch-sans); }
@@ -76,7 +75,6 @@
 .note-window .note-text {
   display: block; min-height: var(--note-edit-height); height: 100%; field-sizing: fixed; resize: none;
   border-color: var(--note-control-line); border-radius: 0 0 7px 7px; overflow-wrap: anywhere;
-  scrollbar-width: thin; scrollbar-color: var(--note-control-line) transparent;
 }
 .note-window .note-text:focus-visible { outline: var(--field-focus-width) solid var(--palette-focus, var(--accent)); outline-offset: -1px; }
 .note-text::placeholder { color: var(--muted); }

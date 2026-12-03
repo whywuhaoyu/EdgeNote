@@ -1,6 +1,6 @@
 [package]
 name = "edgenote"
-version = "0.4.26"
+version = "0.4.28"
 description = "悬笺 Windows 桌面纸笺与待办原型"
 authors = ["EdgeNote"]
 edition = "2021"
@@ -28,6 +28,7 @@ tauri-plugin-single-instance = "=2.4.5"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 base64 = "=0.22.1"
+png = "=0.18.1"
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "native-tls", "system-proxy"] }
 sha2 = "=0.10.9"
 chrono = "=0.4.45"

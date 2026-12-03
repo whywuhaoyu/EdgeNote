@@ -755,6 +755,12 @@ fn drag_desktop_surface(
     }
     let runtime = app.state::<Runtime>();
     ensure_not_restoring(&runtime)?;
+    // HWND 需要主线程响应。按下鼠标时主线程也可能正在关闭标题提示并等待窗口锁。
+    let pointer_start = if native_pointer == Some(DragPointer::Start) {
+        windowing::drag_cursor_start(source)
+    } else {
+        None
+    };
     let (current, cursor_start) = {
         let mut window = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
         if window.dock != "float" || mode != window.mode {
@@ -765,7 +771,7 @@ fn drag_desktop_surface(
             return Err("桌面入口状态已变化，请重新打开后再拖动。".into());
         }
         if native_pointer == Some(DragPointer::Start) {
-            window.drag_cursor_start = window.floating_cross_monitor.then(|| windowing::drag_cursor_start(source)).flatten();
+            window.drag_cursor_start = pointer_start.filter(|_| window.floating_cross_monitor);
             return Ok(());
         }
         let use_cursor = window.floating_cross_monitor && native_pointer == Some(DragPointer::Move);
@@ -1725,7 +1731,7 @@ pub fn run() {
                     });
                 } else if std::env::var("EDGENOTE_REFRESH_BUILTIN_BALL_EFFECTS").as_deref() == Ok("0.4.23") {
                     initial_snapshot = initial_snapshot.and_then(|snapshot| {
-                        let result = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects)?;
+                        let result = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects { petals_only: false })?;
                         if let Some(error) = result.error { return Err(error); }
                         Ok(result.snapshot)
                     });
@@ -1746,6 +1752,14 @@ pub fn run() {
                 }
                 if snapshot.saved_revision < snapshot.revision {
                     return Err(std::io::Error::other("启动数据未保存完成。").into());
+                }
+            }
+            // 普通启动也能升级正在使用的原厂花瓣。资料库中的个人副本保持原样。
+            if let Ok(snapshot) = &initial_snapshot {
+                if ball_design::might_have_old_petals(&snapshot.data.settings) {
+                    if let Ok(result) = store.apply(snapshot.generation, Operation::RefreshInstalledBallEffects { petals_only: true }) {
+                        initial_snapshot = Ok(result.snapshot);
+                    }
                 }
             }
             if let Ok(snapshot) = initial_snapshot {
