@@ -97,8 +97,10 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   const protectedReadout = kind === 'focus' || kind === 'deadline' && (timerAvailable || Boolean(deadlinePhase));
   const pointer = interaction ?? previewPointer;
   const pointerScene = pointer === 'hover' || pointer === 'pressed' ? pointer : undefined;
-  const shellScene = kind === 'focus' ? 'focus' : protectedReadout ? deadlinePhase ?? visualScenario : pointerScene ?? visualScenario;
-  useBallShellMotion(face, shellMotion, shellScene, shape, motionEnabled && pointer !== 'dragging', playKey);
+  const restingShell = pointerScene === 'hover' && shellMotion?.version === 2 && !shellMotion.states.hover;
+  const shellScene = kind === 'focus' ? 'focus' : protectedReadout ? deadlinePhase ?? visualScenario
+    : restingShell ? (previewPointer ? 'idle' : requested) : pointerScene ?? visualScenario;
+  useBallShellMotion(face, shellMotion, shellScene, shape, motionEnabled, playKey, pointer === 'dragging');
   const presentation = design?.states?.[visualScenario];
   const requestedContent = display === 'count' ? 'auto' : presentation?.content ?? 'auto';
   const content = requestedContent === 'title' && !subject && !upcoming ||

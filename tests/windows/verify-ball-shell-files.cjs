@@ -44,12 +44,18 @@ module.exports = async ({main, bench, invoke, state, wait, shot, pass, restart, 
   await assert.rejects(() => invoke(bench,'generate_ball_shell',{
     request:{provider:'deepseek',model:'deepseek-flash',description:'   '}
   }), /设计描述/);
-  assert.equal(await list().getByRole('radio').count(),4);
+  const presets = require('../../src/ball-shell-presets.json');
+  assert.equal(await list().getByRole('radio').count(),1 + presets.length);
   assert(await choice('经典反馈').isChecked());
   assert.match(await choice('经典反馈').getAttribute('aria-description'),/使用中/);
   await choice('经典反馈').focus();
   await bench.keyboard.press('End');
-  assert(await choice('轻弹回落').isChecked());
+  assert(await choice(presets.at(-1).motion.name).isChecked());
+  for (const {motion} of presets.filter(item => item.motion.version === 2)) {
+    const points = await choice(motion.name).locator('..').locator('.ball-shell-trace polyline').getAttribute('points');
+    assert(new Set(points.split(' ').map(pair => pair.split(',')[1])).size > 1, motion.name+'真实节奏图');
+  }
+  await choice('轻弹回落').check();
   assert.equal((await state()).data.settings.activeBallShell,before.activeBallShell);
   const scenes = region().getByRole('radiogroup',{name:'球体试播状态'});
   assert.deepEqual(await scenes.getByRole('radio').evaluateAll(opts=>opts.map(o=>o.value)),['hover','pressed','due']);

@@ -118,6 +118,9 @@ impl Generation {
             "{}\n请重新给出符合用户要求的完整 JSON。上次校验提示：{reason}",
             self.input
         );
+        if self.kind==Kind::Shell {
+            input.push_str("\n球体和外物每一帧的 at 都是经过时长除以总时长；例如六秒一轮，第三秒应填 0.5。请换算整段时间，不能把大于 1 的帧值逐个截为 1。");
+        }
         if self.kind == Kind::Note && reason == REPEAT {
             let shape = match self.direction {
                 "note-list" => "- [ ] <原文中的事项>\n<原文中的准备细节>",
@@ -147,7 +150,7 @@ impl Generation {
             .filter(|r| r.kind == kind && r.subject == subject)
             .take(8)
             .collect();
-        let pool = kind.briefs();
+        let pool = if kind == Kind::Shell {super::shell_briefs_for(description)} else {kind.briefs()};
         // Use unseen directions first. Once exhausted, reuse the least recently seen.
         let age = |id| {
             recent
@@ -166,7 +169,9 @@ impl Generation {
                 .finish()
         });
         let brief = choices[(seed % choices.len() as u64) as usize];
-        let reproduce = [
+        let prescribed_motion = kind == Kind::Shell && has_shell_timeline(description)
+            && !["不同版本","多种","几款","换一种","几种风格"].iter().any(|word|description.contains(word));
+        let reproduce = prescribed_motion || [
             "完全照抄",
             "不要任何变化",
             "不做任何变化",
@@ -178,11 +183,21 @@ impl Generation {
         ]
         .iter()
         .any(|phrase| description.contains(phrase));
-        let mut input = if reproduce {
+        let mut input = if kind == Kind::Shell && (prescribed_motion || exclusive_shell_scene(description).is_some() || main_gesture(description).is_some()) {
+            format!("用户已选定动作：{description}\n按这段说明制作关键帧，逐项保留已给的触发场景、运动方向、目标幅度、各段时长和结束姿态。只补未给出的中间帧。")
+        } else if reproduce {
             description.to_owned()
         } else {
             format!("用户要求：{description}\n本轮创作方向（仅用于用户留白处）：{}。{}。用户已经指定的动作、色彩、结构、事实和格式优先，不能与其冲突。", brief.concept, kind.difference())
         };
+        if let Some(scene) = (kind == Kind::Shell).then(|| exclusive_shell_scene(description)).flatten() {
+            input.push_str(&format!("\n用户仅指定一个活动场景。states 里面只写 {scene}，其余状态静止。"));
+        }
+        if kind==Kind::Shell && custom_ornament_brief(description) {
+            input.push_str(r##"
+按点名的外形原创一个 cutout。只写一个物件，它同时拥有 kind、color、size、parts、frames。双色物件先设计主轮廓，写入 ornaments[0].parts[0].points，再设计第二块，写入 ornaments[0].parts[1].points 和 color。points 是按轮廓顺序排列的 [x,y] 数对；在16×16画布上依据这次题材给出实数坐标，至少三个不共线点。各块不含 frames。只用 ornaments[0].frames 让这个整体运行，不能拆成一色一物。
+球体静止时该场景的球体 frames 只写 [{"at":0},{"at":1}]；angle 只属于外物帧。"##);
+        }
         if !recent.is_empty() && !reproduce {
             let previous: Vec<_> = recent
                 .iter()
@@ -208,7 +223,7 @@ impl Generation {
                 let moves: Vec<_> = states
                     .iter()
                     .map(|(scene, g)| {
-                        let axes: Vec<_> = ["缩放", "升降", "转角"]
+                        let axes: Vec<_> = ["缩放", "升降", "转角", "横移", "宽度", "高度"]
                             .into_iter()
                             .zip(&g.curves)
                             .filter(|(_, curve)| !curve.is_empty())
@@ -274,7 +289,29 @@ fn close_colors(a: &[Color], b: &[Color]) -> bool {
 
 struct Gesture {
     duration: f64,
-    curves: [Vec<i8>; 3],
+    curves: [Vec<i8>; 6],
+    ornaments: Vec<OrnamentGesture>,
+}
+
+#[derive(PartialEq,Eq,PartialOrd,Ord)]
+struct OrnamentGesture {
+    kind: String,
+    silhouette: Vec<Vec<(i8,i8)>>,
+    route: Vec<(i16,i8,i16)>,
+}
+
+fn cutout_silhouette(ornament: &Value) -> Vec<Vec<(i8,i8)>> {
+    ornament["parts"].as_array().into_iter().flatten().map(|part| {
+        let points:Vec<_>=part["points"].as_array().into_iter().flatten().map(|p| (
+            (p[0].as_f64().unwrap_or_default()/2.0).round() as i8,
+            (p[1].as_f64().unwrap_or_default()/2.0).round() as i8,
+        )).collect();
+        // A closed polygon can begin at any vertex and run in either direction.
+        let mut backward=points.clone();
+        backward.reverse();
+        [&points,&backward].into_iter().flat_map(|line|(0..line.len()).map(move |start|
+            line[start..].iter().chain(&line[..start]).copied().collect::<Vec<_>>())).min().unwrap_or_default()
+    }).collect()
 }
 impl Gesture {
     fn from(scene: &Value) -> Self {
@@ -283,6 +320,9 @@ impl Gesture {
             ("scale", 1.0, 0.009),
             ("lift", 0.0, 0.35),
             ("turn", 0.0, 0.65),
+            ("shift", 0.0, 0.35),
+            ("scaleX", 1.0, 0.009),
+            ("scaleY", 1.0, 0.009),
         ]
         .map(|(axis, neutral, noise)| {
             let mut changes = Vec::new();
@@ -304,10 +344,25 @@ impl Gesture {
         Self {
             duration: scene["durationMs"].as_f64().unwrap_or(1.0),
             curves,
+            // Compare the visible route, not the name or a minor shade change.
+            // Coarse positions retain direction, crossings and full revolutions.
+            ornaments: scene["ornaments"].as_array().into_iter().flatten().map(|o| {
+                let mut path = Vec::new();
+                for frame in o["frames"].as_array().into_iter().flatten() {
+                    let sample = (
+                        (frame["angle"].as_f64().unwrap_or(0.0)/30.0).round() as i16,
+                        (frame["opacity"].as_f64().unwrap_or(1.0)*2.0).round() as i8,
+                        (frame["turn"].as_f64().unwrap_or(0.0)/45.0).round() as i16,
+                    );
+                    if path.last()!=Some(&sample) {path.push(sample)}
+                }
+                OrnamentGesture {kind:o["kind"].as_str().unwrap_or_default().to_owned(),
+                    silhouette:cutout_silhouette(o),route:path}
+            }).collect(),
         }
     }
     fn similar(&self, other: &Self) -> bool {
-        self.curves == other.curves
+        self.curves == other.curves && self.ornaments == other.ornaments
             && self.duration.max(other.duration) <= 2.4 * self.duration.min(other.duration)
     }
 }
@@ -324,6 +379,15 @@ pub(super) fn main_gesture(text: &str) -> Option<&'static str> {
         .unwrap_or(head.len());
     let gesture = &head[..boundary];
     let families: &[(&str, &[&str])] = &[
+        ("外物接力", &["交接","接力","交棒"]),
+        ("星屑过境", &["彗星","流星","星屑"]),
+        ("纸面传信", &["纸飞机","信封"]),
+        ("提灯寻光", &["萤火虫","流萤","提灯"]),
+        ("齿轮啮合", &["齿轮","钥匙"]),
+        ("拨片回摆", &["拨片", "横向回摆"]),
+        ("磁轨横移", &["磁轨", "滑块", "横移", "横向滑", "水平滑", "侧滑","向右平移","向左平移","侧移"]),
+        ("纸褶侧收", &["纸褶", "收窄", "原宽", "横向拉伸"]),
+        ("水滴着陆", &["水滴", "纵向拉长", "纵向拉伸", "落宽"]),
         (
             "分度微转",
             &["指针式", "指针微转", "指针轻颤", "分度", "止动", "刻度般"],
@@ -452,6 +516,268 @@ fn chinese_amount(text: &str) -> Option<f64> {
     Some(n)
 }
 
+fn quantity_char(c: char) -> bool {
+    c.is_ascii_digit() || ".+-±负半零一二两三四五六七八九十百点".contains(c)
+}
+
+pub(super) const SHELL_OBJECTS: &[(&str, &[&str])] = &[
+    ("comet",&["彗星","流星"]), ("plane",&["纸飞机","纸翼","小飞机"]), ("envelope",&["信封"]),
+    ("firefly",&["萤火虫","流萤"]), ("lantern",&["提灯","灯笼"]), ("key",&["钥匙"]),
+    ("gear",&["齿轮"]), ("spark",&["星芒","火花","星屑"]),
+    ("cutout",&["原创剪影","多边形剪影","自绘剪影"]),
+];
+
+fn ornament_angle(text_before: &str) -> bool {
+    let clause = text_before.rsplit(['。','；','\n']).next().unwrap_or(text_before);
+    let item = SHELL_OBJECTS.iter().flat_map(|(_,words)|*words)
+        .chain(["外物","挂件","公转","自转","绕行","沿外圈","绕球","轨道","正右","正上","正左","正下","右方","下方","左方","上方"].iter())
+        .filter_map(|word|clause.rfind(word)).max();
+    let ball = ["整球","球身","球体倾","球体转","主体倾","本体"]
+        .iter().filter_map(|word|clause.rfind(word)).max();
+    item.is_some() && item > ball
+}
+
+// Only touch a model-added size with an unambiguous diameter/size label and
+// an actual ornament in the same clause. User-authored text is never rewritten.
+fn ornament_sizes(text: &str) -> Vec<(usize,usize,f64)> {
+    let mut sizes=Vec::new();
+    for (end,symbol) in text.char_indices().filter(|(_,c)|matches!(c,'%'|'％')) {
+        let prefix=text[..end].trim_end();
+        let before=prefix.trim_end_matches(quantity_char);
+        let digits=&prefix[before.len()..];
+        if digits.is_empty() {continue}
+        let clause=before.rsplit(['；',';','。','\n']).next().unwrap_or(before);
+        let label=clause.rsplit(['，',',','（','(']).next().unwrap_or(clause);
+        if !ornament_angle(clause) ||
+            !["占球径","大小为球径","尺寸为球径","大小约球径","宽为球径","宽度为球径","宽度占球径","高度占球径","占直径","尺寸为","大小为"]
+                .iter().any(|w|label.contains(w)) {continue}
+        if let Some(n)=chinese_amount(digits) {sizes.push((before.len(),end+symbol.len_utf8(),n))}
+    }
+    sizes
+}
+
+fn fit_ornament_sizes(mut text:String, requested:&str) -> Result<String,String> {
+    let sizes=ornament_sizes(&text);
+    if !sizes.iter().any(|&(_,_,v)| !(6.0..=16.0).contains(&v)) {return Ok(text)}
+    let user_sizes=ornament_sizes(requested);
+    if !user_sizes.is_empty() || sizes.iter().any(|&(_,_,v)|!(3.0..=40.0).contains(&v)) {
+        return Err("模型生成的球体动效描述超出可播放范围，请重新生成。".into())
+    }
+    let max=sizes.iter().map(|t|t.2).fold(0.0,f64::max);
+    for (start,end,v) in sizes.into_iter().rev() {
+        if !(6.0..=16.0).contains(&v) {
+            let fitted=(v * (16.0/max).min(1.0)).clamp(6.0,16.0);
+            text.replace_range(start..end,&format!("{}%", (fitted*10.0).round()/10.0));
+        }
+    }
+    Ok(text)
+}
+
+fn bounded_shell_quantities(text: &str) -> bool {
+    for (pos,_) in text.char_indices() {
+        let unit = &text[pos..];
+        let before = text[..pos].trim_end();
+        let (raw, context) = if let Some(following) = unit.strip_prefix("百分之") {
+            (&following[..following.find(|c|!quantity_char(c)).unwrap_or(following.len())],before)
+        } else {
+            if !unit.starts_with(['%','％','秒']) && !unit.starts_with("毫秒") {continue}
+            let context = before.trim_end_matches(quantity_char);
+            (&before[context.len()..],context)
+        };
+        if raw.is_empty() {continue}
+        let Some(n) = chinese_amount(raw) else {continue};
+        if (unit.starts_with('秒') && n>8.0) || (unit.starts_with("毫秒") && n>8000.0) {return false}
+        if unit.starts_with('秒') || unit.starts_with("毫秒") {continue}
+        let clause = context.rsplit(['，',',','；','。','\n']).next().unwrap_or(context);
+        if ["原宽的","原高的","原宽","原高"].iter().any(|anchor|clause.ends_with(anchor)) {
+            if !(88.0..=108.0).contains(&n) {return false}
+        } else {
+            // Figure size and translation both use % of the ball diameter. Only
+            // apply the translation bound when the text actually names that motion.
+            let travel = ["上移","上抬","上浮","下移","下沉","横移","侧移","平移","左移","右移","偏移","移动"].iter().filter_map(|word|clause.rfind(word)).max();
+            let size = ["大小","尺寸","宽度","长度","直径为","大小约","横向伸长","纵向伸长","压缩","伸展","透明度"].iter().filter_map(|word|clause.rfind(word)).max();
+            if travel.is_some() && travel > size && n>4.0 && !ornament_angle(clause) {return false}
+        }
+    }
+    true
+}
+
+// Accept both ordinary prose and a compact timeline, e.g. “半秒” and “0.5 s”.
+// A time, a physical amplitude, and an ending convey more than a character quota.
+pub(super) fn has_shell_timeline(text: &str) -> bool {
+    let mut time = false;
+    let mut amplitude = ["轨道","球外","绕球","沿球缘"].iter().any(|p|text.contains(p))
+        && ["半圈","一圈","一周","四分之一圈","轨道1/"].iter().any(|p|text.contains(p));
+    for (pos, _) in text.char_indices() {
+        let unit = &text[pos..];
+        if unit.starts_with("百分之") {
+            let digits: String = unit["百分之".len()..].chars().take_while(|&c|quantity_char(c)).collect();
+            amplitude |= chinese_amount(&digits).is_some_and(|v|v>0.0 && v<=108.0);
+        }
+        let ms = unit.starts_with("毫秒") || unit.starts_with("ms");
+        let seconds = unit.starts_with('秒') || unit.starts_with('s') && !unit.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic);
+        let percent = unit.starts_with(['%','％']);
+        let angle = unit.starts_with(['度','°']);
+        let clock_position=unit.starts_with("点方向") || unit.starts_with("点钟");
+        if !(ms || seconds || percent || angle || clock_position) {continue}
+        let before = text[..pos].trim_end();
+        let raw = &before[before.trim_end_matches(quantity_char).len()..];
+        if raw.is_empty() {continue}
+        if let Some(v) = chinese_amount(raw) {
+            time |= (ms && v>0.0 && v<=8000.0) || (seconds && v>0.0 && v<=8.0);
+            amplitude |= (percent && v>0.0 && v<=108.0) || (angle && v>0.0 && (v<=8.0 || v<=720.0 && ornament_angle(before)));
+            amplitude |= clock_position && (1.0..=12.0).contains(&v);
+        }
+    }
+    time && amplitude && ["原位","原形","原状","还原","回正","归位","复位","归中","回中","回落","落回","归零","恢复","回到","回弹","持住","保持","停住","停在","停驻","定格","循环","重复","一次"]
+        .iter().any(|word| text.contains(word))
+}
+
+pub(super) fn release_return_scene(text: &str) -> Option<&'static str> {
+    for (name, words) in [("hover",&["移开","移出","离开","移走","划出","滑出","pointerleave"][..]),
+        ("pressed",&["松开","松手","抬起鼠标","释放按键","pointerup"][..])] {
+        for trigger in words {
+            if let Some((_,after))=text.split_once(trigger) {
+                let after:String=after.chars().take(60).collect();
+                if ["归位","回原位","回到","回位","恢复","倒放","回落","回正","返回","退回","还原","复原","复位","归零"]
+                    .iter().any(|word|after.contains(word)) {return Some(name)}
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn custom_ornament_brief(text: &str) -> bool {
+    ["原创剪影","多边形剪影","自绘剪影"].iter().any(|w|text.contains(w)) ||
+        (two_color_request(text) || ["多色","自绘轮廓","各色块"].iter().any(|w|text.contains(w)))
+        && !SHELL_OBJECTS.iter().filter(|(name,_)|*name!="cutout").any(|(_,words)|words.iter().any(|w|text.contains(w)))
+}
+
+pub(super) fn two_color_request(text:&str) -> bool {
+    ["双色","两色","两种颜色","两种不同的颜色","两种不同颜色","两个颜色","两种色彩","两种配色"].iter().any(|w|text.contains(w))
+        || ["球外","外圈","绕球","剪影"].iter().any(|w|text.contains(w))
+            && "红橙黄绿青蓝紫白黑灰棕粉".chars().filter(|c|text.contains(*c)).take(2).count()==2
+}
+
+pub(super) fn keep_cutout_subject(mut text:String,requested:&str) -> String {
+    if !custom_ornament_brief(requested) {return text}
+    // Carry the user's own identifying features (including named colours) into
+    // the accepted text. No catalogue of animal or object names is required.
+    let parts:Vec<_>=requested.split(['，',',','。','；',';','\n']).map(str::trim)
+        .filter(|s|!s.is_empty() && ["球外","绕行","绕球","画","形","剪影","颜色","色","轮廓","#"]
+            .iter().any(|word|s.contains(word))).collect();
+    if !parts.is_empty() {
+        text.push_str("\n原创剪影按原要求绘制：");
+        text.push_str(&parts.join("，"));
+        text.push('。');
+    }
+    text
+}
+
+pub(super) fn waiting_envelope(text:&str) -> bool {
+    ["等待的信封","等候的信封","信封原地等待","信封原地等候","静止的信封"].iter().any(|p|text.contains(p))
+}
+
+pub(super) fn still_ball(text:&str) -> bool {
+    ["整颗球保持静止","整球保持静止","球体保持静止","球身保持静止","整颗球静止","整球静止","球身静止","球体静止","球体不动","整球不动","球身不动"].iter().any(|p|text.contains(p))
+}
+
+pub(super) fn keep_idle_direction(text:String,request:&str) -> String {
+    if exclusive_shell_scene(request)!=Some("idle") {return text}
+    let cutout=custom_ornament_brief(request);
+    let receiver=waiting_envelope(request);
+    let mut beats=Vec::new();
+    for paragraph in text.lines() {
+        let mut sentences=Vec::new();
+        for sentence in paragraph.split(['。','；',';']).map(str::trim).filter(|s|!s.is_empty()) {
+            // A named waiting receiver has no separate flight/return segment.
+            if receiver && sentence.starts_with("信封") {
+                let first=sentence.split(['，',',']).next().unwrap_or(sentence);
+                if ["静止","固定","等待","等候","停在"].iter().any(|word|first.contains(word)) {
+                    sentences.push(first.to_owned());
+                }
+                continue
+            }
+            let mut clauses=Vec::new();
+            for clause in sentence.split(['，',',']).map(str::trim).filter(|s|!s.is_empty()) {
+                if ["待用户操作","等待用户操作","等待点击","待鼠标移入"].iter().any(|w|clause.contains(w)) {continue}
+                if receiver && clause.starts_with("信封") && ["移动","上浮","回落","滑","下沉","旋转"].iter().any(|w|clause.contains(w)) {continue}
+                // Discard the model's per-beat part scaling/articulation. Keep
+                // its chosen colours, phase times and whole-object route.
+                if cutout && (sentence.contains('秒') || sentence.contains('拍')) && !clause.contains('秒')
+                    && !["方向","正右","正左","正上","正下","环绕","沿轨道","顺时针","逆时针","整球","球体"].iter().any(|w|clause.contains(w))
+                    && (clause.contains(['%','％']) || ["收拢","逐渐展开","微翘","下垂","微斜","微颤"].iter().any(|w|clause.contains(w))) {continue}
+                clauses.push(clause);
+            }
+            if !clauses.is_empty() {sentences.push(clauses.join("，"))}
+        }
+        if !sentences.is_empty() {beats.push(format!("{}。",sentences.join("；")))}
+    }
+    let mut result=beats.join("\n");
+    if exclusive_shell_scene(&result)!=Some("idle") || !result.contains("循环") {
+        result.insert_str(0,"只在待机时自动循环。\n");
+    }
+    if receiver { result.push_str("\n信封原地等待，保持可见。"); }
+    if cutout {result.push_str("\n各色块组成一件固定剪影，沿同一轨道一起运动。");}
+    if still_ball(request) && !still_ball(&result) {result.push_str("球体保持静止。")}
+    result
+}
+
+pub(super) fn keep_requested_release(mut text:String, request:&str) -> Result<String,String> {
+    let Some(scene)=release_return_scene(request) else {return Ok(text)};
+    if release_return_scene(&text)==Some(scene) {return Ok(text)}
+    let error=||super::suggestion_format_error(super::SuggestionTarget::Shell,"请保留用户写明的退出时机，移开或松手后才归位");
+    if exclusive_shell_scene(request)!=Some(scene) ||
+        ["自动回弹","自动回位","定时回","无需移开","提前回弹"].iter().any(|word|request.contains(word)) {return Err(error())}
+    // Remove only a conflicting timed return at the end of a single interaction.
+    // Never supply an entry trajectory: its geometry and timing must be the model's.
+    let return_word=["回弹","回到原","沿原路回","缓慢回位","恢复至原","自动归位","回归原"]
+        .iter().filter_map(|w|text.find(w)).min().ok_or_else(error)?;
+    let before=&text[..return_word];
+    let clause_start=before.rfind(['，',',','。','；',';','\n']).map(|i|i+text[i..].chars().next().unwrap().len_utf8()).unwrap_or(0);
+    let last=&before[clause_start..];
+    let start = ["随后","然后","接着","再"].iter().filter_map(|w|last.rfind(w)).max()
+        .map_or(clause_start,|i|clause_start+i);
+    let mut prefix=text[..start].trim_end_matches(|c:char| c.is_whitespace() || "。；;，,".contains(c));
+    if let Some(i)=prefix.rfind(['，',',','；',';','。','\n']) {
+        let pause=prefix[i..].trim_start_matches(|c:char| c.is_whitespace() || "。；;，,".contains(c));
+        if pause.starts_with("保持") || pause.starts_with("停留") {prefix=prefix[..i].trim_end()}
+    }
+    if prefix.is_empty() || !has_shell_timeline(&format!("{prefix}，保持末姿")) {return Err(error())}
+    let end=prefix.len();
+    text.truncate(end);
+    text.push_str(if scene=="hover" {"。\n指针停在球上时保持末姿。移开后，从当前位置沿入场路径回到原位。"}
+        else {"。\n按住时保持末姿，松手后回到原位。"});
+    Ok(text)
+}
+
+pub(super) fn exclusive_shell_scene(text: &str) -> Option<&'static str> {
+    const SCENES: &[(&str, &[&str])] = &[
+        ("hover",&["悬停","移入","移出","鼠标经过"]), ("pressed",&["按下","按住","松手"]),
+        ("idle",&["日常","待机","无人操作"]), ("empty",&["空闲"]), ("upcoming",&["下一件"]),
+        ("focus",&["专注"]), ("deadline",&["临期","临近截止"]), ("due",&["到期"]),
+    ];
+    let clauses = || text.split(['，',',','。','；',';','\n']);
+    let mut chosen = None;
+    for clause in clauses() {
+        let Some((_, tail)) = clause.split_once("只在").or_else(||clause.split_once("仅在")) else {continue};
+        for &(name,words) in SCENES {
+            if words.iter().any(|word|tail.contains(word)) {
+                if chosen.is_some_and(|prev|prev!=name) {return None}
+                chosen = Some(name);
+            }
+        }
+    }
+    let scene = chosen.or_else(||release_return_scene(text)).or_else(||
+        ["无人操作","日常待机","待机"].iter().any(|name|text.contains(name)).then_some("idle"))?;
+    // “只在悬停时横移，按下时则下沉” still asks for two active scenes.
+    for clause in clauses() {
+        if ["静止","静置","无动效","不播放","无动作","不动"].iter().any(|word|clause.contains(word)) {continue}
+        if SCENES.iter().any(|(name,words)|*name!=scene && words.iter().any(|word| clause.contains(word))) {return None}
+    }
+    Some(scene)
+}
+
 fn unsupported_extents(text: &str) -> Vec<Extent> {
     let numeric =
         |c: char| c.is_ascii_digit() || ".+-±负半零一二两三四五六七八九十百点".contains(c);
@@ -484,7 +810,7 @@ fn unsupported_extents(text: &str) -> Vec<Extent> {
         let Some(value) = chinese_amount(raw) else {
             continue;
         };
-        if kind == Unit::Angle && value <= 8.0 {
+        if kind == Unit::Angle && (value <= 8.0 || value <= 720.0 && ornament_angle(before)) {
             continue;
         }
         let prior = before.trim_end();
@@ -513,6 +839,10 @@ fn unsupported_extents(text: &str) -> Vec<Extent> {
 }
 
 pub(super) fn feasible_shell_description(text: String, requested: &str) -> Result<String, String> {
+    let text=fit_ornament_sizes(text,requested)?;
+    if !bounded_shell_quantities(&text) {
+        return Err("模型生成的球体动效描述超出可播放范围，请重新生成。".into());
+    }
     let spans = unsupported_extents(&text);
     if spans.is_empty() {
         return Ok(text);
@@ -835,6 +1165,29 @@ mod tests {
         assert_ne!(next.direction, work.direction);
         next.accept(&c).unwrap();
         next.accept(&hover).unwrap();
+    }
+
+    #[test]
+    fn new_axes_and_orbiting_objects_are_part_of_the_visible_motion_signature() {
+        let sample=|axis:&str,amount:f64|json!({"states":{"idle":{"durationMs":1600,
+            "frames":[{"at":0},{"at":0.4,axis:amount},{"at":1}]}}});
+        let slide=Signature::from(Kind::Shell,&sample("shift",2.0));
+        assert!(!slide.similar(&Signature::from(Kind::Shell,&sample("scaleX",1.06))));
+        let orbit=|kind:&str,angle:f64|json!({"states":{"idle":{"durationMs":1600,
+            "frames":[{"at":0},{"at":1}],"ornaments":[{"kind":kind,"color":"#DBE2FF","size":12,
+                "frames":[{"at":0,"angle":0},{"at":1,"angle":angle}]}]}}});
+        let first=Signature::from(Kind::Shell,&orbit("plane",360.0));
+        assert!(first.similar(&Signature::from(Kind::Shell,&orbit("plane",360.0))));
+        assert!(!first.similar(&Signature::from(Kind::Shell,&orbit("plane",-360.0))));
+        assert!(!first.similar(&Signature::from(Kind::Shell,&orbit("envelope",360.0))));
+        let cutout=|points:Value| {
+            let mut data=orbit("cutout",360.0);
+            data["states"]["idle"]["ornaments"][0]["parts"]=json!([{"points":points}]);
+            Signature::from(Kind::Shell,&data)
+        };
+        let boat=cutout(json!([[0,10],[15,10],[10,15],[3,15]]));
+        assert!(boat.similar(&cutout(json!([[10,15],[15,10],[0,10],[3,15]]))));
+        assert!(!boat.similar(&cutout(json!([[1,1],[15,1],[8,15]]))));
     }
 
     #[test]

@@ -1,0 +1,16 @@
+.island-ball-frame[data-shell-stage] {
+  position: relative;
+  isolation: isolate;
+}
+.island-ball-frame[data-shell-stage] > .island-ball-surface {
+  --ball-inset: calc(var(--island-ball-size) * .125);
+}
+.ball-shell-ornaments {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ball-shell-ornaments > g { transform-origin: 0 0; }

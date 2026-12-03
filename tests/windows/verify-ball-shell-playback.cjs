@@ -130,4 +130,5 @@ module.exports = async function verifyBallShellPlayback({ main, bench, state, ch
     }
   }
   pass('±8° 的实际球体插件与内置花瓣搭配，标题和倒计时各行读数的遮罩完整覆盖原留白');
+  await require('./verify-ball-hover-release.cjs')({main,bench,state,change,wait,pass,report});
 };

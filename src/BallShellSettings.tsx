@@ -21,9 +21,31 @@ function MotionTrace({motion}: {motion: BallShellMotion}) {
     scene.frames.map(frame => (frame.lift ?? 0) / 4),
     scene.frames.map(frame => (frame.turn ?? 0) / 8),
   ];
+  if (motion.version === 2) {
+    const stretch = (value = 1) => (value - 1) / (value < 1 ? 0.12 : 0.08);
+    channels.push(scene.frames.map(frame => (frame.shift ?? 0) / 4),
+      scene.frames.map(frame => stretch(frame.scaleX)), scene.frames.map(frame => stretch(frame.scaleY)));
+  }
   const amplitude = (values: number[]) => Math.max(...values.map(Math.abs));
   const trace = channels.reduce((strongest, values) => amplitude(values) > amplitude(strongest) ? values : strongest);
-  const points = scene.frames.map((frame, i) => `${(1 + frame.at * 16).toFixed(2)},${(9 + trace[i] * 7).toFixed(2)}`).join(' ');
+  let samples = scene.frames.map((frame, i) => ({at:frame.at, value:trace[i]}));
+  const span = (values: number[]) => Math.max(...values) - Math.min(...values);
+  const ornament = scene.ornaments?.flatMap(({frames}) => (['angle','turn','opacity'] as const).map(axis => {
+    const values = frames.map(frame => frame[axis] ?? (axis === 'opacity' ? 1 : 0));
+    return {frames, values, axis, range:span(values)/(axis === 'opacity' ? 1 : 180)};
+  })).sort((a,b) => b.range-a.range)[0];
+  if (ornament && ornament.range > 0 && amplitude(trace) < 0.15) {
+    // 当球保持静止时，沿物件真实的轨道取样，显示其纵向位置或明暗变化。
+    const {frames, values, axis} = ornament;
+    samples = Array.from({length:17}, (_, i) => {
+      const at = i/16;
+      const end = Math.max(1, frames.findIndex(frame => frame.at >= at));
+      const a = frames[end-1], b = frames[end], t = (at-a.at)/(b.at-a.at);
+      const value = values[end-1] + (values[end]-values[end-1])*t;
+      return {at, value:axis === 'opacity' ? value-1 : Math.sin(value*Math.PI/180)};
+    });
+  }
+  const points = samples.map(({at,value}) => `${(1 + at * 16).toFixed(2)},${(9 + value * 7).toFixed(2)}`).join(' ');
   return <svg className="ball-shell-trace" viewBox="0 0 18 18" width="16" height="16" fill="none" aria-hidden="true">
     <path d="M1 9h16" stroke="currentColor" strokeOpacity=".28" strokeDasharray="1 2" />
     <polyline points={points} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
@@ -48,7 +70,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{text: string; error?: boolean}>();
   const [replay, setReplay] = useState(0);
-  const [pointer, setPointer] = useState<'hover' | 'pressed'>();
+  const [pointer, setPointer] = useState<'hover' | 'pressed' | 'outside'>();
   const mounted = useRef(true);
   const lock = useRef(false);
   useLayoutEffect(() => {
@@ -78,6 +100,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   const [chosenScene, setChosenScene] = useState<BallScenario>();
   const scene = chosenScene && playable.includes(chosenScene) ? chosenScene : playable[0] ?? 'idle';
   const sceneLabel = playable.length ? sceneNames[scene] : '静止';
+  const previewScene = pointer === 'outside' && (scene === 'hover' || scene === 'pressed') ? 'idle' : scene;
   useLayoutEffect(() => {
     const group = list.current;
     const row = group?.querySelector<HTMLElement>('input:checked')?.parentElement;
@@ -173,7 +196,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         {choices.map(item => <label key={item.id} className="ball-shell-choice" title={item.name+' · '+item.source}>
           <input type="radio" name={groupId} checked={current.id === item.id} disabled={!!busy} value={item.id}
             aria-label={item.name} aria-description={item.source+(item.id === activeId ? '，使用中' : '')} onChange={() => choose(item.id)} />
-          {item.motion && item.source !== '内置' ? <MotionTrace motion={item.motion} /> :
+          {item.motion && (item.source !== '内置' || item.motion.version === 2) ? <MotionTrace motion={item.motion} /> :
             <Icon name={item.id === 'still' ? 'collapse' : item.id === 'spring-return' ? 'restore' : item.id === 'paper-breath' ? 'clock' : 'layers'} size={16} />}
           <span className="ball-shell-name">{item.name}</span>
           {item.id === activeId ? <small>使用中</small> : item.id === 'proposal' && <small>待应用</small>}
@@ -184,17 +207,17 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
           style={{...themeStyle, '--island-ball-size':diameter+'px', '--material-alpha':opacity+'%'} as CSSProperties}>
           <span className="ball-shell-stage-name">{current.name === sceneLabel ? current.name : current.name + ' · ' + sceneLabel}</span>
           <div className="island-ball-frame island-preview-ball-frame" data-shape={shape} role="img" aria-label={current.name + '球体预览'}
-            onPointerEnter={() => setPointer('hover')} onPointerLeave={() => setPointer(undefined)}
-            onPointerDown={() => setPointer('pressed')} onPointerUp={() => setPointer('hover')} onPointerCancel={() => setPointer(undefined)}>
+            onPointerEnter={() => setPointer('hover')} onPointerLeave={() => setPointer('outside')}
+            onPointerDown={() => setPointer('pressed')} onPointerUp={() => setPointer('hover')} onPointerCancel={() => setPointer('outside')}>
             <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface={material}
               data-ball-style={settings.floatingIslandStyle ?? 'paper'} data-display={settings.floatingIslandDisplay ?? 'smart'}
               data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}
               data-activity={activity} data-urgent={phase ? true : undefined}>
               <FloatingBallFace diameter={diameter} design={design} appearance={design?.legacyAppearance ?? settings.floatingBallAppearance}
-                display={settings.floatingIslandDisplay} surfaceOpacity={opacity} shellMotion={motion} shape={shape} count={scene === 'empty' ? 0 : 3} scenario={scene}
+                display={settings.floatingIslandDisplay} surfaceOpacity={opacity} shellMotion={motion} shape={shape} count={scene === 'empty' ? 0 : 3} scenario={previewScene}
                 value={phase === 'deadline' ? '00:30' : phase ? sceneNames[phase] : activity === 'focus' ? '24:59' : scene === 'empty' ? 0 : 3}
                 label={sceneNames[scene]} kind={activity} deadlinePhase={phase} timerAvailable={phase === 'deadline' || scene === 'focus'}
-                progress={phase === 'deadline' ? 0.1 : 0} interaction={pointer ?? (scene === 'hover' || scene === 'pressed' ? scene : undefined)}
+                progress={phase === 'deadline' ? 0.1 : 0} interaction={pointer === 'outside' ? undefined : pointer}
                 playKey={replay} motionEnabled={motionEnabled} />
             </span>
           </div>
@@ -214,7 +237,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
             </label>)}
           </div> : <span className="ball-shell-single-scene">{sceneLabel}</span>}
           <div className="ball-shell-tools ball-shell-replay">
-          <button type="button" className="plain-button" disabled={!motionEnabled || !playable.length} onClick={() => setReplay(key => key + 1)}>
+          <button type="button" className="plain-button" disabled={!motionEnabled || !playable.length} onClick={() => { setPointer(undefined); setReplay(key => key + 1); }}>
             <Icon name="repeat" size={14} />重播</button>
           <button type="button" className="primary-button" disabled={!!busy || !proposal && current.id === activeId}
             onClick={apply}>{proposal ? '保存并应用' : '应用'}</button>
@@ -232,7 +255,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
       onClick={() => setShowAi(open => !open)}><Icon name="down" size={13} />AI 动效描述与生成</button>
     {showAi && <div className="ball-shell-composer" id={groupId+'-composer'}>
       <AiComposer target="shell" requestEpoch={String(requestEpoch) + '/' + selected} disabled={Boolean(busy)}
-        placeholder="例如，平时缓缓呼吸，临近截止时加快，按下时轻轻收紧。"
+        placeholder="例如，待机时球身静止。一架蓝色纸飞机从左下方起飞，用 2 秒绕到右上方的信封旁。信封轻轻一转，飞机隐去，停半秒后重新出发。"
         generate={generateBallShell} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
         onPromptInvalidated={() => {
           if (draft?.fromAi) {

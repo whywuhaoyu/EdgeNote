@@ -250,7 +250,7 @@ impl SuggestionTarget {
             Self::Ball => SuggestionRules { max_chars: BALL_DESCRIPTION_LIMIT, min_chars: BALL_SUGGESTION_MIN,
                 min_effective: BALL_SUGGESTION_MIN, empty: BALL_SUGGESTION_EMPTY, truncated: BALL_SUGGESTION_TRUNCATED,
                 invalid: BALL_SUGGESTION_FORMAT, short: BALL_SUGGESTION_SHORT },
-            Self::Shell => SuggestionRules { max_chars: BALL_DESCRIPTION_LIMIT, min_chars: 60, min_effective: 50,
+            Self::Shell => SuggestionRules { max_chars: BALL_DESCRIPTION_LIMIT, min_chars: 0, min_effective: 0,
                 empty: "模型没有返回球体动效描述，请重试。", truncated: "模型返回的球体动效描述被截断，请重试。",
                 invalid: "模型返回的球体动效描述格式不正确，请重试。", short: "模型生成的球体动效描述不够详细，请重新生成。" },
         }
@@ -726,14 +726,25 @@ fn suggestion_text(bytes: &[u8], target: SuggestionTarget) -> Result<String, Str
     if text.contains("```") || text.contains(['{', '}']) {
         return Err(suggestion_format_error(target, "描述中夹杂了代码或 JSON"));
     }
-    let mut description = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut description = if matches!(target, SuggestionTarget::Shell) {
+        text.lines().map(str::trim).filter(|s| !s.is_empty())
+            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>().join("\n")
+    } else {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
     if description.is_empty() {
         return Err(empty.into());
     }
-    if description.chars().any(char::is_control) {
+    if description.chars().any(|c| c.is_control() && c != '\n') {
         return Err(suggestion_format_error(target, "描述中含有无效字符"));
     }
     if let Some((end_index, _)) = description.char_indices().nth(limit) {
+        if matches!(target,SuggestionTarget::Shell) {
+            // Cutting a timeline mid-way silently loses a requested pose or the
+            // closing beat. Ask for a complete, compact version instead.
+            return Err(suggestion_format_error(target, &format!("请在 {limit} 字内按完整段落写明起点、关键拍和收尾")));
+        }
         let prefix = &description[..end_index];
         let sentence_end = prefix.char_indices().skip(limit * 2 / 3)
             .filter(|&(_, ch)| matches!(ch, '。' | '！' | '？' | '；'))
@@ -767,10 +778,16 @@ fn parse_directed_suggestion(bytes: &[u8], previous: &str, recent: &[RecentSugge
     let rules = target.rules();
     let description = suggestion_text(bytes, target)?;
     let description = if matches!(target,SuggestionTarget::Shell) {
-        variety::feasible_shell_description(description, direction)?
+        let description = variety::keep_idle_direction(description,direction);
+        let result = variety::feasible_shell_description(description, direction)?;
+        variety::keep_cutout_subject(variety::keep_requested_release(result,direction)?, direction)
     } else {description};
+    if description.chars().count()>rules.max_chars {
+        return Err(suggestion_format_error(target,"请按完整段落精简起点、关键拍和结束条件"));
+    }
     let characters = normalized_suggestion(&description);
-    if description.chars().count() < rules.min_chars || characters.len() < rules.min_effective {
+    if description.chars().count() < rules.min_chars || characters.len() < rules.min_effective
+        || matches!(target, SuggestionTarget::Shell) && !variety::has_shell_timeline(&description) {
         return Err(rules.short.into());
     }
     let phrases = suggestion_trigrams(&characters);
@@ -871,7 +888,7 @@ async fn model_response(
         .build()
         .map_err(|_| "无法初始化模型连接。")?;
     let mut request = provider.request_body(model, system, input, format);
-    if format_error == BALL_DESIGN_FORMAT_ERROR {
+    if matches!(format_error, BALL_DESIGN_FORMAT_ERROR | SHELL_FORMAT_ERROR) {
         match provider {
             PaletteProvider::Deepseek | PaletteProvider::Glm | PaletteProvider::Siliconflow => {
                 request["max_tokens"] = json!(4_096);
@@ -1000,9 +1017,25 @@ const SHELL_BRIEFS: &[PaletteBrief] = &[
     PaletteBrief { id: "shell-spring", concept: "弹簧落地：快速下落、在最低处稍压扁，随即轻跃过原位，余震递减" },
     PaletteBrief { id: "shell-lean", concept: "悬停探身：只在鼠标移入时整体斜倾并稍抬，末帧停住；移开自动释放，日常静止" },
     PaletteBrief { id: "shell-wake", concept: "唤醒伸展：长时间原位静候，短暂向上探出再落回原点，动静时间形成鲜明反差" },
+    PaletteBrief { id: "shell-shuttle", concept: "磁轨横移：像磁吸滑块向一侧平移，在定位点减速吸住；整球不倾斜" },
+    PaletteBrief { id: "shell-fold", concept: "纸褶侧收：先收窄宽度，后舒展回原宽，高度保持原样；用两段不同速度表现纸的韧性" },
+    PaletteBrief { id: "shell-droplet", concept: "水滴着陆：先纵向拉长，接触最低点时落宽压扁；尾段逐渐恢复圆形，不改变球面内容" },
+    PaletteBrief { id: "shell-sway", concept: "拨片回摆：先向一侧横移，再少量越过中线，最后减速归中；靠位置变化而非转角表达摆幅" },
+    PaletteBrief { id: "shell-pass", concept: "边缘交接：两件轮廓不同的小物先后出现在球边相邻位置，在同一拍交接，球轻偏后归中" },
+    PaletteBrief { id: "shell-eclipse", concept: "掠过与让行：小物从一侧快速贴边经过，球短暂避让；剩余时间让球和轨道安静" },
+    PaletteBrief { id: "shell-lights", concept: "轮流亮灯：几枚不同颜色的小物散在边缘，轮流亮起又熄灭；以明暗而非整周公转组成节拍" },
+    PaletteBrief { id: "shell-winder", concept: "发条回拧：一个边饰在原处转动，球向反方向压缩蓄势；两者不同拍收尾" },
+    PaletteBrief { id: "shell-outpost", concept: "边缘驿站：信封短程移到停靠点等待，另一枚小物移近作回应，球身可一直静止" },
 ];
 
-const SHELL_SUGGESTION_PROMPT: &str = "为桌面悬笺球写一段约 90–160 字、可以据此制作关键帧的中文描述。用户点名的状态和动作优先。其余按本轮方向构思，把一项主动作写透，选合适的触发场景，讲清起势、重心轨迹和速度变化。未要求时不用逐项描写日常、悬停和按下，不要把运动极限当作每次的目标值。手段限于整球收放、轻微上下移动或小角度转动，选择构思需要的一项即可。在球面原位附近，用相对幅度和节拍表达动感，不写现实长度、厘米或离开球面的飞行距离。仅在用户指定时提及能实现的数值。日常、专注、临期可循环，悬停、按下、到期只播放一次。保证小尺寸读数清晰。近期出现过的动作组合不要再写成只换角度、秒数或名称的变体；保留用户要求，其余从方向、起落次数、停留位置或触发时机中选出不同表现。只描述看得见的整球运动，不编造图层、球内粒子、振动硬件或触觉反馈，只输出自然中文正文。";
+fn shell_briefs_for(request: &str) -> &'static [PaletteBrief] {
+    if variety::SHELL_OBJECTS.iter().any(|(_,words)|words.iter().any(|word|request.contains(word)))
+        || ["外物","球外","外侧小物","边饰","小物件","物体联动"].iter().any(|word|request.contains(word)) {
+        &SHELL_BRIEFS[SHELL_BRIEFS.iter().position(|b|b.id=="shell-pass").unwrap()..]
+    } else {SHELL_BRIEFS}
+}
+
+const SHELL_SUGGESTION_PROMPT: &str = "用中文给桌面悬笺球写一份能直接试播的动作说明。保留用户点名的场景、幅度、节拍、风格；用户留白时采用本轮构思，只选一项主动作，按动作需要组合轴。以两三行短句写清：何时触发、播放一次还是循环；从原位出发，经过多长时间到哪个位置或形状，再如何停留、减速或回弹；最后保持什么姿态或如何回到原位。为关键段落给具体秒数或毫秒、实际位移占球径的百分比、转角或目标宽高百分比，写出读者可以照做的数值。多个阶段的时间相加应等于该状态总时长。为不同动作选择合适量级，不把边界当示范数值，不堆无关状态。\n插件支持上、下、左、右平移（各不超过球径的4%）、倾转（最多8度）、整体小幅收缩（最多缩小14%）、单独改变宽度或高度（可缩短12%或伸长8%）；平移的数字和伸展的数字分开计算，平移绝不能超过球径4%。使用原宽、原高、球径做参照，缩至原宽和缩小多少是两种不同说法。每个状态总长0.12到8秒，到期最多6秒。日常、空闲、下一件、专注、临期都循环，末尾回正；到期只播一次并回正；悬停、按下只播一次，可以持住末姿。若用户写移开/松手才归位，请在说明中明确入场到目标即保持、待移开/松手才回原位；不能改成悬停若干秒便自动回去。鼠标提前移出悬停时从当前位置沿原路回到原位，不承诺另一条退出轨迹。若需待机小剧场或球外联动，可让主体静止或有反应；从彗星、纸飞机、信封、萤火虫、提灯、钥匙、齿轮、星芒中选至多三个球外小物。只有用户点名的角色无法用已有造型表达时，才可设计原创剪影：用一到四块实色多边形概括一个在小尺寸也认得出的轮廓，说明每块的形状或颜色。纸飞机、信封等已有轮廓优先原样使用。小物本身只会沿固定外圈运行、原地转动或明暗变化，整段尺寸和颜色固定，不能像球体那样伸缩、平移。不是每个动作都要加外物。给每个小物明确颜色、大小（球径的6%至16%）、轨道起点与方向、到哪一拍出现/停住/消失，以及同拍球体的回应。0度在正右，90度在下方，顺时针为正；也可以只在定点自转或淡入淡出。常驻循环的末态和开头能接上；收尾完全隐身时可以换到起点。对象只沿球缘现有轨道移动。不能自创贴图、投影、球内粒子或在桌面飞行，不写厘米、触觉和硬件。避开最近的动作构成和节奏。仅输出动作说明的自然分段，不输出 JSON。";
 
 fn ball_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &str, recent: &[RecentSuggestion]) -> String {
     let goal = "桌面悬笺球的静态材质、轮廓与各状态读数";
@@ -1123,7 +1156,7 @@ pub(crate) async fn generate_paper_draft(
 fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str, previous: &str, recent: &[RecentSuggestion])
     -> (&'static PaletteBrief, &'static str, String)
 {
-    let briefs = match target { SuggestionTarget::Palette => PALETTE_BRIEFS, SuggestionTarget::Ball => BALL_BRIEFS, SuggestionTarget::Shell => SHELL_BRIEFS };
+    let briefs = match target { SuggestionTarget::Palette => PALETTE_BRIEFS, SuggestionTarget::Ball => BALL_BRIEFS, SuggestionTarget::Shell => shell_briefs_for(direction) };
     let mut seen;
     let history = if matches!(target, SuggestionTarget::Shell) {
         seen = recent.iter().map(|r| RecentSuggestion { description:String::new(), direction_id:r.direction_id.clone() }).collect::<Vec<_>>();
@@ -1138,7 +1171,21 @@ fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str,
     let (prompt, input) = match target {
         SuggestionTarget::Palette => (PALETTE_SUGGESTION_PROMPT, palette_suggestion_input(direction, brief, previous, recent)),
         SuggestionTarget::Ball => (BALL_SUGGESTION_PROMPT, ball_suggestion_input(direction, brief, previous, recent)),
-        SuggestionTarget::Shell => (SHELL_SUGGESTION_PROMPT,format!("设计目标：整颗悬笺球的运动与交互反馈。\n用户条件：{direction}\n本轮运动构思：{}。\n需要避开的旧动作：{}。切换主动作或触发方式。若用户已指定主动作，在该动作的轨迹及节奏上做变化。",brief.concept,variety::shell_history(previous,recent))),
+        SuggestionTarget::Shell => {
+            let idea = if variety::main_gesture(direction).is_some() || variety::exclusive_shell_scene(direction).is_some()
+                || ["球外","剪影","边饰","外物"].iter().any(|word|direction.contains(word)) {
+                "沿用用户已选的主体、动作和触发场景，把时序和峰值具体化。用户只描述球体运动时，不另外添加外物"
+            } else {brief.concept};
+            let mut input=format!("设计目标：整颗悬笺球的运动与交互反馈。\n用户条件：{direction}\n本轮运动构思：{idea}。\n近期已见动作：{}。变化只放在用户留白的部分。",variety::shell_history(previous,recent));
+            if let Some(scene)=variety::release_return_scene(direction) {
+                input.push_str(if scene=="hover" {"\n请分两段写：「指针仍在球上」写有时间和幅度的入场动作，并停在目标位置；「指针离开」才沿已走过的路径复位，停留再久也不提前回弹。"}
+                    else {"\n请分两段写按住时到达并保持的姿势、松手后复位。"});
+            }
+            if variety::custom_ornament_brief(direction) {
+                input.push_str("\n该外物是一个原创剪影。用一句话说明同一轮廓中的两三块颜色，再用起点、经过、收尾三拍描述整个物件和球。各色块固定在一起，不会各自漂移或缩放。各拍换行，轨道位置可以用钟点或方向写清。");
+            }
+            (SHELL_SUGGESTION_PROMPT,input)
+        },
     };
     (brief, prompt, input)
 }
@@ -1206,23 +1253,284 @@ pub(crate) async fn generate_ball_shell(
     request: PaletteRequest,
 ) -> Result<crate::ball_shell::BallShellMotion, String> {
     check_window(&window)?;
-    generate_work(&window, &request, Kind::Shell, BALL_REQUEST_LIMIT, SHELL_PROMPT, SHELL_FORMAT_ERROR,
-        parse_shell_response).await
+    let description = generation_description(&request.description, BALL_REQUEST_LIMIT)?;
+    generate_shell_preview(description, request.variation.as_deref(), |input| {
+        let window = &window;
+        let request = &request;
+        async move { model_response(window, request.provider, &request.model, request.api_key.as_deref(),
+            SHELL_PROMPT, &input, CompletionFormat::Json, SHELL_FORMAT_ERROR).await }
+    }).await
 }
 
 const SHELL_FORMAT_ERROR: &str = "模型没有返回完整的球体动效 JSON。";
-const SHELL_PROMPT: &str = r#"为悬笺生成整球动效，只输出一个 JSON。根对象以 {"format":"edgenote.ball-shell-motion","version":1,"name":"中文作品名","states":{}} 为结构，必须给 states 填入一个可播放的状态。默认只写最适合用户构思的一个主状态，用户明确需要时才增加其他状态。状态名只能是 idle、empty、upcoming、focus、deadline（循环）或 hover、pressed、due（单次）。每个状态对象只有 durationMs 和 frames 两个字段。durationMs 为 120–8000 的整数毫秒，due 至多 6000。frames 为 2–12 个帧对象，at 是 0 到 1 递增的小数；首帧写 {"at":0}。每帧按需带以下数值，无需凑齐三个轴。scale 是直接乘到原球径上的绝对比例，小数 0.86 到 1.0；1.0 已是最大尺寸，不能写大于 1 的数，想表现放大就从较小比例恢复到 1.0。lift 是球径的百分数，负值向上、正值向下，范围 [-4,4]；turn 是角度，范围 [-8,8]。省略的值分别是 1、0、0。除 hover、pressed 可停在变化后的姿势外，末帧写 {"at":1} 回到原位。每个状态至少有一帧明显离开原位。没有特别要求就只选主要运动方向，少量帧足够。不生成球面图层、球内粒子、CSS 或 JS。"#;
+const SHELL_PROMPT: &str = r##"根据用户的动作说明生成可播放的球体插件，只输出一个 JSON。根对象仅含 format（固定 edgenote.ball-shell-motion）、version（数字2）、name（按本次动作取简短中文名）、states（对象）四项。把每个活动场景嵌在同一个 states 对象中，只写说明要求运动的场景。闲置不动等于省略该状态。移入与移出共用 hover，松开共用 pressed，不添加 exit 等其他状态。
+场景只能是 idle（日常）、empty（空闲）、upcoming（下一件）、focus（专注）、deadline（临期）、hover（悬停）、pressed（按下）、due（到期）。每个场景必填 durationMs（120 到 8000 的整数毫秒，due 至多 6000）和 frames（2–12 个球体关键帧），另可含 ornaments。先按描述将各段时长换算为毫秒，相加得 durationMs；每帧 at = 从起点累计耗时 / durationMs，从0严格递增到1。悬停提前移出时播放器沿已走过的路径倒放，不为移出另加一次向前播放的回落段。需要定格时保留最后一帧的姿势。
+每帧可含 at、shift、lift、turn、scale、scaleX、scaleY、easing。shift 与 lift 表示相对球径百分数，左/上为负，右/下为正，范围均为 -4 到 4；上抬用负 lift。turn 是顺时针为正的角度，范围 -8 到 8。scale 是整体尺寸比例 0.86 到 1；scaleX 和 scaleY 独立乘到宽、高上，各为 0.88 到 1.08，百分比先除以100；不要用整体缩放代替压扁或拉宽。easing 在该帧上生效直到下一帧，可省略（linear），或填 ease-in（加速）、ease-out（减速）、ease-in-out（先慢后快再慢）。不要用 CSS 字符串代替数值，也不要把单位写进 JSON。省略的位移和转角为0，缩放为1，若要在多帧持住姿势要显式重复对应数值。
+首帧位于原位，写 {"at":0} 或加出发段的 easing。循环和到期单次都以 {"at":1} 回原位；hover 与 pressed 可以保持指定的末姿。外物：每个场景可以加 ornaments 数组（最多3个），每个仅含 kind、color、size、frames。优先使用八种现成的 kind：comet（彗星）、plane（纸飞机）、envelope（信封）、firefly（萤火虫）、lantern（提灯）、key（钥匙）、gear（齿轮）、spark（星芒）。仅当用户点名的独特物件不能用上述八种表达时，用 kind="cutout" 和 parts 表达原创剪影。parts 有1到4块实心多边形，每块是 {"points":[[x,y],...],"color":"#RRGGBB"}，可省略块颜色继承物件颜色。每块3到12个二维点，坐标在0到16，至少三点不共线。现成种类不能写 parts；纸飞机用 plane。color 用 #RRGGBB，size 为球径百分数6到16。每个外物有2–12帧，每帧为 {"at":0,"angle":0} 形式；at 从0到1严格递增，共用该场景的 durationMs。angle 为绕球位置(-720到720度，0正右，90在下，顺时针为正)。球体帧可用 {"at":0.5,"shift":1,"easing":"ease-out"}；外物帧只能用 {"at":0.5,"angle":90,"turn":0,"opacity":1} 这四种键，严禁写 easing、scaleX、scaleY、shift 或 size，末帧的 at 必须是1。小物是固定大小的图形，不能压扁和拉长。可加 turn（外物自转角，-720到720，默认0）、opacity（0到1，默认1）。持续循环或到期的外物，末帧的位置、自转角和透明度与首帧一致（角度可相差整圈）；首尾都完全隐身时可更换起点。悬停与按下可保持。球体和外物在相同 at 对拍，选择一两个清楚的主动作；只有外物在动时，球体 frames 写 [{"at":0},{"at":1}]。至少有球体变化或可见的外物运动。没有外物需求可省略 ornaments，不输出自创贴图。用户指定的时间、幅度、方向和缓动优先，未指定的轴可省略。不输出图层、粒子、文字样式或脚本。"##;
 
+async fn generate_shell_preview<F: Future<Output = Result<Vec<u8>,String>>>(
+    description: &str, variation: Option<&str>, complete: impl FnMut(String) -> F,
+) -> Result<crate::ball_shell::BallShellMotion,String> {
+    let scene = variety::exclusive_shell_scene(description);
+    let full_orbit = scene==Some("idle") && description.split(['。','；','\n']).any(|sentence|
+        ["一圈","整圈","绕行一周","环绕一周"].iter().any(|w|sentence.contains(w)) &&
+        ["绕行","绕球","球外","轨道","环绕","沿球缘"].iter().any(|w|sentence.contains(w)) &&
+        !["不满一圈","不到一圈","不用一圈","无需一圈","不要绕","往返","折返","原路返回"].iter().any(|w|sentence.contains(w)));
+    generate_varied(Kind::Shell, description, variation,
+        |bytes| {
+            let motion = parse_generated_shell_bytes(bytes, scene, full_orbit, variety::still_ball(description))?;
+            match_shell_description(motion, description, scene)
+        }, complete).await
+}
+
+fn match_shell_description(motion: crate::ball_shell::BallShellMotion, description: &str,
+    scene: Option<&str>) -> Result<crate::ball_shell::BallShellMotion,String> {
+    let mut value = serde_json::to_value(&motion).map_err(|_|SHELL_FORMAT_ERROR)?;
+    let scenes = value["states"].as_object_mut().ok_or(SHELL_FORMAT_ERROR)?;
+    if variety::custom_ornament_brief(description) && variety::two_color_request(description) {
+        let mut found=false;
+        for object in scenes.values().flat_map(|s|s["ornaments"].as_array().into_iter().flatten()).filter(|o|o["kind"]=="cutout") {
+            found=true;
+            let mut opaque_polygons=HashSet::new();
+            let mut colours=HashSet::new();
+            for part in object["parts"].as_array().into_iter().flatten().rev() {
+                let mut points:Vec<_>=part["points"].as_array().into_iter().flatten().filter_map(|p|
+                    Some((p[0].as_f64()?.to_bits(),p[1].as_f64()?.to_bits()))).collect();
+                points.sort_unstable();
+                if opaque_polygons.insert(points) {
+                    if let Some(colour)=part["color"].as_str().or_else(||object["color"].as_str()) {colours.insert(colour.to_ascii_lowercase());}
+                }
+            }
+            if colours.len()<2 {
+                return Err("用户要求双色剪影。请画出两个能同时看到的不同色块；第二块须有不同颜色、位置和顶点，不能完整盖住第一块。让轮廓分布在 16×16 画布中央和两侧。".into())
+            }
+        }
+        if !found {return Err("用户要求原创双色剪影，请在一个 kind=cutout 的外物中用两块不同颜色的多边形画出轮廓。".into())}
+    }
+    let asks_for_ornament = description.split(['。','；','\n']).any(|part| {
+        !["不要","无需","不用","不需要","不加","没有","不含","禁止"].iter().any(|neg|part.contains(neg)) &&
+        ["球外","边饰","外物","球缘","绕球","沿外圈","在外圈","沿球边"].iter().any(|s|part.contains(s)) &&
+        variety::SHELL_OBJECTS.iter().any(|(_,words)|words.iter().any(|word|part.contains(word)))
+    });
+    if asks_for_ornament {
+        let kinds:HashSet<_>=scenes.values().flat_map(|s|s["ornaments"].as_array().into_iter().flatten())
+            .filter_map(|o|o["kind"].as_str()).collect();
+        if kinds.is_empty() {
+            return Err("描述已指定球外小物，请生成 version 2，并在对应场景的 ornaments 中实现它的造型和关键帧。".into());
+        }
+        for &(kind,words) in variety::SHELL_OBJECTS {
+            let named=description.split(['，','。','；','\n']).any(|part|
+                words.iter().any(|word|part.contains(word)) &&
+                !["或","比如","任选","不加","不要","无需","不需要","不含"].iter().any(|w|part.contains(w)));
+            if named && !kinds.contains(kind) {
+                return Err(format!("描述点名的{}缺失。请在对应场景的 ornaments 中使用 kind={kind} 并保留其他角色。",words[0]));
+            }
+        }
+    }
+    if let Some(name)=scene {
+        let s=scenes.get_mut(name).ok_or(SHELL_FORMAT_ERROR)?;
+        let mut adjusted=false;
+        if variety::waiting_envelope(description) {
+            for item in s.get_mut("ornaments").and_then(Value::as_array_mut).into_iter().flatten().filter(|o|o["kind"]=="envelope") {
+                let mut pose=item["frames"].as_array().into_iter().flatten().find(|f|
+                    f["opacity"].as_f64().unwrap_or(1.0)>0.0).cloned().ok_or("等待的信封需要一个可见的位置。")?;
+                pose["at"]=json!(0);
+                pose["opacity"]=json!(1);
+                let mut end=pose.clone();
+                end["at"]=json!(1);
+                item["frames"]=json!([pose,end]);
+                adjusted=true;
+            }
+        }
+        if variety::still_ball(description) && s["ornaments"].as_array().is_some_and(|v|!v.is_empty()) {
+            s["frames"]=json!([{"at":0},{"at":1}]);
+            adjusted=true;
+        }
+        if adjusted {
+            return crate::ball_shell::parse(&serde_json::to_vec(&value).map_err(|_|SHELL_FORMAT_ERROR)?)
+        }
+    }
+    let Some(name @ ("hover"|"pressed")) = scene else {return Ok(motion)};
+    let entry = ["移开","移出","离开","松开","松手","pointerleave","pointerup"].iter().filter_map(|end|description.find(end)).min()
+        .map(|end|&description[..end]).unwrap_or(description);
+    // Read the requested ending before release, independently of an earlier tilt
+    // or the eventual return to zero when the pointer leaves.
+    let held_tilt=entry.split(['，',',','。','；',';','\n']).any(|clause|
+        ["末帧","最后","保持","定格","停在","持住"].iter().any(|word|clause.contains(word)) &&
+        !["不倾斜","无倾斜","不转动","不变","保持水平"].iter().any(|word|clause.contains(word)) &&
+        ["倾斜","倾角","倾身","转角","偏转","斜倾"].iter().any(|word|clause.contains(word)));
+    let straighten=entry.split(['，',',','。','；',';','\n']).any(|clause|
+        ["转角归零","角度归零","倾角归零","转角回零","角度回零","转角为零","角度为零","角度为0","转角为0","不保持倾斜","不再倾斜","不保持转角","不要保持倾斜"].iter().any(|word|clause.contains(word)) ||
+        ["末帧","最后","结束"].iter().any(|word|clause.contains(word)) && clause.contains("回正"));
+    let hold = held_tilt || variety::release_return_scene(description)==Some(name) || ["末帧停","末帧保持","保持末姿","末姿定格","最后停住","停在目标","保持这一姿态","保持该姿态","按住期间保持"]
+        .iter().any(|phrase|entry.contains(phrase));
+    if !hold {return Ok(motion)}
+    let frames = scenes.get_mut(name).and_then(|s|s["frames"].as_array_mut()).ok_or(SHELL_FORMAT_ERROR)?;
+    let last=frames.len()-1;
+    let mut changed=false;
+    let neutral = [("lift",0.0),("shift",0.0),("turn",0.0),("scale",1.0),("scaleX",1.0),("scaleY",1.0)];
+    if neutral.iter().all(|(axis,n)|frames[last][*axis].as_f64().unwrap_or(*n)==*n) &&
+        neutral.iter().any(|(axis,n)|frames[last-1][*axis].as_f64().unwrap_or(*n)!=*n) {
+        // A neutral endpoint belongs to a loop. For an explicitly held interaction
+        // leave its preceding pose on screen; the player performs the release.
+        frames[last]=frames[last-1].clone();
+        frames[last]["at"]=json!(1);
+        if straighten {frames[last]["turn"]=json!(0)}
+        changed=true;
+    }
+    if held_tilt && !straighten && frames[last]["turn"].as_f64().unwrap_or(0.0)==0.0 {
+        let angle=frames[..last].iter().rev().find_map(|f|
+            f["turn"].as_f64().filter(|v|*v!=0.0).map(|_|f["turn"].clone()))
+            .ok_or_else(||format!("{name} 末帧需要保留倾角。请在入场关键帧给出非零 turn，在 at=1 保持该转角，移开或松手后再回正。"))?;
+        frames[last]["turn"]=angle;
+        changed=true;
+    }
+    let has=|words:&[&str]|words.iter().any(|word|entry.contains(word));
+    for (axis,base,negative,positive) in [
+        ("lift",0.0,has(&["上抬","上浮","抬升","上移","上提","上升"]),has(&["下沉","下压","下移","下落","回落","下探"])),
+        ("shift",0.0,has(&["向左平移","向左横移","左移","向左移动"]),has(&["向右平移","向右横移","右移","向右移动"])),
+        ("scaleX",1.0,has(&["横向收窄","横向压缩"]),has(&["横向稍伸展","横向伸展","横向伸长","横向拉长","横向拉伸"])),
+    ] {
+        if negative==positive {continue}
+        let wanted=if negative {-1.0} else {1.0};
+        let offsets=frames.iter().filter_map(|f|f[axis].as_f64()).map(|v|v-base).filter(|v|v.abs()>0.0001);
+        // A common model convention interprets positive lift as up. Reflect a
+        // wholly reversed position curve without changing timing or amplitude.
+        if base==0.0 && offsets.clone().next().is_some() && offsets.clone().all(|d|d.signum()!=wanted) {
+            for frame in &mut *frames {
+                if let Some(offset)=frame[axis].as_f64() {frame[axis]=json!(-offset)}
+            }
+            changed=true;
+        }
+        if !frames[last][axis].as_f64().is_some_and(|v|v!=base && (v-base).signum()==wanted) {
+            let sign=if negative {"小于"} else {"大于"};
+            return Err(format!("{name} 末帧需保留用户指定的姿势，{axis} 应{sign} {base}。请在 at=1 持住，移开或松手由播放器复位。"))
+        }
+    }
+    if changed {crate::ball_shell::parse(&serde_json::to_vec(&value).map_err(|_|SHELL_FORMAT_ERROR)?)} else {Ok(motion)}
+}
+
+#[cfg(test)]
 fn parse_shell_response(bytes: &[u8]) -> Result<crate::ball_shell::BallShellMotion, String> {
+    parse_scoped_shell_response(bytes, None)
+}
+
+const SHELL_STATES: &[&str] = &["idle","empty","upcoming","focus","deadline","hover","pressed","due"];
+
+#[cfg(test)]
+fn parse_scoped_shell_response(bytes: &[u8], only_scene: Option<&str>) -> Result<crate::ball_shell::BallShellMotion, String> {
+    parse_generated_shell_bytes(bytes,only_scene,false,false)
+}
+
+fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbit: bool, still_ball: bool) -> Result<crate::ball_shell::BallShellMotion, String> {
     let response: Value = serde_json::from_slice(bytes).map_err(|_| SHELL_FORMAT_ERROR)?;
     if response.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length") {
         return Err("模型输出被截断，请用更少的状态和关键帧。".into());
     }
     let content = completion_content(&response, SHELL_FORMAT_ERROR)?;
+    let mut input: Value = serde_json::from_str(content).map_err(|_| SHELL_FORMAT_ERROR)?;
+    let trimmed;
+    let corrected_body_fields = strip_body_fields_from_ornaments(&mut input);
+    let finished_orbit = full_orbit && complete_single_idle_orbit(&mut input);
+    if finished_orbit && still_ball &&
+        serde_json::from_value::<crate::ball_shell::Scene>(input["states"]["idle"].clone()).is_ok() {
+        // A generated body return leg would otherwise retime the finished orbit,
+        // even though the requested ball is stationary throughout this scene.
+        input["states"]["idle"]["frames"]=json!([{"at":0},{"at":1}]);
+    }
+    let content = if corrected_body_fields || finished_orbit {
+        trimmed = input.to_string();
+        trimmed.as_str()
+    } else {content};
+    let has_root_scene = SHELL_STATES.iter().any(|key|input.get(key).is_some());
+    let has_extra_scene = only_scene.is_some_and(|wanted| input["states"].as_object().is_some_and(|states|
+        states.keys().any(|key| key != wanted)));
+    let adapted;
+    let content = if has_root_scene || has_extra_scene {
+        adapted = adapt_generated_shell(content, only_scene).map_err(|reason|shell_frame_diagnostic(content).unwrap_or(reason))?;
+        adapted.as_str()
+    } else {content};
+    if only_scene.is_some_and(|wanted|input.pointer(&format!("/states/{wanted}")).is_none() && input.get(wanted).is_none()) {
+        return Err(format!("请在 states 内为用户指定的 {} 场景编写关键帧。",only_scene.unwrap()));
+    }
     let motion = crate::ball_shell::parse_generated(content.as_bytes()).map_err(|reason|
-        shell_frame_diagnostic(content).unwrap_or(reason))?;
+        shell_frame_diagnostic(content).unwrap_or_else(|| if reason.starts_with("请选择球体动效插件 JSON") {
+            "模型返回的球体插件字段或版本不符。请将场景放入 states；球体关键帧和球外物件关键帧分别使用对应字段。".into()
+        } else {reason}))?;
     if motion.is_static() { return Err("模型未返回运动状态。".into()); }
     Ok(motion)
+}
+
+// Preserve the model's direction and phase timing. Only extend a continuous,
+// one-way partial revolution when the user actually requested one complete lap.
+fn complete_single_idle_orbit(value: &mut Value) -> bool {
+    if value["version"]!=2 || value["format"]!="edgenote.ball-shell-motion" {return false}
+    let Some(objects)=value.pointer_mut("/states/idle/ornaments").and_then(Value::as_array_mut) else {return false};
+    let [object] = objects.as_mut_slice() else {return false};
+    let Some(frames)=object.get_mut("frames").and_then(Value::as_array_mut) else {return false};
+    if !(2..=12).contains(&frames.len()) {return false}
+    let Some(route): Option<Vec<_>> = frames.iter().map(|f|Some((f["at"].as_f64()?,f["angle"].as_f64()?))).collect() else {return false};
+    let (start,end)=(route[0],route[route.len()-1]);
+    let span=end.1-start.1;
+    let finish=start.1+span.signum()*360.0;
+    if start.0!=0.0 || end.0!=1.0 || span==0.0 || span.abs()>=360.0 || finish.abs()>720.0 ||
+        route.iter().any(|(_,angle)|angle.abs()>720.0) ||
+        route.windows(2).any(|pair|pair[0].0>=pair[1].0 || (pair[1].1-pair[0].1)*span<0.0) {return false}
+    for (frame,(_,angle)) in frames.iter_mut().zip(route) {
+        frame["angle"]=json!(start.1+(angle-start.1)/span*(finish-start.1));
+    }
+    frames.last_mut().unwrap()["angle"]=json!(finish);
+    true
+}
+
+// A model sometimes applies the ball's transform vocabulary to an edge symbol.
+// Ignore only known body controls; any other key still reaches the typed decoder.
+fn strip_body_fields_from_ornaments(value: &mut Value) -> bool {
+    if value["version"]!=2 || value["format"]!="edgenote.ball-shell-motion" {return false}
+    let Some(states)=value.get_mut("states").and_then(Value::as_object_mut) else {return false};
+    let mut changed=false;
+    for scene in states.values_mut() {
+        for item in scene.get_mut("ornaments").and_then(Value::as_array_mut).into_iter().flatten() {
+            for frame in item.get_mut("frames").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+                for key in ["lift","shift","scale","scaleX","scaleY"] {
+                    if frame.get(key).is_some_and(Value::is_number) {frame.remove(key);changed=true}
+                }
+                if frame.get("easing").and_then(Value::as_str).is_some_and(|s|
+                    matches!(s,"linear"|"ease-in"|"ease-out"|"ease-in-out")) {frame.remove("easing");changed=true}
+            }
+        }
+    }
+    changed
+}
+
+// Some models close states one brace early. Decode all original frame objects with
+// the plug-in schema before relocating a known state or dropping an unrequested one.
+fn adapt_generated_shell(content: &str, only_scene: Option<&str>) -> Result<String,String> {
+    use std::collections::BTreeMap;
+    #[derive(Deserialize)]
+    struct ModelShell {
+        format: String,
+        version: u8,
+        name: String,
+        states: BTreeMap<String,crate::ball_shell::Scene>,
+        #[serde(flatten)]
+        siblings: BTreeMap<String,crate::ball_shell::Scene>,
+    }
+    let ModelShell {format,version,name,mut states,siblings} = serde_json::from_str(content)
+        .map_err(|_|"请把场景对象放在 states 内；每个场景需要 durationMs、frames，还可加 ornaments。")?;
+    for (key,scene) in siblings {
+        if !SHELL_STATES.contains(&key.as_str()) || states.insert(key,scene).is_some() {
+            return Err("插件根层只允许 format、version、name 和 states；每个场景在 states 内只出现一次。".into());
+        }
+    }
+    if states.keys().any(|key|!SHELL_STATES.contains(&key.as_str())) {
+        return Err("球体动效包含未知状态。".into());
+    }
+    if let Some(wanted) = only_scene {
+        if !states.contains_key(wanted) {return Err(format!("请在 states 内为用户指定的 {wanted} 场景编写关键帧。"))}
+        states.retain(|name,_| name==wanted);
+    }
+    Ok(json!({ "format":format, "version":version, "name":name, "states":states }).to_string())
 }
 
 fn shell_frame_diagnostic(content: &str) -> Option<String> {
@@ -1230,19 +1538,42 @@ fn shell_frame_diagnostic(content: &str) -> Option<String> {
     let value: Value = serde_json::from_str(content).ok()?;
     let scenes = value.get("states")?.as_object()?;
     let mut faults = Vec::new();
-    for state in ["idle","empty","upcoming","focus","deadline","hover","pressed","due"] {
+    for &state in SHELL_STATES {
         let Some(frames)=scenes.get(state).and_then(|s|s["frames"].as_array()) else {continue};
         for (index,frame) in frames.iter().enumerate().take(12) {
-            for (axis,min,max) in [("scale",0.86,1.0),("lift",-4.0,4.0),("turn",-8.0,8.0),("at",0.0,1.0)] {
+            if frame.get("angle").is_some() {
+                faults.push(format!("{state}.frames[{index}] 不能写外物的 angle。球静止时用两帧只写 at=0 和 at=1，轨道角全部放入 ornaments 的帧中"));
+            }
+            for (axis,min,max) in [("scale",0.86,1.0),("scaleX",0.88,1.08),("scaleY",0.88,1.08),
+                ("lift",-4.0,4.0),("shift",-4.0,4.0),("turn",-8.0,8.0),("at",0.0,1.0)] {
                 if let Some(n)=frame[axis].as_f64().filter(|n|!(min..=max).contains(n)) {
                     faults.push(format!("{state}.frames[{index}].{axis}={n} 超出 [{min},{max}]，可改为 {}",n.clamp(min,max)));
                 }
             }
             if faults.len() >= 4 { break; }
         }
+        for (i,item) in scenes[state]["ornaments"].as_array().into_iter().flatten().take(3).enumerate() {
+            let path = format!("{state}.ornaments[{i}]");
+            if item["kind"]=="cutout" && item["parts"].as_array().is_none_or(|v|v.is_empty()) {
+                faults.push(format!("{path} 需要 parts，每块是含 points 的对象，points 填3到12个二维顶点；双色外物用同一个 cutout 的两块色面和一套 frames"));
+            }
+            if let Some(size)=item["size"].as_f64().filter(|size| !(6.0..=16.0).contains(size)) {
+                faults.push(format!("{path}.size={size} 超出 [6,16]，用外物相对球径的整数或小数"));
+            }
+            let Some(keys)=item["frames"].as_array() else {continue};
+            if keys.iter().any(|f|f.as_object().is_some_and(|o|o.keys().any(|key|
+                !["at","angle","turn","opacity"].contains(&key.as_str())))) {
+                faults.push(format!("{path}.frames 中仅能写 at、angle、turn、opacity；scaleX、scaleY、easing 仅属于球体帧。外物尺寸仅在物件上写 size"));
+            }
+            let times:Vec<_>=keys.iter().filter_map(|f|f["at"].as_f64()).collect();
+            if times.last()!=Some(&1.0) || times.first()!=Some(&0.0) || times.windows(2).any(|w|w[0]>=w[1]) {
+                faults.push(format!("{path}.frames 的 at 须从0严格递增到1，淡出前后要用不同的时刻，最后一帧显式写 at=1"));
+            }
+            if faults.len()>=6 {break}
+        }
         if faults.len() >= 4 { break; }
     }
-    (!faults.is_empty()).then(|| format!("{}。请核对其余帧同一字段。scale=1 已是完整尺寸，需要回弹时先收缩再恢复原尺寸；循环的首帧、末帧都回原位。",faults.join("；")))
+    (!faults.is_empty()).then(||format!("{}。请按上述位置修正完整插件。",faults.join("；")))
 }
 
 #[tauri::command]
@@ -1354,6 +1685,198 @@ mod tests {
         assert_eq!(parse_suggestion(&response(text), text, &history, target, Some(next)).unwrap_err(), PALETTE_SUGGESTION_REPEAT);
         assert_eq!(parse_suggestion(&response("弹一下"), "", &[], target, None).unwrap_err(), target.rules().short);
         assert_eq!(parse_suggestion(&response(""), "", &[], target, None).unwrap_err(), target.rules().empty);
+    }
+
+    #[test]
+    fn shell_suggestion_retains_beats_and_rejects_vague_or_unplayable_motion() {
+        let parse=|body:&str|parse_suggestion(&response(body),"",&[],SuggestionTarget::Shell,None);
+        let screenshot = "鼠标移入悬笺球时，整颗球体从静止开始轻微上抬，同时朝指针方向略微倾斜，动作起势干脆、中段放缓，末帧停在抬升且倾斜的姿态上，形成悬停探身的定格感。鼠标移开后沿原路径缓缓回落，回到日常静止状态。";
+        assert_eq!(parse(screenshot).unwrap_err(), SuggestionTarget::Shell.rules().short);
+        let short="悬停一次。\n0.3秒横移球径的2%，缓停定格，移开沿原路归位。";
+        assert_eq!(parse(short).unwrap().description,short);
+        let orbit="日常循环。\n纸飞机沿球缘从正右顺时针绕行360度，4秒一圈回到原位。";
+        assert_eq!(parse(orbit).unwrap().description,orbit);
+        for invalid in ["悬停一次，0.3秒平移12%球径，再回正。","悬停一次，0.3秒将球拉至原宽的60%，移出后归位。",
+            "日常每12秒转3度再回到原位。"] {
+            assert!(parse(invalid).unwrap_err().contains("超出可播放范围"));
+        }
+        let (_,_,input)=suggestion_prompt(SuggestionTarget::Shell,"每次悬停向右平移并横向伸展","layout-back","",&[]);
+        assert!(input.contains("用户只描述球体运动时，不另外添加外物"));
+        let direction="每次悬停向右平移并横向稍伸展，移开慢慢回原位";
+        let auto="悬停时从原位向右平移1.2%球径，同时横向伸长3%原宽，持续0.3秒。0.3秒后回弹至原位，末态静止。";
+        let kept=parse_directed_suggestion(&response(auto),"",&[],SuggestionTarget::Shell,None,direction).unwrap().description;
+        assert!(kept.contains("平移1.2%") && kept.contains("横向伸长3%") && kept.contains("移开后") && !kept.contains("0.3秒后回弹"));
+        assert!(variety::keep_requested_release(auto.into(),"需要自动回弹，之后移开也要回原位").is_err());
+        let large="无人操作时，纸飞机沿球缘滑行，占球径35%宽度，持续0.4秒；信封从球顶滑落，占球径30%高度。1.8秒一圈回到原位。";
+        let fitted=&parse(large).unwrap().description;
+        assert!(fitted.contains("占球径16%宽度") && fitted.contains("占球径13.7%高度"));
+        assert!(parse_directed_suggestion(&response(large),"",&[],SuggestionTarget::Shell,None,"纸飞机占球径35%宽度").is_err());
+    }
+
+    #[test]
+    fn screenshot_hover_response_salvages_the_requested_scene_and_held_pose_only_for_generation() {
+        let request="鼠标移入悬笺球时轻微上抬，末帧停在抬升且倾斜的姿态上。鼠标移开后沿原路回落，回到日常静止状态。整个过程只在移入与移出时触发。";
+        let hover=json!({"durationMs":1200,"frames":[{"at":0},{"at":0.2,"lift":2,"turn":2},
+            {"at":0.5,"lift":3,"turn":3},{"at":0.8,"lift":3.8,"turn":3.8},{"at":1}]});
+        let other=json!({"durationMs":800,"frames":[{"at":0},{"at":1,"lift":1.5}]});
+        let mut raw=json!({"format":"edgenote.ball-shell-motion","version":1,"name":"悬停探身","states":{"hover":hover},"pressed":other});
+        assert!(crate::ball_shell::parse(raw.to_string().as_bytes()).is_err());
+        let wrong=json!({"format":"edgenote.ball-design","version":2,"name":"图层","states":{}});
+        assert!(parse_shell_response(&response(&wrong.to_string())).unwrap_err().starts_with("模型返回的球体插件字段或版本不符"));
+        assert!(crate::ball_shell::parse(wrong.to_string().as_bytes()).unwrap_err().starts_with("请选择球体动效插件 JSON"));
+        let result=tauri::async_runtime::block_on(generate_shell_preview(request,None,|_|
+            std::future::ready(Ok(response(&raw.to_string()))))).unwrap();
+        let out=serde_json::to_value(result).unwrap();
+        assert_eq!(out["states"].as_object().unwrap().len(),1);
+        assert_eq!(out["states"]["hover"]["frames"][4]["lift"].as_f64(),Some(-3.8));
+        assert_eq!(out["states"]["hover"]["frames"][4]["turn"].as_f64(),Some(3.8));
+        assert!(crate::ball_shell::parse(out.to_string().as_bytes()).is_ok());
+        raw["states"]["pressed"]=other.clone();
+        assert!(parse_scoped_shell_response(&response(&raw.to_string()),Some("hover")).is_err());
+        raw.as_object_mut().unwrap().remove("pressed");
+        raw["states"]["hover"]["frames"][1]["scaleX"]=json!(1.02);
+        assert!(parse_scoped_shell_response(&response(&raw.to_string()),Some("hover")).is_err());
+        assert_eq!(variety::exclusive_shell_scene("只在悬停时横移，按下时则下沉"), None);
+        let hover=json!({"format":"edgenote.ball-shell-motion","version":2,"name":"磁轨",
+            "states":{"hover":{"durationMs":300,"frames":[{"at":0},{"at":0.6,"shift":1.2,"scaleX":1.03},{"at":1}]}}});
+        let desired="悬停向右平移并横向伸展，进入后保持。移开才回原位。";
+        let result=tauri::async_runtime::block_on(generate_shell_preview(desired,None,|_|
+            std::future::ready(Ok(response(&hover.to_string()))))).unwrap();
+        let end=serde_json::to_value(result).unwrap();
+        assert_eq!(end["states"]["hover"]["frames"][2]["shift"].as_f64(),Some(1.2));
+        assert_eq!(end["states"]["hover"]["frames"][2]["scaleX"].as_f64(),Some(1.03));
+    }
+
+    #[test]
+    fn live_hover_keeps_the_last_original_tilt_when_lift_is_already_held() {
+        let request="鼠标移入悬笺球时，整颗球体从静止开始轻微上抬，同时朝指针方向略微倾斜，动作起势干脆、中段放缓，末帧停在抬升且倾斜的姿态上，形成悬停探身的定格感。鼠标移开后，球体沿近似原路径缓缓回落，倾斜角度先收小再归零，回到日常静止状态。整个过程只在移入与移出时触发。";
+        // The native candidate retained lift=-0.5 at at=1, but dropped its last
+        // measured turn of 0.5. Earlier poses, easing and timing must survive.
+        let frames=json!([{"at":0},{"at":0.15,"easing":"ease-in","lift":-0.5,"turn":1},
+            {"at":0.405,"easing":"ease-out","lift":-0.5,"turn":1},{"at":0.66,"easing":"ease-out","lift":-0.5,"turn":0.5},
+            {"at":1,"easing":"linear","lift":-0.5,"turn":0}]);
+        let raw=|name:&str,f:&Value|json!({"format":"edgenote.ball-shell-motion","version":2,"name":"悬笺探身",
+            "states":{name:{"durationMs":1200,"frames":f}}});
+        let apply=|request:&str,scene:&str,f:&Value| {
+            let m=parse_shell_response(&response(&raw(scene,f).to_string())).unwrap();
+            match_shell_description(m,request,Some(scene)).map(|v|serde_json::to_value(v).unwrap())
+        };
+        let out=apply(request,"hover",&frames).unwrap();
+        let expected=serde_json::to_value(parse_shell_response(&response(&raw("hover",&frames).to_string())).unwrap()).unwrap();
+        let mut corrected=expected.clone();
+        corrected["states"]["hover"]["frames"][4]["turn"]=json!(0.5);
+        assert_eq!(out,corrected);
+        assert_eq!(apply("只在悬停时上抬并倾斜，末帧保留高度但转角归零。移开后回原位。","hover",&frames).unwrap(),expected);
+        assert_eq!(apply("只在悬停时上抬，末帧停在抬升的位置。移开后回原位。","hover",&frames).unwrap(),expected);
+        assert_eq!(apply("只在按下时轻微偏转，末帧保持倾斜，松手后回正。","pressed",&frames).unwrap()["states"]["pressed"]["frames"][4]["turn"].as_f64(),Some(0.5));
+        let level=json!([{"at":0},{"at":0.5,"lift":-1},{"at":1,"lift":-1}]);
+        let mut calls=0;
+        tauri::async_runtime::block_on(generate_shell_preview(request,Some("held-tilt"),|input| {
+            calls+=1;
+            if calls==2 {assert!(input.contains("非零 turn"))}
+            std::future::ready(Ok(response(&raw("hover",if calls==1 {&level}else{&frames}).to_string())))
+        })).unwrap();
+        assert_eq!(calls,2);
+    }
+
+    #[test]
+    fn shell_ornament_errors_identify_the_mixed_frame_schema_and_size() {
+        let raw=json!({"format":"edgenote.ball-shell-motion","version":2,"name":"纸翼交接","states":{"idle":{
+            "durationMs":800,"frames":[{"at":0},{"at":1}],
+            "ornaments":[{"kind":"plane","color":"#BACAFF","size":60,
+                "frames":[{"at":0,"angle":0},{"at":0.3,"angle":180,"scaleX":0.86},{"at":0.3,"angle":180,"easing":"linear","texture":"unexpected"}]}]}}});
+        let error=parse_shell_response(&response(&raw.to_string())).unwrap_err();
+        for hint in ["idle.ornaments[0].size=60","仅能写 at、angle、turn、opacity","最后一帧显式写 at=1"] {
+            assert!(error.contains(hint),"{error}");
+        }
+        assert!(crate::ball_shell::parse(raw.to_string().as_bytes()).is_err());
+        let mut allowed=raw.clone();
+        allowed["states"]["idle"]["ornaments"][0]["size"]=json!(10);
+        let keys=json!([{"at":0,"angle":0,"easing":"ease-out"},{"at":0.5,"angle":180,"lift":0.04,"scaleX":0.9},{"at":1,"angle":360}]);
+        allowed["states"]["idle"]["ornaments"][0]["frames"]=keys;
+        let repaired=serde_json::to_value(parse_shell_response(&response(&allowed.to_string())).unwrap()).unwrap();
+        assert_eq!(repaired["states"]["idle"]["ornaments"][0]["frames"][1]["angle"].as_f64(),Some(180.0));
+        assert!(repaired["states"]["idle"]["ornaments"][0]["frames"][1].get("lift").is_none());
+        assert!(crate::ball_shell::parse(allowed.to_string().as_bytes()).is_err());
+        allowed["states"]["idle"]["ornaments"][0]["frames"][1]["texture"]=json!("unexpected");
+        assert!(parse_shell_response(&response(&allowed.to_string())).is_err());
+    }
+
+    #[test]
+    fn model_keeps_user_idle_scope_static_body_and_waiting_receiver() {
+        let request="待机时，一叶双色小帆船沿球外绕行一圈。整颗球保持静止。";
+        let generated="一叶双色小帆船，船身蓝、帆红。\n0.8秒至12点方向，船身蓝占球径28%，帆尖下垂。整段循环。";
+        let text=parse_directed_suggestion(&response(generated),"",&[],SuggestionTarget::Shell,None,request).unwrap().description;
+        assert_eq!(variety::exclusive_shell_scene(&text),Some("idle"));
+        assert!(variety::still_ball(&text) && !text.contains("帆尖下垂"));
+        let req="无人操作时，一只纸飞机沿球边绕向一封等待的信封，两件物品同时在场。整颗球保持静止。";
+        let model="无人操作时，纸飞机沿球边飞向信封，1秒绕行90度，保持静止，待用户操作后回正。";
+        let corrected=parse_directed_suggestion(&response(model),"",&[],SuggestionTarget::Shell,None,req).unwrap().description;
+        assert!(variety::waiting_envelope(&corrected) && !corrected.contains("待用户操作"));
+        let ornament=|kind:&str|json!({"kind":kind,"color":"#AE7834","size":12,"frames":[{"at":0,"angle":45},{"at":1,"angle":405}]});
+        let moving=json!({"durationMs":800,"frames":[{"at":0},{"at":0.5,"shift":2},{"at":1}],"ornaments":[ornament("plane"),ornament("envelope")]});
+        let raw=json!({"format":"edgenote.ball-shell-motion","version":2,"name":"邮路","states":{"idle":moving,"focus":moving}});
+        let out=tauri::async_runtime::block_on(generate_shell_preview(&corrected,None,|_| std::future::ready(Ok(response(&raw.to_string()))))).unwrap();
+        let value=serde_json::to_value(out).unwrap();
+        assert_eq!(value["states"].as_object().unwrap().len(),1);
+        assert_eq!(value["states"]["idle"]["frames"].as_array().unwrap().len(),2);
+        assert_eq!(value["states"]["idle"]["ornaments"][1]["frames"][1]["angle"].as_f64(),Some(45.0));
+        assert_eq!(value["states"]["idle"]["ornaments"][0]["frames"][1]["angle"].as_f64(),Some(405.0));
+    }
+
+    #[test]
+    fn original_cutout_subject_and_two_visible_colours_survive_suggestion_to_preview() {
+        let direction="待机时，一条蓝背浅腹的小鲸鱼在球外绕行一圈。请画出胖胖的身形和翘起的尾鳍，分两种颜色，整颗球静止。";
+        let answer="待机循环。\n0.8秒内小鲸鱼从正右转到12点方向，3.2秒绕行一圈返回起点。";
+        let text=parse_directed_suggestion(&response(answer),"",&[],SuggestionTarget::Shell,None,direction).unwrap().description;
+        for feature in ["原创剪影","蓝背浅腹的小鲸鱼","胖胖的身形","翘起的尾鳍","两种颜色"] {
+            assert!(text.contains(feature),"{text}");
+        }
+        let generation=Generation::begin(Kind::Shell,&text,None).unwrap();
+        assert!(generation.input.contains("ornaments[0].parts[1].points"));
+        assert!(generation.correction("时间越界").contains("第三秒应填 0.5"));
+        let make=|points:Value,colour:&str| json!({"format":"edgenote.ball-shell-motion","version":2,"name":"鲸游","states":{"idle":{
+            "durationMs":6000,"frames":[{"at":0},{"at":0.5,"shift":2},{"at":1}],"ornaments":[{"kind":"cutout",
+                "color":"#167FEE","size":14,"parts":[{"points":[[1,8],[10,2],[14,9],[8,13]]},{"points":points,"color":colour}],
+                "frames":[{"at":0,"angle":0},{"at":1,"angle":360}]}]}}});
+        for bad in [make(json!([[1,8],[14,9],[8,13]]),"#167fee"),
+            make(json!([[8,13],[14,9],[10,2],[1,8]]),"#C2E8FF")] {
+            let parsed=crate::ball_shell::parse(bad.to_string().as_bytes()).unwrap();
+            assert!(match_shell_description(parsed,&text,Some("idle")).unwrap_err().contains("两个能同时看到的不同色块"));
+        }
+        let good=make(json!([[1,8],[14,9],[8,13]]),"#C2E8FF");
+        let result=match_shell_description(crate::ball_shell::parse(good.to_string().as_bytes()).unwrap(),&text,Some("idle")).unwrap();
+        assert_eq!(serde_json::to_value(result).unwrap()["states"]["idle"]["frames"].as_array().unwrap().len(),2);
+    }
+
+    #[test]
+    fn real_whale_orbit_keeps_its_polygons_and_completes_the_requested_lap() {
+        let route:Vec<_>=(0..=6).map(|i|json!({"at":f64::from(i)/6.0,"angle":30*i})).collect();
+        let parts=json!([{"points":[[1,1],[15,1],[15,5],[12,8],[8,12],[4,12],[1,8],[1,5]],"color":"#0066cc"},
+            {"points":[[1,5],[1,12],[4,12],[8,10],[12,8],[15,5],[15,1],[1,1]],"color":"#66ccff"}]);
+        let obj=json!({"kind":"cutout","color":"#0066cc","size":12,"parts":parts,"frames":route});
+        let frames:Vec<_>=(0..=6).map(|i|if i==0 {json!({"at":0})}
+            else {json!({"at":f64::from(i)/6.0,"shift":1,"turn":f64::from(i)*0.5,"easing":"ease-out"})}).collect();
+        let raw=json!({"format":"edgenote.ball-shell-motion","version":2,"name":"鲸鱼绕球","states":{"idle":{
+            "durationMs":12000,"frames":frames,"ornaments":[obj]}}});
+        let request="待机时，一条蓝背浅腹的小鲸鱼在球外缓慢绕行一圈。原创剪影分两种颜色，整颗球保持静止。";
+        let motion=tauri::async_runtime::block_on(generate_shell_preview(request,None,|_|std::future::ready(Ok(response(&raw.to_string()))))).unwrap();
+        let out=serde_json::to_value(motion).unwrap();
+        let s=&out["states"]["idle"];
+        assert_eq!(s["durationMs"].as_u64(),Some(8000));
+        assert_eq!(s["frames"].as_array().unwrap().len(),2);
+        let o=&s["ornaments"][0];
+        assert_eq!(o["parts"][0]["points"].as_array().unwrap().len(),8);
+        assert_eq!(o["parts"][1]["color"],"#66ccff");
+        let travelled:Vec<_>=o["frames"].as_array().unwrap().iter().map(|f|f["angle"].as_f64().unwrap()).collect();
+        assert_eq!(travelled,vec![0.,60.,120.,180.,240.,300.,360.]);
+        let mut pair=raw.clone();
+        pair["states"]["idle"]["ornaments"].as_array_mut().unwrap().push(obj.clone());
+        assert!(!complete_single_idle_orbit(&mut pair));
+        let mut reversing=raw.clone();
+        reversing["states"]["idle"]["ornaments"][0]["frames"][3]["angle"]=json!(40);
+        assert!(!complete_single_idle_orbit(&mut reversing));
+        assert!(crate::ball_shell::parse(raw.to_string().as_bytes()).is_err());
     }
 
     #[test]

@@ -31,6 +31,46 @@ impl LocalModel {
     }
 }
 
+/// The Windows check uses the production prompts and validators with either a local model or
+/// its captured replies. Replays need only the synthetic job and perform no network requests.
+#[test]
+#[ignore = "供隔离 Windows 实窗测试使用，指定合成输入文件；实时生成时另需本地模型端口"]
+fn preview_from_accepted_shell_suggestion() {
+    let job: Value = serde_json::from_slice(&std::fs::read(std::env::var_os("EDGENOTE_QA_SHELL_JOB").unwrap()).unwrap()).unwrap();
+    let description = job["description"].as_str().unwrap();
+    let variation = job["variation"].as_str().unwrap();
+    let model = (job.get("recordedReplies").is_none() && job.get("recordedSuggestion").is_none()).then(LocalModel::connect);
+    let reply = tauri::async_runtime::block_on(async {
+        if job["action"] == "suggest" {
+            let previous = job["previous"].as_str().unwrap_or("");
+            let recent: Vec<RecentSuggestion> = serde_json::from_value(job["recent"].clone()).unwrap();
+            let (brief, system, input) = suggestion_prompt(SuggestionTarget::Shell, description, variation, previous, &recent);
+            let bytes = match &model {
+                Some(model) => model.sample(system, &input, false).await,
+                None => serde_json::to_vec(&job["recordedSuggestion"]).unwrap(),
+            };
+            println!("RAW_SUGGESTION {}", String::from_utf8_lossy(&bytes));
+            parse_directed_suggestion(&bytes, previous, &recent, SuggestionTarget::Shell, Some(brief), description)
+                .map(|output| serde_json::to_value(output).unwrap())
+        } else {
+            assert_eq!(job["action"], "generate");
+            let local = model.as_ref();
+            let mut recorded = job["recordedReplies"].as_array().into_iter().flatten();
+            generate_shell_preview(description, Some(variation), |input| {
+                let reply = recorded.next();
+                async move {
+                    println!("GENERATION_INPUT {}", serde_json::to_string(&input).unwrap());
+                    if let Some(local) = local { return Ok(local.sample(SHELL_PROMPT, &input, true).await); }
+                    let content = reply.and_then(Value::as_str).ok_or("现场记录的回包已用完")?;
+                    Ok(serde_json::to_vec(&json!({"choices":[{"finish_reason":"stop","message":{"content":content}}]})).unwrap())
+                }
+            }).await.map(|output| serde_json::to_value(output).unwrap())
+        }
+    });
+    let result = match reply { Ok(value) => json!({"ok":value}), Err(error) => json!({"error":error}) };
+    println!("SHELL_PREVIEW_REPLY {result}");
+}
+
 #[test]
 #[ignore = "需要已运行的本地 Ollama 和现有模型，设置 EDGENOTE_QA_MODEL_PORT 后手动执行"]
 fn repeated_shell_prompt_with_local_model() {

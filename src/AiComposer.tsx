@@ -26,7 +26,13 @@ function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
 
 const directions: Record<AiTarget, [string, string][]> = {
   palette: [['浅色纸面', '采用浅色纸面和深色正文'], ['深色纸面', '采用深色纸面和浅色正文']],
-  shell: [['柔和呼吸', '用小幅收缩与舒缓回位表现呼吸'], ['利落回弹', '按下短促收紧，悬停时轻抬，快速回稳']],
+  shell: [
+    ['整球环行', '让球心沿闭合路线移动，写清转弯、加速和回到起点的时刻'],
+    ['外物接力', '用两个球外物件讲一个有起因和回应的小场景，写清双方位置及交接的一拍'],
+    ['原创剪影', '为主题绘制一个小尺寸可辨认的原创剪影，写清轮廓、配色、行动与收尾'],
+    ['柔和呼吸', '用小幅收缩与舒缓回位表现呼吸'],
+    ['利落回弹', '按下短促收紧，悬停时轻抬，快速回稳'],
+  ],
   ball: [['纸感留白', '纸质底面，留白清晰，外围细线收边'], ['科技仪表', '静态仪表刻度，冷色金属轮廓，数字清晰']],
 };
 
@@ -62,7 +68,8 @@ export function AiComposer<T>({
   const descriptionLimit = descriptionLimits[target];
   const preference = direction ? '。偏好：' + direction : '';
   const withPreference = (text: string) => text + preference;
-  const requestDescription = withPreference(description);
+  const previewSuggestion = target === 'shell' && !description.trim() && Boolean(suggestion.trim());
+  const previewDescription = previewSuggestion ? suggestion : description;
   function editComposer(patch: Partial<AiComposerDraft>, requireExisting = false) {
     setDraft(target, current => !current && requireExisting ? undefined
       : { ...current, composer: { ...current?.composer, ...patch } });
@@ -162,10 +169,11 @@ export function AiComposer<T>({
   }
 
   async function generatePreview() {
-    if (!connection || !available || disabled || !description.trim() || activeRequest.current) return;
+    if (!connection || !available || disabled || !previewDescription.trim() || activeRequest.current) return;
     const request = beginRequest('generate');
+    if (previewSuggestion) editComposer({description: suggestion, suggestion: undefined});
     try {
-      const result = await generate({ ...connection, description: requestDescription });
+      const result = await generate({ ...connection, description: withPreference(previewDescription) });
       if (request === activeRequest.current) onGenerated(result);
     } catch (cause) {
       if (request === activeRequest.current) setError(aiError(cause, '生成未完成，请稍后再试。'));
@@ -220,8 +228,8 @@ export function AiComposer<T>({
             (onDiscard ?? onPromptInvalidated)();
             setDraft(target, undefined);
           }}>放弃草稿</button>}
-        <button type="button" className="primary-button" disabled={disabled || !available || !description.trim() || Boolean(busy)}
-          onClick={() => { void generatePreview(); }}><Icon name="spark" size={14} />{busy === 'generate' ? '正在生成…' : '生成预览'}</button>
+        <button type="button" className="primary-button" disabled={disabled || !available || !previewDescription.trim() || Boolean(busy)}
+          onClick={() => { void generatePreview(); }}><Icon name="spark" size={14} />{busy === 'generate' ? '正在生成…' : previewSuggestion ? '用建议生成预览' : '生成预览'}</button>
       </div>
       {error && <p className="palette-generator-error" role="alert">{error}</p>}
     </div>
