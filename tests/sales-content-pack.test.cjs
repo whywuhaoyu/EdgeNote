@@ -55,9 +55,33 @@ test('不同来源的离线模板和球面按原始 ID 验证并读取', async (
     return design;
   });
   assert.deepEqual(checked, [original[0].design.name]);
+  assert.equal(result[0].convertedMotion, true);
+  assert(Object.values(result[0].design.states).every(scene => !scene.tracks?.length));
+  assert(Object.values(original[0].design.states).some(scene => scene.tracks?.length), '原包保留动画');
   assert.equal(result[1].template.name, '我写的模板');
   assert.equal(result[1].template.id, result[1].id);
   assert.match(result[1].id, /^pack-[a-f0-9]{40}$/);
+});
+
+test('完整搭配只认内置标识和图层内容，外部文件名和作品名不作为凭据', async t => {
+  const { importedBallSurface, staticBallSurface } = require('../src/ball-design.ts');
+  const effect = require('../src/ball-effects/optical-prism.json');
+  const entry = { id: 'optical-prism', design: structuredClone(effect) };
+  const design = { format: 'edgenote.ball-design', version: 2, name: '独立命名的搭配', layers: [],
+    motionMix: { defaultEffect: entry.id, effects: [entry] } };
+  assert.equal(await importedBallSurface(design), design);
+  const oldWindow = global.window;
+  global.window = { __TAURI_INTERNALS__: { invoke: async (_name, { json }) => JSON.parse(json) } };
+  t.after(() => { if (oldWindow === undefined) delete global.window; else global.window = oldWindow; });
+  const different = structuredClone(design);
+  different.motionMix.effects[0].design.layers[0].opacity = .51;
+  await assert.rejects(importedBallSurface(different), /自定义球内动效/);
+  const renamed = structuredClone(design);
+  renamed.motionMix.effects[0].id = renamed.motionMix.defaultEffect = 'foreign-prism';
+  await assert.rejects(importedBallSurface(renamed), /自定义球内动效/);
+  const legacy = { ...design, motionMix: undefined, legacyAppearance: { motion:'ripple', ornament:'halo', intensity:45 } };
+  assert.equal(staticBallSurface(legacy).legacyAppearance.motion, 'none');
+  assert.equal(legacy.legacyAppearance.motion, 'ripple');
 });
 
 test('第三方包的同名条目分别安装，同一个包重开仍识别自己的条目', async () => {

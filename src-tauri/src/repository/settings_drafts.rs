@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum DraftSlot { Template, Palette, Ball }
+pub enum DraftSlot { Template, Palette, Ball, Shell }
 
 pub(super) type Drafts = BTreeMap<DraftSlot, Arc<Value>>;
 
@@ -88,6 +88,15 @@ struct PaletteDraft {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ShellDraft {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    candidate: Option<crate::ball_shell::BallShellMotion>,
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SelectedBall {
     id: String,
@@ -156,6 +165,12 @@ fn checked(slot: DraftSlot, value: Value) -> Result<Value, String> {
                         value.as_str().is_none_or(|color| !valid_theme_color(color))))
                 { return Err("主题草稿的候选配色无效。".into()); }
             }
+            serde_json::to_value(draft).map_err(format_error)
+        }
+        DraftSlot::Shell => {
+            let draft: ShellDraft = serde_json::from_value(value).map_err(format_error)?;
+            if !within(&draft.description, 800) { return Err("球体动效描述最多 800 字。".into()); }
+            if let Some(candidate) = &draft.candidate { candidate.validate()?; }
             serde_json::to_value(draft).map_err(format_error)
         }
         DraftSlot::Ball => {

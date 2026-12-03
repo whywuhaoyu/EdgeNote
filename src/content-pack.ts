@@ -1,10 +1,10 @@
-import { validateBallDesign, type BallDesign } from './ball-design';
+import { importedBallSurface, validateBallDesign, type BallDesign } from './ball-design';
 import { validTextStyles } from './text-styles';
 import { priorityLevels, templateNameLimit, templateTextLimit, type EntryTemplate } from './types';
 import catalog from './sales-pack/catalog.json';
 
 type Template = Omit<EntryTemplate, 'revision'>;
-export type ContentItem = { id: string; kind: 'ball'; design: BallDesign } |
+export type ContentItem = { id: string; kind: 'ball'; design: BallDesign; convertedMotion?: true } |
   { id: string; kind: 'template'; template: Template; example?: string };
 
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(value);
@@ -53,7 +53,11 @@ export async function readContentPack(file: File, checkBall = validateBallDesign
     const destination = await installedId(pack.id, item.id, item.kind);
     if (item.kind === 'ball') {
       if (!record(item.design)) throw new Error(location + '缺少球面方案。');
-      try { contents.push({ id: destination, kind: 'ball', design: await checkBall(JSON.stringify(item.design)) }); }
+      try {
+        const original = await checkBall(JSON.stringify(item.design));
+        const design = await importedBallSurface(original);
+        contents.push({ id: destination, kind: 'ball', design, ...(original === design ? {} : { convertedMotion: true }) });
+      }
       catch (reason) { throw new Error(location + '的球面无法打开。' + (reason instanceof Error ? reason.message : String(reason))); }
     } else if (item.kind === 'template' && validTemplate(item.template, item.id) &&
         (item.example === undefined || (typeof item.example === 'string' && item.example.length <= templateTextLimit))) {

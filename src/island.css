@@ -273,6 +273,7 @@
 }
 .island-ball-surface[data-ball-style=outline] { --ball-ring-width: 2; border-color: var(--ball-accent); }
 .island-ball-surface[data-ball-style=outline] .island-ball-ring { inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
+.island-ball-surface:has(> .island-ball-face[data-hold-readout][data-interaction=pressed]) { filter: brightness(.95); }
 .island-floating-ball:active { cursor: grabbing; }
 .island-ball-frame:focus-visible { outline: none; }
 .island-ball-frame:focus-visible > .island-ball-surface { outline: var(--focus-width) solid var(--palette-focus, var(--ball-accent)); outline-offset: -3px; }
@@ -357,11 +358,11 @@
 .island-ball-caption > small, .island-ball-count-label { font-size: clamp(7px, 12cqw, 11px); font-weight: 600; }
 .island-ball-caption > b { display: -webkit-box; margin-top: 2px; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .island-ball-surface:not([data-shape=capsule])[data-display=title] .island-ball-face[data-has-title] .island-ball-caption,
-.island-preview-ball[data-display=smart]:not([data-shape=capsule]) .island-ball-face:is([data-interaction=hover], [data-interaction=pressed]) .island-ball-caption,
-.island-ball-frame:is(:hover, :focus-visible) .island-ball-surface:not([data-shape=capsule])[data-display=smart] .island-ball-caption { display: block; }
+.island-preview-ball[data-display=smart]:not([data-shape=capsule]) .island-ball-face:not([data-hold-readout]):is([data-interaction=hover], [data-interaction=pressed]) .island-ball-caption,
+.island-ball-frame:is(:hover, :focus-visible) .island-ball-surface:not([data-shape=capsule])[data-display=smart] .island-ball-face:not([data-hold-readout]) .island-ball-caption { display: block; }
 .island-ball-surface:not([data-shape=capsule])[data-display=title] .island-ball-face[data-has-title] > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
-.island-preview-ball[data-display=smart]:not([data-shape=capsule]) .island-ball-face[data-has-title]:is([data-interaction=hover], [data-interaction=pressed]) > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
-.island-ball-frame:is(:hover, :focus-visible) .island-ball-surface:not([data-shape=capsule])[data-display=smart] .island-ball-face[data-has-title] > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
+.island-preview-ball[data-display=smart]:not([data-shape=capsule]) .island-ball-face[data-has-title]:not([data-hold-readout]):is([data-interaction=hover], [data-interaction=pressed]) > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
+.island-ball-frame:is(:hover, :focus-visible) .island-ball-surface:not([data-shape=capsule])[data-display=smart] .island-ball-face[data-has-title]:not([data-hold-readout]) > :is(.glyph, span):not(:where([data-custom-icon] > .glyph)),
 .island-ball-surface[data-display=count] .island-ball-face > .glyph { display: none; }
 .island-ball-surface[data-display=count] .island-ball-face { color: var(--ball-readout); gap: 1px; }
 .island-ball-surface[data-display=count] .island-ball-face > span { --ball-value-size: clamp(14px, 30cqw, 26px); }

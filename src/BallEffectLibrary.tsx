@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ballEffectCatalog } from './ball-effects';
-import { ballScenarios, ballTimerLabel, changeBallEffect, clearBallEffects, clearBallStateEffect, exportBallDesign, importBallDesign, sameBallDesign } from './ball-design';
+import { ballScenarios, ballTimerLabel, changeBallEffect, clearBallEffects, clearBallStateEffect, exportBallDesign, sameBallDesign } from './ball-design';
 import type { BallDesign, BallDesignAction, BallEffect, BallScenario } from './ball-design';
 import { FloatingBallFace } from './FloatingIslandButton';
 import BallDesignVisual from './BallDesignVisual';
 import { Icon } from './icons';
+import { activeBallShell } from './ball-shell';
 import { getSurfaceAppearance } from './island-appearance';
 import PaperSelect from './PaperSelect';
 import type { Settings, Snapshot } from './types';
@@ -15,6 +16,25 @@ const sceneNames: Record<BallScenario, string> = {
 };
 
 type Scope = BallScenario | 'all';
+
+const swatchLayers: Partial<Record<string, readonly string[]>> = {
+  'falling-petals': ['petal-west', 'petal-east-tip'],
+  'optical-prism': ['facet-northwest'],
+  'paper-crane': ['crane-indigo'],
+  'lantern-firefly': ['ember-fern', 'ember-ochre'],
+  'celadon-koi': ['koi-vermilion'],
+  'ginkgo-breeze': ['ginkgo-honey'],
+};
+
+function EffectSwatch({ effect }: { effect: BallEffect }) {
+  const motifs = swatchLayers[effect.id];
+  return <span className="ball-effect-swatch" aria-hidden="true">
+    {motifs ? motifs.map(id => {
+      const geometry = effect.design.layers.find(layer => layer.id === id)?.geometry;
+      return geometry?.kind === 'image' && <img key={id} alt="" draggable={false} src={'data:image/png;base64,' + geometry.png} />;
+    }) : <BallDesignVisual design={effect.design} scenario="idle" animate={false} />}
+  </span>;
+}
 
 export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop, onBackdrop, motionEnabled, busy, onChange }: {
   settings: Settings; themeStyle: CSSProperties; tone: string; backdrop: 'light' | 'dark';
@@ -39,8 +59,9 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
     [settings.ballDesigns, defaultFace]);
   const selectedMix = active?.motionMix;
   const current = selectedMix?.effects.find(effect => effect.id === selectedMix.defaultEffect);
-  const selected = choice ?? current ?? ballEffectCatalog[0];
-  const builtin = ballEffectCatalog.find(item => item.id === selected.id && sameBallDesign(item.design, selected.design));
+  const currentBuiltin = useMemo(() => current && ballEffectCatalog.find(item =>
+    item.id === current.id && sameBallDesign(item.design, current.design)), [current]);
+  const selected = choice ?? currentBuiltin ?? ballEffectCatalog[0];
   const mixed = useMemo(() => changeBallEffect(base, selected, scope), [base, selected, scope]);
   const design = useMemo(() => changeBallEffect(base, selected, 'all'), [base, selected]);
   const [seconds, setSeconds] = useState(0);
@@ -78,17 +99,6 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
       setWorking(false);
     }
   }
-  function importEffect() {
-    void run(async () => {
-      const design = await importBallDesign();
-      if (!design) return;
-      if (design.motionMix || !Object.values(design.states ?? {}).some(scene => scene?.tracks?.length))
-        throw new Error('请选择包含动画轨道的独立动效。完整搭配可在「自定义方案」中导入。');
-      const item = ballEffectCatalog.find(item => sameBallDesign(item.design, design));
-      choose(item ?? { id: crypto.randomUUID(), design });
-      return '已载入「' + design.name + '」，可以试播或应用。';
-    });
-  }
   function portableMix(): BallDesign {
     return { ...base, base: { ...base.base, ...appearance, size: settings.floatingIslandSize ?? 56,
       shape: settings.floatingIslandShape ?? 'circle', style: settings.floatingIslandStyle ?? 'paper',
@@ -103,17 +113,18 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
     const effect = selectedMix?.effects.find(item => item.id === id);
     if (!effect) return <span className="ball-effect-inherited">默认 · 原动效</span>;
     const label = (target === 'all' ? '默认' : sceneNames[target]) + ' · ' + effect.design.name;
+    const original = ballEffectCatalog.find(item => item.id === effect.id && sameBallDesign(item.design, effect.design));
+    if (!original) return <span key={target} className="ball-effect-inherited">{label}（旧版）</span>;
     return <button type="button" key={target} className="plain-button" disabled={locked} title={'查看' + label}
       onClick={() => {
-        choose(effect);
+        choose(original);
         setScope(target);
         setScenario(target === 'all' ? 'idle' : target);
         requestAnimationFrame(() => previewHeading.current?.focus());
       }}>{label}</button>;
   }
-  return <section className="island-appearance-options ball-preset-settings ball-effect-library" aria-label="内置动效">
-    <header className="ball-preset-library-title"><div className="ball-preset-library-name"><h2>内置动效</h2><small>{ballEffectCatalog.length} 款</small></div>
-      <button type="button" className="plain-button" disabled={locked} onClick={importEffect}>导入动效</button>
+  return <section className="island-appearance-options ball-preset-settings ball-effect-library" aria-label="球内动效">
+    <header className="ball-preset-library-title"><div className="ball-preset-library-name"><h2>球内动效</h2><small>{ballEffectCatalog.length} 款内置</small></div>
     </header>
     <div className="ball-effect-browser">
       <div className="ball-effect-choices" role="group" aria-label="选择动效" onKeyDown={event => {
@@ -132,12 +143,13 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
         event.preventDefault();
         choose(ballEffectCatalog[next]);
         buttons[next].focus();
-      }}>{ballEffectCatalog.map((item,index) => <button
-        type="button" key={item.id} aria-pressed={item === builtin} tabIndex={item === builtin || (!builtin && index === 0) ? 0 : -1}
+      }}>{ballEffectCatalog.map(item => <button
+        type="button" key={item.id} aria-pressed={item === selected} tabIndex={item === selected ? 0 : -1}
         data-effect-choice={item.id} disabled={locked} aria-label={item.design.name} onClick={() => choose(item)}>
-        <span className="ball-effect-swatch" aria-hidden="true"><BallDesignVisual design={item.design} scenario="idle" animate={false} /></span>
+        <EffectSwatch effect={item} />
         <span>{item.design.name}</span></button>)}</div>
       <div className="ball-effect-detail">
+        <div className="ball-effect-stage">
         <header className="ball-effect-preview-heading"><h3 ref={previewHeading} tabIndex={-1}>{selected.design.name}</h3>
           <span>{sceneNames[scenario]}</span></header>
         <div className="ball-effect-preview island-preview appearance-desktop-preview" data-tone={tone} data-backdrop={backdrop}
@@ -149,7 +161,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
               data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}
               data-display={display} data-urgent={Boolean(phase) || undefined}
               data-activity={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}>
-              <FloatingBallFace design={design} shape={shape} scenario={scenario} kind={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}
+              <FloatingBallFace shellMotion={activeBallShell(settings)} design={design} shape={shape} scenario={scenario} kind={phase ? 'deadline' : scenario === 'focus' ? 'focus' : undefined}
                 display={display} upcoming={display === 'smart' ? upcoming : undefined} playKey={replay}
                 interaction={scenario === 'hover' || scenario === 'pressed' ? scenario : undefined}
                 deadlinePhase={phase} timerAvailable={scenario === 'focus' || phase === 'deadline'} label={sceneNames[scenario]}
@@ -160,6 +172,8 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
             </span>
           </div>
         </div>
+        </div>
+        <div className="ball-effect-tools">
         <div className="ball-effect-controls">
           <label>试播状态 <PaperSelect value={scenario} onChange={event => setScenario(event.currentTarget.value as BallScenario)}>
             {ballScenarios.map(scene => <option key={scene} value={scene}>{sceneNames[scene]}</option>)}</PaperSelect></label>
@@ -191,6 +205,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
               return '已将「' + selected.design.name + '」用于' + (scope === 'all' ? '全部状态' : sceneNames[scope]) + '。';
             })}>应用动效</button>
           </div>
+        </div>
         </div>
       </div>
     </div>

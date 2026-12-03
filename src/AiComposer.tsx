@@ -11,7 +11,6 @@ import { useAppConfirmation } from './AppConfirmation';
 
 const descriptionLimits = { palette: 420, ball: 800 };
 const targetNames = { palette: '配色', ball: '悬笺球方案' };
-const staticBallDirection = '只设计静态球面，待机动效设为 none';
 function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
   if (typeof cause !== 'string') return false;
   const subject = target === 'palette' ? '主题' : '球面';
@@ -26,7 +25,7 @@ function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
 
 const directions: Record<AiTarget, [string, string][]> = {
   palette: [['浅色纸面', '采用浅色纸面和深色正文'], ['深色纸面', '采用深色纸面和浅色正文']],
-  ball: [['轻柔动效', '优先克制的待机动效，强度不超过 40'], ['静态球面', staticBallDirection]],
+  ball: [['纸感留白', '纸质底面，留白清晰，外围细线收边'], ['科技仪表', '静态仪表刻度，冷色金属轮廓，数字清晰']],
 };
 
 export function AiComposer<T>({
@@ -47,7 +46,8 @@ export function AiComposer<T>({
   const { confirm } = useAppConfirmation();
   const draft = drafts[target];
   const composer = draft?.composer;
-  const { description = '', suggestion = '', direction = '', authoredDirection = '' } = composer ?? {};
+  const { description = '', suggestion = '', authoredDirection = '' } = composer ?? {};
+  const direction = directions[target].find(([, value]) => value === composer?.direction)?.[1] ?? '';
   const [busy, setBusy] = useState<'suggest' | 'generate'>();
   const [error, setError] = useState('');
   const activeRequest = useRef<symbol>();
@@ -158,8 +158,7 @@ export function AiComposer<T>({
     if (!connection || !available || disabled || !description.trim() || activeRequest.current) return;
     const request = beginRequest('generate');
     try {
-      const result = await generate({ ...connection, description: requestDescription,
-        ...(target === 'ball' && direction === staticBallDirection ? { ballMotion: 'static' } : {}) });
+      const result = await generate({ ...connection, description: requestDescription });
       if (request === activeRequest.current) onGenerated(result);
     } catch (cause) {
       if (request === activeRequest.current) setError(aiError(cause, '生成未完成，请稍后再试。'));

@@ -1,6 +1,7 @@
 import { validTextStyles, type TextStyleSpan } from './text-styles';
 import type { SavedView } from './saved-views';
 import type { ActiveBallDesign, BallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
+import type { BallShellAction, BallShellMotion, BallShellPlugin } from './ball-shell';
 export type { TextColor, TextStyleSpan } from './text-styles';
 
 export type EntryKind = 'task' | 'note';
@@ -79,7 +80,6 @@ type PaletteField = typeof paletteFields[number];
 export type IslandPalette = Partial<Record<PaletteField, string>>;
 export type PaletteColors = IslandPalette & Record<typeof corePaletteFields[number], string>;
 export interface NamedPalette { id: string; name: string; colors: PaletteColors }
-export const namedPaletteLimit = 24;
 export const paletteNameLimit = 24;
 export type IslandCompactContent = 'detail' | 'summary';
 export const islandContentIds = ['auto', 'today', 'tasks', 'notes', 'category'] as const;
@@ -181,6 +181,8 @@ export interface Settings {
   floatingBallPresets?: FloatingBallPreset[];
   ballDesigns?: BallDesignPreset[];
   activeBallDesign?: ActiveBallDesign;
+  activeBallShell?: string;
+  ballShellPlugins?: BallShellPlugin[];
   floatingIslandShape?: FloatingIslandShape;
   floatingIslandAutoShape?: boolean;
   topIslandAutoHide?: boolean;
@@ -247,6 +249,7 @@ export interface BallEditorDraft {
   preview?: boolean;
 }
 export interface SettingsDrafts {
+  shell?: { description?: string; candidate?: BallShellMotion };
   template?: TemplateEditorDraft;
   palette?: PaletteEditorDraft;
   ball?: BallEditorDraft;
@@ -336,7 +339,7 @@ export interface WorkbenchRequest {
   savedView?: { id: string; generation: number } | null;
 }
 
-export type V2Operation = BallDesignAction
+export type V2Operation = BallDesignAction | BallShellAction
   | { type: 'saveEntry'; checklist?: ChecklistItem[]; tags?: string[]; references?: CaptureReference[]; priority?: PriorityLevel; id: string; expectedRevision: number | null; kind: EntryKind; text: string; textStyles?: TextStyleSpan[]; bodyFormat?: BodyFormat; categoryId: string | null; schedule: Schedule | null; effectiveFrom?: string | null; draftId?: string | null }
   | { type: 'setDone'; id: string; date?: string | null; done: boolean }
   | { type: 'setArchived'; id: string; archived: boolean }
@@ -585,7 +588,7 @@ function validBallPresets(value: unknown): boolean {
 
 function validNamedPalettes(settings: Settings): boolean {
   const { namedPalettes = [], activeNamedPalette } = settings;
-  if (!Array.isArray(namedPalettes) || namedPalettes.length > namedPaletteLimit) return false;
+  if (!Array.isArray(namedPalettes)) return false;
   const ids = new Set<string>();
   const names = new Set<string>();
   for (const palette of namedPalettes) {

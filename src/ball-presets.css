@@ -1,7 +1,9 @@
 .island-appearance-options.ball-preset-settings {
   grid-column: 1 / -1;
   min-width: 0;
-  padding: 14px;
+  padding: 11px 13px;
+  gap: 9px;
+  background: var(--sample-panel);
 }
 
 .ball-preset-heading {
@@ -15,11 +17,9 @@
 .ball-preset-current { overflow-wrap: anywhere; }
 
 .ball-preset-settings {
-  --sample-fill: color-mix(in srgb, var(--settings-paper) 23%, white);
-  --sample-selected: color-mix(in srgb, var(--settings-paper) 86%, var(--settings-primary));
-}
-.workbench[data-tone=dark] .ball-preset-settings {
-  --sample-fill: color-mix(in srgb, var(--settings-paper) 88%, black);
+  --sample-panel: color-mix(in srgb, var(--settings-paper) 75%, var(--settings-table));
+  --sample-fill: var(--settings-paper);
+  --sample-selected: color-mix(in srgb, var(--settings-paper) 87%, var(--settings-primary));
 }
 .ball-preset-settings .ball-preset-library-name h2 {
   display: inline-flex; align-items: center; gap: 8px; font-weight: 650;
@@ -36,51 +36,63 @@
   padding: 2px 7px; color: var(--settings-muted); background: var(--settings-table);
   border-radius: 3px; font: var(--workbench-hint-font);
 }
-.ball-effect-browser { display: grid; grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 16px; }
-.ball-effect-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; min-width: 0; }
+.ball-effect-browser { display: grid; grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); align-items: start; gap: 12px; }
+.ball-effect-choices {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; min-width: 0;
+  border: 1px solid var(--settings-line); border-radius: 4px; overflow: hidden; background: var(--settings-line);
+}
 .ball-effect-choices button {
-  display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 52px; padding: 8px 9px;
-  background: var(--sample-fill); border: 1px solid var(--settings-line); border-radius: 5px;
+  display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 37px; padding: 4px 8px;
+  background: var(--sample-fill); border: 0; border-radius: 0;
   color: var(--settings-ink); text-align: start; font: var(--workbench-label-font);
 }
 .ball-effect-choices button > span:nth-child(2) { overflow-wrap: anywhere; }
 .ball-effect-swatch {
-  position: relative; display: block; flex: none; width: 34px; height: 34px; border-radius: 42%;
+  position: relative; display: block; flex: none; width: 25px; height: 25px; border-radius: 50%;
   border: 1px solid var(--settings-line); background: var(--settings-paper); overflow: hidden;
 }
-/* 局部取样只用于这三款。其他缩略图展示完整构图。 */
-.ball-effect-choices [data-effect-choice="falling-petals"] { --motif-x: -19%; --motif-y: -48%; --motif-scale: 2.35; --motif-paper: #F1DCD7; }
+/* 贴图按缩略图尺寸呈现；示波与点阵取实际图案的一段。 */
+.ball-effect-choices [data-effect-choice="falling-petals"] { --motif-width: 14px; --motif-left: 43%; --motif-top: 56%; --motif-paper: #F1DCD7; }
 .ball-effect-choices [data-effect-choice="optical-prism"] { --motif-paper: #A9BDCC; }
 .ball-effect-choices [data-effect-choice="phosphor-scope"] { --motif-x: -50%; --motif-y: -80%; --motif-scale: 1.9; --motif-paper: #213137; }
 .ball-effect-choices [data-effect-choice="eink-matrix"] { --motif-x: -50%; --motif-y: -82%; --motif-scale: 1.66; --motif-paper: #DCDCD8; }
 .ball-effect-choices [data-effect-choice="paper-crane"] { --motif-paper: #C3CEE0; }
-.ball-effect-choices [data-effect-choice="lantern-firefly"] { --motif-paper: #345754; }
-.ball-effect-choices [data-effect-choice="celadon-koi"] { --motif-paper: #CBD6C0; }
-.ball-effect-choices [data-effect-choice="ginkgo-breeze"] { --motif-paper: #EBDBC5; }
+.ball-effect-choices [data-effect-choice="lantern-firefly"] { --motif-width: 22px; --motif-left: 44%; --motif-top: 56%; --motif-paper: #345754; }
+.ball-effect-choices [data-effect-choice="celadon-koi"] { --motif-width: 19px; --motif-paper: #CBD6C0; }
+.ball-effect-choices [data-effect-choice="ginkgo-breeze"] { --motif-width: 20px; --motif-paper: #EBDBC5; }
 .ball-effect-swatch { background: var(--motif-paper); }
+.ball-effect-swatch > img {
+  position: absolute; display: block; width: var(--motif-width, 17px); height: auto; max-width: none;
+  left: var(--motif-left, 50%); top: var(--motif-top, 50%); transform: translate(-50%, -50%);
+}
+.ball-effect-swatch > img:nth-child(2) { width: 8px; left: 73%; top: 28%; }
 .ball-effect-swatch > .ball-design-visual {
   inset: 0; transform-origin: 0 0;
   transform: translate(50%, 50%) scale(var(--motif-scale, 1)) translate(var(--motif-x, -50%), var(--motif-y, -50%));
 }
-.ball-effect-choices button:hover { border-color: var(--settings-primary); }
+.ball-effect-choices button:hover { background: var(--settings-selection); }
+.ball-effect-choices button:focus-visible { outline-offset: -3px; }
 .ball-effect-choices button[aria-pressed=true] {
-  background: var(--sample-selected); border-color: var(--settings-primary); font-weight: 650;
+  background: var(--sample-selected); box-shadow: inset 3px 0 var(--settings-primary); font-weight: 650;
 }
 .ball-effect-detail { display: grid; align-content: start; min-width: 0; gap: 8px; }
 .ball-effect-preview-heading, .ball-effect-controls, .ball-effect-apply {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px;
 }
-.ball-effect-preview-heading { justify-content: space-between; }
-.ball-effect-preview-heading > h3 { overflow-wrap: anywhere; }
+.ball-effect-stage { position: relative; }
+.ball-effect-preview-heading { position: absolute; inset: 6px 8px auto; z-index: 1; justify-content: space-between; pointer-events: none; }
+.ball-effect-preview-heading h3 { width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.ball-effect-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 5px 10px; }
+.ball-effect-preview-heading h3:focus-visible { width: auto; height: auto; clip-path: none; padding: 2px 5px; background: var(--settings-paper); }
 .ball-effect-detail .ball-effect-preview[data-backdrop] {
-  --stage: #fffdf8; --stage-dot: #dcd6ca;
-  display: grid; place-items: center; position: relative; min-height: 180px; aspect-ratio: auto; padding: 8px;
+  --stage: #f2ecde; --stage-dot: #d3c9b6;
+  display: grid; place-items: center; position: relative; min-height: 118px; aspect-ratio: auto; padding: 8px;
   margin: 0; border: 1px solid var(--settings-line); border-radius: 5px;
   background: radial-gradient(circle, var(--stage-dot) 0.8px, transparent 1.05px) 0 0 / 14px 14px var(--stage);
 }
 .ball-effect-detail .ball-effect-preview[data-backdrop=dark] { --stage: #242c34; --stage-dot: #47515c; }
 .ball-effect-controls label, .ball-effect-apply label { display: inline-flex; align-items: center; gap: 6px; }
-.ball-effect-controls > .plain-button { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+.ball-effect-controls > .plain-button { display: inline-flex; align-items: center; gap: 4px; }
 .ball-effect-apply { justify-content: space-between; }
 .ball-effect-target, .ball-effect-bindings { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; }
 .ball-effect-current { border-block-start: 1px solid var(--settings-line); padding-block-start: 9px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
@@ -90,7 +102,7 @@
 @container effects (max-width: 620px) {
   .ball-effect-browser { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .ball-effect-choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr)); }
-  .ball-effect-choices button { min-height: 43px; padding-block: 4px; }
+  .ball-effect-choices button { min-height: 37px; }
 }
 @media (forced-colors: active) {
   .ball-effect-choices button[aria-pressed=true], .ball-preset-builtins label:has(:checked) {
@@ -105,15 +117,27 @@
   gap: 12px 16px;
 }
 
-.ball-preset-builtins .island-ball-style-choice {
-  min-height: 64px; min-width: 0; text-align: center; background: var(--sample-fill);
+.ball-preset-builtins .island-ball-style-options .island-ball-style-choice {
+  display: flex; justify-content: center; align-items: center; gap: 5px;
+  min-height: 34px; min-width: 0; padding: 3px 5px; background: var(--sample-fill);
 }
 .ball-preset-builtins .island-ball-style-choice:has(:checked) {
   background: var(--sample-selected); border-color: var(--settings-primary);
 }
 .ball-preset-builtins .island-ball-shape-sample, .ball-preset-material-sample {
-  width: 26px; height: 26px; border: 1px solid var(--settings-outline); background: var(--settings-paper);
+  width: 18px; height: 18px; border: 1px solid var(--settings-outline); background: var(--settings-paper);
 }
+.ball-preset-builtins .island-ball-shape-sample[data-shape=capsule] { width: 24px; height: 14px; }
+.ball-preset-builtins .island-appearance-row { position: relative; padding-inline-start: 4.8em; }
+.ball-preset-builtins .island-appearance-row legend {
+  position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%); width: auto; margin: 0;
+  color: var(--settings-muted); font: var(--workbench-label-font);
+}
+.ball-preset-builtins .island-ball-style-options { gap: 5px; min-width: 0; }
+@media (max-width: 760px) {
+  .ball-preset-builtins { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+.ball-preset-toggle small { color: var(--settings-muted); font: var(--workbench-hint-font); }
 .ball-preset-builtins .island-ball-shape-sample::before {
   content: ''; width: 10px; height: 2px; border-radius: 2px; background: var(--settings-outline);
 }

@@ -14,13 +14,21 @@ export default function BallReadoutMask({ svg, id }: { svg: RefObject<SVGSVGElem
       if (!picture || !face || !group) return;
       const box = picture.getBoundingClientRect();
       if (!box.width || !box.height) return;
-      const view = picture.viewBox.baseVal;
-      const sx = view.width / box.width, sy = view.height / box.height;
+      const matrix = picture.getScreenCTM();
+      if (!matrix) return;
+      const local = matrix.inverse();
+      const radius = Math.hypot(local.a, local.b);
       const boxes: number[][] = [];
       const reserve = (left: number, right: number, top: number, bottom: number) => {
         if (right <= left || bottom <= top) return;
-        boxes.push([view.x + (left - box.left - 1) * sx, view.y + (top - box.top - 1) * sy,
-          (right - left + 2) * sx, (bottom - top + 2) * sy]);
+        // 球体可倾转，将带 1px 留白的屏幕矩形四角还原到 SVG 坐标。
+        const corners = [
+          new DOMPoint(left - 1, top - 1), new DOMPoint(right + 1, top - 1),
+          new DOMPoint(left - 1, bottom + 1), new DOMPoint(right + 1, bottom + 1),
+        ].map(point => point.matrixTransform(local));
+        const x = Math.min(...corners.map(point => point.x));
+        const y = Math.min(...corners.map(point => point.y));
+        boxes.push([x, y, Math.max(...corners.map(point => point.x)) - x, Math.max(...corners.map(point => point.y)) - y]);
       };
       const icon = face.querySelector(':scope > .glyph')?.getBoundingClientRect();
       if (icon) reserve(icon.left, icon.right, icon.top, icon.bottom);
@@ -59,7 +67,7 @@ export default function BallReadoutMask({ svg, id }: { svg: RefObject<SVGSVGElem
       signature = next;
       group.replaceChildren(...boxes.map(([x, y, width, height]) => {
         const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        for (const [key, value] of Object.entries({ x, y, width, height, rx: sx })) rect.setAttribute(key, String(value));
+        for (const [key, value] of Object.entries({ x, y, width, height, rx: radius })) rect.setAttribute(key, String(value));
         return rect;
       }));
     }

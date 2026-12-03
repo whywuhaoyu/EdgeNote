@@ -30,7 +30,9 @@ const ballEffectFrames = overlayFrames || process.argv.includes('--ball-effect-f
 const ballPlayback = process.argv.includes('--ball-playback');
 const ballDrag = process.argv.includes('--ball-drag');
 const windowHeartbeat = process.argv.includes('--window-heartbeat');
-const ballMix = process.argv.includes('--ball-mix');
+const shellPlayback = process.argv.includes('--ball-shell-playback');
+const shellFiles = process.argv.includes('--ball-shell-plugins');
+const ballMix = process.argv.includes('--ball-mix') || shellPlayback || shellFiles;
 const desktopEntry = ballTextFit || ballEffectFrames || ballMix || ballPlayback || ballDrag || windowHeartbeat || process.argv.includes('--desktop-entry');
 const realCaptureInput = process.argv.includes('--daily-capture-input');
 const dailyCapture = realCaptureInput || process.argv.includes('--daily-capture');
@@ -581,7 +583,9 @@ async function verify() {
   if (ballMix) {
     report.scope = 'windows-ball-mix';
     await invoke(main,'open_workbench',{section:'settings'});
-    await require('./verify-ball-mix.cjs')({main, bench:await getPage('workbench'), invoke, state, change, wait, shot, pass, restart, getPage, probe, windowFor, report, getPid:()=>child.pid, day, run});
+    const verifyMix = shellPlayback ? require('./verify-ball-shell-playback.cjs') :
+      shellFiles ? require('./verify-ball-shell-files.cjs') : require('./verify-ball-mix.cjs');
+    await verifyMix({main, bench:await getPage('workbench'), invoke, state, change, wait, shot, pass, restart, getPage, probe, windowFor, report, getPid:()=>child.pid, day, run});
     return;
   }
   if (panelDensity) {

@@ -629,6 +629,10 @@ pub struct Settings {
     pub(crate) ball_designs: Vec<crate::ball_design::BallDesignPreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) active_ball_design: Option<crate::ball_design::ActiveBallDesign>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) active_ball_shell: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) ball_shell_plugins: Vec<crate::ball_shell::BallShellPlugin>,
     #[serde(default, skip_serializing_if = "FloatingIslandShape::is_circle")]
     pub floating_island_shape: FloatingIslandShape,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1016,6 +1020,8 @@ impl Default for AppData {
                 floating_ball_presets: Vec::new(),
                 ball_designs: Vec::new(),
                 active_ball_design: None,
+                active_ball_shell: None,
+                ball_shell_plugins: Vec::new(),
                 floating_island_shape: FloatingIslandShape::Circle,
                 floating_island_auto_shape: false,
                 top_island_auto_hide: false,
@@ -1177,6 +1183,7 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         return Err("悬笺球方案无效或重复，最多可保留 24 套。".into());
     }
     crate::ball_design::validate_library(&data.settings)?;
+    crate::ball_shell::validate_library(&data.settings)?;
     if !ISLAND_OPACITY_RANGE.contains(&data.settings.island_compact_opacity)
         || !ISLAND_OPACITY_RANGE.contains(&data.settings.island_panel_opacity)
     {
@@ -1196,9 +1203,6 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     }
     let mut palette_ids = HashSet::new();
     let mut palette_names = HashSet::new();
-    if data.settings.named_palettes.len() > 24 {
-        return Err("最多保存 24 套命名配色。".into());
-    }
     for palette in &data.settings.named_palettes {
         if palette.id.is_empty() || palette.id.len() > 64 ||
             !palette.id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_') ||

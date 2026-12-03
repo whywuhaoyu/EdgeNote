@@ -194,17 +194,39 @@ export const validateBallDesign = (json: string) => invoke<BallDesign>('validate
 export const importBallDesign = () => invoke<BallDesign | null>('import_ball_design');
 export const exportBallDesign = (design: BallDesign) => invoke<string | null>('export_ball_design', { design });
 
-const jadeWake = (durationMs: number): BallTrack[] => [
-  { layerId: 'wake', property: 'scale', durationMs, repeat: true, easing: 'ease-out',
-    keyframes: [{ offset: 0, value: .87 }, { offset: .59, value: 1 }, { offset: 1, value: 1 }] },
-  { layerId: 'wake', property: 'opacity', durationMs, repeat: true,
-    keyframes: [{ offset: 0, value: 0 }, { offset: .16, value: .72 }, { offset: .59, value: 0 }, { offset: 1, value: 0 }] },
-];
+// 外部文件生成新球面时仅取静态外观。旧资料及用户保存的原件保留完整轨道。
+export function staticBallSurface(source: BallDesign): BallDesign {
+  let design = source;
+  for (const scene of ballScenarios) {
+    const state = source.states?.[scene];
+    if (state?.tracks?.length) {
+      const { tracks: _tracks, ...still } = state;
+      design = { ...design, states: { ...design.states, [scene]: still } };
+    }
+  }
+  if (source.legacyAppearance && source.legacyAppearance.motion !== 'none')
+    design = { ...design, legacyAppearance: { ...source.legacyAppearance, motion: 'none' } };
+  return design;
+}
+
+export async function importedBallSurface(source: BallDesign): Promise<BallDesign> {
+  if (source.motionMix) {
+    const { ballEffectCatalog } = await import('./ball-effects');
+    for (const entry of source.motionMix.effects) {
+      const builtin = ballEffectCatalog.find(item => item.id === entry.id);
+      // Rust 和 JS 读取十进制数的舍入可能相差一个浮点单位。通过同一个文件解析器再精确比较。
+      if (!builtin || (!sameBallDesign(builtin.design, entry.design) &&
+          !sameBallDesign(await validateBallDesign(JSON.stringify(builtin.design)), entry.design)))
+        throw new Error('这份搭配含有自定义球内动效。请移除 motionMix 后导入球面，再从「球内动效」选择内置款式。');
+    }
+  }
+  return staticBallSurface(source);
+}
 
 export const ballDesignExample: BallDesign = {
   format: 'edgenote.ball-design',
   version: 1,
-  name: '青瓷涟漪',
+  name: '青瓷水线',
   base: { shape: 'circle', style: 'paper', material: 'frosted' },
   layers: [
     { id: 'waterline', geometry: { kind: 'path', commands: [
@@ -221,15 +243,12 @@ export const ballDesignExample: BallDesign = {
     ] }, stroke: { color: '#A96847', width: 2.6 } },
   ],
   states: {
-    idle: { layerIds: ['waterline', 'wake'], tracks: jadeWake(6300) },
-    empty: { layerIds: ['waterline', 'wake'], content: 'icon', icon: 'spark', tracks: jadeWake(7900) },
-    upcoming: { layerIds: ['waterline', 'wake'], content: 'title', icon: 'calendar', tracks: jadeWake(5400) },
+    idle: { layerIds: ['waterline', 'wake'] },
+    empty: { layerIds: ['waterline', 'wake'], content: 'icon', icon: 'spark' },
+    upcoming: { layerIds: ['waterline', 'wake'], content: 'title', icon: 'calendar' },
     focus: { layerIds: ['waterline'], content: 'timer' },
-    deadline: { layerIds: ['waterline', 'wake', 'arrival'], content: 'timer', icon: 'clock', tracks: jadeWake(4700) },
-    due: { layerIds: ['arrival'], content: 'status', icon: 'alarm', tracks: [
-      { layerId: 'arrival', property: 'opacity', durationMs: 1200,
-        keyframes: [{ offset: 0, value: .3 }, { offset: .4, value: 1 }, { offset: 1, value: .8 }] },
-    ] },
+    deadline: { layerIds: ['waterline', 'wake', 'arrival'], content: 'timer', icon: 'clock' },
+    due: { layerIds: ['arrival'], content: 'status', icon: 'alarm' },
     overdue: { layerIds: ['arrival'], content: 'status', icon: 'alert' },
   },
 };

@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import { FloatingBallFace } from './FloatingIslandButton';
+import { staticBallSurface } from './ball-design';
 import { PaperBody } from './PaperMarkdown';
 import { Icon } from './icons';
 import { availableContentName, readContentPack, type ContentItem } from './content-pack';
@@ -8,7 +9,8 @@ import catalog from './sales-pack/catalog.json';
 import samples from './sales-pack/samples.json';
 import './sales-content-pack.css';
 
-const sampleItems = samples as ContentItem[];
+const sampleItems = (samples as ContentItem[]).map(item =>
+  item.kind === 'ball' ? { ...item, design: staticBallSurface(item.design) } : item);
 const itemName = (item: ContentItem) => item.kind === 'ball' ? item.design.name : item.template.name;
 
 export default function SalesContentPack({ snapshot, onApply }: {
@@ -95,7 +97,8 @@ export default function SalesContentPack({ snapshot, onApply }: {
             setPack({ name: file.name, items });
             choose(items[0]);
             setOpened(true);
-            return '已打开内容包，共 ' + items.length + ' 项。';
+            const converted = items.filter(item => item.kind === 'ball' && item.convertedMotion).length;
+            return '已打开内容包，共 ' + items.length + ' 项。' + (converted ? '其中 ' + converted + ' 个球面已提取静态外观。' : '');
           });
         }} />
         <button type="button" className="plain-button" disabled={busy} onClick={() => input.current?.click()}>

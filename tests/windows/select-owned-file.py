@@ -52,7 +52,7 @@ def main():
     isolated = os.environ['EDGENOTE_QA_DESKTOP']
     run = Path(os.environ['EDGENOTE_QA_DIR']).resolve(strict=True)
     save = '--save' in sys.argv[4:]
-    save_extensions = {'导出一键部署包': '.zip', '保存悬笺备份': '.json', '导出悬笺球方案': '.json'}
+    save_extensions = {'导出一键部署包': '.zip', '保存悬笺备份': '.json', '导出悬笺球方案': '.json', '导出球体动效': '.json'}
     target = None if choice == '--cancel' else Path(choice).resolve(strict=not save)
     if target:
         if not target.is_relative_to(run) or not target.parent.is_dir():
@@ -138,7 +138,8 @@ def main():
                         package_name = title == '导出一键部署包' and value.value.startswith('悬笺-') and '-Windows-x64-部署包-' in value.value
                         backup_name = title == '保存悬笺备份' and value.value.startswith('悬笺备份-')
                         ball_design_name = title == '导出悬笺球方案' and value.value in ('悬笺球方案', '悬笺球方案.json')
-                        if package_name or backup_name or ball_design_name:
+                        ball_shell_name = title == '导出球体动效' and value.value in ('球体动效', '球体动效.json')
+                        if package_name or backup_name or ball_design_name or ball_shell_name:
                             matching.append(field)
                 fields = matching
                 if not fields:

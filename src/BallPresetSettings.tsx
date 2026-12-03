@@ -1,9 +1,10 @@
+import type { BallShellAction } from './ball-shell';
 import { lazy, Suspense, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { AiComposer } from './AiComposer';
 import { generateBallDesign, type AiRequest } from './ai-client';
 import { useAppConfirmation } from './AppConfirmation';
-import { ballDesignExample, exportBallDesign, importBallDesign, legacyBallDesign, sameBallDesign as sameDesign, validateBallDesign } from './ball-design';
+import { ballDesignExample, exportBallDesign, importBallDesign, importedBallSurface, legacyBallDesign, sameBallDesign as sameDesign, validateBallDesign } from './ball-design';
 import type { BallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
 import { StitchIcon as Icon } from './icons';
 import { ballPresetLimit, floatingIslandShapes, floatingIslandStyles } from './types';
@@ -13,6 +14,7 @@ import './ball-presets.css';
 import './named-palette-library.css';
 
 const noPresets: BallDesignPreset[] = [];
+const BallShellSettings = lazy(() => import('./BallShellSettings'));
 const BallEffectLibrary = lazy(() => import('./BallEffectLibrary'));
 const presetsPerPage = 5;
 const designNameLimit = 32;
@@ -67,7 +69,7 @@ export default function BallPresetSettings({
   appearanceResetKey?: number;
   onPreview: (draft?: BallDesign) => void;
   onOpenAiSettings: () => void;
-  onChange: (action: BallDesignAction) => Promise<Snapshot>;
+  onChange: (action: BallDesignAction | BallShellAction) => Promise<Snapshot>;
   onRevealPreview: (trigger: HTMLButtonElement) => void;
   onBuiltinApplied: () => void;
 }) {
@@ -198,12 +200,25 @@ export default function BallPresetSettings({
 
   async function generate(request: AiRequest) {
     const revision = ++candidateRevision.current;
-    const design = await generateBallDesign(request);
+    const design = await importedBallSurface(await generateBallDesign(request));
     return { design, revision };
+  }
+
+  async function reviewDraftSurface(design: BallDesign) {
+    if (existing && sameDesign(existing.design, design) ||
+        legacy.some(item => item.id === selected?.id && sameDesign(legacyBallDesign(item), design))) return true;
+    const still = await importedBallSurface(design);
+    if (still === design) return true;
+    if (mounted.current) {
+      showCandidate(still);
+      setFeedback({ text: '已从旧草稿提取静态球面。请查看预览后再应用或保存。' });
+    }
+    return false;
   }
 
   function applyDesign(action: Extract<BallDesignAction, { type: 'applyBallDesign' }>, showApplied = false) {
     void run('apply', '应用未完成，请重试。', async () => {
+      if (action.design && !await reviewDraftSurface(action.design)) return;
       const { data } = await onChange(action);
       if (!mounted.current) return;
       if (showApplied) {
@@ -237,6 +252,7 @@ export default function BallPresetSettings({
     const presetId = existing?.id ?? crypto.randomUUID();
     const design = { ...candidate, name: nameForSave };
     void run('save', '保存并应用未完成，请重试。', async () => {
+      if (!await reviewDraftSurface(candidate)) return;
       await flush();
       const snapshot = await onChange({ type: 'saveBallDesign', id: presetId, design, activate: true,
         finishDraft: slot?.candidate ? true : undefined });
@@ -290,20 +306,23 @@ export default function BallPresetSettings({
   function validate() {
     if (!canValidate) return;
     void run('validate', '方案验证失败，请检查 JSON。', async () => {
-      const design = await validateBallDesign(json);
+      const original = await validateBallDesign(json);
+      const design = await importedBallSurface(original);
       if (!mounted.current) return;
-      showCandidate(design, selected);
-      setFeedback({ text: '验证通过。' });
+      showCandidate(design, original === design ? selected : undefined);
+      setFeedback({ text: original === design ? '验证通过。' : '已提取静态球面。自定义球内动效仅保留在原稿中。' });
     });
   }
 
   function importFile() {
     void run('import', '导入未完成，请检查方案文件。', async () => {
-      const design = await importBallDesign();
-      if (!design || !mounted.current) return;
+      const original = await importBallDesign();
+      if (!original) return;
+      const design = await importedBallSurface(original);
+      if (!mounted.current) return;
       setSource('json');
       showCandidate(design);
-      setFeedback({ text: '已导入预览。' });
+      setFeedback({ text: original === design ? '已导入预览。' : '已导入静态球面。自定义球内动效仅保留在原文件中。' });
     });
   }
 
@@ -367,7 +386,7 @@ export default function BallPresetSettings({
     {feedback?.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
       data-error={feedback.error || undefined}>{feedback.text}</p>}
     <details className="ball-preset-custom" ref={node => { if (node && reopenEditor.current) { node.open = true; reopenEditor.current = false; } }}>
-      <summary id={id + '-custom'} className="ball-preset-toggle">自定义方案<Icon name="down" size={15} /></summary>
+      <summary id={id + '-custom'} className="ball-preset-toggle"><span>自定义方案 <small>AI 设计与文件导入</small></span><Icon name="down" size={15} /></summary>
       <div className="ball-preset-content" role="region" aria-labelledby={id + '-custom'}>
       <section className="ball-preset-library" aria-labelledby={id + '-library'}>
         <div className="ball-preset-library-title">
@@ -470,7 +489,7 @@ export default function BallPresetSettings({
           </div>
         </div>
         <div hidden={source !== 'ai'}><AiComposer target="ball" disabled={source !== 'ai' || Boolean(busy)} requestEpoch={appearanceResetKey}
-          placeholder="例如：蓝灰色磨砂圆角纸签，细铜边，中央留给白色读数。待机时光点贴着边缘缓慢绕行，按下时轻轻收拢，临近截止时铜边转为琥珀色。"
+          placeholder="例如：蓝灰色磨砂圆球，外围一圈细铜刻度，中央留给白色读数，临近截止时改用琥珀色边线。"
           generate={generate} onOpenServices={onOpenAiSettings}
           onPromptInvalidated={() => { if (fromAi) cancelPreview(); }} onDiscard={cancelPreview}
           onGenerated={({ design, revision }) => {
@@ -551,7 +570,10 @@ export default function BallPresetSettings({
       </div>
     </details>
   </section>
-    <Suspense fallback={<p role="status">正在载入动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
+    <Suspense fallback={<p role="status">正在载入球体动效…</p>}>
+      <BallShellSettings settings={settings} onChange={onChange} onOpenAiSettings={onOpenAiSettings} motionEnabled={motionEnabled} />
+    </Suspense>
+    <Suspense fallback={<p role="status">正在载入球内动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
         backdrop={backdrop} onBackdrop={onBackdrop} motionEnabled={motionEnabled} busy={Boolean(busy)}
       onChange={async action => {
         const snapshot = await onChange(action);

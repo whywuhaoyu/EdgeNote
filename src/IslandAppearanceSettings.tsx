@@ -1,3 +1,4 @@
+import type { BallShellAction } from './ball-shell';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { PaperPanelResizeIcon } from './PanelResizeGrip';
@@ -8,6 +9,8 @@ import {
 import { appearancePageIds, defaultPanelWidth, floatingBallEmptyModes, floatingIslandDisplays, floatingIslandSizeRange, islandPanelCategoryLimitRange, islandPanelHeightRange, islandPanelWidthRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, NamedPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
+import { activeBallShell } from './ball-shell';
+import { ballShellScene } from './useBallShellMotion';
 import BallPresetSettings from './BallPresetSettings';
 import { panelCategoryShortcuts, showPanelCategoryDirectory } from './IslandCategoryNav';
 import { resolveCategoryIcons } from './category-icons';
@@ -202,7 +205,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   onOpenOpacity: (target: AppearanceSurface, trigger: HTMLButtonElement) => void;
   onSaveNamedPalette: (scheme: NamedPalette) => Promise<Snapshot>;
   appearanceResetKey?: number;
-  onChangeBallDesign: (action: BallDesignAction) => Promise<Snapshot>;
+  onChangeBallDesign: (action: BallDesignAction | BallShellAction) => Promise<Snapshot>;
 }) {
   const [surface, setSurface] = useState<AppearancePage>('theme');
   const [revealPaletteId, setRevealPaletteId] = useState<string>();
@@ -381,9 +384,12 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const ballInteraction = basePreviewScene === 'hover' || basePreviewScene === 'pressed' ? basePreviewScene : undefined;
   const resolvedScene = resolveBallInteraction(ballDesign, ballInteraction ? 'idle' : basePreviewScene, ballInteraction);
   const { scenario: faceScene, effect, effectScenario, pauseDecoration } = resolvedScene;
-  const canPlayBall = pauseDecoration ? ballDesign?.base?.showSurface !== false :
-    Boolean((!ballDesign && !legacyBallAppearance) || ballScene(effect?.design ?? ballDesign, effect ? effectScenario : faceScene)?.tracks?.length ||
+  const shellMotion = activeBallShell(settings);
+  const canPlayBase = pauseDecoration ? !shellMotion && ballDesign?.base?.showSurface !== false :
+    Boolean((!shellMotion && !ballDesign && !legacyBallAppearance && faceScene !== 'overdue') ||
+      ballScene(effect?.design ?? ballDesign, effect ? effectScenario : faceScene)?.tracks?.length ||
       ((faceScene === 'idle' || ballPreviewNoToday) && legacyBallAppearance && legacyBallAppearance.motion !== 'none'));
+  const canPlayBall = canPlayBase || Boolean(ballShellScene(shellMotion, ballInteraction ?? faceScene));
   const previewBallSize = draftBase?.size ?? ballSize;
   const previewBallShapeBase = draftBase?.shape ?? ballShape;
   const ballPreviewActivity = faceScene === 'focus' ? 'focus' : ballPreviewPhase ? 'deadline' : undefined;
@@ -534,7 +540,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           count={previewBallCount} totalCount={previewBallTotal}
           timerAvailable={ballPreviewActivity === 'focus' || ballPreviewPhase === 'deadline'}
           appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} resolvedScene={resolvedScene}
-          design={ballDesign} scenario={faceScene} playKey={ballPlayKey} surfaceOpacity={opacity}
+          design={ballDesign} shellMotion={shellMotion} scenario={faceScene} playKey={ballPlayKey} surfaceOpacity={opacity}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
           motionEnabled={effectiveMotion !== 'off'}
           value={previewBallValue}

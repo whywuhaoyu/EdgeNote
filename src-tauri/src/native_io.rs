@@ -230,6 +230,11 @@ pub fn choose_ball_design(owner: HWND, export: Option<&str>) -> Result<Option<Pa
     choose_path(owner, title, "悬笺球方案（*.json）\0*.json\0", Some("json"), export)
 }
 
+pub fn choose_ball_shell(owner: HWND, export: Option<&str>) -> Result<Option<PathBuf>, String> {
+    let title = if export.is_some() { "导出球体动效" } else { "导入球体动效" };
+    choose_path(owner, title, "球体动效插件（*.json）\0*.json\0", Some("json"), export)
+}
+
 pub fn choose_trial_package(owner: HWND, filename: &str) -> Result<Option<PathBuf>, String> {
     choose_path(owner, "导出一键部署包", "ZIP 压缩包（*.zip）\0*.zip\0", Some("zip"), Some(filename))
 }

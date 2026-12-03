@@ -904,6 +904,18 @@ impl BallDesign {
         unreadable
     }
 
+    pub(crate) fn prepare_generated_static_surface(mut self) -> Result<Self, String> {
+        if let Some(states) = &mut self.states {
+            for scene in [&mut states.idle, &mut states.empty, &mut states.upcoming, &mut states.hover,
+                &mut states.pressed, &mut states.focus, &mut states.deadline, &mut states.due, &mut states.overdue]
+                .into_iter().flatten() {
+                scene.tracks.clear();
+            }
+        }
+        if let Some(appearance) = &mut self.legacy_appearance { appearance.motion = BallStandbyMotion::None; }
+        self.prepare_generated_motion(true, false)
+    }
+
     pub(crate) fn prepare_generated_motion(self, static_only: bool, after_correction: bool) -> Result<Self, String> {
         match self.validate_generated_motion(static_only) {
             Ok(()) => Ok(self),
@@ -1510,7 +1522,7 @@ pub(crate) fn delete_from_library(
     Ok(true)
 }
 
-fn owner(window: &WebviewWindow) -> Result<windows_sys::Win32::Foundation::HWND, String> {
+pub(crate) fn owner(window: &WebviewWindow) -> Result<windows_sys::Win32::Foundation::HWND, String> {
     if window.label() != "workbench" {
         return Err("请从纸笺中心设置管理球面方案。".into());
     }

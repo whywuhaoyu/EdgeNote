@@ -5,11 +5,13 @@ const { spawnSync } = require('node:child_process');
 
 // Start isolated-v3.py with --ball-mix to get an empty fixture.
 module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, restart, getPage, getPid, probe, windowFor, report, day, run}) => {
-  const initial = require('../../docs/ball-design/examples/quiet-jade.json');
+  const initial = structuredClone(require('../../docs/ball-design/examples/quiet-jade.json'));
+  // 新外观可携带内置搭配，已有第三方动画另在下方用旧库实测。
+  for (const scene of Object.values(initial.states)) delete scene.tracks;
   const active = async () => (await state()).data.settings.activeBallDesign?.design;
   const button = (root, name) => root.getByRole('button', { name, exact: true });
   const ball = () => main.getByTestId('floating-island-ball');
-  const catalog = () => bench.getByRole('region', { name: '内置动效', exact: true });
+  const catalog = () => bench.getByRole('region', { name: '球内动效', exact: true });
   const selectStudio = async () => {
     await bench.getByRole('tab', { name: '外观', exact: true }).click();
     await button(bench.getByRole('group', { name: '外观对象' }), '悬笺球').click();
@@ -37,6 +39,15 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   await selectStudio();
   const faces=()=>bench.getByRole('region',{name:'球面方案',exact:true});
   const host=windowFor('悬笺 · 纸笺中心');
+  const thumbnails = await catalog().locator('.ball-effect-swatch').evaluateAll(async swatches =>
+    Promise.all(swatches.map(async swatch => {
+      const image = swatch.querySelector('img');
+      if (!image) return swatch.querySelector('svg') ? 'vector' : 'empty';
+      await image.decode();
+      return image.naturalWidth > 0 && image.getBoundingClientRect().width >= 12 ? 'image' : 'empty';
+    })));
+  assert.equal(thumbnails.filter(kind => kind === 'image').length, 6);
+  assert.equal(thumbnails.filter(kind => kind === 'vector').length, 2);
   report.galleryLayouts = [];
   for (const [label,width,height,theme,scale] of [
     ['light',1080,810,'warm',100], ['dark',1080,810,'graphite',100], ['narrow',700,680,'warm',120],
@@ -52,7 +63,8 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
       const faces=el.querySelector('.ball-preset-settings'), fx=el.querySelector('.ball-effect-library');
       const gallery=fx.querySelector('.ball-effect-choices'), prev=fx.querySelector('.ball-effect-detail');
       const tiles=[...gallery.children].map(child=>child.getBoundingClientRect());
-      return {first:el.firstElementChild===faces,second:faces.nextElementSibling===fx,
+      return {first:el.firstElementChild===faces,ordered:faces.nextElementSibling?.getAttribute('aria-label')==='球体动效' && faces.nextElementSibling.nextElementSibling===fx,
+        itemHeight:tiles[0].height,
         inputs:faces.querySelector('.ball-preset-builtins').querySelectorAll('input[type=radio]').length,
         tiles:tiles.length,rows:new Set(tiles.map(r=>Math.round(r.top))).size,
         previewPosition:prev.getBoundingClientRect().top>=gallery.getBoundingClientRect().bottom-1?'below':'beside',
@@ -60,7 +72,7 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
         overflow:document.documentElement.scrollWidth>innerWidth+1 || fx.scrollWidth>fx.clientWidth+1,
         scrollbar:gallery.scrollHeight>gallery.clientHeight+1,stage:fx.querySelector('.ball-effect-preview').dataset.backdrop};
     });
-    assert(layout.first && layout.second && layout.inputs===6 && layout.tiles===8 && !layout.overflow && !layout.scrollbar && layout.hasDots,JSON.stringify(layout));
+    assert(layout.first && layout.ordered && layout.itemHeight <= 45 && layout.inputs===6 && layout.tiles===8 && !layout.overflow && !layout.scrollbar && layout.hasDots,JSON.stringify(layout));
     if(label!=='narrow') assert.deepEqual([layout.rows,layout.previewPosition],[4,'beside']);
     report.galleryLayouts.push({label,width,height,...layout});
     await shot(bench,'ball-library-stitch-'+label,'allow');
@@ -71,7 +83,7 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   }
   await setSettings({islandTheme:'rice',uiFontScale:100});
   probe('resize',host.hwnd,Math.round(1080*host.dpi/96),Math.round(810*host.dpi/96));
-  pass('初始页顶部两个独立卡片、六个形态和球面选项、八个内置动效与点阵试播在宽窄窗可用；已实拍浅色和深色');
+  pass('三类球面与动效按序排列、六个形态和球面选项、八个内置动效与点阵试播在宽窄窗可用；已实拍浅色和深色');
   await change(bench, {type:'saveBallDesign', id:'qa-art', design:initial, activate:true});
   await setSettings({ floatingIslandSize:96, floatingBallEmptyMode:'idle' });
   const asOnDisk = await active();
@@ -85,8 +97,9 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   await invoke(main,'open_workbench',{section:'settings'});
   bench=await getPage('workbench');
   await selectStudio();
-  await catalog().locator('[data-preview-effect="cinnabar-orbit"]').waitFor();
-  await catalog().getByRole('heading', {name:'朱砂绕珠', exact:true}).waitFor();
+  await ball().locator('[data-effect-id="cinnabar-orbit"]').waitFor();
+  await catalog().getByText('默认 · 朱砂绕珠（旧版）',{exact:true}).waitFor();
+  assert.equal(await button(catalog(),'导入动效').count(), 0);
   await button(catalog(),'恢复原动效').click();
   await wait(async () => !(await active())?.motionMix, '升级后恢复原动效');
   await button(catalog(), '花瓣飘落').waitFor();
@@ -96,37 +109,13 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   assert.equal(await catalog().getByText('下载更多动效', {exact:true}).count(), 0);
   assert.equal(await faces().getByText('内置形态', {exact:true}).count(),1);
   assert.ok(await faces().evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('.ball-effect-library')) & Node.DOCUMENT_POSITION_FOLLOWING)));
-  pass('球面与动效分区，八款内置直接可见；先前使用的自定义动效仍可试播和恢复');
+  pass('球面与动效分区，八款内置直接可见；先前使用的自定义动效仍在桌面播放，可恢复或换成内置');
   const expectUi = async (scope, id) => wait(async () => {
     const mix = (await active())?.motionMix;
     return (scope === 'all' ? mix?.defaultEffect : mix?.states?.[scope]) === id;
   }, '保留状态选择 ' + id);
   await catalog().scrollIntoViewIfNeeded();
   await shot(bench, 'ball-library-builtin-gallery', 'allow');
-  const external = path.join(run,'朱砂绕珠.json');
-  fs.copyFileSync(path.resolve(__dirname,'../../src/ball-effects/cinnabar-orbit.json'), external);
-  async function importEffect(file, name) {
-    const previous=await catalog().locator('[data-preview-effect]').getAttribute('data-preview-effect');
-    await pickFile('导入动效','导入悬笺球方案', file);
-    await wait(async()=>await catalog().locator('[data-preview-effect]').getAttribute('data-preview-effect')!==previous,'新导入的独立预览');
-
-    await catalog().getByRole('heading', {name,exact:true}).waitFor();
-    return catalog().locator('[data-preview-effect]').getAttribute('data-preview-effect');
-  }
-  const radarFile = path.join(run, '雷达扇扫.json');
-  const sealFile = path.join(run, '印章落印.json');
-  fs.copyFileSync(path.resolve(__dirname, '../../src/ball-effects/radar-sweep.json'), radarFile);
-  fs.copyFileSync(path.resolve(__dirname, '../../src/ball-effects/seal-impression.json'), sealFile);
-  const cinnabarId = await importEffect(external, '朱砂绕珠');
-  assert.deepEqual(await active(), asOnDisk);
-  assert.equal(await catalog().locator('[data-effect-choice]').count(),8);
-  await button(catalog(), '应用动效').click();
-  await expectUi('all', cinnabarId);
-  await ball().locator('[data-effect-id="' + cinnabarId + '"]').waitFor();
-  await button(catalog(), '恢复原动效').click();
-  await wait(async () => !(await active())?.motionMix, '导入应用后恢复原动效');
-  pass('导入的外部动效独立试播，显式应用后才影响桌面，且可恢复');
-
   await button(catalog(), '花瓣飘落').click();
   await button(catalog(), '应用动效').click();
   await expectUi('all','falling-petals');
@@ -141,7 +130,8 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   assert.equal(await catalog().locator('[data-effect-choice]').last().getAttribute('aria-pressed'),'true');
   await catalog().locator('[data-effect-choice]').last().press('Home');
   assert.equal(await first.getAttribute('aria-pressed'),'true');
-  const radarId = await importEffect(radarFile, '雷达扇扫');
+  const radarId='optical-prism';
+  await button(catalog(),'雾蓝棱镜').click();
   await catalog().getByLabel('试播状态').selectOption('upcoming');
   await preview.locator('.ball-effect-overlay svg[data-ball-scenario=upcoming]').waitFor();
   assert.match(await preview.locator('.island-ball-face').innerText(), /核对评审记录/);
@@ -160,7 +150,8 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   pass('键盘首尾选择、背景联动和试播通过，试播下一件与重播到期均保留应用目标');
   await button(catalog(), '应用动效').click();
   await expectUi('deadline',radarId);
-  const sealId = await importEffect(sealFile, '印章落印');
+  const sealId='ginkgo-breeze';
+  await button(catalog(),'银杏听风').click();
   await catalog().getByLabel('应用范围').selectOption('due');
   await button(catalog(), '应用动效').click();
   await expectUi('due',sealId);
@@ -169,10 +160,10 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   let composed = await active();
   assert.equal(composed.motionMix.effects.length,3);
   pass('从插件库整套叠加并独立替换临期与到期，原尺寸、底图和个人方案均保留');
-  const deadlineBinding = button(catalog(), '临近截止 · 雷达扇扫');
+  const deadlineBinding = button(catalog(), '临近截止 · 雾蓝棱镜');
   assert.equal(await deadlineBinding.count(), 1, '允许从现有搭配直接定位单个状态');
   await deadlineBinding.click();
-  const chosenRadar = catalog().getByRole('heading',{name:'雷达扇扫',exact:true});
+  const chosenRadar = catalog().getByRole('heading',{name:'雾蓝棱镜',exact:true});
   await wait(() => chosenRadar.evaluate(node => document.activeElement === node), '跳到绑定的插件并置焦');
   assert.equal(await catalog().getByLabel('试播状态').inputValue(), 'deadline');
   assert.equal(await catalog().getByLabel('应用范围').inputValue(), 'deadline');
@@ -184,11 +175,12 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   assert.deepEqual(reset.motionMix.states, {due:sealId});
   assert.ok(!reset.motionMix.effects.some(effect => effect.id === radarId));
   assert.deepEqual({...reset, motionMix:undefined}, {...composed, motionMix:undefined});
-  const restoredRadarId = await importEffect(radarFile, '雷达扇扫');
+  const restoredRadarId=radarId;
+  await button(catalog(),'雾蓝棱镜').click();
   await button(catalog(), '应用动效').click();
   await expectUi('deadline', restoredRadarId);
   composed = await active();
-  pass('从当前搭配定位状态，单独恢复临期会回到默认花瓣，同时保留到期印章和原球面');
+  pass('从当前搭配定位状态，单独恢复临期会回到默认花瓣，同时保留到期银杏和原球面');
 
   const due = new Date(Date.now() + 120000);
   due.setSeconds(0,0);
@@ -206,7 +198,7 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   } finally {
     await main.evaluate(() => {Date.now=window.qaClock; delete window.qaClock;});
   }
-  pass('桌面实球临期播放雷达、到期切换印章、逾期回到默认花瓣');
+  pass('桌面实球临期播放棱镜、到期切换银杏、逾期回到默认花瓣');
   await change(main,{type:'setTrashed',id:'qa-clock',trashed:true});
   await setSettings({reducedMotion:true});
   await wait(async()=> await ball().locator('.ball-effect-overlay').evaluate(n=>!n.getAnimations({subtree:true}).length),'应用减少动效');
@@ -241,16 +233,6 @@ module.exports = async ({main, bench, invoke, state, change, wait, shot, pass, r
   assert.deepEqual(await active(),portable);
   assert.equal((await state()).data.settings.floatingIslandSize,96);
   pass('Windows 文件选择器导出及导入完整搭配并保留实际尺寸，重启与一键恢复原动效通过');
-  const selfPainted = path.join(run,'自绘球面的动效.json');
-  fs.copyFileSync(path.resolve(__dirname,'../../docs/ball-design/examples/dusk-orbit.json'),selfPainted);
-  await pickFile('导入动效','导入悬笺球方案',selfPainted);
-  await catalog().getByRole('heading',{name:'暮色环线',exact:true}).waitFor();
-  await button(catalog(),'应用动效').click();
-  await wait(async()=> (await active()).motionMix.effects.some(e=>e.design.name==='暮色环线'),'外部动效叠在原底图上');
-  const art = ball().locator('.ball-effect-overlay');
-  assert(await art.locator('[data-layer-id]').count()>0);
-  assert.equal(await art.locator('[data-layer-id=silhouette]').count(),0);
-  pass('外部自绘球面只取装饰，保留当前球面的底盘与配色');
   await catalog().getByLabel('应用范围').selectOption('focus');
   await button(catalog(),'磷光示波').click();
   await button(catalog(),'应用动效').click();

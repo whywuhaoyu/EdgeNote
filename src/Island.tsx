@@ -31,6 +31,7 @@ import { fillOrderSlots, moveInOrder, prioritizeOrder } from './order-model';
 import { DateField, TimeField } from './ScheduleFields';
 import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton from './FloatingIslandButton';
+import { activeBallShell } from './ball-shell';
 import { useFloatingEntryMotion } from './floating-entry-motion';
 import { useIslandWindowDrag } from './island-window-drag';
 import PanelResizeGrip from './PanelResizeGrip';
@@ -1561,7 +1562,7 @@ export default function Island() {
       subject={floatingTitle}
       material={paintMaterial} surfaceOpacity={paintOpacity} skin={settings?.floatingIslandStyle ?? 'paper'}
       display={floatingDisplay} onResize={resizeBall}
-      design={ballDesign} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
+      design={ballDesign} shellMotion={settings && activeBallShell(settings)} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
       shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} motionEnabled={motionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}
       onQuickActions={() => {

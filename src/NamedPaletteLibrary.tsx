@@ -29,6 +29,8 @@ export default function NamedPaletteLibrary({ palettes, selected, revealId, onRe
   const focusRename = useRef<string>();
   const pageCount = Math.max(1, Math.ceil(palettes.length / palettesPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
+  const pageButtons = Math.min(pageCount, 5);
+  const firstPageButton = Math.max(0, Math.min(visiblePage - Math.floor(pageButtons / 2), pageCount - pageButtons));
   const firstItem = visiblePage * palettesPerPage;
   const visiblePalettes = palettes.slice(firstItem, firstItem + palettesPerPage);
   const savedRow = useRef<HTMLLIElement>(null);
@@ -112,7 +114,7 @@ export default function NamedPaletteLibrary({ palettes, selected, revealId, onRe
       <span className="sr-only" role="status">第 {visiblePage + 1} 页，共 {pageCount} 页</span>
       <button type="button" className="plain-button" aria-controls="named-palette-list" disabled={visiblePage === 0}
         onClick={() => setPage(visiblePage - 1)}>上一页</button>
-      {Array.from({ length: pageCount }, (_, index) => <button type="button" key={index} className="plain-button"
+      {Array.from({ length: pageButtons }, (_, offset) => firstPageButton + offset).map(index => <button type="button" key={index} className="plain-button"
         aria-controls="named-palette-list" aria-label={`第 ${index + 1} 页`} aria-current={index === visiblePage ? 'page' : undefined}
         onClick={() => setPage(index)}>{index + 1}</button>)}
       <button type="button" className="plain-button" aria-controls="named-palette-list" disabled={visiblePage === pageCount - 1}

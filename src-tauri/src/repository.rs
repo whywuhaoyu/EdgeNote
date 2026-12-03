@@ -525,6 +525,11 @@ pub enum Operation {
         try_ball: bool,
     },
     RestoreFirstRunDock,
+    ApplyBallShell {
+        id: Option<String>,
+        motion: Option<crate::ball_shell::BallShellMotion>,
+    },
+    DeleteBallShell { id: String },
     ResetAppearance {
         settings: Settings,
     },
@@ -815,6 +820,7 @@ impl Repository {
             | Operation::SetSettingsDraft { .. } | Operation::SaveTemplate { finish_draft: true, .. }
             | Operation::DeleteTemplate { finish_draft: true, .. } | Operation::ResizePaperPanel { .. }
             | Operation::SaveBallDesign { .. } | Operation::RenameBallDesign { .. }
+            | Operation::ApplyBallShell { .. } | Operation::DeleteBallShell { .. }
             | Operation::ApplyBallDesign { .. } | Operation::RefreshInstalledBallEffects { .. } | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
             | Operation::FinishFirstRun { .. } | Operation::RestoreFirstRunDock
@@ -1998,6 +2004,8 @@ fn change(
             // 常规设置覆盖不能绕过方案事务，也不能用旧快照替换方案库。
             settings.ball_designs = std::mem::take(&mut snapshot.data.settings.ball_designs);
             settings.active_ball_design = snapshot.data.settings.active_ball_design.take();
+            settings.active_ball_shell = snapshot.data.settings.active_ball_shell.take();
+            settings.ball_shell_plugins = std::mem::take(&mut snapshot.data.settings.ball_shell_plugins);
             if settings.dock != snapshot.data.settings.dock {
                 snapshot.workspace.first_run = None;
             }
@@ -2025,8 +2033,12 @@ fn change(
             // 全局恢复一次保存外观和方案停用，方案库沿用本次事务的最新内容。
             settings.ball_designs = std::mem::take(&mut snapshot.data.settings.ball_designs);
             settings.active_ball_design = None;
+            settings.active_ball_shell = None;
+            settings.ball_shell_plugins = std::mem::take(&mut snapshot.data.settings.ball_shell_plugins);
             snapshot.data.settings = settings;
         }
+        Operation::ApplyBallShell { id, motion } => return crate::ball_shell::apply(&mut snapshot.data.settings, id, motion),
+        Operation::DeleteBallShell { id } => return crate::ball_shell::remove(&mut snapshot.data.settings, &id),
         Operation::SaveBallDesign { id, design, finish_draft, activate, create_only } => {
             if create_only && snapshot.data.settings.ball_designs.iter().any(|preset| preset.id == id) {
                 return Ok(false);
@@ -2912,6 +2924,36 @@ mod tests {
         fs::rename(&bak, bak.with_extension("blocker")).unwrap();
         assert!(apply(reorder()).applied);
         assert!(apply(edit()).applied);
+    }
+
+    #[test]
+    fn ball_shell_plugins_survive_stale_settings_and_reopen() {
+        use serde_json::json;
+        let path = c2_test_directory("shell-plugin");
+        let store = Repository::new(path.clone());
+        let initial = store.load_snapshot().unwrap();
+        let apply = |operation| store.apply(initial.generation, operation).unwrap();
+        let current = json!({"format":"edgenote.ball-shell-motion","version":1,"name":"轻摆",
+            "states":{"hover":{"durationMs":310,"frames":[{"at":0},{"at":1,"turn":-3}]}}});
+        let install = || Operation::ApplyBallShell { id:Some("user-one".into()),
+            motion:Some(serde_json::from_value(current.clone()).unwrap()) };
+        let first = apply(install());
+        assert!(first.applied);
+        assert_eq!(apply(install()).snapshot.revision, first.snapshot.revision);
+        let stale = apply(Operation::SetSettings { settings: initial.data.settings.clone() });
+        assert_eq!(stale.snapshot.data.settings.active_ball_shell.as_deref(), Some("user-one"));
+        assert!(apply(Operation::ApplyBallShell {id:Some("missing".into()), motion:None}).error.is_some());
+        let reset = apply(Operation::ResetAppearance {settings:initial.data.settings});
+        assert!(reset.snapshot.data.settings.active_ball_shell.is_none());
+        assert_eq!(reset.snapshot.data.settings.ball_shell_plugins.len(), 1);
+        assert!(apply(Operation::ApplyBallShell {id:Some("user-one".into()), motion:None}).applied);
+        drop(store);
+        let reopened = Repository::new(path);
+        let state = reopened.load_snapshot().unwrap();
+        assert_eq!(state.data.settings.active_ball_shell.as_deref(), Some("user-one"));
+        let removed = reopened.apply(state.generation, Operation::DeleteBallShell {id:"user-one".into()}).unwrap();
+        assert!(removed.applied && removed.snapshot.data.settings.active_ball_shell.is_none());
+        assert!(removed.snapshot.data.settings.ball_shell_plugins.is_empty());
     }
 
     #[test]

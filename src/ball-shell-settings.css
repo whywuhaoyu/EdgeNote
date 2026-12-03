@@ -1,0 +1,27 @@
+.ball-shell-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+.ball-shell-main { min-width: 0; }
+.ball-shell-main header, .ball-shell-tools, .ball-shell-files {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px;
+}
+.ball-shell-main header { margin-block-end: 8px; }
+.ball-shell-main small, .ball-shell-tools small { color: var(--settings-muted); font: var(--workbench-hint-font); }
+.ball-shell-files { border-inline-start: 1px solid var(--settings-line); padding-inline-start: 8px; }
+.ball-shell-tools > .paper-select { max-width: 100%; }
+.ball-shell-tools .plain-button {
+  border: 1px solid var(--settings-line); border-radius: 4px; background: var(--settings-paper);
+}
+.ball-shell-settings .ball-shell-stage {
+  display: grid; place-items: center; padding: 5px 9px; min-width: 74px; min-height: 55px;
+  border: 1px solid var(--settings-line); border-radius: 4px; background: var(--settings-paper);
+}
+.ball-shell-composer, .ball-shell-notice { grid-column: 1/-1; }
+.ball-shell-composer { display: grid; gap: 6px; padding-block-start: 8px; border-top: 1px solid var(--settings-line); }
+.ball-shell-composer > label { display: grid; gap: 5px; }
+.ball-shell-composer textarea { min-width: 0; width: 100%; resize: vertical; }
+.ball-shell-notice { margin: 0; overflow-wrap: anywhere; color: var(--settings-muted); }
+.ball-shell-notice[role=alert] { color: var(--danger, var(--settings-ink)); }

@@ -115,7 +115,7 @@ module.exports = async function verifySettingsPolish(kit) {
     await activeTab.press('Home');
     await appearance();
     await object('悬笺球');
-    const plugin = bench.getByRole('region', {name:'内置动效',exact:true});
+    const plugin = bench.getByRole('region', {name:'球内动效',exact:true});
     const cards = plugin.locator('[data-effect-choice]');
     await cards.first().waitFor();
     assert.equal(await cards.count(), 8);
@@ -297,7 +297,7 @@ module.exports = async function verifySettingsPolish(kit) {
   const glaze = previewSettings.locator('.ball-glaze-rim');
   assert.equal(await glaze.count(), 1, '重播只绘制一层釉光');
   assert.equal(await glaze.evaluate(node => getComputedStyle(node, '::before').animationName), 'ball-glaze-turn');
-  const effects = bench.getByRole('region', { name: '内置动效', exact: true });
+  const effects = bench.getByRole('region', { name: '球内动效', exact: true });
   async function mixAndRestore() {
     await button(effects, '应用动效').click();
     await wait(async () => Boolean((await settings()).activeBallDesign?.design.motionMix), '默认球的混搭已启用');

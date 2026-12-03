@@ -32,7 +32,7 @@ module.exports = async function verifyBallEffectFrames({ main, bench, state, cha
   await main.mouse.move(-8, -8);
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
   await bench.getByRole('group', { name: '外观对象' }).getByRole('button', { name: '悬笺球', exact: true }).click();
-  const library = bench.getByRole('region', { name: '内置动效', exact: true });
+  const library = bench.getByRole('region', { name: '球内动效', exact: true });
   const choices = library.locator('button[data-effect-choice]');
   await choices.first().waitFor();
   const all = await choices.evaluateAll(nodes => nodes.map(n => n.dataset.effectChoice));

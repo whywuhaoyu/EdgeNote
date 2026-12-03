@@ -2,6 +2,7 @@ mod aux_windows;
 mod ball_tip;
 mod ai_palette;
 mod ball_design;
+mod ball_shell;
 mod auxiliary;
 mod calendar_window;
 mod edit_claims;
@@ -266,6 +267,7 @@ async fn apply_operation(
     );
     if source.label() != "workbench" && !switch_ball && matches!(
         &operation, Operation::SaveBallDesign { .. } | Operation::RenameBallDesign { .. }
+            | Operation::ApplyBallShell { .. } | Operation::DeleteBallShell { .. }
             | Operation::ApplyBallDesign { .. } | Operation::DeleteBallDesign { .. }
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign | Operation::ResetAppearance { .. }
     ) {
@@ -1656,6 +1658,9 @@ pub fn run() {
             ai_palette::suggest_ai_description,
             ai_palette::generate_ball_preset,
             ai_palette::generate_ball_design,
+            ai_palette::generate_ball_shell,
+            ball_shell::import_ball_shell,
+            ball_shell::export_ball_shell,
             ball_design::validate_ball_design,
             ball_tip::set_ball_title_tip,
             ball_design::import_ball_design,

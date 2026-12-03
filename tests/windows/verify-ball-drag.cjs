@@ -15,7 +15,7 @@ module.exports = async function verifyBallDrag({ main, bench, state, change, wai
   await ball().locator('.island-ball-upcoming').waitFor();
   await bench.getByRole('tab', { name: '外观', exact: true }).click();
   await bench.getByRole('group', { name: '外观对象' }).getByRole('button', { name: '悬笺球', exact: true }).click();
-  const library = bench.getByRole('region', { name: '内置动效', exact: true });
+  const library = bench.getByRole('region', { name: '球内动效', exact: true });
   await library.getByRole('button', { name: '花瓣飘落', exact: true }).click();
   await library.getByRole('button', { name: '应用动效', exact: true }).click();
   const petals = () => ball().locator('[data-effect-id="falling-petals"]');

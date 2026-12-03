@@ -74,7 +74,10 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
   await shot(bench, 'free-content-samples', 'allow');
   pass('普通安装直接选装一个样例球面与一份办公模板，无需许可证');
   const [firstBall, firstTemplate] = sampleIds;
-  await change(bench, { type: 'renameBallDesign', id: firstBall, name: '我的青瓷花雨' });
+  const first = pack.items.find(item => item.id === firstBall);
+  assert(Object.values((await state()).data.settings.ballDesigns[0].design.states).every(scene => !scene.tracks?.length));
+  // 模拟旧库中曾经保存、且已经由用户改过名称的动画原件，再从完整内容包读取同一个 ID。
+  await change(bench, { type: 'saveBallDesign', id: firstBall, design: { ...first.design, name: '我的青瓷花雨' } });
   const { revision, ...changedTemplate } = (await state()).data.templates.find(item => item.id === firstTemplate);
   await change(bench, { type: 'saveTemplate', expectedRevision: revision, template: {
     ...changedTemplate, name: '我的会议跟进', text: changedTemplate.text + '\n\n保留我的新内容。',
@@ -94,7 +97,6 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
   assert.equal(saved.data.templates.filter(value => catalog.items.some(item => item.id === value.id)).length, 6);
   assert(saved.data.settings.ballDesigns.some(value => value.id === firstBall && value.design.name === '我的青瓷花雨'));
   assert(saved.data.templates.some(value => value.id === firstTemplate && value.text.includes('保留我的新内容。')));
-  const first = pack.items.find(item => item.id === firstBall);
   await change(bench, { type: 'saveBallDesign', id: first.id, design: first.design, createOnly: true });
   assert((await state()).data.settings.ballDesigns.some(value => value.id === firstBall && value.design.name === '我的青瓷花雨'));
   await choose(catalog.items.find(item => item.id === firstTemplate));
@@ -152,8 +154,7 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
   for (const [scene, seconds] of [['idle', 3600], ['deadline', 160]]) {
     await main.evaluate(target => {
       window.saleRealNow ??= Date.now;
-      const offset = target - window.saleRealNow();
-      Date.now = () => window.saleRealNow() + offset;
+      Date.now = () => target;
     }, due.getTime() - seconds * 1000);
     for (const item of catalog.items.filter(value => value.kind === 'ball')) {
       await choose(item);
@@ -174,22 +175,25 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
             surface: bounds(surface), foreground: [...face.children].map(bounds), tracks: svg.getAnimations({ subtree: true }).length };
         }, scene);
         const design = (await state()).data.settings.activeBallDesign;
-        return dom?.tracks && design?.id === item.id && win?.width === dom.size[0] && win.height === dom.size[1]
+        return dom && design?.id === item.id && win?.width === dom.size[0] && win.height === dom.size[1]
           ? { ...dom, hwnd: win.hwnd } : null;
       }, '桌面窗口呈现 ' + item.name + ' / ' + scene);
       const folder = path.join(root, scene, item.id);
-      const tracks = pack.items.find(content => content.id === item.id).design.states[scene].tracks;
-      const cycleMs = Math.max(...tracks.map(track => track.durationMs));
+      const legacy = item.id === firstBall;
+      const tracks = legacy ? first.design.states[scene].tracks : [];
+      assert.equal(frame.tracks, tracks.length);
+      const cycleMs = Math.max(0, ...tracks.map(track => track.durationMs));
       const result = spawnSync('python', ['-B', '-X', 'utf8', path.join(__dirname, 'ball-effect-frames.py'), 'grab'], {
         input: JSON.stringify({ ...frame, folder, pid: getPid(), cycleMs }), encoding: 'utf8', windowsHide: true, timeout: cycleMs + 15000,
       });
       assert.equal(result.status, 0, result.error?.message ?? result.stderr);
       const observed = JSON.parse(result.stdout);
-      assert(observed.ratio >= .008, '装饰实际变化不足：' + item.name + '/' + scene + ' ' + observed.ratio);
+      if (legacy) assert(observed.ratio >= .008, '旧版保存的图层仍须播放：' + item.name + '/' + scene);
+      else assert.equal(observed.changed, 0, '新导入静态球面的装饰须稳定：' + item.name + '/' + scene);
       report.saleBallFrames.push({ name: item.name, scene, folder: path.relative(run, folder), ...observed });
     }
   }
-  pass('六款套装实球在日常、临期均有可见装饰运动，采集九十六帧 Windows 原生窗口');
+  pass('六款套装实球在日常、临期保留读数：新导入的五款图层静止，旧版曾保存的原件继续播放');
   const stateFolder = path.join(run, '到期与逾期实拍');
   fs.mkdirSync(stateFolder);
   const captureState = filename => {
@@ -210,7 +214,7 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
       const expected = item.design.states[scene];
       const graphic = ball.locator('.ball-design-visual svg[data-ball-scenario="' + scene + '"]');
       await graphic.waitFor({ timeout: 12000 });
-      const count = expected.tracks?.length ?? 0;
+      const count = item.id === firstBall ? (expected.tracks?.length ?? 0) : 0;
       await wait(async () => {
         const actual = await graphic.evaluate(svg => ({
           layers: [...svg.querySelectorAll('[data-layer-id]')].map(layer => layer.dataset.layerId),
@@ -223,14 +227,14 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
       assert.equal((await state()).data.settings.activeBallDesign.id, item.id);
       const file = item.design.name + '-' + label + '.png';
       captureState(file);
-      if (scene === 'due') {
+      if (scene === 'due' && item.id === firstBall) {
         assert(count > 0);
         await wait(() => graphic.evaluate(svg => svg.getAnimations({ subtree: true }).every(track => track.playState === 'finished')),
           item.design.name + '到期单次动作结束');
       } else {
         assert.equal(count, 0);
         await main.waitForTimeout(500);
-        const second = item.design.name + '-逾期复核.png';
+        const second = item.design.name + '-' + label + '复核.png';
         captureState(second);
         assert(fs.readFileSync(path.join(stateFolder, file)).equals(fs.readFileSync(path.join(stateFolder, second))),
           item.design.name + '逾期读数或图层仍在变化');
@@ -239,7 +243,7 @@ module.exports = async ({ main, bench, state, invoke, change, wait, pass, shot, 
     }
   }
   await main.evaluate(() => { Date.now = window.saleRealNow; delete window.saleRealNow; });
-  pass('六款实球到期动作各播放一次后结束，逾期显示状态，间隔采集的两张原生帧逐项相同');
+  pass('到期与逾期显示对应读数，旧原件保留单次到期动作，新导入球面的图层继续静止');
   main = await restart();
   await offline(main);
   const reopened = await state();

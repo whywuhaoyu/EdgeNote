@@ -157,6 +157,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     for (const tone of ['light', 'dark']) {
       await withNativeLayout(async () => {
         await centerInSettings(field);
+        // 对比同为常态的滑块，避免上一步操作把鼠标留在外层滑块上。
+        await bench.mouse.move(2, 2);
         themes[tone] = await field.evaluate(input => {
           const scrollStyle = node => {
             const thumb = getComputedStyle(node, '::-webkit-scrollbar-thumb');
@@ -475,7 +477,11 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     let pendingId;
     const paletteSlot = () => JSON.parse(fs.readFileSync(paletteFile, 'utf8')).workspace.settingsDrafts?.palette;
     const themeDraftOnDisk = () => paletteSlot()?.candidate;
-    await wait(() => themeDraftOnDisk()?.name === '雨后松林', '候选名称先随草稿落盘');
+    const waitForDisk = (condition, label) => wait(() => {
+      try { return condition(); }
+      catch (error) { if (error.code === 'EBUSY') return false; throw error; }
+    }, label);
+    await waitForDisk(() => themeDraftOnDisk()?.name === '雨后松林', '候选名称先随草稿落盘');
     const pendingDraft = paletteSlot();
     await withSnapshotSharingFailure(paletteFile, wait, async () => {
       await button(preview, '保存并应用').click();
@@ -504,7 +510,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(diskSettings().namedPalettes.filter(item => item.name === saved.name).length, 1);
     assert.equal(diskSettings().activeNamedPalette, saved.id);
     assert.equal(await cloudCallCount(), callsBeforeSave, '往返与写盘重试不需要再次请求 AI');
-    await wait(() => !paletteSlot(), '表单内重试成功后主题草稿槽已整份从磁盘清除');
+    await waitForDisk(() => !paletteSlot(), '表单内重试成功后主题草稿槽已整份从磁盘清除');
     await assertCleanPaletteForm(themeGenerator);
     await button(bench, '悬笺球').click();
     await button(bench, '主题').click();
@@ -611,7 +617,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       await button(themeGenerator, '生成预览').click();
       await previewName.fill('第二页验收方案');
       const beforePageSave = await cloudCallCount();
-      await wait(() => themeDraftOnDisk()?.name === '第二页验收方案', '保存正式方案前待测草稿已经落盘');
+      await waitForDisk(() => themeDraftOnDisk()?.name === '第二页验收方案', '保存正式方案前待测草稿已经落盘');
       await withSnapshotSharingFailure(paletteFile, wait, async () => {
         await button(preview, '保存并应用').click();
         await bench.getByRole('alertdialog', { name: '内容尚未写入磁盘' }).getByRole('button', { name: '知道了' }).click();
@@ -619,7 +625,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       });
       await button(bench.locator('.settings-feedback'), '重试保存').click();
       await preview.waitFor({ state: 'detached' });
-      await wait(() => !paletteSlot(), '从设置顶部重试成功也整份清除配色草稿');
+      await waitForDisk(() => !paletteSlot(), '从设置顶部重试成功也整份清除配色草稿');
       await assertCleanPaletteForm(themeGenerator);
       const newlyActive = button(paletteLibrary, '应用配色 第二页验收方案');
       assert.equal(await newlyActive.getAttribute('aria-pressed'), 'true');
@@ -631,7 +637,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       await prompt.fill('用于验证配色已经保存、随后清理草稿单独失败的恢复。');
       await button(themeGenerator, '生成预览').click();
       await previewName.fill('草稿清理失败恢复');
-      await wait(() => themeDraftOnDisk()?.name === '草稿清理失败恢复', '二阶段故障前草稿已落盘');
+      await waitForDisk(() => themeDraftOnDisk()?.name === '草稿清理失败恢复', '二阶段故障前草稿已落盘');
       await bench.evaluate(() => { window.__edgenoteAiTest.holdNextPaletteClear = true; });
       await button(preview, '保存并应用').click();
       await wait(() => bench.evaluate(() => typeof window.__edgenoteAiTest.releasePaletteClear === 'function'),
@@ -650,7 +656,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
       // 文件锁释放后，250ms 自动写入也可能先于点击；两条恢复路径都应结束草稿。
       if (await headerRetry.isVisible()) await headerRetry.click();
       await preview.waitFor({ state: 'detached' });
-      await wait(() => !paletteSlot(), '二阶段失败恢复后完整草稿再次清理并落盘');
+      await waitForDisk(() => !paletteSlot(), '二阶段失败恢复后完整草稿再次清理并落盘');
       await assertCleanPaletteForm(themeGenerator);
       assert.equal(diskSettings().namedPalettes.filter(item => item.name === '草稿清理失败恢复').length, 1);
       // 原生写盘失败与草稿保存失败可能分别排入提示，恢复后逐一确认这次注入的错误。
@@ -718,15 +724,15 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     pass('写盘主题的真实开关、搜索焦点、主要按钮和窗口表面采用对应色值，额外色值可在主题设置编辑');
 
     await button(bench, '悬笺球').click();
-    const ballStudio = bench.locator('.ball-preset-settings');
+    const ballStudio = bench.getByRole('region', { name: '球面方案', exact: true });
     const customBallSummary = ballStudio.locator('.ball-preset-custom > summary');
     await customBallSummary.click();
     const ballPrompt = ballStudio.getByRole('textbox', { name: '悬笺球方案描述' });
-    const shortBallSeed = '细环，低速涟漪，颜色松绿';
+    const shortBallSeed = '细环，静态水线，颜色松绿';
     assert.equal(await ballPrompt.getAttribute('maxlength'), '800');
     await ballPrompt.fill(shortBallSeed);
     await measureStudio(ballStudio.locator('.ball-preset-editor'), ballPrompt, 'ball-input');
-    await ballStudio.getByRole('combobox', { name: '生成偏好' }).selectOption({ label: '轻柔动效' });
+    await ballStudio.getByRole('combobox', { name: '生成偏好' }).selectOption({ label: '纸感留白' });
     await button(ballStudio, '生成预览').click();
     await wait(async () => await ballStudio.getByRole('textbox', { name: '方案名称' }).inputValue() === 'AI 细环', '球面方案回填');
     const fullPreview = bench.locator('.island-ball-preview-settings');
@@ -779,7 +785,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     };
     await roundTripPreview('ball-design-shared-preview');
     assert.equal(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).command), 'generate_ball_design');
-    assert.match(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description), /偏好：优先克制/);
+    assert.match(await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description), /偏好：纸质底面/);
     await ballStudio.getByRole('textbox', { name: '方案名称' }).fill('松墨细环');
     const ballServices = button(ballStudio, '模型设置');
     const beforeBallReturn = await cloudCallCount();
@@ -825,6 +831,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     const ballPreset = await wait(async () => (await state()).data.settings.ballDesigns?.find(item =>
       item.design.name === '松墨细环'), '命名球面方案保存并应用');
     assert.equal(ballPreset.design.layers[0].stroke.color, '#39594A');
+    assert(Object.values(ballPreset.design.states ?? {}).every(scene => !scene.tracks?.length), '模型意外返回的绘图轨道不会进入新球面');
     const committedBall = await state();
     assert.equal(committedBall.revision, beforeBallSave.revision + 1);
     assert.deepEqual(committedBall.data.settings.activeBallDesign, ballPreset);
@@ -900,7 +907,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(firstRound.length, beforeEmpty + 2, '空建议仅补一次且能继续采纳');
     pass('球面空短、格式错误或截断最多补一次建议请求，服务错误直接返回，生成截断可读且保留草稿和候选');
     const seedWithPreference = firstRound.at(-1).description;
-    assert(seedWithPreference.startsWith(shortBallSeed) && seedWithPreference.includes('偏好：优先克制'));
+    assert(seedWithPreference.startsWith(shortBallSeed) && seedWithPreference.includes('偏好：纸质底面'));
     await measureStudio(ballStudio.locator('.ball-preset-editor'), ballSuggestionPanel, 'ball-suggestion');
     await withNativeLayout(() => measureStudio(ballStudio.locator('.ball-preset-editor'), ballSuggestionPanel,
       'ball-detailed-suggestion-dark-narrow'));
@@ -920,7 +927,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(ballStudio, '生成预览').click();
     await ballName.waitFor();
     const previewInput = await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description);
-    assert(previewInput.startsWith(ballSuggestions[1]) && previewInput.includes('偏好：优先克制'));
+    assert(previewInput.startsWith(ballSuggestions[1]) && previewInput.includes('偏好：纸质底面'));
     pass('球面新建议同步清除 AI 名称和候选，上方预览回到原来正在使用的方案');
 
     const tail = '末尾要求保留紫金色徽标，并让所有状态在减少动效时保持静止。';
@@ -931,7 +938,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await ballName.waitFor();
     const longRequest = await bench.evaluate(() => window.__edgenoteAiTest.calls.at(-1).description);
     assert.equal(await ballPrompt.inputValue(), longSeed);
-    assert(longRequest.startsWith(longSeed) && longRequest.slice(800).includes('偏好：优先克制'));
+    assert(longRequest.startsWith(longSeed) && longRequest.slice(800).includes('偏好：纸质底面'));
     assert([...longRequest].length <= 1000, '完整 800 字原文和生成偏好都在发送上限内');
     for (let i = 2; i < ballSuggestions.length; i += 1) {
       await (i === 2 ? writeBall : button(ballStudio, '换一条描述')).click();
@@ -1131,7 +1138,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(await reopenedPalette.getByRole('textbox', { name: '配色描述' }).inputValue(), fullTheme);
     assert.equal(await reopenedPalette.getByRole('textbox', { name: '方案名称' }).inputValue(), rebootName);
     await button(credentialPage, '悬笺球').click();
-    const freshStudio = credentialPage.locator('.ball-preset-settings');
+    const freshStudio = credentialPage.getByRole('region', { name: '球面方案', exact: true });
     const restoredEditor = freshStudio.getByRole('textbox', { name: '方案 JSON' });
     await restoredEditor.waitFor();
     assert.equal(await restoredEditor.inputValue(), pendingJson);
@@ -1226,6 +1233,16 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.equal(await reopenedPalette.getByRole('textbox', { name: '方案名称' }).inputValue(), rebootName);
     const beforeFinalSave = (await invoke(fresh, 'load_snapshot')).workspace.settingsDrafts;
     const finalCandidate = beforeFinalSave.palette.candidate;
+    // 从旧版能保存的 24 套继续新增，原有顺序、名称和颜色都必须保留。
+    const priorPalettes = [...afterLegacy.namedPalettes];
+    while (priorPalettes.length < 24) {
+      const index = priorPalettes.length + 1;
+      priorPalettes.push({ id: 'capacity-' + index, name: '留存配色 ' + index, colors: finalCandidate.colors });
+    }
+    const seed = await invoke(credentialPage, 'apply_operation', { generation: legacySeed.generation, operation: {
+      type: 'setSettings', settings: { ...afterLegacy, namedPalettes: priorPalettes },
+    } });
+    assert(seed.applied && !seed.snapshot.saveError);
     // 重启用全新 WebView 配置，显式选回存有隔离凭据的模型服务。
     await button(reopenedPalette, '模型设置').click();
     await credentialPage.getByRole('combobox', { name: '模型服务' }).selectOption(provider);
@@ -1245,14 +1262,15 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(reopenedPalette, 'AI 帮我写描述').click();
     await wait(() => credentialPage.evaluate(() => typeof window.__finishOldSuggestion === 'function'), '旧草稿的建议已发出');
     await button(reopenedPalette, '保存并应用').click();
-    await wait(() => !paletteSlot() && diskSettings().activeNamedPalette === finalCandidate.id, '直接保存成功，命名配色与清空的草稿均已落盘');
+    await waitForDisk(() => !paletteSlot() && diskSettings().activeNamedPalette === finalCandidate.id, '直接保存成功，命名配色与清空的草稿均已落盘');
     await credentialPage.evaluate(async () => {
       window.__finishOldSuggestion();
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     await assertCleanPaletteForm(reopenedPalette);
     const retainedSettings = await freshSettings();
-    assert.deepEqual(retainedSettings.namedPalettes, [...afterLegacy.namedPalettes, finalCandidate]);
+    assert.deepEqual(retainedSettings.namedPalettes, [...priorPalettes, finalCandidate]);
+    assert.equal(retainedSettings.namedPalettes.length, 25);
     assert.deepEqual((await invoke(fresh, 'load_snapshot')).workspace.settingsDrafts.ball, beforeFinalSave.ball);
     const afterSaving = await restart();
     await invoke(afterSaving, 'open_workbench', { section: 'settings' });
@@ -1265,7 +1283,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     await button(credentialPage, '主题').click();
     const emptyStudio = credentialPage.getByRole('region', { name: 'AI 配色' });
     await assertCleanPaletteForm(emptyStudio);
-    pass('直接保存并应用保留了全部十八项配色和球面草稿，正常重启后配色仍使用中，编辑区从空白开始');
+    pass('已有 24 套配色时保存并应用第 25 套，保留前 24 套、十八项色值和球面草稿，正常重启后新配色仍使用中');
 
     await emptyStudio.getByRole('textbox', { name: '配色描述' }).fill('这是另一份等待放弃的描述。');
     await button(emptyStudio, '放弃草稿').click();

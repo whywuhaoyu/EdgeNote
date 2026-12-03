@@ -1,3 +1,4 @@
+import type { BallShellAction } from './ball-shell';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -47,7 +48,7 @@ import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts, tem
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, namedPaletteLimit, priorityLabels, priorityLevels, settingsSectionIds, surfaceOpacityRange } from './types';
+import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels, settingsSectionIds, surfaceOpacityRange } from './types';
 import type { AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, SettingsSection, Snapshot, TemplateEditorDraft, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './workbench-rail.css';
@@ -1286,7 +1287,7 @@ function WorkbenchContent() {
     settingsQueue.current = operation.then(() => undefined, () => undefined);
     return operation;
   };
-  const changeBallDesign = (action: BallDesignAction) => saveAppearance(generation => dispatch(action, generation));
+  const changeBallDesign = (action: BallDesignAction | BallShellAction) => saveAppearance(generation => dispatch(action, generation));
   const saveNamedPalette = (scheme: NamedPalette) => saveAppearance(async generation => {
     const latest = await api.loadSnapshot();
     if (latest.generation !== generation) throw new Error('资料库已切换，请重新打开外观。');
@@ -1299,7 +1300,6 @@ function WorkbenchContent() {
       return latest.saveError || latest.savedRevision < latest.revision
         ? dispatch({ type: 'retrySave' }, generation) : latest;
     }
-    if (palettes.length >= namedPaletteLimit) throw new Error('配色库已满，请先移除一套方案。');
     if (!paletteNameAvailable(scheme.name, palettes)) throw new Error('已有同名配色，请更换名称。');
     return dispatch({ type: 'setSettings', settings: { ...settings, namedPalettes: [...palettes, scheme],
       islandTheme: 'custom', activeNamedPalette: scheme.id } }, generation);

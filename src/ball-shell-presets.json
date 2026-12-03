@@ -1,0 +1,28 @@
+[
+  {
+    "id": "still",
+    "motion": { "format": "edgenote.ball-shell-motion", "version": 1, "name": "静止", "states": {} }
+  },
+  {
+    "id": "paper-breath",
+    "motion": {
+      "format": "edgenote.ball-shell-motion", "version": 1, "name": "纸面呼吸",
+      "states": {
+        "idle": { "durationMs": 3100, "frames": [{"at":0},{"at":0.45,"scale":0.94},{"at":1}] },
+        "pressed": { "durationMs": 180, "frames": [{"at":0},{"at":1,"scale":0.89}] },
+        "due": { "durationMs": 740, "frames": [{"at":0},{"at":0.3,"scale":0.88},{"at":0.66,"scale":0.98},{"at":1}] }
+      }
+    }
+  },
+  {
+    "id": "spring-return",
+    "motion": {
+      "format": "edgenote.ball-shell-motion", "version": 1, "name": "轻弹回落",
+      "states": {
+        "hover": { "durationMs": 420, "frames": [{"at":0},{"at":0.34,"scale":0.95,"lift":-3},{"at":0.7,"scale":0.98,"lift":0.8},{"at":1}] },
+        "pressed": { "durationMs": 160, "frames": [{"at":0},{"at":1,"scale":0.88,"lift":1.5}] },
+        "due": { "durationMs": 860, "frames": [{"at":0},{"at":0.23,"scale":0.93,"lift":-4},{"at":0.55,"scale":0.9,"lift":2},{"at":0.76,"scale":0.97,"lift":-1},{"at":1}] }
+      }
+    }
+  }
+]
