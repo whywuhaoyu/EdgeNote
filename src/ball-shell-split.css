@@ -32,7 +32,7 @@
   border-color: transparent !important;
   box-shadow: none !important;
 }
-.island-ball-surface[data-shell-split] > :is(.ball-design-backdrop,.ball-effect-overlay,.ball-shell-artwork,.ball-decoration),
+.island-ball-surface[data-shell-split] > :is(.ball-design-backdrop,.ball-effect-overlay,.ball-shell-artwork,.ball-decoration,.ball-surface-specular),
 .island-ball-surface[data-shell-split] > .island-ball-ring > :not(.island-ball-progress) { opacity: 0; }
 .island-ball-surface[data-shell-split] > .ball-split-piece {
   display: block; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit;

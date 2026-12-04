@@ -15,7 +15,17 @@ export type AiProvider = {
 };
 
 export type AiConnection = { provider: string; model: string };
-export type AiRequest = AiConnection & { description: string; recentShells?: BallShellMotion[] };
+export type AiBallSurfaceContext = {
+  tone?: string;
+  paperColor?: string;
+  accentColor?: string;
+  shape?: string;
+};
+export type AiRequest = AiConnection & {
+  description: string;
+  recentShells?: BallShellMotion[];
+  ballContext?: AiBallSurfaceContext;
+};
 export type AiSuggestion = { description: string; directionId?: string };
 export type AiPaperDraftResult = { title: string; body: string };
 

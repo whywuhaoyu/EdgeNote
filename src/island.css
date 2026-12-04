@@ -248,13 +248,40 @@
   overflow: visible; pointer-events: none; fill: none; stroke: var(--ball-track);
   stroke-width: var(--ball-ring-width); shape-rendering: geometricPrecision;
 }
-.island-ball-ring .island-ball-progress { stroke: var(--ball-accent); }
+.island-ball-ring .island-ball-progress { stroke: var(--ball-accent); stroke-linecap: round; }
+.island-ball-ring .island-ball-progress-cap {
+  fill: color-mix(in srgb, var(--ball-accent) 76%, #ffffff);
+  stroke: none;
+  filter: drop-shadow(0 0 2.5px var(--ball-accent));
+}
+.island-ball-surface[data-urgent=true] .island-ball-ring .island-ball-progress {
+  filter: drop-shadow(0 0 2.2px color-mix(in srgb, var(--ball-accent) 55%, transparent));
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .island-ball-surface[data-urgent=true] .island-ball-ring .island-ball-progress-cap {
+    animation: ball-progress-cap-pulse 1.8s ease-in-out infinite;
+  }
+}
+@keyframes ball-progress-cap-pulse {
+  0%, 100% { opacity: .72; }
+  50% { opacity: 1; }
+}
 .island-ball-feedback {
   position: absolute;
   inset: 2px;
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ball-accent) 72%, transparent),
     inset 0 0 5px color-mix(in srgb, var(--ball-accent) 35%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+.island-ball-celebrate {
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--island-green, var(--green)) 28%, transparent), transparent 68%);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--island-green, var(--green)) 82%, transparent),
+    inset 0 0 9px color-mix(in srgb, var(--island-green, var(--green)) 45%, transparent);
   opacity: 0;
   pointer-events: none;
 }
@@ -280,6 +307,11 @@
 .island-ball-face {
   position: relative; width: 100%; height: 100%; display: grid; justify-items: center; align-content: center; gap: 2px;
   color: var(--ball-accent);
+  translate: calc(var(--ball-tilt-x, 0) * 1.4px) calc(var(--ball-tilt-y, 0) * 1.4px);
+  transition: translate 150ms cubic-bezier(.2, .8, .2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-ball-face { translate: none; transition: none; }
 }
 .island-ball-face > span {
   --ball-value-size: clamp(9px, 21cqw, 16px);
@@ -350,10 +382,13 @@
 }
 .island-ball-surface[data-display=count] .island-ball-face[data-empty] > .glyph { display: block; }
 .island-ball-surface[data-shape=capsule] .island-ball-upcoming { width: 84%; }
-@container (max-width: 58px) {
+@container (max-width: 60px) {
   .island-ball-upcoming { width: 90%; }
   .island-ball-upcoming > b { -webkit-line-clamp: 1; }
   .island-ball-upcoming-time { display: none; }
+  .island-ball-surface:not([data-shape=capsule]) .island-ball-face:not([data-hold-readout]) .island-ball-caption > small { display: none; }
+  .island-ball-surface:not([data-shape=capsule])[data-display=count] .island-ball-face:not([data-empty]) { gap: 0; }
+  .island-ball-surface:not([data-shape=capsule])[data-display=count] .island-ball-face > span { --ball-value-size: clamp(14px, 34cqw, 26px); }
 }
 .island-ball-caption > small, .island-ball-count-label { font-size: clamp(7px, 12cqw, 11px); font-weight: 600; }
 .island-ball-caption > b { display: -webkit-box; margin-top: 2px; overflow: hidden; overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -461,7 +496,7 @@
 @media (forced-colors: active) {
   .island-floating-ball > .island-ball-surface { border-color: ButtonText; }
   .island-floating-ball:focus-visible > .island-ball-surface { outline-color: Highlight; }
-  .island-ball-feedback { display: none; }
+  .island-ball-feedback, .island-ball-celebrate { display: none; }
 }
 .island-compact-surface {
   width: 100%; height: 100%; display: flex; align-items: center; position: relative; overflow: hidden;
@@ -652,19 +687,26 @@
 .island-capture-back:focus-visible { outline-color: var(--palette-focus, var(--island-brass)); outline-offset: 1px; }
 .island-feed-layout { --island-category-width: clamp(min(10.2rem, 31vw), 21vw, 14rem); display: grid; grid-template-columns: var(--island-category-width) minmax(0, 1fr); flex: 1; min-height: 0; }
 .island-float-menu {
-  display: flex; flex-direction: column; gap: 2px; height: 100%; padding: 5px;
+  display: flex; flex-direction: column; gap: 1px; height: 100%; padding: 4px;
   border: 1px solid var(--island-control-line, var(--island-line)); border-radius: 12px;
+  overflow-y: auto;
 }
 .island-float-menu > button {
-  display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; padding: 2px 9px; text-align: start;
-  border-radius: 5px; color: var(--island-ink); font: 500 1.3rem/1.35 var(--island-body);
+  display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; min-height: 21px; padding: 1px 8px; text-align: start;
+  border-radius: 5px; color: var(--island-ink); font: 500 1.2rem/1.25 var(--island-body);
 }
 .island-float-menu > button > .glyph { flex: none; color: var(--island-brass); }
 .island-float-menu > button:not(:disabled):is(:hover, :focus-visible) { background: var(--palette-hover, var(--island-tint)); }
 .island-float-menu > button:focus-visible { outline-offset: -2px; }
 .island-float-menu[data-design-picker] { overflow-y: auto; }
-.island-float-menu[data-design-picker] > button { flex: none; min-height: 26px; }
-.island-float-menu[data-design-picker] > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.island-float-menu[data-design-picker] > button { flex: none; min-height: 28px; }
+.island-float-menu[data-design-picker] > button > span:not(.island-float-menu-preview) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.island-float-menu-preview {
+  position: relative; flex: none; display: grid; place-items: center; width: 22px; height: 22px; pointer-events: none;
+}
+.island-float-menu-preview[data-shape=capsule] { width: 32px; height: 18px; }
+.island-float-menu-preview > .island-ball-surface { width: 100%; height: 100%; }
+.island-float-menu-preview .island-ball-face { display: none; }
 .island-float-menu[data-design-picker] > small { flex: none; padding-inline: 9px; }
 .island-float-menu > small {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--island-danger);
@@ -966,6 +1008,9 @@
 .island-feed-link:hover { border-color: var(--island-brass); background: var(--island-hover, var(--island-tint)); }
 .island-feed-link:focus-visible { outline-color: var(--palette-focus, var(--island-brass)); outline-offset: 1px; }
 .island[data-drop-active=true] :is(.island-compact-surface, .island-detail) { box-shadow: inset 0 0 0 2px var(--island-brass); }
+.island[data-drop-active=true] .island-ball-surface {
+  box-shadow: inset 0 0 0 2px var(--island-brass), inset 0 0 10px color-mix(in srgb, var(--island-brass) 32%, transparent);
+}
 .island-capture-line { display: flex; align-items: center; flex: none; gap: 8px; height: 34px; padding-inline: 4px; }
 .island.capture .island-capture-line:has(.text-format-controls) { align-items: flex-start; height: auto; }
 .island-capture-line > .formatted-editor { flex: 1; min-width: 0; }

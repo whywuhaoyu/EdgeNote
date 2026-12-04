@@ -55,6 +55,8 @@
 .ball-shell-replay { flex-wrap: nowrap; }
 .ball-shell-playback button, .ball-shell-settings > header button { border-radius: 4px; }
 .ball-shell-playback .plain-button, .ball-shell-settings > header .plain-button { background: var(--sample-fill); }
+.ball-shell-tweaks { flex-wrap: wrap; gap: 4px; }
+.ball-shell-settings .ball-shell-tweaks .plain-button { min-height: 24px; padding: 1px 7px; font-size: 1.15rem; color: var(--settings-ink); background: var(--sample-fill); border-radius: 4px; }
 .ball-shell-files { justify-content: flex-end; }
 .ball-shell-settings .ball-shell-files .plain-button { min-height: 24px; padding-block: 1px; color: var(--settings-muted); }
 .ball-shell-settings .ball-shell-composer-toggle {

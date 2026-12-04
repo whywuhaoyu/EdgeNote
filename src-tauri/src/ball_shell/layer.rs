@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 enum Kind { Ribbon, Contour, Facet, Wash }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum BlendMode { Normal, Screen, Overlay }
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Pose {
     at: f64,
@@ -44,6 +48,7 @@ pub(super) struct SurfaceLayer {
     color: String,
     #[serde(skip_serializing_if = "Option::is_none")] highlight: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")] width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] blend: Option<BlendMode>,
     frames: Vec<Pose>,
 }
 

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { BallScenario } from './ball-design';
-import type { BallShellFrame, BallShellMotion } from './ball-shell';
+import { resolveShellEasing, type BallShellFrame, type BallShellMotion } from './ball-shell';
 import { playShellOrnaments } from './ball-shell-ornaments';
 import { playShellLayers } from './ball-shell-layers';
 import { playShellSplit } from './ball-shell-split';
@@ -30,7 +30,7 @@ function shellKeyframe(frame: BallShellFrame, version: BallShellMotion['version'
   const width = shape === 'circle' ? Math.hypot(x*cosine, y*sine) : aspect*x*cosine + y*sine;
   const height = shape === 'circle' ? Math.hypot(x*sine, y*cosine) : aspect*x*sine + y*cosine;
   const fit = Math.min(1, (aspect - 2*Math.abs(shift)/100)/width, (1 - 2*Math.abs(lift)/100)/height);
-  return {offset:frame.at, easing:frame.easing ?? 'linear',
+  return {offset:frame.at, easing:resolveShellEasing(frame.easing),
     transform:`translate(${shift/aspect}%, ${lift}%) rotate(${turn}deg) scale(${x*fit}, ${y*fit})`};
 }
 

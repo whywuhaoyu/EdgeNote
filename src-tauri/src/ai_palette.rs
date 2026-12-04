@@ -4,6 +4,8 @@ mod credentials;
 mod variety;
 #[path = "ai_shell_history.rs"]
 mod shell_history;
+#[path = "ai_shell_compiler.rs"]
+mod shell_compiler;
 use variety::{Generation, Kind};
 
 use crate::storage::{
@@ -220,6 +222,7 @@ pub(crate) struct PaletteRequest {
     paper_kind: Option<PaperKind>,
     #[serde(default)]
     recent_shells: Vec<crate::ball_shell::BallShellMotion>,
+    ball_context: Option<shell_compiler::BallSurfaceContext>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -1282,7 +1285,7 @@ pub(crate) async fn generate_ball_shell(
     check_window(&window)?;
     let description = generation_description(&request.description, BALL_REQUEST_LIMIT)?;
     generate_shell_with_history(description, request.variation.as_deref(), &request.recent_shells,
-        &shell_history::RECENT, |input| {
+        request.ball_context.as_ref(), &shell_history::RECENT, |input| {
         let window = &window;
         let request = &request;
         async move { model_response(window, request.provider, &request.model, request.api_key.as_deref(),
@@ -1299,8 +1302,17 @@ const LEGACY_ORNAMENT_PROMPT: &str = r##"根据用户的动作说明生成可播
 const SHELL_PROMPT: &str = r##"你是桌面悬笺球的动效设计师。把用户选定的动作做成可播放的 JSON，只输出一个对象。先读出用户指定的主体、起因、相对位置、运动方向、节奏和结束姿势，再用关键帧逐项实现。自由构思时在轮廓、位置、节拍上发明新画面，保持中央图标/读数与右上数字清楚。用少数在 48px 也能看清的连续形状。亮度和宽度要服从球面曲率，笔触有渐细或渐弱的收梢；铺色从明确的起点开始，边沿渐变有方向。按本次设计选用，勿把这些例子做成固定构图。让画面在收尾停下来，避免一整片等宽实色从中央读数前飘过。只写用户要求的状态。
 格式 {"format":"edgenote.ball-shell-motion","version":3,"name":"自拟短中文名","states":{...}}。状态键为 idle 日常自动、empty 空闲、upcoming 下一件、focus 专注、deadline 临期、due 到期、hover 悬停、pressed 按下。无指定触发时用 idle。每个场景必有 durationMs（整数120..8000，due 不超过6000）及 frames（2..12帧）。球体不动则 frames 为 [{"at":0},{"at":1}]。整球帧可用 shift（水平位移 -4..4）、lift（升降 -12..12），二者单位均为球径百分数、向上为负；turn（-8..8度）、scale（0.86..1）、scaleX（宽度比例 0.88..1.08）、scaleY（高度比例 0.72..1.15）。设计有弹性的整球动作时，从落下压扁到回弹舒展要在小尺寸下也看得出差别。选整球形变时，只用球体 frames 即可。点名有重量的按压时用 pressed 中明显的正 lift 和较小 scaleY 表现受力，最后保持按住姿势，松手由播放器回弹。只有 version 3 的 pressed 场景可加可选 releaseMs（1..100 的整数毫秒），用于松开时短促可见的回弹。纯日常动作无需此字段。点名玻璃/金属高光时，用贴合球面曲线、两端收尖的渐变或多层高光表现材质。点名分片错位重组时只用 split 即可，无需装饰图层。按用户指定的主演机制执行，不强制组合。禁止 ornaments。
 场景可选 split，这是球面外观的真实双片分割，不属于 layers。应用在中心单独绘制一份连续可读的图标和读数，不要画第二份、切开文字或让数字跟随分片移动。split 只含 axis 与 frames。axis 只能填 diagonal（斜切）、horizontal（横切）、vertical（竖切）。每帧只能有 at、gap（短边百分比 0..12）、slide（切向错位 -10..10）、fold（翻折 0..45 度），默认原位均为0。2..12帧，从0到1；起始原位。日常循环和到期单次在末帧把 gap、slide、fold 归零，使轮廓准确合拢。悬停或按下可保持末姿。不要给 split 帧添加 easing 或球体/图层字段。各轨道共用场景时钟。点名错位时保证 slide 有清楚的位移；点名翻折时用 fold。
-layers 最多6层；一层只有 kind、points、color、可选 highlight、可选 width、frames。kind 可选 ribbon 平滑笔带、contour 折线、facet 有棱面片、wash 柔边晕染。points 是 3..12 个 [x,y] 数对，0..100 为球面内位置，(50,50) 是中心，y 向下。填色面必须有实际面积。color 和 highlight 都为 #RRGGBB；width 仅能用于 ribbon/contour（1..18）。想做色带渐变可给 highlight。图层应贴合边界，画在中下方、侧边或上缘等合适位置，避开中心读数。不同层使用不同的形状、时序或位移。
-每层 frames 各有 2..12 帧。帧只写 at 和需要改变的 x/y（相对初始形状的位移，-100..100）、scaleX/scaleY（0.1..3）、turn（-360..360）、opacity（0..1）、reveal（线条展开比例0..1，仅 ribbon/contour）、easing（linear/ease-in/ease-out/ease-in-out）。缺省 x/y/turn=0，scaleX/scaleY/opacity/reveal=1。每条帧序列 at 必须从0严格递增到1，表示经过的时间占总时长的比例。循环和到期帧的首尾图层姿势完全一致，整球从原位开始并回正。悬停、按下可保持末姿，移开或松手由播放器归位。每个状态至少一条清楚可见的运动。只使用上面声明的数值字段，不输出 SVG、脚本或外部素材。"##;
+layers 最多6层；一层只有 kind、points、color、可选 highlight、可选 width、可选 blend（normal/screen/overlay，高光推荐 screen）、frames。kind 可选 ribbon 平滑笔带、contour 折线、facet 有棱面片、wash 柔边晕染。points 是 3..12 个 [x,y] 数对，0..100 为球面内位置，(50,50) 是中心，y 向下。填色面必须有实际面积。color 和 highlight 都为 #RRGGBB；width 仅能用于 ribbon/contour（1..18）。想做色带渐变可给 highlight。图层应贴合边界，画在中下方、侧边或上缘等合适位置，避开中心读数。不同层使用不同的形状、时序或位移。
+每层 frames 各有 2..12 帧。帧只写 at 和需要改变的 x/y（相对初始形状的位移，-100..100）、scaleX/scaleY（0.1..3）、turn（-360..360）、opacity（0..1）、reveal（线条展开比例0..1，仅 ribbon/contour）、easing（linear/ease-in/ease-out/ease-in-out/spring/snappy，弹性回弹推荐 spring，利落收尾推荐 snappy）。缺省 x/y/turn=0，scaleX/scaleY/opacity/reveal=1。每条帧序列 at 必须从0严格递增到1，表示经过的时间占总时长的比例。循环和到期帧的首尾图层姿势完全一致，整球从原位开始并回正。悬停、按下可保持末姿，移开或松手由播放器归位。每个状态至少一条清楚可见的运动。只使用上面声明的数值字段，不输出 SVG、脚本或外部素材。
+【优先推荐使用语义原语 recipes】：为避免手工估算弧线坐标失真，每个场景可直接提供 "recipes":[...]（最多4项，系统会将其精确编译为贴合球面曲率的图层、物理弹性关键帧或分片动画，同时可省略手写 frames/layers/split）。支持五种原语：
+1) {"kind":"arc-glint","startAngle":-140,"span":68,"sweep":115,"radius":41,"width":9,"color":"#537E78","highlight":"#DEEFF0","pause":0.28,"holdEnd":false} 曲面掠光；
+2) {"kind":"rim-sweep","startAngle":-120,"sweep":150,"radius":44.5,"width":3.2,"color":"#537E78","highlight":"#E6FBF6","holdEnd":false} 沿球缘描线展开；
+3) {"kind":"edge-wash","side":"bottom","color":"#537E78","highlight":"#B7DCD6","peakOpacity":0.68,"holdEnd":false} 边缘柔光晕染（side 可选 top/bottom/left/right/top-left/top-right/bottom-left/bottom-right）；
+4) {"kind":"elastic-body","mode":"press","intensity":1.0,"turn":0} 体积守恒弹性整球（mode 可选 press/hover-lift/bounce/breathe，intensity 0.4..1.35）；
+5) {"kind":"split-choreo","axis":"diagonal","gap":5.5,"slide":4.5,"fold":12,"holdEnd":false} 双片错位重组。
+范例A（曲面掠光）：{"format":"edgenote.ball-shell-motion","version":3,"name":"青釉掠光","states":{"idle":{"durationMs":3400,"recipes":[{"kind":"arc-glint","startAngle":-145,"span":64,"sweep":120,"color":"#4F7A74","highlight":"#E4F7F3"}]}}}
+范例B（弹性按压）：{"format":"edgenote.ball-shell-motion","version":3,"name":"温润按压","states":{"hover":{"durationMs":380,"recipes":[{"kind":"elastic-body","mode":"hover-lift","intensity":0.9},{"kind":"rim-sweep","startAngle":-115,"sweep":135,"holdEnd":true}]},"pressed":{"durationMs":160,"recipes":[{"kind":"elastic-body","mode":"press","intensity":1.05}]}}}
+若用户描述超出上述五种原语，可自由手写精确的 layers / frames / split。"##;
 
 fn shell_model_prompt(description: &str) -> &'static str {
     if variety::wants_legacy_ornament(description) { LEGACY_ORNAMENT_PROMPT } else { SHELL_PROMPT }
@@ -1310,11 +1322,12 @@ fn shell_model_prompt(description: &str) -> &'static str {
 async fn generate_shell_preview<F: Future<Output = Result<Vec<u8>,String>>>(
     description: &str, variation: Option<&str>, complete: impl FnMut(String) -> F,
 ) -> Result<crate::ball_shell::BallShellMotion,String> {
-    generate_shell_with_history(description, variation, &[], &Default::default(), complete).await
+    generate_shell_with_history(description, variation, &[], None, &Default::default(), complete).await
 }
 
 async fn generate_shell_with_history<F: Future<Output = Result<Vec<u8>,String>>>(
     description: &str, variation: Option<&str>, saved: &[crate::ball_shell::BallShellMotion],
+    ball_context: Option<&shell_compiler::BallSurfaceContext>,
     history: &std::sync::Mutex<shell_history::RecentWorks>, mut complete: impl FnMut(String) -> F,
 ) -> Result<crate::ball_shell::BallShellMotion,String> {
     let scene = variety::exclusive_shell_scene(description);
@@ -1337,12 +1350,20 @@ async fn generate_shell_with_history<F: Future<Output = Result<Vec<u8>,String>>>
         work.input.push_str(&recent);
         work.input.push_str("具体动作以当前描述为准，不得为了避重替换描述的主体、触发场景或动作机制。");
     }
+    if let Some(hint) = ball_context.map(shell_compiler::BallSurfaceContext::prompt_hint).filter(|s| !s.is_empty()) {
+        work.input.push_str(&hint);
+    }
     let mut input = work.input.clone();
     let replicate = ["原样重现","按原样复刻","保持一模一样","严格复刻","不做任何变化","不要任何变化"].iter().any(|w|description.contains(w));
     for attempt in 0..2 {
         let bytes = complete(input).await?;
-        let result = parse_generated_shell_bytes(&bytes, scene, full_orbit, variety::still_ball(description), allowed.as_deref())
-            .and_then(|motion| match_shell_description(motion, description, scene));
+        let result = parse_generated_shell_bytes(&bytes, scene, full_orbit, variety::still_ball(description), allowed.as_deref(), ball_context)
+            .and_then(|motion| match_shell_description(motion, description, scene))
+            .and_then(|motion| {
+                let value = serde_json::to_value(&motion).map_err(|_| SHELL_FORMAT_ERROR)?;
+                shell_compiler::evaluate_shell_aesthetics(&value, ball_context)?;
+                Ok(motion)
+            });
         match result {
             Ok(motion) => {
                 history.lock().unwrap_or_else(|e| e.into_inner()).accept(&motion, replicate)?;
@@ -1581,11 +1602,11 @@ const SHELL_STATES: &[&str] = &["idle","empty","upcoming","focus","deadline","ho
 
 #[cfg(test)]
 fn parse_scoped_shell_response(bytes: &[u8], only_scene: Option<&str>) -> Result<crate::ball_shell::BallShellMotion, String> {
-    parse_generated_shell_bytes(bytes,only_scene,false,false,None)
+    parse_generated_shell_bytes(bytes,only_scene,false,false,None,None)
 }
 
 fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbit: bool, still_ball: bool,
-    allowed: Option<&[&str]>) -> Result<crate::ball_shell::BallShellMotion, String> {
+    allowed: Option<&[&str]>, ball_context: Option<&shell_compiler::BallSurfaceContext>) -> Result<crate::ball_shell::BallShellMotion, String> {
     let response: Value = serde_json::from_slice(bytes).map_err(|_| SHELL_FORMAT_ERROR)?;
     if response.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length") {
         return Err("模型输出被截断，请用更少的状态和关键帧。".into());
@@ -1609,6 +1630,7 @@ fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbi
             }
         }
     }
+    let compiled_recipes = shell_compiler::compile_shell_recipes(&mut input, ball_context)?;
     let corrected_body_fields = strip_body_fields_from_ornaments(&mut input);
     let finished_orbit = full_orbit && complete_single_idle_orbit(&mut input);
     if finished_orbit && still_ball &&
@@ -1617,7 +1639,7 @@ fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbi
         // even though the requested ball is stationary throughout this scene.
         input["states"]["idle"]["frames"]=json!([{"at":0},{"at":1}]);
     }
-    let content = if allowed.is_some() || corrected_body_fields || finished_orbit {
+    let content = if allowed.is_some() || compiled_recipes || corrected_body_fields || finished_orbit {
         trimmed = input.to_string();
         trimmed.as_str()
     } else {content};
@@ -1860,7 +1882,7 @@ mod tests {
                 "width":6,"frames":[{"at":0,"opacity":0},{"at":0.4,"x":12,"reveal":0.76},{"at":1,"opacity":0}]}]}));
         let mut halves = sample("拼合","idle",json!({"durationMs":2400,"frames":[{"at":0},{"at":1}],
             "split":{"axis":"diagonal","frames":[{"at":0},{"at":0.4,"gap":8,"slide":7,"fold":25},{"at":1}]}}));
-        let compile = |text: &str, value: &Value|tauri::async_runtime::block_on(generate_shell_with_history(text,None,&[],&works,|_|
+        let compile = |text: &str, value: &Value|tauri::async_runtime::block_on(generate_shell_with_history(text,None,&[],None,&works,|_|
             std::future::ready(Ok(response(&value.to_string())))));
         for (text, effect) in [(press,&pressed),(shine,&highlight),(split,&halves)] {
             let suggestion = parse_directed_suggestion(&response(text),"",&[],SuggestionTarget::Shell,Some(&SHELL_BRIEFS[0]),text).unwrap();
@@ -1958,7 +1980,7 @@ mod tests {
             ("待机时一片折面从球底向上翻转，片刻后安静合拢。", art(layer("facet",json!({"at":0.35,"turn":28})))),
         ];
         let preview = |text: &str, value: &Value, saved: &[crate::ball_shell::BallShellMotion]| {
-            tauri::async_runtime::block_on(generate_shell_with_history(text, Some("compile"), saved, &recent_works, |_|
+            tauri::async_runtime::block_on(generate_shell_with_history(text, Some("compile"), saved, None, &recent_works, |_|
                 std::future::ready(Ok(response(&value.to_string())))))
         };
         for (text, value) in &sequence {
@@ -1979,7 +2001,7 @@ mod tests {
         // A reopened app restores the saved work's visual signature before its first preview.
         let fresh = std::sync::Mutex::default();
         let recovered = tauri::async_runtime::block_on(generate_shell_with_history("只在待机时从右向左轻扫下缘。", None,
-            &saved, &fresh, |_| std::future::ready(Ok(response(&recoloured.to_string())))));
+            &saved, None, &fresh, |_| std::future::ready(Ok(response(&recoloured.to_string())))));
         assert_eq!(recovered.unwrap_err(),shell_history::REPEAT);
         let wrong=art(layer("facet",json!({"at":0.4,"opacity":0.3})));
         assert!(preview(sequence[0].0,&wrong,&saved).unwrap_err().contains("扫过需要位置"));
@@ -3296,5 +3318,74 @@ mod tests {
             let plain = provider.request_body(model, "写一段描述", "纸与墨", CompletionFormat::PlainText);
             assert_eq!(plain, json);
         }
+    }
+
+    #[test]
+    fn shell_context_aesthetics_gate_triggers_correction_and_compiles_recipes() {
+        let ctx = shell_compiler::BallSurfaceContext {
+            tone: Some("light".into()),
+            paper_color: Some("#F8F5EB".into()),
+            accent_color: Some("#537E78".into()),
+            shape: Some("circle".into()),
+        };
+        let mut prompts = Vec::new();
+        let bad_slab = json!({
+            "format": "edgenote.ball-shell-motion",
+            "version": 3,
+            "name": "遮挡高光",
+            "states": {
+                "idle": {
+                    "durationMs": 2800,
+                    "frames": [{"at": 0}, {"at": 1}],
+                    "layers": [{
+                        "kind": "facet",
+                        "points": [[24, 24], [76, 24], [76, 76], [24, 76]],
+                        "color": "#537E78",
+                        "frames": [
+                            {"at": 0, "x": -6, "opacity": 0.0},
+                            {"at": 0.5, "x": 6, "opacity": 0.9},
+                            {"at": 1, "x": -6, "opacity": 0.0}
+                        ]
+                    }]
+                }
+            }
+        });
+        let good_recipe = json!({
+            "format": "edgenote.ball-shell-motion",
+            "version": 3,
+            "name": "青釉掠光",
+            "states": {
+                "idle": {
+                    "durationMs": 3200,
+                    "recipes": [
+                        { "kind": "arc-glint", "startAngle": -142, "sweep": 120, "width": 8 }
+                    ]
+                }
+            }
+        });
+        let works = std::sync::Mutex::default();
+        let motion = tauri::async_runtime::block_on(generate_shell_with_history(
+            "日常让高光贴着球面弧度掠过，留白收尾。",
+            Some("recipe-test"),
+            &[],
+            Some(&ctx),
+            &works,
+            |prompt| {
+                prompts.push(prompt);
+                let body = if prompts.len() == 1 {
+                    bad_slab.to_string()
+                } else {
+                    good_recipe.to_string()
+                };
+                std::future::ready(Ok(response(&body)))
+            },
+        ))
+        .expect("second attempt using arc-glint recipe should compile and pass");
+        assert_eq!(prompts.len(), 2);
+        assert!(prompts[0].contains("#F8F5EB") && prompts[0].contains("#537E78"));
+        assert!(prompts[1].contains("中心读数区"));
+        let serialized = serde_json::to_value(&motion).unwrap();
+        assert!(serialized["states"]["idle"]["recipes"].is_null());
+        assert_eq!(serialized["states"]["idle"]["layers"].as_array().unwrap().len(), 2);
     }
 }

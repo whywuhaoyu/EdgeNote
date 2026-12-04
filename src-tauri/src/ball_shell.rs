@@ -15,7 +15,7 @@ const SCENES: &[&str] = &["idle", "empty", "upcoming", "hover", "pressed", "focu
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "kebab-case")]
-enum Easing { Linear, EaseIn, EaseOut, EaseInOut }
+enum Easing { Linear, EaseIn, EaseOut, EaseInOut, Spring, Snappy }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -60,7 +60,7 @@ fn preview_from_accepted_shell_suggestion() {
             assert_eq!(job["action"], "generate");
             let local = model.as_ref();
             let mut recorded = job["recordedReplies"].as_array().into_iter().flatten();
-            generate_shell_with_history(description, Some(variation), &saved, &works, |input| {
+            generate_shell_with_history(description, Some(variation), &saved, None, &works, |input| {
                 let reply = recorded.next();
                 async move {
                     println!("GENERATION_INPUT {}", serde_json::to_string(&input).unwrap());
@@ -101,7 +101,7 @@ fn repeated_shell_prompt_with_local_model() {
             let variation = format!("live-motion-{index}");
             let local = &model;
             let prompt = shell_model_prompt(&next.description);
-            let motion = generate_shell_with_history(&next.description, Some(&variation), &saved, &works, |input| async move {
+            let motion = generate_shell_with_history(&next.description, Some(&variation), &saved, None, &works, |input| async move {
                 Ok(local.sample(prompt, &input, true).await)
             }).await.unwrap();
             println!("MOTION {}", serde_json::to_string(&motion).unwrap());

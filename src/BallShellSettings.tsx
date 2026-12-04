@@ -6,7 +6,7 @@ import { FloatingBallFace } from './FloatingIslandButton';
 import { Icon } from './icons';
 import { getSurfaceAppearance } from './island-appearance';
 import { ballScenarios, type BallScenario } from './ball-design';
-import { listedBuiltinShells, exportBallShell, generateBallShell, importBallShell } from './ball-shell';
+import { listedBuiltinShells, exportBallShell, generateBallShell, importBallShell, recolorShellMotion, scaleShellAmplitude, scaleShellSpeed, summarizeShellForRefine } from './ball-shell';
 import type { BallShellAction, BallShellMotion } from './ball-shell';
 import { useSettingsDrafts } from './settings-drafts';
 import type { Settings, Snapshot } from './types';
@@ -174,6 +174,20 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
       }
     });
   }
+  function tweakProposal(next: BallShellMotion, text: string) {
+    if (!proposal || !mounted.current) return;
+    setDraft('shell', old => ({ ...old, candidate: next }));
+    setPointer(undefined);
+    setReplay(key => key + 1);
+    setNotice({ text });
+  }
+  function refineProposal() {
+    if (!proposal || !mounted.current) return;
+    const seed = summarizeShellForRefine(proposal);
+    setDraft('shell', old => ({ ...old, composer: { ...old?.composer, description: seed, suggestion: undefined } }));
+    setShowAi(true);
+    setNotice({ text: '已带入当前动效基调，请在下方补充微调要求后重新生成。' });
+  }
   function apply() {
     void run('apply', async () => {
       const result = await onChange({type:'applyBallShell', id: proposal ? 'user-' + crypto.randomUUID() : current.id || undefined, motion:proposal});
@@ -276,6 +290,23 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
             onClick={apply}>{proposal ? '保存并应用' : '应用'}</button>
           </div>
         </div>
+        {proposal && <div className="ball-shell-tools ball-shell-tweaks" role="group" aria-label="微调预览">
+          <button type="button" className="plain-button" disabled={!!busy}
+            onClick={() => tweakProposal(scaleShellSpeed(proposal, 1.3), '已调慢节奏。')}>更舒缓</button>
+          <button type="button" className="plain-button" disabled={!!busy}
+            onClick={() => tweakProposal(scaleShellSpeed(proposal, 0.77), '已加快节奏。')}>更利落</button>
+          <button type="button" className="plain-button" disabled={!!busy}
+            onClick={() => tweakProposal(scaleShellAmplitude(proposal, 0.78), '已收小幅度。')}>更克制</button>
+          <button type="button" className="plain-button" disabled={!!busy}
+            onClick={() => tweakProposal(scaleShellAmplitude(proposal, 1.25), '已加大幅度。')}>更明显</button>
+          <button type="button" className="plain-button" disabled={!!busy} onClick={() => {
+            const vars = themeStyle as Record<string, string | undefined>;
+            const accent = vars['--island-brass'] ?? vars['--island-button'] ?? '#537E78';
+            const highlight = tone === 'dark' ? '#E6FBF6' : '#F4FCF8';
+            tweakProposal(recolorShellMotion(proposal, accent, highlight), '已按当前主题重配颜色。');
+          }}>贴合主题色</button>
+          <button type="button" className="plain-button" disabled={!!busy} onClick={refineProposal}>基于此款改写</button>
+        </div>}
         {motion && <div className="ball-shell-tools ball-shell-files">
           <button type="button" className="plain-button" disabled={!!busy} onClick={() => void run('export', async () => {
             if (await exportBallShell(motion) && mounted.current) setNotice({text:'球体动效插件已导出。'});
@@ -290,7 +321,18 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
       <AiComposer target="shell" requestEpoch={String(requestEpoch) + '/' + selected} disabled={Boolean(busy)}
         recentShells={personal.slice(-8).reverse().map(entry => entry.motion)}
         placeholder="写下你想看到的变化，或让 AI 自由构思。"
-        generate={generateBallShell} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
+        generate={request => {
+          const vars = themeStyle as Record<string, string | undefined>;
+          return generateBallShell({
+            ...request,
+            ballContext: {
+              tone,
+              paperColor: vars['--island-paper'],
+              accentColor: vars['--island-brass'] ?? vars['--island-button'],
+              shape,
+            },
+          });
+        }} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
         onPromptInvalidated={() => {
           if (draft?.fromAi) {
             setDraft('shell', old => old && {...old, candidate: undefined, fromAi: undefined});

@@ -35,7 +35,7 @@ type UpcomingReadout = { label: string; title: string; calendar?: { day: string;
 
 export function FloatingBallFace({ value, count, totalCount = count, kind, deadlinePhase, timerAvailable = false, progress = 0,
   subject, label, upcoming, display = 'smart',
-  shape = 'circle', feedbackKey, motionEnabled = true, appearance, standby, design, scenario, playKey,
+  shape = 'circle', feedbackKey, celebrateKey, motionEnabled = true, appearance, standby, design, scenario, playKey,
   resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter }: {
   value: string | number;
   count: number;
@@ -50,6 +50,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   display?: FloatingIslandDisplay;
   shape?: FloatingIslandShape;
   feedbackKey?: string | number;
+  celebrateKey?: number;
   motionEnabled?: boolean;
   appearance?: FloatingBallAppearance;
   standby?: boolean;
@@ -65,7 +66,9 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   const face = useRef<HTMLSpanElement>(null);
   const sourceId = 'ball-skin-' + useId().replace(/:/g,'');
   const pulse = useRef<HTMLSpanElement>(null);
+  const celebrate = useRef<HTMLSpanElement>(null);
   const previousFeedback = useRef(feedbackKey);
+  const previousCelebrate = useRef(celebrateKey ?? 0);
   useEffect(() => {
     const changed = previousFeedback.current !== feedbackKey;
     previousFeedback.current = feedbackKey;
@@ -81,6 +84,22 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     reduced.addEventListener('change', stop);
     return () => { animation.cancel(); reduced.removeEventListener('change', stop); };
   }, [feedbackKey, motionEnabled]);
+  useEffect(() => {
+    const current = celebrateKey ?? 0;
+    const changed = current > 0 && current !== previousCelebrate.current;
+    previousCelebrate.current = current;
+    if (!changed || !motionEnabled || !celebrate.current) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (reduced.matches) return;
+    const animation = celebrate.current.animate([
+      { opacity: 0, transform: 'scale(.72)' },
+      { opacity: .9, offset: .22, transform: 'scale(.94)' },
+      { opacity: 0, transform: 'scale(1.04)' },
+    ], { duration: 480, easing: 'cubic-bezier(.16, .84, .3, 1)' });
+    const stop = () => { if (reduced.matches) animation.cancel(); };
+    reduced.addEventListener('change', stop);
+    return () => { animation.cancel(); reduced.removeEventListener('change', stop); };
+  }, [celebrateKey, motionEnabled]);
 
   const capsule = shape === 'capsule';
   const width = capsule ? 200 : 100;
@@ -171,19 +190,32 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
       data-animate={motionEnabled || undefined}
       data-paused={(interaction === 'dragging' || (pauseDecoration && visualScenario !== 'due')) || undefined}
       aria-hidden="true" />}
+    {design?.base?.showSurface !== false && <span className="ball-surface-specular" aria-hidden="true" />}
     <svg className="island-ball-ring" data-plain-paper={plainPaper || undefined} data-progress={ring > 0 || undefined}
       viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" aria-hidden="true">
       {shape === 'circle' ? <>
         <circle cx="50" cy="50" r="48" />
-        {ring > 0 && <circle className="island-ball-progress" cx="50" cy="50" r="48" pathLength="100"
-          strokeDasharray={`${ring} 100`} transform="rotate(-90 50 50)" style={progressPaint} />}
+        {ring > 0 && (() => {
+          const angle = (ring / 100) * Math.PI * 2 - Math.PI / 2;
+          const capX = 50 + 48 * Math.cos(angle);
+          const capY = 50 + 48 * Math.sin(angle);
+          return <>
+            <circle className="island-ball-progress" cx="50" cy="50" r="48" pathLength="100"
+              strokeDasharray={`${ring} 100`} strokeLinecap="round" transform="rotate(-90 50 50)" style={progressPaint} />
+            {ring < 99.5 && <circle className="island-ball-progress-cap" cx={capX} cy={capY}
+              r={Math.max(1.8, (progressStyle?.width ?? 3) * 0.68)}
+              style={progressStyle?.color ? { fill: progressStyle.color } : undefined} />}
+          </>;
+        })()}
       </> : <>
         <path d={contour} />
-        {ring > 0 && <path className="island-ball-progress" d={contour} pathLength="100" strokeDasharray={`${ring} 100`} style={progressPaint} />}
+        {ring > 0 && <path className="island-ball-progress" d={contour} pathLength="100" strokeDasharray={`${ring} 100`}
+          strokeLinecap="round" style={progressPaint} />}
       </>}
     </svg>
     {ornament}
     {!protectedReadout && !shellMotion && !interaction && <span ref={pulse} className="island-ball-feedback" aria-hidden="true" />}
+    <span ref={celebrate} className="island-ball-celebrate" aria-hidden="true" />
     {showInteractionRim && <svg key={`interaction-${playKey ?? 0}`} className="ball-interaction-rim" data-state={interaction}
       data-animate={motionEnabled || undefined} viewBox={`0 0 ${width} 100`} preserveAspectRatio="none"
       style={layoutStyle} aria-hidden="true">
@@ -215,7 +247,7 @@ type Interaction = { hovering: boolean; interacting: boolean };
 
 export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, upcoming, material, skin, display, generation, appearance,
   design, shellMotion, scenario = 'idle', surfaceOpacity, diameter,
-  shape = 'circle', feedbackKey, motionEnabled = true, onInteractionChange, onExpand, onQuickActions, onResize, onError }: {
+  shape = 'circle', feedbackKey, celebrateKey, motionEnabled = true, onInteractionChange, onExpand, onQuickActions, onQuickCapture, onResize, onError }: {
   pendingTaskCount: number;
   totalCount: number;
   activity?: { kind: 'focus' | 'deadline'; title: string; label: string; compactValue: string; progress?: number; urgent?: boolean;
@@ -228,6 +260,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   generation?: number;
   shape?: FloatingIslandShape;
   feedbackKey?: string | number;
+  celebrateKey?: number;
   motionEnabled?: boolean;
   appearance?: FloatingBallAppearance;
   design?: BallDesign;
@@ -238,13 +271,33 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   onInteractionChange?: (state: Interaction) => void;
   onExpand: () => void;
   onQuickActions: () => void;
+  onQuickCapture?: () => void;
   onResize: (steps: number) => void;
   onError: (reason: unknown) => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const releaseDelay = useRef(0);
   const openingAfterRelease = useRef<number>();
-  useEffect(() => () => window.clearTimeout(openingAfterRelease.current), []);
+  const tilt = useRef({ x: 0, y: 0, raf: 0 });
+  const scheduleTilt = (x: number, y: number) => {
+    tilt.current.x = x;
+    tilt.current.y = y;
+    if (tilt.current.raf) return;
+    tilt.current.raf = requestAnimationFrame(() => {
+      tilt.current.raf = 0;
+      const el = button.current;
+      if (!el) return;
+      el.style.setProperty('--ball-tilt-x', tilt.current.x.toFixed(3));
+      el.style.setProperty('--ball-tilt-y', tilt.current.y.toFixed(3));
+    });
+  };
+  useEffect(() => () => {
+    window.clearTimeout(openingAfterRelease.current);
+    if (tilt.current.raf) cancelAnimationFrame(tilt.current.raf);
+  }, []);
+  useEffect(() => {
+    if (!motionEnabled) scheduleTilt(0, 0);
+  }, [motionEnabled]);
   const devicePixel = useBallDevicePixel();
   const interaction = useRef<Interaction>({ hovering: false, interacting: false });
   const [pointerHover, setPointerHover] = useState(false);
@@ -365,10 +418,16 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
         setTipDismissed(false);
       }
     }}
-    onPointerLeave={() => { setInteraction('hovering', false); setPointerHover(false); }}
+    onPointerLeave={() => { setInteraction('hovering', false); setPointerHover(false); scheduleTilt(0, 0); }}
     onContextMenu={event => { event.preventDefault(); if (!drag.moved()) onQuickActions(); }}
+    onAuxClick={event => {
+      if (event.button === 1 && !drag.moved() && onQuickCapture) {
+        event.preventDefault();
+        onQuickCapture();
+      }
+    }}
     onFocus={event => { setKeyboardHover(event.currentTarget.matches(':focus-visible')); setTipDismissed(false); }}
-    onBlur={() => { setKeyboardHover(false); setPressed(false); }}
+    onBlur={() => { setKeyboardHover(false); setPressed(false); scheduleTilt(0, 0); }}
     onKeyDown={event => {
       if (event.key === 'Escape') setTipDismissed(true);
       if (event.key === 'Escape' && drag.cancel()) {
@@ -389,6 +448,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     onKeyUp={event => { if (event.key === 'Enter' || event.key === ' ') setPressed(false); }}
     onPointerDown={event => {
       releaseDelay.current = 0;
+      if (event.button === 1) { event.preventDefault(); return; }
       if (event.button === 0 && event.isPrimary) setPressed(true);
       drag.handle.onPointerDown(event);
     }}
@@ -398,6 +458,14 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
         window.clearTimeout(openingAfterRelease.current);
         openingAfterRelease.current = undefined;
         setDragging(true);
+        scheduleTilt(0, 0);
+      } else if (motionEnabled && event.pointerType !== 'touch' && !drag.isActive()) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const nx = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
+          const ny = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
+          scheduleTilt(nx, ny);
+        }
       }
     }}
     onPointerUp={event => {
@@ -410,8 +478,8 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
       }
       setPressed(false); drag.handle.onPointerUp(event);
     }}
-    onPointerCancel={event => { setPressed(false); drag.handle.onPointerCancel(event); }}
-    onLostPointerCapture={event => { setPressed(false); drag.handle.onLostPointerCapture(event); }}
+    onPointerCancel={event => { setPressed(false); scheduleTilt(0, 0); drag.handle.onPointerCancel(event); }}
+    onLostPointerCapture={event => { setPressed(false); scheduleTilt(0, 0); drag.handle.onLostPointerCapture(event); }}
     onClick={event => {
       if ((drag.suppressesClick() && event.detail > 0) || drag.moved()) return;
       const delay = event.detail > 0 ? releaseDelay.current : 0;
@@ -435,7 +503,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
         timerAvailable={shownActivity?.timerAvailable}
         value={shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label}
-        shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} motionEnabled={motionEnabled}
+        shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} celebrateKey={celebrateKey} motionEnabled={motionEnabled}
         appearance={appearance} design={design} shellMotion={shellMotion} scenario={scenario} resolvedScene={resolvedScene} interaction={rimInteraction}
         surfaceOpacity={surfaceOpacity} />
     </span>

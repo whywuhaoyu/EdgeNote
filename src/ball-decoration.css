@@ -146,6 +146,43 @@
   100% { transform: translateX(65%); opacity: 0; }
 }
 
+/* 球面曲率高光与环境反光，仅增强立体质感，不遮挡中心读数。 */
+.ball-surface-specular {
+  --specular-top: rgba(255, 255, 255, .42);
+  --specular-bottom: rgba(255, 255, 255, .14);
+  --specular-rim: rgba(255, 255, 255, .36);
+  --specular-shade: rgba(18, 22, 24, .06);
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(115% 60% at calc(50% + var(--ball-tilt-x, 0) * 14%) calc(4% + var(--ball-tilt-y, 0) * 10%), var(--specular-top), transparent 62%),
+    radial-gradient(88% 40% at calc(50% - var(--ball-tilt-x, 0) * 10%) calc(97% - var(--ball-tilt-y, 0) * 8%), var(--specular-bottom), transparent 68%);
+  box-shadow:
+    inset calc(var(--ball-tilt-x, 0) * 1px) 1px 0.5px var(--specular-rim),
+    inset 0 -1.5px 3px var(--specular-shade);
+  transition: box-shadow 140ms ease-out;
+}
+:is(.island, .island-preview)[data-tone=dark] .ball-surface-specular,
+.island-ball-surface[data-ball-style=glow] > .ball-surface-specular {
+  --specular-top: rgba(255, 255, 255, .16);
+  --specular-bottom: rgba(190, 235, 225, .09);
+  --specular-rim: rgba(255, 255, 255, .2);
+  --specular-shade: rgba(0, 0, 0, .24);
+}
+.island-ball-surface:is([data-surface=frosted], [data-surface=clear], [data-surface=acrylic]) > .ball-surface-specular {
+  --specular-top: rgba(255, 255, 255, .52);
+  --specular-rim: rgba(255, 255, 255, .5);
+}
+:is(.island, .island-preview)[data-tone=dark] .island-ball-surface:is([data-surface=frosted], [data-surface=clear], [data-surface=acrylic]) > .ball-surface-specular {
+  --specular-top: rgba(255, 255, 255, .22);
+  --specular-rim: rgba(255, 255, 255, .28);
+}
+@media (forced-colors: active) {
+  .ball-surface-specular { display: none; }
+}
+
 .ball-decoration {
   --ball-effect-ink: var(--ball-ornament-accent, var(--ball-accent));
   position: absolute;

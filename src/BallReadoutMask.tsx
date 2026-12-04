@@ -10,8 +10,11 @@ export default function BallReadoutMask({ svg, id, feather = false }: { svg: Ref
     const group = holes.current;
     if (!picture || !face || !group) return;
     let signature = '';
+    let rafId = 0;
+    let disposed = false;
     function update() {
-      if (!picture || !face || !group) return;
+      rafId = 0;
+      if (disposed || !picture || !face || !group) return;
       const box = picture.getBoundingClientRect();
       if (!box.width || !box.height) return;
       const matrix = picture.getScreenCTM();
@@ -71,19 +74,25 @@ export default function BallReadoutMask({ svg, id, feather = false }: { svg: Ref
         return rect;
       }));
     }
+    const scheduleUpdate = () => {
+      if (disposed || rafId) return;
+      rafId = requestAnimationFrame(update);
+    };
     update();
-    const resize = new ResizeObserver(update);
+    const resize = new ResizeObserver(scheduleUpdate);
     resize.observe(face);
     resize.observe(picture);
-    const changes = new MutationObserver(update);
+    const changes = new MutationObserver(scheduleUpdate);
     changes.observe(face, { subtree: true, attributes: true, characterData: true, childList: true });
     changes.observe(picture, { attributes: true, attributeFilter: ['viewBox'] });
     changes.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-font-en', 'data-font-zh'] });
-    document.fonts.addEventListener('loadingdone', update);
+    document.fonts.addEventListener('loadingdone', scheduleUpdate);
     return () => {
+      disposed = true;
+      if (rafId) cancelAnimationFrame(rafId);
       resize.disconnect();
       changes.disconnect();
-      document.fonts.removeEventListener('loadingdone', update);
+      document.fonts.removeEventListener('loadingdone', scheduleUpdate);
     };
   }, [svg]);
   return <mask id={id} maskUnits="userSpaceOnUse" x="-100" y="-100" width="400" height="400">
