@@ -153,18 +153,125 @@ fn sanitize_frame_times(frames: &mut Vec<Value>) -> bool {
     changed
 }
 
-/// 对 AI 生成的原始 JSON 做安全容错归一化（钳位轻微越界、展开简写色值、补齐首尾帧），
-/// 避免因极小浮点或格式细节反复打回。仅用于 AI 生成链路，不影响严格文件导入。
-pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
-    let version = value["version"].as_u64().unwrap_or(0);
-    if version != 3 {
-        return false;
+fn normalize_easing_str(raw: &str) -> Option<&'static str> {
+    match raw.trim() {
+        "linear" => Some("linear"),
+        "ease-in" | "easeIn" | "in" => Some("ease-in"),
+        "ease-out" | "easeOut" | "out" => Some("ease-out"),
+        "ease-in-out" | "easeInOut" | "inOut" | "ease" => Some("ease-in-out"),
+        "spring" | "elastic" | "bounce" => Some("spring"),
+        "snappy" | "swift" => Some("snappy"),
+        s if s.starts_with("cubic-bezier") => Some("snappy"),
+        _ => None,
     }
-    let Some(states) = value.get_mut("states").and_then(Value::as_object_mut) else {
+}
+
+fn rename_alias(obj: &mut serde_json::Map<String, Value>, from: &str, to: &str) -> bool {
+    if let Some(val) = obj.remove(from) {
+        if !obj.contains_key(to) {
+            obj.insert(to.into(), val);
+        }
+        return true;
+    }
+    false
+}
+
+fn retain_keys(obj: &mut serde_json::Map<String, Value>, allowed: &[&str]) -> bool {
+    let before = obj.len();
+    obj.retain(|k, _| allowed.contains(&k.as_str()));
+    obj.len() != before
+}
+
+/// 对 AI 生成的原始 JSON 做安全容错归一化（同义字段转译、未知字段剔除、补齐缺省 frames、展开简写色值、钳位轻微越界、补齐首尾帧），
+/// 彻底解决 #[serde(deny_unknown_fields)] 因模型多写字段或省写静止 frames 而报格式错误的问题。
+/// 仅用于 v3 AI 生成链路，不影响严格文件导入和 v1/v2 校验。
+pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
+    let Some(root) = value.as_object_mut() else {
         return false;
     };
+    if root.get("format").and_then(Value::as_str) == Some("edgenote.ball-design") {
+        return false;
+    }
     let mut changed = false;
-    let (lift_max, sy_min, sy_max) = if version == 3 { (12.0, 0.72, 1.15) } else { (4.0, 0.88, 1.08) };
+
+    // 兼容 version 写成字符串 "3"，或写了 v3 特征字段（layers/split/recipes）但漏写 version
+    if root.get("version").and_then(Value::as_str) == Some("3") {
+        root.insert("version".into(), json!(3));
+        changed = true;
+    }
+    let scene_has_v3 = |sc: &Value| {
+        sc.get("layers").is_some() || sc.get("split").is_some() || sc.get("recipes").is_some()
+    };
+    let has_v3_features = root
+        .get("states")
+        .and_then(Value::as_object)
+        .is_some_and(|s| s.values().any(scene_has_v3))
+        || ["idle", "empty", "upcoming", "focus", "deadline", "hover", "pressed", "due"]
+            .iter()
+            .any(|k| root.get(*k).is_some_and(scene_has_v3));
+    if root.get("version").is_none() && has_v3_features {
+        root.insert("version".into(), json!(3));
+        changed = true;
+    }
+    let version = root.get("version").and_then(Value::as_u64).unwrap_or(0);
+    if version != 3 {
+        return changed;
+    }
+
+    if root.get("format").and_then(Value::as_str) != Some("edgenote.ball-shell-motion") {
+        root.insert("format".into(), json!("edgenote.ball-shell-motion"));
+        changed = true;
+    }
+    let valid_name = root
+        .get("name")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().chars().filter(|c| !c.is_control()).take(32).collect::<String>())
+        .filter(|s| !s.is_empty());
+    match valid_name {
+        Some(clean) if root.get("name").and_then(Value::as_str) != Some(clean.as_str()) => {
+            root.insert("name".into(), json!(clean));
+            changed = true;
+        }
+        None => {
+            root.insert("name".into(), json!("灵动球体"));
+            changed = true;
+        }
+        _ => {}
+    }
+
+    // 若模型把场景直接平铺在根对象上，先归入 states
+    const KNOWN_SCENES: &[&str] = &["idle", "empty", "upcoming", "focus", "deadline", "hover", "pressed", "due"];
+    let mut misplaced = Vec::new();
+    for &sc in KNOWN_SCENES {
+        if let Some(v) = root.remove(sc) {
+            if v.is_object() {
+                misplaced.push((sc.to_string(), v));
+                changed = true;
+            }
+        }
+    }
+    if !misplaced.is_empty() {
+        let states_entry = root.entry("states").or_insert_with(|| json!({}));
+        if let Some(map) = states_entry.as_object_mut() {
+            for (k, v) in misplaced {
+                map.entry(k).or_insert(v);
+            }
+        }
+    }
+    if retain_keys(root, &["format", "version", "name", "states"]) {
+        changed = true;
+    }
+
+    let Some(states) = root.get_mut("states").and_then(Value::as_object_mut) else {
+        return changed;
+    };
+    let before_states = states.len();
+    states.retain(|k, v| KNOWN_SCENES.contains(&k.as_str()) && v.is_object());
+    if states.len() != before_states {
+        changed = true;
+    }
+
+    let (lift_max, sy_min, sy_max) = (12.0, 0.72, 1.15);
     let clamp_field = |obj: &mut serde_json::Map<String, Value>, key: &str, min: f64, max: f64, changed: &mut bool| {
         if let Some(v) = obj.get(key).and_then(Value::as_f64) {
             let c = v.clamp(min, max);
@@ -179,31 +286,64 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
         let Some(scene_obj) = scene.as_object_mut() else {
             continue;
         };
-        if let Some(dur) = scene_obj.get("durationMs").and_then(Value::as_f64) {
-            let max_dur = if state == "due" { 6000.0 } else { 8000.0 };
-            let c = dur.round().clamp(120.0, max_dur);
-            if (c - dur).abs() > 1e-6 {
-                scene_obj.insert("durationMs".into(), json!(c as u32));
+        let closes = !matches!(state.as_str(), "hover" | "pressed");
+        rename_alias(scene_obj, "duration", "durationMs");
+        if retain_keys(scene_obj, &["durationMs", "releaseMs", "frames", "layers", "split"]) {
+            changed = true;
+        }
+        let max_dur = if state == "due" { 6000.0 } else { 8000.0 };
+        match scene_obj.get("durationMs").and_then(Value::as_f64) {
+            Some(dur) => {
+                let c = dur.round().clamp(120.0, max_dur);
+                if (c - dur).abs() > 1e-6 || !scene_obj["durationMs"].is_u64() {
+                    scene_obj.insert("durationMs".into(), json!(c as u32));
+                    changed = true;
+                }
+            }
+            None => {
+                scene_obj.insert("durationMs".into(), json!(2400));
                 changed = true;
             }
         }
         if let Some(rel) = scene_obj.get("releaseMs").and_then(Value::as_f64) {
-            if state == "pressed" && version == 3 {
+            if state == "pressed" {
                 let c = rel.round().clamp(1.0, 100.0);
-                if (c - rel).abs() > 1e-6 {
-                    scene_obj.insert("releaseMs".into(), json!(c as u32));
-                    changed = true;
-                }
+                scene_obj.insert("releaseMs".into(), json!(c as u32));
+                changed = true;
             } else {
                 scene_obj.remove("releaseMs");
                 changed = true;
             }
+        } else if scene_obj.contains_key("releaseMs") {
+            scene_obj.remove("releaseMs");
+            changed = true;
+        }
+
+        // 模型手写 split 或 layers 时常省掉整球静止 frames，自动补齐
+        if !scene_obj.get("frames").is_some_and(Value::is_array) {
+            scene_obj.insert("frames".into(), json!([{"at": 0.0}, {"at": 1.0}]));
+            changed = true;
         }
         if let Some(frames) = scene_obj.get_mut("frames").and_then(Value::as_array_mut) {
-            if sanitize_frame_times(frames) {
-                changed = true;
-            }
             for frame in frames.iter_mut().filter_map(Value::as_object_mut) {
+                if rename_alias(frame, "offset", "at") | rename_alias(frame, "time", "at")
+                    | rename_alias(frame, "x", "shift") | rename_alias(frame, "y", "lift")
+                    | rename_alias(frame, "rotate", "turn") | rename_alias(frame, "angle", "turn") {
+                    changed = true;
+                }
+                if let Some(raw_e) = frame.get("easing").and_then(Value::as_str).map(str::to_string) {
+                    match normalize_easing_str(&raw_e) {
+                        Some(norm) if norm != raw_e => { frame.insert("easing".into(), json!(norm)); changed = true; }
+                        None => { frame.remove("easing"); changed = true; }
+                        _ => {}
+                    }
+                } else if frame.contains_key("easing") {
+                    frame.remove("easing");
+                    changed = true;
+                }
+                if retain_keys(frame, &["at", "scale", "lift", "turn", "shift", "scaleX", "scaleY", "easing"]) {
+                    changed = true;
+                }
                 clamp_field(frame, "shift", -4.0, 4.0, &mut changed);
                 clamp_field(frame, "lift", -lift_max, lift_max, &mut changed);
                 clamp_field(frame, "turn", -8.0, 8.0, &mut changed);
@@ -211,39 +351,176 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                 clamp_field(frame, "scaleX", 0.88, 1.08, &mut changed);
                 clamp_field(frame, "scaleY", sy_min, sy_max, &mut changed);
             }
-        }
-        if let Some(split) = scene_obj.get_mut("split").and_then(Value::as_object_mut) {
-            if let Some(frames) = split.get_mut("frames").and_then(Value::as_array_mut) {
-                if sanitize_frame_times(frames) {
+            if sanitize_frame_times(frames) {
+                changed = true;
+            }
+            // 确保首帧为原位，闭合态末帧回到原位
+            if !frames.is_empty() {
+                let is_rest = |f: &Value| {
+                    f["scale"].as_f64().unwrap_or(1.0) == 1.0
+                        && f["lift"].as_f64().unwrap_or(0.0) == 0.0
+                        && f["turn"].as_f64().unwrap_or(0.0) == 0.0
+                        && f["shift"].as_f64().unwrap_or(0.0) == 0.0
+                        && f["scaleX"].as_f64().unwrap_or(1.0) == 1.0
+                        && f["scaleY"].as_f64().unwrap_or(1.0) == 1.0
+                };
+                if !is_rest(&frames[0]) {
+                    frames[0] = json!({"at": 0.0});
                     changed = true;
                 }
+                if closes && frames.len() >= 2 && !is_rest(frames.last().unwrap()) {
+                    let last_idx = frames.len() - 1;
+                    if frames.len() < 12 {
+                        let prev = frames[last_idx - 1]["at"].as_f64().unwrap_or(0.0);
+                        frames[last_idx]["at"] = json!(round2(((prev + 1.0) * 0.5).min(0.95)));
+                        frames.push(json!({"at": 1.0}));
+                    } else {
+                        frames[last_idx] = json!({"at": 1.0});
+                    }
+                    changed = true;
+                }
+            }
+        }
+
+        if let Some(split) = scene_obj.get_mut("split").and_then(Value::as_object_mut) {
+            rename_alias(split, "direction", "axis");
+            let norm_axis = match split.get("axis").and_then(Value::as_str) {
+                Some("horizontal" | "h" | "x" | "row") => "horizontal",
+                Some("vertical" | "v" | "y" | "col" | "column") => "vertical",
+                _ => "diagonal",
+            };
+            if split.get("axis").and_then(Value::as_str) != Some(norm_axis) {
+                split.insert("axis".into(), json!(norm_axis));
+                changed = true;
+            }
+            if retain_keys(split, &["axis", "frames"]) {
+                changed = true;
+            }
+            if let Some(frames) = split.get_mut("frames").and_then(Value::as_array_mut) {
                 for frame in frames.iter_mut().filter_map(Value::as_object_mut) {
+                    if rename_alias(frame, "offset", "at") | rename_alias(frame, "time", "at")
+                        | rename_alias(frame, "open", "gap") | rename_alias(frame, "distance", "gap")
+                        | rename_alias(frame, "y", "gap") | rename_alias(frame, "dy", "gap")
+                        | rename_alias(frame, "shift", "slide") | rename_alias(frame, "x", "slide")
+                        | rename_alias(frame, "dx", "slide") | rename_alias(frame, "offsetX", "slide")
+                        | rename_alias(frame, "angle", "fold") | rename_alias(frame, "turn", "fold") {
+                        changed = true;
+                    }
+                    if retain_keys(frame, &["at", "gap", "slide", "fold"]) {
+                        changed = true;
+                    }
+                    for non_neg in ["gap", "fold"] {
+                        if let Some(v) = frame.get(non_neg).and_then(Value::as_f64).filter(|v| *v < 0.0) {
+                            frame.insert(non_neg.into(), json!(round2(v.abs())));
+                            changed = true;
+                        }
+                    }
                     clamp_field(frame, "gap", 0.0, 12.0, &mut changed);
                     clamp_field(frame, "slide", -10.0, 10.0, &mut changed);
                     clamp_field(frame, "fold", 0.0, 45.0, &mut changed);
-                    if frame.remove("easing").is_some() {
+                }
+                if sanitize_frame_times(frames) {
+                    changed = true;
+                }
+                if !frames.is_empty() {
+                    let is_neutral = |f: &Value| {
+                        f["gap"].as_f64().unwrap_or(0.0) == 0.0
+                            && f["slide"].as_f64().unwrap_or(0.0) == 0.0
+                            && f["fold"].as_f64().unwrap_or(0.0) == 0.0
+                    };
+                    if !is_neutral(&frames[0]) {
+                        frames[0] = json!({"at": 0.0});
+                        changed = true;
+                    }
+                    if closes && frames.len() >= 2 && !is_neutral(frames.last().unwrap()) {
+                        let last_idx = frames.len() - 1;
+                        if frames.len() < 12 {
+                            let prev = frames[last_idx - 1]["at"].as_f64().unwrap_or(0.0);
+                            frames[last_idx]["at"] = json!(round2(((prev + 1.0) * 0.5).min(0.95)));
+                            frames.push(json!({"at": 1.0}));
+                        } else {
+                            frames[last_idx] = json!({"at": 1.0});
+                        }
                         changed = true;
                     }
                 }
             }
+            let valid_split = split
+                .get("frames")
+                .and_then(Value::as_array)
+                .is_some_and(|f| f.len() >= 2);
+            if !valid_split {
+                scene_obj.remove("split");
+                changed = true;
+            }
+        } else if scene_obj.contains_key("split") {
+            scene_obj.remove("split");
+            changed = true;
         }
+
         if let Some(layers) = scene_obj.get_mut("layers").and_then(Value::as_array_mut) {
             if layers.len() > 6 {
                 layers.truncate(6);
                 changed = true;
             }
             for layer in layers.iter_mut().filter_map(Value::as_object_mut) {
-                let kind = layer.get("kind").and_then(Value::as_str).unwrap_or("").to_string();
-                let stroke = matches!(kind.as_str(), "ribbon" | "contour");
+                rename_alias(layer, "type", "kind");
+                rename_alias(layer, "strokeWidth", "width");
+                rename_alias(layer, "fill", "color");
+                rename_alias(layer, "stroke", "color");
+                let top_opacity = layer.remove("opacity").and_then(|v| v.as_f64()).map(|o| o.clamp(0.0, 1.0));
+                if top_opacity.is_some() {
+                    changed = true;
+                }
+                let raw_kind = layer.get("kind").and_then(Value::as_str).unwrap_or("ribbon");
+                let norm_kind = match raw_kind {
+                    "ribbon" | "band" | "curve" | "wave" => "ribbon",
+                    "contour" | "line" | "stroke" | "arc" | "path" | "ring" => "contour",
+                    "facet" | "polygon" | "shape" | "plane" | "slice" | "shard" => "facet",
+                    "wash" | "glow" | "blur" | "mist" | "ink" | "halo" => "wash",
+                    _ => "ribbon",
+                };
+                if layer.get("kind").and_then(Value::as_str) != Some(norm_kind) {
+                    layer.insert("kind".into(), json!(norm_kind));
+                    changed = true;
+                }
+                let stroke = matches!(norm_kind, "ribbon" | "contour");
                 for key in ["color", "highlight"] {
-                    if let Some(raw) = layer.get(key).and_then(Value::as_str) {
-                        if !is_hex_color(raw) {
-                            if let Some(norm) = normalize_hex_color(raw) {
+                    if let Some(raw) = layer.get(key).and_then(Value::as_str).map(str::to_string) {
+                        if !is_hex_color(&raw) {
+                            if let Some(norm) = normalize_hex_color(&raw) {
                                 layer.insert(key.into(), json!(norm));
-                                changed = true;
+                            } else if key == "color" {
+                                layer.insert(key.into(), json!("#537E78"));
+                            } else {
+                                layer.remove(key);
                             }
+                            changed = true;
                         }
+                    } else if layer.contains_key(key) {
+                        if key == "color" {
+                            layer.insert(key.into(), json!("#537E78"));
+                        } else {
+                            layer.remove(key);
+                        }
+                        changed = true;
                     }
+                }
+                if !layer.contains_key("color") {
+                    layer.insert("color".into(), json!("#537E78"));
+                    changed = true;
+                }
+                if let Some(b) = layer.get("blend").and_then(Value::as_str) {
+                    if !matches!(b, "normal" | "screen" | "overlay") {
+                        layer.remove("blend");
+                        changed = true;
+                    }
+                } else if layer.contains_key("blend") {
+                    layer.remove("blend");
+                    changed = true;
+                }
+                if retain_keys(layer, &["kind", "points", "color", "highlight", "width", "blend", "frames"]) {
+                    changed = true;
                 }
                 if stroke {
                     clamp_field(layer, "width", 1.0, 18.0, &mut changed);
@@ -251,32 +528,112 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                     changed = true;
                 }
                 if let Some(pts) = layer.get_mut("points").and_then(Value::as_array_mut) {
-                    if pts.len() > 12 {
-                        pts.truncate(12);
-                        changed = true;
-                    }
-                    for pt in pts.iter_mut().filter_map(Value::as_array_mut) {
-                        for coord in pt.iter_mut().take(2) {
-                            if let Some(v) = coord.as_f64() {
-                                let c = v.clamp(0.0, 100.0);
-                                if (c - v).abs() > 1e-9 {
-                                    *coord = json!(round2(c));
-                                    changed = true;
+                    for pt in pts.iter_mut() {
+                        if let Some(obj) = pt.as_object() {
+                            if let (Some(x), Some(y)) = (obj.get("x").and_then(Value::as_f64), obj.get("y").and_then(Value::as_f64)) {
+                                *pt = json!([round2(x.clamp(0.0, 100.0)), round2(y.clamp(0.0, 100.0))]);
+                                changed = true;
+                            }
+                        } else if let Some(arr) = pt.as_array_mut() {
+                            if arr.len() > 2 {
+                                arr.truncate(2);
+                                changed = true;
+                            }
+                            for coord in arr.iter_mut().take(2) {
+                                if let Some(v) = coord.as_f64() {
+                                    let c = v.clamp(0.0, 100.0);
+                                    if (c - v).abs() > 1e-9 {
+                                        *coord = json!(round2(c));
+                                        changed = true;
+                                    }
                                 }
                             }
                         }
                     }
+                    pts.retain(|p| p.as_array().is_some_and(|a| a.len() == 2 && a.iter().all(|v| v.as_f64().is_some())));
+                    // 若模型用 2 个端点画中缝微光或直线，自动补入中点使其满足 3..=12 点约束
+                    if pts.len() == 2 {
+                        let (x0, y0) = (pts[0][0].as_f64().unwrap_or(20.0), pts[0][1].as_f64().unwrap_or(50.0));
+                        let (x1, y1) = (pts[1][0].as_f64().unwrap_or(80.0), pts[1][1].as_f64().unwrap_or(50.0));
+                        if (x1 - x0).hypot(y1 - y0) > 0.5 {
+                            let mid = json!([round2((x0 + x1) * 0.5), round2((y0 + y1) * 0.5)]);
+                            pts.insert(1, mid);
+                            changed = true;
+                        }
+                    }
+                    // 若面片（facet / wash）三点共线导致面积为 0，给中点增加微小法向厚度
+                    if !stroke && pts.len() >= 3 {
+                        let (x0, y0) = (pts[0][0].as_f64().unwrap_or(0.0), pts[0][1].as_f64().unwrap_or(0.0));
+                        if let Some((x1, y1)) = pts.iter().skip(1).find_map(|p| {
+                            let (px, py) = (p[0].as_f64()?, p[1].as_f64()?);
+                            ((px - x0).hypot(py - y0) > 0.5).then_some((px, py))
+                        }) {
+                            let has_area = pts.iter().any(|p| {
+                                let (px, py) = (p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0));
+                                ((x1 - x0) * (py - y0) - (y1 - y0) * (px - x0)).abs() > 0.05
+                            });
+                            if !has_area {
+                                let len = (x1 - x0).hypot(y1 - y0).max(1.0);
+                                let nx = -(y1 - y0) / len * 2.5;
+                                let ny = (x1 - x0) / len * 2.5;
+                                let mx = round2((pts[1][0].as_f64().unwrap_or(50.0) + nx).clamp(0.0, 100.0));
+                                let my = round2((pts[1][1].as_f64().unwrap_or(50.0) + ny).clamp(0.0, 100.0));
+                                pts[1] = json!([mx, my]);
+                                changed = true;
+                            }
+                        }
+                    }
+                    if pts.len() > 12 {
+                        pts.truncate(12);
+                        changed = true;
+                    }
+                }
+                if !layer.get("frames").is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
+                    let peak = round2(top_opacity.unwrap_or(0.75).clamp(0.15, 1.0));
+                    let synth = if closes {
+                        json!([{"at": 0.0, "opacity": 0.0}, {"at": 0.45, "opacity": peak}, {"at": 1.0, "opacity": 0.0}])
+                    } else {
+                        json!([{"at": 0.0, "opacity": 0.0}, {"at": 1.0, "opacity": peak}])
+                    };
+                    layer.insert("frames".into(), synth);
+                    changed = true;
                 }
                 if let Some(frames) = layer.get_mut("frames").and_then(Value::as_array_mut) {
-                    let closes = !matches!(state.as_str(), "hover" | "pressed");
-                    let ended_early = frames.last().and_then(|f| f["at"].as_f64()).is_some_and(|at| {
+                    let ended_early = frames.last().and_then(|f| {
+                        f.get("at").or_else(|| f.get("offset")).or_else(|| f.get("time")).and_then(Value::as_f64)
+                    }).is_some_and(|at| {
                         let norm = if at > 1.0 && at <= 100.0 { at / 100.0 } else { at };
                         norm < 0.999
                     });
-                    if sanitize_frame_times(frames) {
-                        changed = true;
-                    }
                     for frame in frames.iter_mut().filter_map(Value::as_object_mut) {
+                        if rename_alias(frame, "offset", "at") | rename_alias(frame, "time", "at")
+                            | rename_alias(frame, "shift", "x") | rename_alias(frame, "translateX", "x")
+                            | rename_alias(frame, "lift", "y") | rename_alias(frame, "translateY", "y")
+                            | rename_alias(frame, "rotate", "turn") | rename_alias(frame, "angle", "turn") {
+                            changed = true;
+                        }
+                        if let Some(s) = frame.remove("scale").and_then(|v| v.as_f64()) {
+                            frame.entry("scaleX").or_insert_with(|| json!(s));
+                            frame.entry("scaleY").or_insert_with(|| json!(s));
+                            changed = true;
+                        }
+                        if let Some(mult) = top_opacity {
+                            let cur = frame.get("opacity").and_then(Value::as_f64).unwrap_or(1.0);
+                            frame.insert("opacity".into(), json!(round2((cur * mult).clamp(0.0, 1.0))));
+                        }
+                        if let Some(raw_e) = frame.get("easing").and_then(Value::as_str).map(str::to_string) {
+                            match normalize_easing_str(&raw_e) {
+                                Some(norm) if norm != raw_e => { frame.insert("easing".into(), json!(norm)); changed = true; }
+                                None => { frame.remove("easing"); changed = true; }
+                                _ => {}
+                            }
+                        } else if frame.contains_key("easing") {
+                            frame.remove("easing");
+                            changed = true;
+                        }
+                        if retain_keys(frame, &["at", "x", "y", "scaleX", "scaleY", "turn", "opacity", "reveal", "easing"]) {
+                            changed = true;
+                        }
                         clamp_field(frame, "x", -100.0, 100.0, &mut changed);
                         clamp_field(frame, "y", -100.0, 100.0, &mut changed);
                         clamp_field(frame, "scaleX", 0.1, 3.0, &mut changed);
@@ -289,14 +646,27 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                             changed = true;
                         }
                     }
+                    if sanitize_frame_times(frames) {
+                        changed = true;
+                    }
                     if closes && frames.len() >= 2 {
                         let first = frames[0].clone();
                         let last_idx = frames.len() - 1;
-                        let same_pose = ["x", "y", "scaleX", "scaleY", "turn", "opacity", "reveal"].iter().all(|k| {
+                        let is_visible = |f: &Value| {
+                            f["opacity"].as_f64().unwrap_or(1.0) > 0.0
+                                && (!stroke || f["reveal"].as_f64().unwrap_or(1.0) > 0.0)
+                        };
+                        let both_hidden = !is_visible(&first) && !is_visible(&frames[last_idx]);
+                        let same_pose = both_hidden || ["x", "y", "scaleX", "scaleY", "turn", "opacity", "reveal"].iter().all(|k| {
                             let def = if matches!(*k, "scaleX" | "scaleY" | "opacity" | "reveal") { 1.0 } else { 0.0 };
                             let a = first[*k].as_f64().unwrap_or(def);
                             let b = frames[last_idx][*k].as_f64().unwrap_or(def);
-                            (a - b).abs() < 1e-4
+                            if *k == "turn" {
+                                let turns = (a - b) / 360.0;
+                                (turns - turns.round()).abs() < 1e-6
+                            } else {
+                                (a - b).abs() < 1e-4
+                            }
                         });
                         if !same_pose {
                             let mut closing = first;
@@ -314,6 +684,14 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                         }
                     }
                 }
+            }
+            let before_layers = layers.len();
+            layers.retain(|l| {
+                l.get("points").and_then(Value::as_array).is_some_and(|p| p.len() >= 3)
+                    && l.get("frames").and_then(Value::as_array).is_some_and(|f| f.len() >= 2)
+            });
+            if layers.len() != before_layers {
+                changed = true;
             }
         }
     }
@@ -907,9 +1285,12 @@ pub(crate) fn evaluate_shell_aesthetics(
                             }
                         }
                     }
+                    let span_x = max_x - min_x;
+                    let span_y = max_y - min_y;
+                    let thick_block = kind != "facet" || (span_x > 14.0 && span_y > 14.0);
                     let covers_center_box = min_x <= 36.0 && max_x >= 64.0 && min_y <= 36.0 && max_y >= 64.0;
                     let mostly_in_center = inside_center * 2 > points.len();
-                    if covers_center_box || mostly_in_center {
+                    if thick_block && (covers_center_box || mostly_in_center) {
                         return Err(format!(
                             "{state} 的图形大面积盖住了中心读数区 (35..65)。请把形状移至球缘外圈（半径 32–46），或改用 recipes 中的 arc-glint / rim-sweep / edge-wash 语义原语。"
                         ));
@@ -917,13 +1298,20 @@ pub(crate) fn evaluate_shell_aesthetics(
                 }
             }
 
-            // 2. 与当前球面底色的最低可见对比度检查
+            // 2. 与当前球面底色的最低可见对比度或冷暖色差检查
             if let Some(paper_hex) = paper {
                 for key in ["color", "highlight"] {
                     if let Some(hex) = layer[key].as_str() {
                         if let Some(ratio) = contrast_ratio(hex, paper_hex) {
                             checked_colors = true;
-                            max_contrast = max_contrast.max(ratio);
+                            let chroma_boost = match (parse_rgb(hex), parse_rgb(paper_hex)) {
+                                (Some([r1, g1, b1]), Some([r2, g2, b2])) => {
+                                    let dist = ((r1 - r2).powi(2) + (g1 - g2).powi(2) + (b1 - b2).powi(2)).sqrt();
+                                    if dist >= 0.16 { 0.25 } else { 0.0 }
+                                }
+                                _ => 0.0,
+                            };
+                            max_contrast = max_contrast.max(ratio + chroma_boost);
                         }
                     }
                 }

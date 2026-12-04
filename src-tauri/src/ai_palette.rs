@@ -1687,7 +1687,11 @@ fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbi
     }
     let motion = crate::ball_shell::parse_generated(content.as_bytes()).map_err(|reason|
         shell_frame_diagnostic(content).unwrap_or_else(|| if reason.starts_with("请选择球体动效插件 JSON") {
-            "模型返回的球体插件字段或版本不符。请将场景放入 states；球体关键帧和球外物件关键帧分别使用对应字段。".into()
+            if input["version"] == 3 && input["format"] != "edgenote.ball-design" {
+                "模型返回的 v3 球体动效字段不完整。请确保根对象含 format、version:3、name、states，且每个活动场景包含有效的 recipes、layers、split 或 frames。".into()
+            } else {
+                "模型返回的球体插件字段或版本不符。请将场景放入 states；球体关键帧和球外物件关键帧分别使用对应字段。".into()
+            }
         } else {reason}))?;
     if motion.is_static() { return Err("模型未返回运动状态。".into()); }
     Ok(motion)
@@ -1803,6 +1807,26 @@ fn shell_frame_diagnostic(content: &str) -> Option<String> {
                 faults.push(format!("{path}.frames 的 at 须从0严格递增到1，淡出前后要用不同的时刻，最后一帧显式写 at=1"));
             }
             if faults.len()>=6 {break}
+        }
+        if value["version"] == 3 {
+            if scenes[state]["ornaments"].as_array().is_some_and(|a| !a.is_empty()) {
+                faults.push(format!("{state} 在 version 3 中不支持 ornaments，请改用 layers 或 split"));
+            }
+            for (i, layer) in scenes[state]["layers"].as_array().into_iter().flatten().take(6).enumerate() {
+                let path = format!("{state}.layers[{i}]");
+                if layer["points"].as_array().is_none_or(|pts| !(3..=12).contains(&pts.len())) {
+                    faults.push(format!("{path}.points 须有 3 至 12 个 [x,y] 二维坐标点（范围 0..100）"));
+                }
+                if layer["frames"].as_array().is_none_or(|f| !(2..=12).contains(&f.len())) {
+                    faults.push(format!("{path}.frames 须有 2 至 12 个关键帧，at 从 0 严格递增到 1"));
+                }
+                if faults.len() >= 6 { break; }
+            }
+            if let Some(split) = scenes[state].get("split").and_then(Value::as_object) {
+                if split.get("frames").and_then(Value::as_array).is_none_or(|f| !(2..=12).contains(&f.len())) {
+                    faults.push(format!("{state}.split.frames 须有 2 至 12 个关键帧，仅使用 at、gap、slide、fold"));
+                }
+            }
         }
         if faults.len() >= 4 { break; }
     }
@@ -3449,5 +3473,92 @@ mod tests {
         let serialized = serde_json::to_value(&motion).unwrap();
         assert!(serialized["states"]["idle"].is_object());
         assert!(serialized["states"]["pressed"].is_null());
+    }
+
+    #[test]
+    fn noisy_v3_split_and_seam_glow_response_sanitizes_and_compiles_on_first_pass() {
+        let description = "球面像被一道看不见的缝从正中缓缓掰开，上半层先向后错开半步，露出底下偏冷的一层薄光，下半层才跟着追上来，两层错着走一小段又慢慢对齐合拢，最后停一拍，只留缝口一线微光散掉。";
+        let ctx = shell_compiler::BallSurfaceContext {
+            tone: Some("light".into()),
+            paper_color: Some("#EAE6DF".into()),
+            accent_color: Some("#537E78".into()),
+            shape: Some("circle".into()),
+        };
+        let noisy_reply = json!({
+            "version": "3",
+            "name": "中缝薄光错合",
+            "description": "extra root field from flash model",
+            "states": {
+                "idle": {
+                    "duration": 4200,
+                    "repeat": true,
+                    "split": {
+                        "direction": "horizontal",
+                        "color": "#B8E2F2",
+                        "frames": [
+                            { "offset": 0, "open": 0, "shift": 0, "easing": "ease-out" },
+                            { "offset": 0.25, "open": 5.5, "shift": -4.2, "angle": -8, "easing": "ease-in-out" },
+                            { "offset": 0.55, "open": 4.0, "shift": 2.4, "angle": 6 },
+                            { "offset": 0.80, "open": 0, "shift": 0, "angle": 0 }
+                        ]
+                    },
+                    "layers": [
+                        {
+                            "id": "under-glow",
+                            "type": "glow",
+                            "fill": "#A8D8EA",
+                            "highlight": "#DFF6FF",
+                            "opacity": 0.72,
+                            "points": [
+                                { "x": 14, "y": 46 },
+                                { "x": 86, "y": 46 },
+                                { "x": 86, "y": 54 },
+                                { "x": 14, "y": 54 }
+                            ],
+                            "frames": [
+                                { "time": 0, "opacity": 0 },
+                                { "time": 0.30, "opacity": 0.9, "scale": 1.06, "easing": "easeOut" },
+                                { "time": 0.75, "opacity": 0.35 },
+                                { "time": 1.0, "opacity": 0 }
+                            ]
+                        },
+                        {
+                            "id": "seam-line",
+                            "kind": "contour",
+                            "stroke": "#6CA6C1",
+                            "highlight": "#E8F9FF",
+                            "strokeWidth": 2.4,
+                            "points": [[12, 50], [88, 50]],
+                            "frames": [
+                                { "at": 0, "reveal": 0, "opacity": 0 },
+                                { "at": 0.32, "reveal": 1, "opacity": 0.95 },
+                                { "at": 0.82, "reveal": 1, "opacity": 0.72 },
+                                { "at": 1, "reveal": 0, "opacity": 0 }
+                            ]
+                        }
+                    ]
+                }
+            }
+        });
+        assert!(crate::ball_shell::parse(noisy_reply.to_string().as_bytes()).is_err());
+        let works = std::sync::Mutex::default();
+        let mut attempts = 0usize;
+        let motion = tauri::async_runtime::block_on(generate_shell_with_history(
+            description,
+            Some("seam-split-glow"),
+            &[],
+            Some(&ctx),
+            &works,
+            |_| {
+                attempts += 1;
+                std::future::ready(Ok(response(&noisy_reply.to_string())))
+            },
+        ))
+        .expect("noisy v3 split + seam glow should sanitize and pass on the first attempt");
+        assert_eq!(attempts, 1);
+        let out = serde_json::to_value(&motion).unwrap();
+        assert_eq!(out["states"]["idle"]["split"]["axis"], "horizontal");
+        assert_eq!(out["states"]["idle"]["layers"].as_array().unwrap().len(), 2);
+        assert_eq!(out["states"]["idle"]["layers"][1]["points"].as_array().unwrap().len(), 3);
     }
 }
