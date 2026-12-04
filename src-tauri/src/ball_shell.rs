@@ -382,7 +382,6 @@ pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallShellMotion, String> {
             }
             for layer in &mut scene.layers { layer.normalize_generated(scene.duration_ms); }
             if let Some(split) = &mut scene.split { split.normalize_generated(scene.duration_ms); }
-            continue;
         }
         if motion.version == 2 {
             if let Some(unit) = generated_time_unit(scene.frames.iter().map(|f| f.at), scene.duration_ms) {
@@ -429,8 +428,9 @@ pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallShellMotion, String> {
                     if (88.0..=108.0).contains(value) { *value /= 100.0; }
                 }
             }
-            if max_lift>4.0 && max_lift<=8.0 {
-                frame.lift = frame.lift.map(|v|(v/max_lift*4.0).clamp(-4.0,4.0));
+            let lift_limit = if motion.version == 3 { 12.0 } else { 4.0 };
+            if max_lift>lift_limit && max_lift<=lift_limit*2.0 {
+                frame.lift = frame.lift.map(|v|(v/max_lift*lift_limit).clamp(-lift_limit,lift_limit));
             }
             if max_turn>8.0 && max_turn<=16.0 {
                 frame.turn = frame.turn.map(|v|(v/max_turn*8.0).clamp(-8.0,8.0));
@@ -442,8 +442,8 @@ pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallShellMotion, String> {
 
         // Interaction can hold its final pose. A loop or one-shot alarm needs
         // time to travel home, so keep the old final pose and add a return leg.
-        let enter = !frames[0].at_rest();
-        let leave = closes && (!frames.last().unwrap().at_rest() || scene.ornaments.iter().any(|actor|!actor.closed()));
+        let enter = motion.version != 3 && !frames[0].at_rest();
+        let leave = motion.version != 3 && closes && (!frames.last().unwrap().at_rest() || scene.ornaments.iter().any(|actor|!actor.closed()));
         if (enter || leave) && frames.len() + usize::from(enter) + usize::from(leave) <= 12 {
             let settle=(180.0 / f64::from(scene.duration_ms.max(1))).clamp(0.15,0.30);
             let start = if enter { settle } else { 0.0 };
@@ -556,6 +556,22 @@ mod tests {
         let mut static_hidden = value.clone();
         static_hidden["states"]["idle"]["layers"][0]["frames"] = json!([{"at":0,"opacity":0},{"at":1,"opacity":0,"x":80}]);
         assert!(parse(&bytes(&static_hidden)).is_err());
+    }
+
+    #[test]
+    fn generated_v3_repairs_main_track_with_v3_bounds() {
+        let value = json!({"format":FORMAT,"name":"轻微越界","version":3,"states":{"idle":{
+            "durationMs":2400,"frames":[{"at":0},{"at":0.5,"lift":12.5,"turn":9,"scale":0.8},{"at":1}]}}});
+        let bytes = serde_json::to_vec(&value).unwrap();
+        assert!(parse(&bytes).is_err());
+        let fixed = parse_generated(&bytes).unwrap();
+        let frame = &fixed.states["idle"].frames[1];
+        assert_eq!((frame.lift, frame.turn, frame.scale), (Some(12.0), Some(8.0), Some(0.86)));
+        assert!(parse(&serde_json::to_vec(&fixed).unwrap()).is_ok());
+
+        let mut excessive = value;
+        excessive["states"]["idle"]["frames"][1]["lift"] = json!(24.1);
+        assert!(parse_generated(&serde_json::to_vec(&excessive).unwrap()).is_err());
     }
 
     #[test]

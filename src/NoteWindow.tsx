@@ -31,7 +31,7 @@ function matchesNoteDraft(saved: Draft, current: Draft) {
 }
 
 export default function NoteWindow({ id }: { id: string }) {
-  const { snapshot, error, mutate, dispatch, reload } = useSnapshot();
+  const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying } = useSnapshot();
   const { confirm, dismissConfirmation } = useAppConfirmation();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editorGeneration, setEditorGeneration] = useState<number | null>(null);
@@ -309,7 +309,13 @@ export default function NoteWindow({ id }: { id: string }) {
         onClick={() => { void setLayout(undefined, true); }}><Icon name="arrow" size={16} /></button>
       <button className="icon-button small" aria-label="关闭窗口" title="关闭窗口" onClick={() => { void close(); }}><Icon name="close" size={16} /></button>
     </header>
-    {!entry || entry.archived || entry.trashed ? <p className="note-status" role="status">{error || (entry?.trashed ? '这张纸笺已移入废纸篓' : snapshot ? '这张纸笺已归档或不存在' : '正在读取…')}</p> : <>
+    {!entry || entry.archived || entry.trashed ? <div className="note-status">
+      <p role={error ? 'alert' : 'status'}>{error || (entry?.trashed ? '这张纸笺已移入废纸篓' : snapshot ? '这张纸笺已归档或不存在' : '正在读取…')}</p>
+      {!snapshot && error && <div className="note-recovery-actions">
+        <button type="button" className="primary-button" disabled={retrying} onClick={() => { void retryLoad(); }}>{retrying ? '正在读取…' : '重新读取'}</button>
+        <button type="button" className="plain-button" onClick={() => { void api.openWorkbenchSection('all').catch(announce); }}>打开纸笺中心</button>
+      </div>}
+    </div> : <>
       <div className="note-content" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={event => {
           if (editing && event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !composing.current) {

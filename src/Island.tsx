@@ -163,8 +163,24 @@ function hourMinuteLabel(minutes: number) {
   return `${Math.floor(minutes / 60)}时${String(minutes % 60).padStart(2, '0')}分`;
 }
 
+function bodyPreviewPlacement(anchor: HTMLButtonElement, explicit: boolean) {
+  const { top, bottom } = anchor.getBoundingClientRect();
+  const inset = 8;
+  const aboveEdge = Math.min(innerHeight - inset, top - 4);
+  const belowEdge = Math.max(inset, bottom + 4);
+  const aboveSpace = aboveEdge - inset;
+  const belowSpace = innerHeight - inset - belowEdge;
+  const preferredHeight = explicit ? 360 : 250;
+  const above = belowSpace < preferredHeight && aboveSpace > belowSpace;
+  // 锚点两侧空间有限时，阅读层可在面板内覆盖部分列表，保留正文和操作区。
+  const minimumHeight = Math.min(explicit ? 290 : 160, innerHeight - 2 * inset);
+  const maxHeight = Math.min(preferredHeight, Math.max(minimumHeight, above ? aboveSpace : belowSpace));
+  const edge = above ? Math.max(aboveEdge, inset + maxHeight) : Math.min(belowEdge, innerHeight - inset - maxHeight);
+  return { top: edge, maxHeight, above };
+}
+
 export default function Island() {
-  const { snapshot, error, mutate, dispatch, reload, clearError } = useSnapshot(true);
+  const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying, clearError } = useSnapshot(true);
   const [status, setStatus] = useState('');
   const [mode, setMode] = useState<IslandMode>(api.isDesktop ? 'compact' : 'peek');
   const [floatDesignPicker, setFloatDesignPicker] = useState(false);
@@ -231,6 +247,7 @@ export default function Island() {
   const [systemReducedMotion, setSystemReducedMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const previewTimer = useRef<ReturnType<typeof setTimeout>>();
   const previewSurface = useRef<HTMLElement>(null);
+  const previewDialog = useRef<HTMLDialogElement>(null);
   const previewCloseButton = useRef<HTMLButtonElement>(null);
   const openingWindow = useRef(false);
   const settings = snapshot?.data.settings;
@@ -513,32 +530,44 @@ export default function Island() {
   useLayoutEffect(() => () => clearTimeout(hover.current), [dock, expandTrigger, expandDelay]);
   useLayoutEffect(() => cancelLeave, [dock, collapseDelay]);
 
-  const closeBodyPreview = () => { clearTimeout(previewTimer.current); setBodyPreview(null); };
+  const closeBodyPreview = () => {
+    clearTimeout(previewTimer.current);
+    previewDialog.current?.close();
+    setBodyPreview(null);
+  };
   const dismissBodyPreview = () => {
     if (!bodyPreview) return;
     closeBodyPreview();
     if (!bodyPreview.trigger) return;
     const anchorKey = readerAnchorKey(bodyPreview.id, bodyPreview.originalDate);
-    const trigger = bodyPreview.trigger.isConnected ? bodyPreview.trigger :
-      [...(islandSurface.current?.querySelectorAll<HTMLButtonElement>('[data-island-reader-target]') ?? [])]
-        .find(button => button.dataset.islandReaderTarget === anchorKey);
-    (trigger ?? islandSurface.current?.querySelector<HTMLButtonElement>('.island-feed-link'))?.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      const trigger = bodyPreview.trigger?.isConnected ? bodyPreview.trigger :
+        [...(islandSurface.current?.querySelectorAll<HTMLButtonElement>('[data-island-reader-target]') ?? [])]
+          .find(button => button.dataset.islandReaderTarget === anchorKey);
+      (trigger ?? islandSurface.current?.querySelector<HTMLButtonElement>('.island-feed-link'))?.focus({ preventScroll: true });
+    });
   };
   const previewTrigger = bodyPreview?.trigger;
   useLayoutEffect(() => {
     if (!previewTrigger) return;
     cancelLeave();
+    const dialog = previewDialog.current;
+    if (dialog && !dialog.open) dialog.showModal();
     previewCloseButton.current?.focus({ preventScroll: true });
   }, [previewTrigger]);
   useEffect(() => {
     let alive = true;
     const cleanups: Array<() => void> = [];
-    const closePassivePreview = () => {
+    const repositionPreview = () => {
       clearTimeout(previewTimer.current);
-      setBodyPreview(value => value?.trigger ? value : null);
+      setBodyPreview(value => {
+        if (!value?.trigger) return null;
+        if (!value.trigger.isConnected) return null;
+        return { ...value, ...bodyPreviewPlacement(value.trigger, true) };
+      });
     };
-    window.addEventListener('resize', closePassivePreview);
-    cleanups.push(() => window.removeEventListener('resize', closePassivePreview));
+    window.addEventListener('resize', repositionPreview);
+    cleanups.push(() => window.removeEventListener('resize', repositionPreview));
     for (const [name, action] of [
       ['request-open', () => openRequestedCapture.current?.()],
       ['request-collapse', () => switchRef.current('compact')],
@@ -1347,20 +1376,8 @@ export default function Island() {
     const show = () => {
       if (!anchor.isConnected || modeRef.current !== 'peek' || openingWindow.current ||
           currentState.current?.generation !== generation) return;
-      const { top, bottom } = anchor.getBoundingClientRect();
-      const inset = 8;
-      const aboveEdge = Math.min(innerHeight - inset, top - 4);
-      const belowEdge = Math.max(inset, bottom + 4);
-      const aboveSpace = aboveEdge - inset;
-      const belowSpace = innerHeight - inset - belowEdge;
-      const preferredHeight = explicit ? 360 : 250;
-      const above = belowSpace < preferredHeight && aboveSpace > belowSpace;
-      // 锚点两侧空间有限时，阅读层可在面板内覆盖部分列表，保留正文和操作区。
-      const minimumHeight = Math.min(explicit ? 290 : 160, innerHeight - 2 * inset);
-      const maxHeight = Math.min(preferredHeight, Math.max(minimumHeight, above ? aboveSpace : belowSpace));
-      const edge = above ? Math.max(aboveEdge, inset + maxHeight) : Math.min(belowEdge, innerHeight - inset - maxHeight);
-      setBodyPreview({ id: item.id, generation, originalDate: occurrence?.originalDate, top: edge,
-        maxHeight, above, trigger: explicit ? anchor : undefined });
+      setBodyPreview({ id: item.id, generation, originalDate: occurrence?.originalDate,
+        ...bodyPreviewPlacement(anchor, explicit), trigger: explicit ? anchor : undefined });
     };
     if (explicit) show();
     else previewTimer.current = setTimeout(show, 360);
@@ -1377,7 +1394,8 @@ export default function Island() {
   const previewValid = Boolean(previewItem && (!bodyPreview?.originalDate || previewOccurrence));
   useEffect(() => {
     if (!bodyPreview || previewValid) return;
-    setBodyPreview(null);
+    if (bodyPreview.trigger) dismissBodyPreview();
+    else closeBodyPreview();
     if (bodyPreview.trigger) setStatus(bodyPreview.generation === snapshot?.generation ? '这张纸笺或本期排期已发生变化。' : '资料库已切换。');
   }, [bodyPreview, previewValid, snapshot?.generation]);
   const readerWrite = usePaperReaderCompletion({ dispatch, snapshotRef: currentState,
@@ -1392,6 +1410,17 @@ export default function Island() {
     if (done !== (occurrence?.done ?? item.done)) return;
     void readerWrite.complete({ type: 'setDone', id: item.id, date: occurrence?.originalDate, done: !done }, latest.generation);
   };
+  const paperPreview = bodyPreview && previewItem ? <PaperReader entry={previewItem} occurrence={previewOccurrence}
+    categoryLabel={categories.find(category => category.id === previewItem.categoryId)?.name}
+    titleId="island-paper-reader-title" closeButtonRef={previewCloseButton} onClose={dismissBodyPreview}
+    readOnlyPreview={!previewTrigger} busy={readerWrite.busy} feedback={readerWrite.feedback}
+    onEdit={() => { void handoffToWindow(async () => {
+      const generation = validateEntryHandoff(previewItem.id, bodyPreview.originalDate, bodyPreview.generation);
+      await api.openNoteWindow(previewItem.id, generation);
+    }); }}
+    onAdjustSchedule={(previewOccurrence || !previewItem.schedule) ?
+      () => openWorkbench(previewItem.id, bodyPreview.originalDate, 'schedule', bodyPreview.generation) : undefined}
+    onCompletion={previewItem.kind === 'task' && (previewOccurrence || !previewItem.schedule) ? completePreview : undefined} /> : null;
   const currentBody = peekSubject && <section className="island-feed-current" aria-label={focusVisible ? '专注计时' : '当前纸笺'}>
     <div className="island-overview" data-island-motion-part>
       <div className="island-current">
@@ -1935,9 +1964,12 @@ export default function Island() {
           </div> : peekLayout === 'empty' ? <EmptyState icon={<Icon name={!snapshot && showFeedback ? 'alert' : 'note'} size={23} />}
             title={snapshot ? activeCategory ? '这个分类还没有纸笺' : '还没有纸笺' : showFeedback ? '暂时无法读取纸笺' : '正在读取纸笺…'}
             hint={snapshot ? '在这里记录待办或随手记，方便之后找到。' : showFeedback || '正在载入本机纸笺与分类。'}>
-            {snapshot && <button type="button" className="primary-button" disabled={captureLocked} onClick={openInlineCapture}>
+            {snapshot ? <button type="button" className="primary-button" disabled={captureLocked} onClick={openInlineCapture}>
               <Icon name="plus" size={14} />新建纸笺
-            </button>}
+            </button> : error && <>
+              <button type="button" className="primary-button" disabled={retrying} onClick={() => { void retryLoad(); }}>{retrying ? '正在读取…' : '重新读取'}</button>
+              <button type="button" className="plain-button" onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('all')); }}>打开纸笺中心</button>
+            </>}
           </EmptyState> : <>{!filteringFeed && <>{currentBody}{reminderBody}</>}{displayGroups.map(({ id, label, rows }) =>
             <FeedGroup key={id} id={id} label={label} count={rows.length} query={feedSearch?.trim() ?? ''}
               defaultOpen={id === 'pending' || !visiblePending.length || rows.length < 4}
@@ -1959,26 +1991,16 @@ export default function Island() {
       {mode === 'peek' && !captureInPanel && snapshot && showFeedback && !readerWrite.feedback?.onRetry && <footer className="island-feed-footer">
           <span className="island-message" role={feedbackRole} title={showFeedback}>{showFeedback}</span>
         </footer>}
-      {mode === 'peek' && bodyPreview && previewItem && previewValid && <aside ref={previewSurface} className="island-body-preview"
-        role={previewTrigger ? 'dialog' : undefined} aria-labelledby={previewTrigger ? 'island-paper-reader-title' : undefined}
-        aria-label={previewTrigger ? undefined : '纸笺正文预览'} data-active={Boolean(previewTrigger) || undefined}
-        style={{ top: bodyPreview.top, maxHeight: bodyPreview.maxHeight }}
-        data-above={bodyPreview.above || undefined} onPointerEnter={() => clearTimeout(previewTimer.current)} onPointerLeave={hideBodyPreview}
-        onFocusCapture={() => clearTimeout(previewTimer.current)} onBlur={event => {
-          if (!previewTrigger && !event.currentTarget.contains(event.relatedTarget)) hideBodyPreview();
-        }}>
-        <PaperReader entry={previewItem} occurrence={previewOccurrence}
-          categoryLabel={categories.find(category => category.id === previewItem.categoryId)?.name}
-          titleId="island-paper-reader-title" closeButtonRef={previewCloseButton} onClose={dismissBodyPreview}
-          readOnlyPreview={!previewTrigger} busy={readerWrite.busy} feedback={readerWrite.feedback}
-          onEdit={() => { void handoffToWindow(async () => {
-            const generation = validateEntryHandoff(previewItem.id, bodyPreview.originalDate, bodyPreview.generation);
-            await api.openNoteWindow(previewItem.id, generation);
-          }); }}
-          onAdjustSchedule={(previewOccurrence || !previewItem.schedule) ?
-            () => openWorkbench(previewItem.id, bodyPreview.originalDate, 'schedule', bodyPreview.generation) : undefined}
-          onCompletion={previewItem.kind === 'task' && (previewOccurrence || !previewItem.schedule) ? completePreview : undefined} />
-      </aside>}
+      {mode === 'peek' && bodyPreview && previewItem && previewValid && (previewTrigger ? <dialog ref={previewDialog}
+        className="island-body-preview" aria-labelledby="island-paper-reader-title" data-active="true"
+        style={{ top: bodyPreview.top, maxHeight: bodyPreview.maxHeight }} data-above={bodyPreview.above || undefined}
+        onCancel={event => { event.preventDefault(); dismissBodyPreview(); }}>{paperPreview}</dialog> :
+        <aside ref={previewSurface} className="island-body-preview" aria-label="纸笺正文预览"
+          style={{ top: bodyPreview.top, maxHeight: bodyPreview.maxHeight }} data-above={bodyPreview.above || undefined}
+          onPointerEnter={() => clearTimeout(previewTimer.current)} onPointerLeave={hideBodyPreview}
+          onFocusCapture={() => clearTimeout(previewTimer.current)} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) hideBodyPreview();
+          }}>{paperPreview}</aside>)}
     </section>}
     {categoryForm && mode !== 'compact' && <CategoryDialog key={categoryForm.id} category={categoryForm} categories={categories}
       defaults={defaults} nameLimit={categoryNameLimit} onClose={() => setCategoryForm(null)} onSave={saveCategory} />}

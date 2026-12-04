@@ -142,6 +142,10 @@ export default function BallPresetSettings({
   const full = presets.length >= ballPresetLimit && !existing;
   const uncheckedJson = json !== validatedJson;
   const canValidate = Boolean(json.trim()) && jsonEncoder.encode(json).length <= designFileLimit;
+  const jsonSizeError = Boolean(json.trim()) && !canValidate;
+  const nameError = duplicate || Boolean(nameForSave) && !validName;
+  const jsonErrorId = id + '-json-error';
+  const nameErrorId = id + '-name-error';
   const canApply = Boolean(candidate && !uncheckedJson && !busy);
   const canSave = canApply && validName && !duplicate && !full;
   const candidateForExport = uncheckedJson ? undefined : candidate ?? active?.design;
@@ -500,7 +504,8 @@ export default function BallPresetSettings({
         {source === 'json' && <div className="ball-preset-json">
           <label htmlFor={id + '-json'}>方案 JSON</label>
           <textarea id={id + '-json'} rows={9} value={json} readOnly={Boolean(busy)} spellCheck={false}
-            maxLength={designFileLimit} aria-invalid={Boolean(json.trim()) && !canValidate || undefined}
+            maxLength={designFileLimit} aria-invalid={jsonSizeError || undefined}
+            aria-describedby={jsonSizeError ? jsonErrorId : undefined}
             placeholder="粘贴方案 JSON，也可以载入示例后修改" onChange={event => {
               candidateRevision.current += 1;
               const text = event.currentTarget.value;
@@ -517,7 +522,7 @@ export default function BallPresetSettings({
               {busy === 'validate' ? '正在验证…' : '验证并预览'}
             </button>
           </div>
-          {!canValidate && Boolean(json.trim()) && <p className="island-setting-hint">搭配文件最大 1 MiB，独立方案第 1 版最大 64 KiB，第 2 版最大 256 KiB。</p>}
+          {jsonSizeError && <p id={jsonErrorId} className="island-setting-hint">搭配文件最大 1 MiB，独立方案第 1 版最大 64 KiB，第 2 版最大 256 KiB。</p>}
         </div>}
 
         {(candidate || uncheckedJson) && <div className="ball-preset-result" aria-label="方案预览与保存" role="group">
@@ -541,7 +546,7 @@ export default function BallPresetSettings({
             <label className="ball-preset-name">方案名称
               <input value={name} maxLength={designNameLimit * 2} placeholder="例如：松墨环光"
                 disabled={Boolean(busy) || uncheckedJson}
-                aria-invalid={duplicate || (Boolean(nameForSave) && !validName) || undefined} onChange={event => {
+                aria-invalid={nameError || undefined} aria-describedby={nameError ? nameErrorId : undefined} onChange={event => {
                   editCandidate({ name: event.currentTarget.value });
                   setFeedback(undefined);
                 }} />
@@ -559,7 +564,7 @@ export default function BallPresetSettings({
               </button>
             </div>
           </div>
-          {(duplicate || full || (nameForSave && !validName)) && <p className="island-setting-hint">
+          {(duplicate || full || (nameForSave && !validName)) && <p id={nameError ? nameErrorId : undefined} className="island-setting-hint">
             {duplicate ? '已有同名方案。' : full ? '方案库已满，可先移除一套。' : '请输入 32 字以内的名称。'}
           </p>}
           {changedOriginal && <p className="island-setting-hint">原方案已更改或移除，可将当前草稿另存为新方案。</p>}

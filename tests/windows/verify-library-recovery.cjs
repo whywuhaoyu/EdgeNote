@@ -91,8 +91,59 @@ module.exports = async function verifyLibraryRecovery(context) {
     }, '原生备份选择框');
     await opening;
   };
+  const expandIsland = async () => {
+    const app = main.getByTestId('app');
+    if (await app.getAttribute('data-mode') !== 'peek') {
+      await main.getByTestId('capsule').dispatchEvent('mouseover', { relatedTarget: null });
+    }
+    await wait(async () => await app.getAttribute('data-mode') === 'peek', '读取失败时展开快捷面板');
+  };
   main = await restart(() => fs.writeFileSync(file, '损坏的隔离测试资料'));
-  let bench = await openWorkbench();
+  await expandIsland();
+  const islandRetry = main.getByRole('button', { name: '重新读取', exact: true });
+  await islandRetry.waitFor();
+  await main.locator('button.island-feed-link[aria-label="打开纸笺中心"]').waitFor();
+  await shot(main, 'library-island-load-error');
+  fs.writeFileSync(file, original);
+  await islandRetry.click();
+  await wait(async () => { try { return (await state()).data.items.length === stored.data.items.length; } catch { return false; } }, '快捷面板重读修好的资料');
+  assert.deepEqual((await state()).data, stored.data);
+  pass('快捷面板读取失败可重试，修好文件后无需重启即可恢复');
+
+  const noteItem = stored.data.items.find(item => !item.archived && !item.trashed);
+  assert(noteItem);
+  await invoke(main, 'open_note_window', { id: noteItem.id });
+  const note = await getPage('note');
+  await note.locator('.note-writing').waitFor();
+  await note.addInitScript(() => {
+    const nativeFetch = window.fetch.bind(window);
+    let fail = true;
+    window.fetch = (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input.url);
+      if (fail && url.hostname === 'ipc.localhost' && decodeURIComponent(url.pathname) === '/load_snapshot') {
+        fail = false;
+        window.__edgenoteRecoveryFaultTriggered = true;
+        return Promise.resolve(new Response('隔离读取故障', {
+          headers: { 'Content-Type': 'text/plain', 'Tauri-Response': 'error' },
+        }));
+      }
+      return nativeFetch(input, init);
+    };
+  });
+  await note.reload();
+  const noteRetry = note.getByRole('button', { name: '重新读取', exact: true });
+  await noteRetry.waitFor();
+  assert(await note.evaluate(() => window.__edgenoteRecoveryFaultTriggered));
+  await shot(note, 'library-note-load-error');
+  await noteRetry.click();
+  await note.locator('.note-writing').waitFor();
+  assert.equal(await note.getByRole('textbox', { name: '纸笺标题', exact: true }).inputValue(), noteItem.text.split('\n')[0]);
+  pass('独立纸笺读取失败可重试并回到原正文，无需改走纸笺中心');
+
+  main = await restart(() => fs.writeFileSync(file, '损坏的隔离测试资料'));
+  await expandIsland();
+  await main.locator('button.island-feed-link[aria-label="打开纸笺中心"]').click();
+  let bench = await wait(() => getPage('workbench'), '从快捷面板进入读取失败的纸笺中心');
   await dismissLoadError(bench);
   await bench.getByRole('button', { name: '重试', exact: true }).click();
   await wait(async () => await bench.getByRole('button', { name: '重试', exact: true }).isEnabled(), '失败后允许再试');

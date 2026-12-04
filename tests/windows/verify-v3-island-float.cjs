@@ -636,7 +636,7 @@ module.exports.verifyPaperPanel = async function verifyPaperPanel({ main, invoke
   assert.equal((await reader.textContent()).trim(), '', '查看正文保留可访问的图标入口');
   await shot(main, 'paper-panel-body-summary');
   await reader.press('Enter');
-  const preview = main.locator('.island-body-preview[role=dialog]');
+  const preview = main.locator('dialog.island-body-preview[open]');
   await preview.getByText('正文摘要第二行', { exact: false }).waitFor();
   await main.keyboard.press('Escape');
   await preview.waitFor({ state: 'hidden' });

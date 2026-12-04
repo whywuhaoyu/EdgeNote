@@ -199,6 +199,7 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
   await shot(main, 'reading-island-hover');
   await islandTrigger.press('Enter');
   await islandReader.waitFor();
+  assert(await islandReader.evaluate(node => node.tagName === 'DIALOG' && node.matches(':modal')), '主动阅读使用原生模态对话框');
   await wait(() => active(button(islandReader, '关闭正文预览')), '快捷面板阅读焦点');
   await main.locator('.island-feed-scroll').dispatchEvent('scroll');
   assert(await islandReader.isVisible(), '背景列表滚动不得关闭主动阅读');
@@ -214,6 +215,12 @@ module.exports = async function verifyPaperReading({ main, bench, invoke, state,
     const bounds = node.getBoundingClientRect();
     return bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1;
   }));
+  await change(main, { type: 'setSettings', settings: { ...(await state()).data.settings, islandPanelHeight: 320 } });
+  await wait(() => main.evaluate(() => innerHeight === 320), '快捷面板真实缩放');
+  assert(await islandReader.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return node.matches(':modal') && bounds.left >= 0 && bounds.top >= 0 && bounds.right <= innerWidth + 1 && bounds.bottom <= innerHeight + 1;
+  }), '缩放后主动阅读保持模态且不越界');
   await shot(main, 'reading-island-dark-120');
   await button(islandReader, '完成本次').click();
   await wait(async () => (await record('repeat-two')).completedDates.includes(day(-1)), '快捷面板完成的是原期');

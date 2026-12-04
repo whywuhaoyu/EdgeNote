@@ -109,6 +109,8 @@
 .note-save-error > span:not(.glyph) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .note-save-error > button { min-height: 18px; padding: 0; color: inherit; text-decoration: underline; font: 600 1.2rem/1.8rem var(--stitch-sans); }
 .note-status { color: var(--muted); margin: 12px 20px; overflow-wrap: anywhere; }
+.note-status > p { margin: 0; }
+.note-recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .note-window .note-footer {
   min-height: 43px; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 5px 16px;
   background: var(--surface); border-top: 1px solid var(--line); color: var(--muted); font: 500 1.1rem/1.6rem var(--stitch-mono);

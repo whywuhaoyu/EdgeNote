@@ -217,8 +217,8 @@ async fn load_snapshot(runtime: State<'_, Runtime>) -> Result<Snapshot, String> 
 
 #[tauri::command]
 async fn retry_load_snapshot(source: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Snapshot, String> {
-    if source.label() != "workbench" {
-        return Err("请从纸笺中心重试读取资料。".into());
+    if source.label() != "workbench" && source.label() != "main" && aux_windows::note_for_label(source.label()).is_none() {
+        return Err("请从纸笺窗口重试读取资料。".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();

@@ -950,11 +950,12 @@
   background: var(--island-paper); white-space: nowrap; font: 500 1rem/1 var(--island-body);
 }
 .island-body-preview {
-  position: fixed; z-index: 5; inset-inline-end: 12px; display: flex; flex-direction: column;
-  width: min(330px, calc(100vw - 24px)); border: 1px solid var(--island-line); border-radius: 12px;
-  overflow: hidden; background: var(--island-field-paper);
+  position: fixed; z-index: 5; inset-inline-start: auto; inset-inline-end: 12px; display: flex; flex-direction: column;
+  width: min(330px, calc(100vw - 24px)); margin: 0; padding: 0; border: 1px solid var(--island-line); border-radius: 12px;
+  overflow: hidden; background: var(--island-field-paper); color: inherit;
   box-shadow: 0 8px 22px #171b1730;
 }
+.island-body-preview::backdrop { background: transparent; }
 .island-body-preview[data-active] { width: min(430px, calc(100vw - 24px)); }
 .island-body-preview[data-above=true] { transform: translateY(-100%); }
 .island-feed-link {
