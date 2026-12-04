@@ -1532,10 +1532,17 @@ fn check_surface_intent(scenes: &serde_json::Map<String, Value>, description: &s
         if !actual {return Err("请用对应场景的 split 分开真实球面，按指定轴向编写可见的 gap、slide 或 fold，再复位。不能用两片装饰层代替。".into())}
     }
     if variety::wants_weighted_press(&declared) {
-        let compressed = scenes.get("pressed").and_then(|s|s["frames"].as_array()).is_some_and(|frames|
+        let is_compressed = |s: &Value| s["frames"].as_array().is_some_and(|frames|
             frames.iter().any(|f|f["lift"].as_f64().unwrap_or(0.) >= 1.0) &&
             frames.iter().any(|f|f["scaleY"].as_f64().unwrap_or(1.) <= 0.95));
-        if !compressed {return Err("描述指定有重量的按压。请在 pressed 的整球 frames 中让球身向下受力、纵向压扁，松开由播放器回弹。".into())}
+        let compressed = match scenes.get("pressed") {
+            Some(pressed) => is_compressed(pressed),
+            None => scenes.values().any(is_compressed),
+        };
+        if !compressed {
+            let target = if scenes.contains_key("pressed") { "pressed" } else { "对应场景" };
+            return Err(format!("描述指定有重量的按压。请在 {target} 的整球 frames 中让球身向下受力、纵向压扁，再回弹复位。"));
+        }
     }
     if variety::wants_curved_highlight(&declared) {
         let curved = layers.iter().any(|l| {
@@ -3387,5 +3394,36 @@ mod tests {
         let serialized = serde_json::to_value(&motion).unwrap();
         assert!(serialized["states"]["idle"]["recipes"].is_null());
         assert_eq!(serialized["states"]["idle"]["layers"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn idle_press_metaphor_does_not_conflict_with_allowed_states() {
+        let description = "待机时，悬笺球先像被指尖轻按，整球缓缓下沉压扁，停半拍后带着轻微过弹回弹复原，最后留一小段静止。";
+        let reply = json!({
+            "format": "edgenote.ball-shell-motion",
+            "version": 3,
+            "name": "待机轻按回弹",
+            "states": {
+                "idle": {
+                    "durationMs": 2800,
+                    "recipes": [
+                        { "kind": "elastic-body", "mode": "press", "intensity": 1.0 }
+                    ]
+                }
+            }
+        });
+        let works = std::sync::Mutex::default();
+        let motion = tauri::async_runtime::block_on(generate_shell_with_history(
+            description,
+            Some("idle-press-metaphor"),
+            &[],
+            None,
+            &works,
+            |_| std::future::ready(Ok(response(&reply.to_string()))),
+        ))
+        .expect("idle scene with elastic press should pass without requiring pressed state");
+        let serialized = serde_json::to_value(&motion).unwrap();
+        assert!(serialized["states"]["idle"].is_object());
+        assert!(serialized["states"]["pressed"].is_null());
     }
 }
