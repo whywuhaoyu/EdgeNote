@@ -1293,6 +1293,26 @@ pub(crate) async fn generate_ball_shell(
     }).await
 }
 
+#[tauri::command]
+pub(crate) fn validate_ball_shell_json(
+    window: tauri::WebviewWindow,
+    raw: String,
+    ball_context: Option<shell_compiler::BallSurfaceContext>,
+) -> Result<crate::ball_shell::BallShellMotion, String> {
+    check_window(&window)?;
+    if raw.len() > 64 * 1024 {
+        return Err("球体动效 JSON 不能超过 64 KiB。".into());
+    }
+    let mut value: Value = serde_json::from_str(raw.trim()).map_err(|_| "请输入有效的球体动效 JSON 对象。".to_string())?;
+    let compiled = shell_compiler::compile_shell_recipes(&mut value, ball_context.as_ref())?;
+    let bytes = if compiled {
+        serde_json::to_vec(&value).map_err(|_| SHELL_FORMAT_ERROR.to_string())?
+    } else {
+        raw.trim().as_bytes().to_vec()
+    };
+    crate::ball_shell::parse(&bytes)
+}
+
 const SHELL_FORMAT_ERROR: &str = "模型没有返回完整的球体动效 JSON。";
 const LEGACY_ORNAMENT_PROMPT: &str = r##"根据用户的动作说明生成可播放的球体插件，只输出一个 JSON。根对象仅含 format（固定 edgenote.ball-shell-motion）、version（数字2）、name（按本次动作取简短中文名）、states（对象）四项。把每个活动场景嵌在同一个 states 对象中，只写说明要求运动的场景。闲置不动等于省略该状态。移入与移出共用 hover，松开共用 pressed，不添加 exit 等其他状态。
 场景只能是 idle（日常）、empty（空闲）、upcoming（下一件）、focus（专注）、deadline（临期）、hover（悬停）、pressed（按下）、due（到期）。每个场景必填 durationMs（120 到 8000 的整数毫秒，due 至多 6000）和 frames（2–12 个球体关键帧），另可含 ornaments。先按描述将各段时长换算为毫秒，相加得 durationMs；每帧 at = 从起点累计耗时 / durationMs，从0严格递增到1。悬停提前移出时播放器沿已走过的路径倒放，不为移出另加一次向前播放的回落段。需要定格时保留最后一帧的姿势。
@@ -1304,15 +1324,18 @@ const SHELL_PROMPT: &str = r##"你是桌面悬笺球的动效设计师。把用�
 场景可选 split，这是球面外观的真实双片分割，不属于 layers。应用在中心单独绘制一份连续可读的图标和读数，不要画第二份、切开文字或让数字跟随分片移动。split 只含 axis 与 frames。axis 只能填 diagonal（斜切）、horizontal（横切）、vertical（竖切）。每帧只能有 at、gap（短边百分比 0..12）、slide（切向错位 -10..10）、fold（翻折 0..45 度），默认原位均为0。2..12帧，从0到1；起始原位。日常循环和到期单次在末帧把 gap、slide、fold 归零，使轮廓准确合拢。悬停或按下可保持末姿。不要给 split 帧添加 easing 或球体/图层字段。各轨道共用场景时钟。点名错位时保证 slide 有清楚的位移；点名翻折时用 fold。
 layers 最多6层；一层只有 kind、points、color、可选 highlight、可选 width、可选 blend（normal/screen/overlay，高光推荐 screen）、frames。kind 可选 ribbon 平滑笔带、contour 折线、facet 有棱面片、wash 柔边晕染。points 是 3..12 个 [x,y] 数对，0..100 为球面内位置，(50,50) 是中心，y 向下。填色面必须有实际面积。color 和 highlight 都为 #RRGGBB；width 仅能用于 ribbon/contour（1..18）。想做色带渐变可给 highlight。图层应贴合边界，画在中下方、侧边或上缘等合适位置，避开中心读数。不同层使用不同的形状、时序或位移。
 每层 frames 各有 2..12 帧。帧只写 at 和需要改变的 x/y（相对初始形状的位移，-100..100）、scaleX/scaleY（0.1..3）、turn（-360..360）、opacity（0..1）、reveal（线条展开比例0..1，仅 ribbon/contour）、easing（linear/ease-in/ease-out/ease-in-out/spring/snappy，弹性回弹推荐 spring，利落收尾推荐 snappy）。缺省 x/y/turn=0，scaleX/scaleY/opacity/reveal=1。每条帧序列 at 必须从0严格递增到1，表示经过的时间占总时长的比例。循环和到期帧的首尾图层姿势完全一致，整球从原位开始并回正。悬停、按下可保持末姿，移开或松手由播放器归位。每个状态至少一条清楚可见的运动。只使用上面声明的数值字段，不输出 SVG、脚本或外部素材。
-【优先推荐使用语义原语 recipes】：为避免手工估算弧线坐标失真，每个场景可直接提供 "recipes":[...]（最多4项，系统会将其精确编译为贴合球面曲率的图层、物理弹性关键帧或分片动画，同时可省略手写 frames/layers/split）。支持五种原语：
+【优先推荐使用语义原语 recipes】：为避免手工估算弧线坐标失真，每个场景可直接提供 "recipes":[...]（最多4项，系统会将其精确编译为贴合球面曲率的图层、物理弹性关键帧或分片动画，同时可省略手写 frames/layers/split）。支持八种原语：
 1) {"kind":"arc-glint","startAngle":-140,"span":68,"sweep":115,"radius":41,"width":9,"color":"#537E78","highlight":"#DEEFF0","pause":0.28,"holdEnd":false} 曲面掠光；
 2) {"kind":"rim-sweep","startAngle":-120,"sweep":150,"radius":44.5,"width":3.2,"color":"#537E78","highlight":"#E6FBF6","holdEnd":false} 沿球缘描线展开；
 3) {"kind":"edge-wash","side":"bottom","color":"#537E78","highlight":"#B7DCD6","peakOpacity":0.68,"holdEnd":false} 边缘柔光晕染（side 可选 top/bottom/left/right/top-left/top-right/bottom-left/bottom-right）；
-4) {"kind":"elastic-body","mode":"press","intensity":1.0,"turn":0} 体积守恒弹性整球（mode 可选 press/hover-lift/bounce/breathe，intensity 0.4..1.35）；
-5) {"kind":"split-choreo","axis":"diagonal","gap":5.5,"slide":4.5,"fold":12,"holdEnd":false} 双片错位重组。
+4) {"kind":"elastic-body","mode":"press","intensity":1.0,"turn":0} 体积守恒弹性整球（mode 可选 press/double-press/hover-lift/bounce/breathe，double-press 表示轻重两拍下沉回弹，intensity 0.4..1.35）；
+5) {"kind":"split-choreo","axis":"diagonal","gap":5.5,"slide":4.5,"fold":12,"holdEnd":false} 双片错位重组；
+6) {"kind":"dual-arcs","startAngle":-135,"span":82,"radius":43,"width":4.2,"color":"#537E78","highlight":"#E4F7F3","holdEnd":false} 球面相对两侧双弧错拍呼应；
+7) {"kind":"pulse-ring","radius":43.5,"width":2.6,"color":"#537E78","highlight":"#E6FBF6","holdEnd":false} 球缘呼吸光环脉冲；
+8) {"kind":"pendulum-sway","angle":5.5,"shift":2.2} 整球节拍轻摇/轻颤回稳。
 范例A（曲面掠光）：{"format":"edgenote.ball-shell-motion","version":3,"name":"青釉掠光","states":{"idle":{"durationMs":3400,"recipes":[{"kind":"arc-glint","startAngle":-145,"span":64,"sweep":120,"color":"#4F7A74","highlight":"#E4F7F3"}]}}}
 范例B（弹性按压）：{"format":"edgenote.ball-shell-motion","version":3,"name":"温润按压","states":{"hover":{"durationMs":380,"recipes":[{"kind":"elastic-body","mode":"hover-lift","intensity":0.9},{"kind":"rim-sweep","startAngle":-115,"sweep":135,"holdEnd":true}]},"pressed":{"durationMs":160,"recipes":[{"kind":"elastic-body","mode":"press","intensity":1.05}]}}}
-若用户描述超出上述五种原语，可自由手写精确的 layers / frames / split。"##;
+若用户描述超出上述八种原语，可自由手写精确的 layers / frames / split。"##;
 
 fn shell_model_prompt(description: &str) -> &'static str {
     if variety::wants_legacy_ornament(description) { LEGACY_ORNAMENT_PROMPT } else { SHELL_PROMPT }
@@ -1354,8 +1377,8 @@ async fn generate_shell_with_history<F: Future<Output = Result<Vec<u8>,String>>>
         work.input.push_str(&hint);
     }
     let mut input = work.input.clone();
-    let replicate = ["原样重现","按原样复刻","保持一模一样","严格复刻","不做任何变化","不要任何变化"].iter().any(|w|description.contains(w));
-    for attempt in 0..2 {
+    let replicate = ["原样重现","按原样复刻","保持一模一样","严格复刻","不做任何变化","不要任何变化","在此基础上微调","基于此款","保留「"].iter().any(|w|description.contains(w));
+    for attempt in 0..3 {
         let bytes = complete(input).await?;
         let result = parse_generated_shell_bytes(&bytes, scene, full_orbit, variety::still_ball(description), allowed.as_deref(), ball_context)
             .and_then(|motion| match_shell_description(motion, description, scene))
@@ -1369,7 +1392,7 @@ async fn generate_shell_with_history<F: Future<Output = Result<Vec<u8>,String>>>
                 history.lock().unwrap_or_else(|e| e.into_inner()).accept(&motion, replicate)?;
                 return Ok(motion)
             }
-            Err(reason) if attempt == 0 => input = work.correction(&reason),
+            Err(reason) if attempt < 2 => input = work.correction(&reason),
             Err(reason) => return Err(reason),
         }
     }
@@ -1638,6 +1661,7 @@ fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbi
         }
     }
     let compiled_recipes = shell_compiler::compile_shell_recipes(&mut input, ball_context)?;
+    let sanitized_v3 = shell_compiler::sanitize_generated_shell(&mut input);
     let corrected_body_fields = strip_body_fields_from_ornaments(&mut input);
     let finished_orbit = full_orbit && complete_single_idle_orbit(&mut input);
     if finished_orbit && still_ball &&
@@ -1646,7 +1670,7 @@ fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbi
         // even though the requested ball is stationary throughout this scene.
         input["states"]["idle"]["frames"]=json!([{"at":0},{"at":1}]);
     }
-    let content = if allowed.is_some() || compiled_recipes || corrected_body_fields || finished_orbit {
+    let content = if allowed.is_some() || compiled_recipes || sanitized_v3 || corrected_body_fields || finished_orbit {
         trimmed = input.to_string();
         trimmed.as_str()
     } else {content};

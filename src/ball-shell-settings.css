@@ -55,9 +55,15 @@
 .ball-shell-replay { flex-wrap: nowrap; }
 .ball-shell-playback button, .ball-shell-settings > header button { border-radius: 4px; }
 .ball-shell-playback .plain-button, .ball-shell-settings > header .plain-button { background: var(--sample-fill); }
+.ball-shell-tweak-panel { display: grid; gap: 6px; padding: 6px 8px; border: 1px solid var(--settings-line); border-radius: 5px; background: var(--settings-table); }
+.ball-shell-tweak-name { display: flex; align-items: center; gap: 6px; font: var(--workbench-label-font); color: var(--settings-muted); }
+.ball-shell-tweak-name input { flex: 1; min-width: 0; padding: 2px 7px; border: 1px solid var(--settings-line); border-radius: 4px; background: var(--sample-fill); color: var(--settings-ink); font: var(--workbench-label-font); }
 .ball-shell-tweaks { flex-wrap: wrap; gap: 4px; }
 .ball-shell-settings .ball-shell-tweaks .plain-button { min-height: 24px; padding: 1px 7px; font-size: 1.15rem; color: var(--settings-ink); background: var(--sample-fill); border-radius: 4px; }
-.ball-shell-files { justify-content: flex-end; }
+.ball-shell-files { justify-content: flex-end; flex-wrap: wrap; }
+.ball-shell-json-editor { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--settings-line); border-radius: 5px; background: var(--settings-table); }
+.ball-shell-json-editor textarea { width: 100%; min-height: 120px; resize: vertical; padding: 6px 8px; border: 1px solid var(--settings-line); border-radius: 4px; background: var(--sample-fill); color: var(--settings-ink); font: 400 1.15rem/1.4 var(--stitch-mono, monospace); }
+.ball-shell-json-actions { justify-content: flex-end; gap: 6px; }
 .ball-shell-settings .ball-shell-files .plain-button { min-height: 24px; padding-block: 1px; color: var(--settings-muted); }
 .ball-shell-settings .ball-shell-composer-toggle {
   display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-height: 30px;

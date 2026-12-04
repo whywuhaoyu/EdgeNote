@@ -36,7 +36,7 @@ impl Pose {
         let mut a = self.components();
         let b = other.components();
         if connected_angle(a[4], b[4]) { a[4] = b[4]; }
-        a == b
+        a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() < 1e-4)
     }
 }
 

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { BallScenario } from './ball-design';
-import { generateWithVariation, type AiRequest } from './ai-client';
+import { generateWithVariation, type AiBallSurfaceContext, type AiRequest } from './ai-client';
 import type { Settings } from './types';
 import presets from './ball-shell-presets.json';
 import retiredPresets from './ball-shell-retired.json';
@@ -85,6 +85,8 @@ export function activeBallShell(settings: Settings) {
 }
 
 export const generateBallShell = (request: AiRequest) => generateWithVariation<BallShellMotion>('generate_ball_shell', request);
+export const validateBallShellJson = (raw: string, ballContext?: AiBallSurfaceContext) =>
+  invoke<BallShellMotion>('validate_ball_shell_json', { raw, ballContext });
 export const importBallShell = () => invoke<BallShellMotion | null>('import_ball_shell');
 export const exportBallShell = (motion: BallShellMotion) => invoke<string | null>('export_ball_shell', { motion });
 

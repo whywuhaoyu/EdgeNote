@@ -47,6 +47,279 @@ impl BallSurfaceContext {
     }
 }
 
+fn normalize_hex_color(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let hex = trimmed.strip_prefix('#')?;
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    match hex.len() {
+        6 => Some(format!("#{}", hex.to_ascii_uppercase())),
+        3 => {
+            let b = hex.as_bytes();
+            Some(format!(
+                "#{}{}{}{}{}{}",
+                b[0] as char, b[0] as char, b[1] as char, b[1] as char, b[2] as char, b[2] as char
+            ).to_ascii_uppercase())
+        }
+        8 => Some(format!("#{}", &hex[..6].to_ascii_uppercase())),
+        _ => None,
+    }
+}
+
+fn sanitize_frame_times(frames: &mut Vec<Value>) -> bool {
+    if frames.is_empty() {
+        return false;
+    }
+    let mut changed = false;
+    frames.retain(|f| f.is_object() && f["at"].as_f64().is_some_and(f64::is_finite));
+    if frames.is_empty() {
+        return true;
+    }
+    let max_at = frames.iter().filter_map(|f| f["at"].as_f64()).fold(0.0_f64, f64::max);
+    if max_at > 1.0 && max_at <= 100.0 {
+        for f in frames.iter_mut() {
+            if let Some(at) = f["at"].as_f64() {
+                f["at"] = json!(round2((at / 100.0).clamp(0.0, 1.0)));
+                changed = true;
+            }
+        }
+    } else {
+        for f in frames.iter_mut() {
+            if let Some(at) = f["at"].as_f64() {
+                let clamped = at.clamp(0.0, 1.0);
+                if (clamped - at).abs() > 1e-9 {
+                    f["at"] = json!(round2(clamped));
+                    changed = true;
+                }
+            }
+        }
+    }
+    frames.sort_by(|a, b| {
+        a["at"].as_f64().unwrap_or(0.0).total_cmp(&b["at"].as_f64().unwrap_or(0.0))
+    });
+    // 去重相同或过于接近的时间戳，保证严格递增
+    let mut deduped: Vec<Value> = Vec::with_capacity(frames.len());
+    for frame in frames.drain(..) {
+        let at = frame["at"].as_f64().unwrap_or(0.0);
+        if let Some(prev) = deduped.last_mut() {
+            if (at - prev["at"].as_f64().unwrap_or(0.0)).abs() < 1e-4 {
+                *prev = frame;
+                changed = true;
+                continue;
+            }
+        }
+        deduped.push(frame);
+    }
+    if deduped.len() > 12 {
+        let last = deduped.pop().unwrap();
+        deduped.truncate(11);
+        deduped.push(last);
+        changed = true;
+    }
+    if let Some(first) = deduped.first() {
+        if first["at"].as_f64().unwrap_or(0.0) > 0.0 {
+            let mut start = first.clone();
+            start["at"] = json!(0.0);
+            if deduped.len() < 12 {
+                deduped.insert(0, start);
+            } else {
+                deduped[0]["at"] = json!(0.0);
+            }
+            changed = true;
+        }
+    }
+    if let Some(last) = deduped.last() {
+        if last["at"].as_f64().unwrap_or(1.0) < 1.0 {
+            let mut end = last.clone();
+            end["at"] = json!(1.0);
+            if deduped.len() < 12 {
+                deduped.push(end);
+            } else {
+                let idx = deduped.len() - 1;
+                deduped[idx]["at"] = json!(1.0);
+            }
+            changed = true;
+        }
+    }
+    if deduped.len() == 1 {
+        let mut end = deduped[0].clone();
+        deduped[0]["at"] = json!(0.0);
+        end["at"] = json!(1.0);
+        deduped.push(end);
+        changed = true;
+    }
+    *frames = deduped;
+    changed
+}
+
+/// 对 AI 生成的原始 JSON 做安全容错归一化（钳位轻微越界、展开简写色值、补齐首尾帧），
+/// 避免因极小浮点或格式细节反复打回。仅用于 AI 生成链路，不影响严格文件导入。
+pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
+    let version = value["version"].as_u64().unwrap_or(0);
+    if version != 3 {
+        return false;
+    }
+    let Some(states) = value.get_mut("states").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    let mut changed = false;
+    let (lift_max, sy_min, sy_max) = if version == 3 { (12.0, 0.72, 1.15) } else { (4.0, 0.88, 1.08) };
+    let clamp_field = |obj: &mut serde_json::Map<String, Value>, key: &str, min: f64, max: f64, changed: &mut bool| {
+        if let Some(v) = obj.get(key).and_then(Value::as_f64) {
+            let c = v.clamp(min, max);
+            if (c - v).abs() > 1e-9 {
+                obj.insert(key.into(), json!(round2(c)));
+                *changed = true;
+            }
+        }
+    };
+
+    for (state, scene) in states.iter_mut() {
+        let Some(scene_obj) = scene.as_object_mut() else {
+            continue;
+        };
+        if let Some(dur) = scene_obj.get("durationMs").and_then(Value::as_f64) {
+            let max_dur = if state == "due" { 6000.0 } else { 8000.0 };
+            let c = dur.round().clamp(120.0, max_dur);
+            if (c - dur).abs() > 1e-6 {
+                scene_obj.insert("durationMs".into(), json!(c as u32));
+                changed = true;
+            }
+        }
+        if let Some(rel) = scene_obj.get("releaseMs").and_then(Value::as_f64) {
+            if state == "pressed" && version == 3 {
+                let c = rel.round().clamp(1.0, 100.0);
+                if (c - rel).abs() > 1e-6 {
+                    scene_obj.insert("releaseMs".into(), json!(c as u32));
+                    changed = true;
+                }
+            } else {
+                scene_obj.remove("releaseMs");
+                changed = true;
+            }
+        }
+        if let Some(frames) = scene_obj.get_mut("frames").and_then(Value::as_array_mut) {
+            if sanitize_frame_times(frames) {
+                changed = true;
+            }
+            for frame in frames.iter_mut().filter_map(Value::as_object_mut) {
+                clamp_field(frame, "shift", -4.0, 4.0, &mut changed);
+                clamp_field(frame, "lift", -lift_max, lift_max, &mut changed);
+                clamp_field(frame, "turn", -8.0, 8.0, &mut changed);
+                clamp_field(frame, "scale", 0.86, 1.0, &mut changed);
+                clamp_field(frame, "scaleX", 0.88, 1.08, &mut changed);
+                clamp_field(frame, "scaleY", sy_min, sy_max, &mut changed);
+            }
+        }
+        if let Some(split) = scene_obj.get_mut("split").and_then(Value::as_object_mut) {
+            if let Some(frames) = split.get_mut("frames").and_then(Value::as_array_mut) {
+                if sanitize_frame_times(frames) {
+                    changed = true;
+                }
+                for frame in frames.iter_mut().filter_map(Value::as_object_mut) {
+                    clamp_field(frame, "gap", 0.0, 12.0, &mut changed);
+                    clamp_field(frame, "slide", -10.0, 10.0, &mut changed);
+                    clamp_field(frame, "fold", 0.0, 45.0, &mut changed);
+                    if frame.remove("easing").is_some() {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if let Some(layers) = scene_obj.get_mut("layers").and_then(Value::as_array_mut) {
+            if layers.len() > 6 {
+                layers.truncate(6);
+                changed = true;
+            }
+            for layer in layers.iter_mut().filter_map(Value::as_object_mut) {
+                let kind = layer.get("kind").and_then(Value::as_str).unwrap_or("").to_string();
+                let stroke = matches!(kind.as_str(), "ribbon" | "contour");
+                for key in ["color", "highlight"] {
+                    if let Some(raw) = layer.get(key).and_then(Value::as_str) {
+                        if !is_hex_color(raw) {
+                            if let Some(norm) = normalize_hex_color(raw) {
+                                layer.insert(key.into(), json!(norm));
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                if stroke {
+                    clamp_field(layer, "width", 1.0, 18.0, &mut changed);
+                } else if layer.remove("width").is_some() {
+                    changed = true;
+                }
+                if let Some(pts) = layer.get_mut("points").and_then(Value::as_array_mut) {
+                    if pts.len() > 12 {
+                        pts.truncate(12);
+                        changed = true;
+                    }
+                    for pt in pts.iter_mut().filter_map(Value::as_array_mut) {
+                        for coord in pt.iter_mut().take(2) {
+                            if let Some(v) = coord.as_f64() {
+                                let c = v.clamp(0.0, 100.0);
+                                if (c - v).abs() > 1e-9 {
+                                    *coord = json!(round2(c));
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some(frames) = layer.get_mut("frames").and_then(Value::as_array_mut) {
+                    let closes = !matches!(state.as_str(), "hover" | "pressed");
+                    let ended_early = frames.last().and_then(|f| f["at"].as_f64()).is_some_and(|at| {
+                        let norm = if at > 1.0 && at <= 100.0 { at / 100.0 } else { at };
+                        norm < 0.999
+                    });
+                    if sanitize_frame_times(frames) {
+                        changed = true;
+                    }
+                    for frame in frames.iter_mut().filter_map(Value::as_object_mut) {
+                        clamp_field(frame, "x", -100.0, 100.0, &mut changed);
+                        clamp_field(frame, "y", -100.0, 100.0, &mut changed);
+                        clamp_field(frame, "scaleX", 0.1, 3.0, &mut changed);
+                        clamp_field(frame, "scaleY", 0.1, 3.0, &mut changed);
+                        clamp_field(frame, "turn", -360.0, 360.0, &mut changed);
+                        clamp_field(frame, "opacity", 0.0, 1.0, &mut changed);
+                        if stroke {
+                            clamp_field(frame, "reveal", 0.0, 1.0, &mut changed);
+                        } else if frame.remove("reveal").is_some() {
+                            changed = true;
+                        }
+                    }
+                    if closes && frames.len() >= 2 {
+                        let first = frames[0].clone();
+                        let last_idx = frames.len() - 1;
+                        let same_pose = ["x", "y", "scaleX", "scaleY", "turn", "opacity", "reveal"].iter().all(|k| {
+                            let def = if matches!(*k, "scaleX" | "scaleY" | "opacity" | "reveal") { 1.0 } else { 0.0 };
+                            let a = first[*k].as_f64().unwrap_or(def);
+                            let b = frames[last_idx][*k].as_f64().unwrap_or(def);
+                            (a - b).abs() < 1e-4
+                        });
+                        if !same_pose {
+                            let mut closing = first;
+                            closing["at"] = json!(1.0);
+                            if ended_early {
+                                frames[last_idx] = closing;
+                            } else if frames.len() < 12 {
+                                let prev_at = frames[last_idx - 1]["at"].as_f64().unwrap_or(0.0);
+                                frames[last_idx]["at"] = json!(round2(((prev_at + 1.0) * 0.5).min(0.95)));
+                                frames.push(closing);
+                            } else {
+                                frames[last_idx] = closing;
+                            }
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    changed
+}
+
 fn is_hex_color(color: &str) -> bool {
     color.len() == 7 && color.starts_with('#') && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
 }
@@ -334,6 +607,23 @@ fn compile_elastic_body(recipe: &Value, state: &str, closes: bool) -> (Value, Op
             ]);
             (frames, None)
         }
+        "double-press" => {
+            let lift1 = round2((6.0 * k).clamp(2.5, 11.5));
+            let sy1 = round2((1.0 - 0.16 * k).clamp(0.74, 0.93));
+            let sx1 = round2((1.0 + 0.055 * k).clamp(1.01, 1.08));
+            let lift2 = round2((lift1 * 0.55).clamp(1.5, 6.5));
+            let sy2 = round2((1.0 - 0.09 * k).clamp(0.84, 0.95));
+            let sx2 = round2((1.0 + 0.03 * k).clamp(1.01, 1.05));
+            let frames = json!([
+                {"at": 0.0, "easing": "snappy"},
+                {"at": 0.22, "lift": lift1, "scaleX": sx1, "scaleY": sy1, "easing": "spring"},
+                {"at": 0.44, "lift": round2(-lift1 * 0.18), "scaleX": 0.98, "scaleY": 1.03, "easing": "ease-in-out"},
+                {"at": 0.62, "lift": lift2, "scaleX": sx2, "scaleY": sy2, "easing": "spring"},
+                {"at": 0.80, "lift": 0.0, "scaleX": 1.0, "scaleY": 1.0, "easing": "ease-out"},
+                {"at": 1.0}
+            ]);
+            (frames, Some(72))
+        }
         _ => {
             let shrink = round2((1.0 - 0.055 * k).clamp(0.89, 0.97));
             let lift = round2((-1.8 * k).clamp(-4.0, -0.6));
@@ -374,6 +664,111 @@ fn compile_split_choreo(recipe: &Value, closes: bool) -> Value {
         ])
     };
     json!({ "axis": axis, "frames": frames })
+}
+
+fn compile_dual_arcs(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Vec<Value> {
+    let (def_color, def_hl) = default_colors(context);
+    let color = pick_hex(recipe["color"].as_str(), &def_color);
+    let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
+    let radius = recipe["radius"].as_f64().unwrap_or(43.0).clamp(34.0, 47.0);
+    let width = recipe["width"].as_f64().unwrap_or(4.2).clamp(1.5, 10.0);
+    let start_deg = recipe["startAngle"].as_f64().unwrap_or(-135.0).clamp(-360.0, 360.0);
+    let span_deg = recipe["span"].as_f64().unwrap_or(82.0).clamp(35.0, 130.0);
+    let hold_end = !closes && recipe["holdEnd"].as_bool().unwrap_or(false);
+
+    let arc_a = sample_arc_points(50.0, 50.0, radius, start_deg, span_deg, 7);
+    let arc_b = sample_arc_points(50.0, 50.0, radius, start_deg + 180.0, span_deg, 7);
+
+    let frames_a = if hold_end {
+        json!([
+            {"at": 0.0, "reveal": 0.0, "opacity": 0.0, "easing": "snappy"},
+            {"at": 0.45, "reveal": 1.0, "opacity": 0.92, "easing": "ease-out"},
+            {"at": 1.0, "reveal": 1.0, "opacity": 0.88}
+        ])
+    } else {
+        json!([
+            {"at": 0.0, "reveal": 0.0, "opacity": 0.0, "easing": "ease-in-out"},
+            {"at": 0.34, "reveal": 1.0, "opacity": 0.92, "easing": "ease-out"},
+            {"at": 0.62, "reveal": 1.0, "opacity": 0.72, "easing": "ease-in"},
+            {"at": 0.80, "reveal": 0.0, "opacity": 0.0},
+            {"at": 1.0, "reveal": 0.0, "opacity": 0.0}
+        ])
+    };
+    let frames_b = if hold_end {
+        json!([
+            {"at": 0.0, "reveal": 0.0, "opacity": 0.0},
+            {"at": 0.20, "reveal": 0.0, "opacity": 0.0, "easing": "snappy"},
+            {"at": 0.70, "reveal": 1.0, "opacity": 0.86, "easing": "ease-out"},
+            {"at": 1.0, "reveal": 1.0, "opacity": 0.82}
+        ])
+    } else {
+        json!([
+            {"at": 0.0, "reveal": 0.0, "opacity": 0.0},
+            {"at": 0.18, "reveal": 0.0, "opacity": 0.0, "easing": "ease-in-out"},
+            {"at": 0.52, "reveal": 1.0, "opacity": 0.88, "easing": "ease-out"},
+            {"at": 0.78, "reveal": 1.0, "opacity": 0.68, "easing": "ease-in"},
+            {"at": 0.94, "reveal": 0.0, "opacity": 0.0},
+            {"at": 1.0, "reveal": 0.0, "opacity": 0.0}
+        ])
+    };
+    vec![
+        json!({ "kind": "ribbon", "points": arc_a, "color": color, "highlight": highlight, "width": round2(width), "frames": frames_a }),
+        json!({ "kind": "ribbon", "points": arc_b, "color": color, "highlight": highlight, "width": round2((width * 0.82).max(1.5)), "frames": frames_b }),
+    ]
+}
+
+fn compile_pulse_ring(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Value {
+    let (def_color, def_hl) = default_colors(context);
+    let color = pick_hex(recipe["color"].as_str(), &def_color);
+    let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
+    let radius = recipe["radius"].as_f64().unwrap_or(43.5).clamp(35.0, 47.0);
+    let width = recipe["width"].as_f64().unwrap_or(2.6).clamp(1.2, 6.0);
+    let points = sample_arc_points(50.0, 50.0, radius, -90.0, 355.0, 10);
+    let hold_end = !closes && recipe["holdEnd"].as_bool().unwrap_or(false);
+
+    let frames = if hold_end {
+        json!([
+            {"at": 0.0, "scaleX": 0.90, "scaleY": 0.90, "opacity": 0.0, "easing": "spring"},
+            {"at": 0.60, "scaleX": 1.02, "scaleY": 1.02, "opacity": 0.88, "easing": "ease-out"},
+            {"at": 1.0, "scaleX": 1.0, "scaleY": 1.0, "opacity": 0.82}
+        ])
+    } else {
+        json!([
+            {"at": 0.0, "scaleX": 0.88, "scaleY": 0.88, "opacity": 0.0, "easing": "ease-out"},
+            {"at": 0.38, "scaleX": 1.03, "scaleY": 1.03, "opacity": 0.85, "easing": "ease-in-out"},
+            {"at": 0.72, "scaleX": 1.07, "scaleY": 1.07, "opacity": 0.0},
+            {"at": 1.0, "scaleX": 0.88, "scaleY": 0.88, "opacity": 0.0}
+        ])
+    };
+    json!({
+        "kind": "contour",
+        "points": points,
+        "color": color,
+        "highlight": highlight,
+        "width": round2(width),
+        "blend": "screen",
+        "frames": frames
+    })
+}
+
+fn compile_pendulum_sway(recipe: &Value, closes: bool) -> Value {
+    let angle = round2(recipe["angle"].as_f64().unwrap_or(5.5).clamp(2.0, 8.0));
+    let shift = round2(recipe["shift"].as_f64().unwrap_or(2.2).clamp(0.0, 4.0));
+    if closes {
+        json!([
+            {"at": 0.0, "easing": "ease-in-out"},
+            {"at": 0.24, "turn": angle, "shift": shift, "easing": "ease-in-out"},
+            {"at": 0.56, "turn": round2(-angle * 0.85), "shift": round2(-shift * 0.85), "easing": "ease-in-out"},
+            {"at": 0.80, "turn": round2(angle * 0.3), "shift": round2(shift * 0.3), "easing": "ease-out"},
+            {"at": 1.0}
+        ])
+    } else {
+        json!([
+            {"at": 0.0, "easing": "spring"},
+            {"at": 0.55, "turn": angle, "shift": shift, "easing": "snappy"},
+            {"at": 1.0, "turn": round2(angle * 0.82), "shift": round2(shift * 0.8)}
+        ])
+    }
 }
 
 /// 将模型输出的语义动效原语（`recipes`）确定性编译为标准 v3 `frames` / `layers` / `split`。
@@ -431,9 +826,18 @@ pub(crate) fn compile_shell_recipes(
                 "split-choreo" => {
                     scene_obj.insert("split".into(), compile_split_choreo(recipe, closes));
                 }
+                "dual-arcs" => {
+                    layers.extend(compile_dual_arcs(recipe, closes, context));
+                }
+                "pulse-ring" => {
+                    layers.push(compile_pulse_ring(recipe, closes, context));
+                }
+                "pendulum-sway" => {
+                    scene_obj.insert("frames".into(), compile_pendulum_sway(recipe, closes));
+                }
                 other => {
                     return Err(format!(
-                        "{state}.recipes 包含未知原语 {other}。仅支持 arc-glint、rim-sweep、edge-wash、elastic-body、split-choreo。"
+                        "{state}.recipes 包含未知原语 {other}。仅支持 arc-glint、rim-sweep、edge-wash、elastic-body、split-choreo、dual-arcs、pulse-ring、pendulum-sway。"
                     ));
                 }
             }
@@ -638,5 +1042,66 @@ mod tests {
         };
         let err = evaluate_shell_aesthetics(&invisible, Some(&ctx)).unwrap_err();
         assert!(err.contains("对比度"), "{err}");
+    }
+
+    #[test]
+    fn extended_recipes_and_v3_sanitizer_produce_valid_motions() {
+        let mut raw = json!({
+            "format": "edgenote.ball-shell-motion",
+            "version": 3,
+            "name": "双弧与脉冲节拍",
+            "states": {
+                "idle": {
+                    "durationMs": 3000,
+                    "recipes": [
+                        { "kind": "dual-arcs", "startAngle": -135, "span": 80 },
+                        { "kind": "elastic-body", "mode": "double-press", "intensity": 1.0 }
+                    ]
+                },
+                "focus": {
+                    "durationMs": 2600,
+                    "recipes": [
+                        { "kind": "pulse-ring", "radius": 44, "width": 2.4 }
+                    ]
+                },
+                "hover": {
+                    "durationMs": 420,
+                    "recipes": [
+                        { "kind": "pendulum-sway", "angle": 5.0, "shift": 2.0 }
+                    ]
+                }
+            }
+        });
+        assert!(compile_shell_recipes(&mut raw, None).unwrap());
+        let parsed = ball_shell::parse(&serde_json::to_vec(&raw).unwrap())
+            .expect("extended recipes must compile to strict v3 motion");
+        assert!(!parsed.is_static());
+
+        let mut noisy = json!({
+            "format": "edgenote.ball-shell-motion",
+            "version": 3,
+            "name": "容错归一",
+            "states": {
+                "idle": {
+                    "durationMs": 9500,
+                    "frames": [{"at": 0}, {"at": 0.5, "lift": 15.0}, {"at": 1}],
+                    "layers": [{
+                        "kind": "contour",
+                        "points": [[-2, 20], [50, 8], [102, 20]],
+                        "color": "#369",
+                        "highlight": "#aabbccff",
+                        "width": 22,
+                        "frames": [{"at": 20, "reveal": 0}, {"at": 80, "reveal": 1.2}]
+                    }]
+                }
+            }
+        });
+        assert!(sanitize_generated_shell(&mut noisy));
+        assert_eq!(noisy["states"]["idle"]["durationMs"], 8000);
+        assert_eq!(noisy["states"]["idle"]["layers"][0]["color"], "#336699");
+        assert_eq!(noisy["states"]["idle"]["layers"][0]["highlight"], "#AABBCC");
+        let parsed_noisy = ball_shell::parse(&serde_json::to_vec(&noisy).unwrap())
+            .expect("sanitized noisy v3 motion should pass validation");
+        assert!(!parsed_noisy.is_static());
     }
 }

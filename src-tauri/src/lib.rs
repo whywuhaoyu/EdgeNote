@@ -1661,6 +1661,7 @@ pub fn run() {
             ai_palette::generate_ball_shell,
             ball_shell::import_ball_shell,
             ball_shell::export_ball_shell,
+            ai_palette::validate_ball_shell_json,
             ball_design::validate_ball_design,
             ball_tip::set_ball_title_tip,
             ball_design::import_ball_design,

@@ -6,7 +6,7 @@ import { FloatingBallFace } from './FloatingIslandButton';
 import { Icon } from './icons';
 import { getSurfaceAppearance } from './island-appearance';
 import { ballScenarios, type BallScenario } from './ball-design';
-import { listedBuiltinShells, exportBallShell, generateBallShell, importBallShell, recolorShellMotion, scaleShellAmplitude, scaleShellSpeed, summarizeShellForRefine } from './ball-shell';
+import { listedBuiltinShells, exportBallShell, generateBallShell, importBallShell, recolorShellMotion, scaleShellAmplitude, scaleShellSpeed, summarizeShellForRefine, validateBallShellJson } from './ball-shell';
 import type { BallShellAction, BallShellMotion } from './ball-shell';
 import { useSettingsDrafts } from './settings-drafts';
 import type { Settings, Snapshot } from './types';
@@ -92,6 +92,8 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   const draft = drafts.shell;
   const [selected, setSelected] = useState(draft?.candidate ? 'proposal' : settings.activeBallShell ?? '');
   const [showAi, setShowAi] = useState(Boolean(draft?.composer));
+  const [showJson, setShowJson] = useState(false);
+  const [jsonText, setJsonText] = useState('');
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState<{text: string; error?: boolean}>();
   const [replay, setReplay] = useState(0);
@@ -173,6 +175,41 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         area.scrollIntoView({ block: 'center', behavior: 'instant' });
       }
     });
+  }
+  function currentBallContext() {
+    const vars = themeStyle as Record<string, string | undefined>;
+    return {
+      tone,
+      paperColor: vars['--island-paper'],
+      accentColor: vars['--island-brass'] ?? vars['--island-button'],
+      shape,
+    };
+  }
+  function cloneForTweak(source: BallShellMotion) {
+    const baseName = source.name.replace(/\s*·\s*副本$/u, '');
+    const copyName = (baseName + ' · 副本').slice(0, 24);
+    preview({ ...structuredClone(source), name: copyName }, false);
+    setNotice({ text: `已克隆「${source.name}」，可自由调节奏、幅度、配色或改名后应用。` });
+  }
+  function openJsonEditor() {
+    if (showJson) { setShowJson(false); return; }
+    setJsonText(motion ? JSON.stringify(motion, null, 2) : '');
+    setShowJson(true);
+  }
+  function previewRawJson() {
+    void run('json', async () => {
+      const parsed = await validateBallShellJson(jsonText, currentBallContext());
+      preview(parsed, false);
+      setShowJson(false);
+      setNotice({ text: `已解析并试播「${parsed.name}」，确认后点击应用保存。` });
+    });
+  }
+  function copyCurrentJson() {
+    if (!motion) return;
+    void navigator.clipboard.writeText(JSON.stringify(motion, null, 2)).then(
+      () => { if (mounted.current) setNotice({ text: `已复制「${motion.name}」的插件 JSON。` }); },
+      () => { if (mounted.current) setNotice({ text: '无法写入剪贴板，请手动复制下方 JSON。', error: true }); },
+    );
   }
   function tweakProposal(next: BallShellMotion, text: string) {
     if (!proposal || !mounted.current) return;
@@ -290,28 +327,51 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
             onClick={apply}>{proposal ? '保存并应用' : '应用'}</button>
           </div>
         </div>
-        {proposal && <div className="ball-shell-tools ball-shell-tweaks" role="group" aria-label="微调预览">
-          <button type="button" className="plain-button" disabled={!!busy}
-            onClick={() => tweakProposal(scaleShellSpeed(proposal, 1.3), '已调慢节奏。')}>更舒缓</button>
-          <button type="button" className="plain-button" disabled={!!busy}
-            onClick={() => tweakProposal(scaleShellSpeed(proposal, 0.77), '已加快节奏。')}>更利落</button>
-          <button type="button" className="plain-button" disabled={!!busy}
-            onClick={() => tweakProposal(scaleShellAmplitude(proposal, 0.78), '已收小幅度。')}>更克制</button>
-          <button type="button" className="plain-button" disabled={!!busy}
-            onClick={() => tweakProposal(scaleShellAmplitude(proposal, 1.25), '已加大幅度。')}>更明显</button>
-          <button type="button" className="plain-button" disabled={!!busy} onClick={() => {
-            const vars = themeStyle as Record<string, string | undefined>;
-            const accent = vars['--island-brass'] ?? vars['--island-button'] ?? '#537E78';
-            const highlight = tone === 'dark' ? '#E6FBF6' : '#F4FCF8';
-            tweakProposal(recolorShellMotion(proposal, accent, highlight), '已按当前主题重配颜色。');
-          }}>贴合主题色</button>
-          <button type="button" className="plain-button" disabled={!!busy} onClick={refineProposal}>基于此款改写</button>
+        {proposal && <div className="ball-shell-tweak-panel" role="group" aria-label="微调预览">
+          <div className="ball-shell-tweak-name">
+            <label htmlFor={groupId + '-name'}>名称</label>
+            <input id={groupId + '-name'} type="text" maxLength={24} value={proposal.name} disabled={!!busy}
+              onChange={event => {
+                const name = event.currentTarget.value.replace(/[\r\n]+/g, ' ');
+                setDraft('shell', old => old?.candidate ? { ...old, candidate: { ...old.candidate, name } } : old);
+              }} />
+          </div>
+          <div className="ball-shell-tools ball-shell-tweaks">
+            <button type="button" className="plain-button" disabled={!!busy}
+              onClick={() => tweakProposal(scaleShellSpeed(proposal, 1.3), '已调慢节奏。')}>更舒缓</button>
+            <button type="button" className="plain-button" disabled={!!busy}
+              onClick={() => tweakProposal(scaleShellSpeed(proposal, 0.77), '已加快节奏。')}>更利落</button>
+            <button type="button" className="plain-button" disabled={!!busy}
+              onClick={() => tweakProposal(scaleShellAmplitude(proposal, 0.78), '已收小幅度。')}>更克制</button>
+            <button type="button" className="plain-button" disabled={!!busy}
+              onClick={() => tweakProposal(scaleShellAmplitude(proposal, 1.25), '已加大幅度。')}>更明显</button>
+            <button type="button" className="plain-button" disabled={!!busy} onClick={() => {
+              const ctx = currentBallContext();
+              const accent = ctx.accentColor ?? '#537E78';
+              const highlight = tone === 'dark' ? '#E6FBF6' : '#F4FCF8';
+              tweakProposal(recolorShellMotion(proposal, accent, highlight), '已按当前主题重配颜色。');
+            }}>贴合主题色</button>
+            <button type="button" className="plain-button" disabled={!!busy} onClick={refineProposal}>基于此款改写</button>
+          </div>
         </div>}
         {motion && <div className="ball-shell-tools ball-shell-files">
+          {!proposal && <button type="button" className="plain-button" disabled={!!busy}
+            onClick={() => cloneForTweak(motion)}><Icon name="edit" size={13} />微调/克隆</button>}
+          <button type="button" className="plain-button" disabled={!!busy} aria-expanded={showJson}
+            onClick={openJsonEditor}><Icon name="layers" size={13} />JSON 源码</button>
           <button type="button" className="plain-button" disabled={!!busy} onClick={() => void run('export', async () => {
             if (await exportBallShell(motion) && mounted.current) setNotice({text:'球体动效插件已导出。'});
           })}><Icon name="launch" size={13} />导出</button>
           <button type="button" className="plain-button" disabled={!!busy} onClick={remove}><Icon name="trash" size={13} />{proposal ? '放弃预览' : '移除'}</button>
+        </div>}
+        {showJson && <div className="ball-shell-json-editor" role="region" aria-label="球体动效插件 JSON 编辑器">
+          <textarea value={jsonText} onChange={event => setJsonText(event.currentTarget.value)} spellCheck={false} rows={8}
+            placeholder="粘贴或编辑球体动效 JSON（支持标准 v1/v2/v3 及含 recipes 原语的精简配置）" disabled={!!busy} />
+          <div className="ball-shell-tools ball-shell-json-actions">
+            {motion && <button type="button" className="plain-button" disabled={!!busy} onClick={copyCurrentJson}>复制当前 JSON</button>}
+            <button type="button" className="plain-button" disabled={!!busy} onClick={() => setShowJson(false)}>收起</button>
+            <button type="button" className="primary-button" disabled={!!busy || !jsonText.trim()} onClick={previewRawJson}>预览此 JSON</button>
+          </div>
         </div>}
       </div>
     </div>
@@ -321,18 +381,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
       <AiComposer target="shell" requestEpoch={String(requestEpoch) + '/' + selected} disabled={Boolean(busy)}
         recentShells={personal.slice(-8).reverse().map(entry => entry.motion)}
         placeholder="写下你想看到的变化，或让 AI 自由构思。"
-        generate={request => {
-          const vars = themeStyle as Record<string, string | undefined>;
-          return generateBallShell({
-            ...request,
-            ballContext: {
-              tone,
-              paperColor: vars['--island-paper'],
-              accentColor: vars['--island-brass'] ?? vars['--island-button'],
-              shape,
-            },
-          });
-        }} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
+        generate={request => generateBallShell({ ...request, ballContext: currentBallContext() })} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
         onPromptInvalidated={() => {
           if (draft?.fromAi) {
             setDraft('shell', old => old && {...old, candidate: undefined, fromAi: undefined});
