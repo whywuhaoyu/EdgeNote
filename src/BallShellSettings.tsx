@@ -6,7 +6,7 @@ import { FloatingBallFace } from './FloatingIslandButton';
 import { Icon } from './icons';
 import { getSurfaceAppearance } from './island-appearance';
 import { ballScenarios, type BallScenario } from './ball-design';
-import { builtinShells, exportBallShell, generateBallShell, importBallShell } from './ball-shell';
+import { listedBuiltinShells, exportBallShell, generateBallShell, importBallShell } from './ball-shell';
 import type { BallShellAction, BallShellMotion } from './ball-shell';
 import { useSettingsDrafts } from './settings-drafts';
 import type { Settings, Snapshot } from './types';
@@ -18,18 +18,43 @@ function MotionTrace({motion}: {motion: BallShellMotion}) {
   // 横轴是关键帧时间，纵轴取相对于格式允许范围变化最大的动作维度。
   const channels = [
     scene.frames.map(frame => ((frame.scale ?? 1) - 1) / 0.14),
-    scene.frames.map(frame => (frame.lift ?? 0) / 4),
+    scene.frames.map(frame => (frame.lift ?? 0) / (motion.version === 3 ? 12 : 4)),
     scene.frames.map(frame => (frame.turn ?? 0) / 8),
   ];
-  if (motion.version === 2) {
-    const stretch = (value = 1) => (value - 1) / (value < 1 ? 0.12 : 0.08);
+  if (motion.version >= 2) {
+    const stretch = (value = 1, shrink = 0.12, grow = 0.08) => (value - 1) / (value < 1 ? shrink : grow);
     channels.push(scene.frames.map(frame => (frame.shift ?? 0) / 4),
-      scene.frames.map(frame => stretch(frame.scaleX)), scene.frames.map(frame => stretch(frame.scaleY)));
+      scene.frames.map(frame => stretch(frame.scaleX)),
+      scene.frames.map(frame => motion.version === 3 ? stretch(frame.scaleY, 0.28, 0.15) : stretch(frame.scaleY)));
   }
   const amplitude = (values: number[]) => Math.max(...values.map(Math.abs));
   const trace = channels.reduce((strongest, values) => amplitude(values) > amplitude(strongest) ? values : strongest);
   let samples = scene.frames.map((frame, i) => ({at:frame.at, value:trace[i]}));
   const span = (values: number[]) => Math.max(...values) - Math.min(...values);
+  if (scene.split) {
+    const splitFrames = scene.split.frames;
+    const splitTracks = [
+      splitFrames.map(frame => (frame.gap ?? 0) / 12),
+      splitFrames.map(frame => (frame.slide ?? 0) / 10),
+      splitFrames.map(frame => (frame.fold ?? 0) / 45),
+    ];
+    const strongest = splitTracks.reduce((a, b) => span(a) >= span(b) ? a : b);
+    if (span(strongest) > span(trace)) samples = splitFrames.map(({at}, i) => ({at, value:strongest[i]}));
+  }
+  if (scene.layers?.length) {
+    // 新作品的主动作可能完全发生在球面图层，整球本身可以静止。
+    const layerTracks = scene.layers.flatMap(({frames}) => [
+      frames.map(f => (f.x ?? 0) / 20), frames.map(f => (f.y ?? 0) / 20),
+      frames.map(f => (f.turn ?? 0) / 90), frames.map(f => (f.scaleX ?? 1) - 1),
+      frames.map(f => (f.scaleY ?? 1) - 1), frames.map(f => (f.opacity ?? 1) - 1),
+      frames.map(f => (f.reveal ?? 1) - 1),
+    ].map(values => ({frames, values, range:span(values)})));
+    const strongest = layerTracks.reduce((a,b) => a.range >= b.range ? a : b);
+    if (strongest.range > span(samples.map(sample => sample.value))) {
+      const extent = Math.max(1, amplitude(strongest.values));
+      samples = strongest.frames.map(({at}, i) => ({at, value:strongest.values[i]/extent}));
+    }
+  }
   const ornament = scene.ornaments?.flatMap(({frames}) => (['angle','turn','opacity'] as const).map(axis => {
     const values = frames.map(frame => frame[axis] ?? (axis === 'opacity' ? 1 : 0));
     return {frames, values, axis, range:span(values)/(axis === 'opacity' ? 1 : 180)};
@@ -82,10 +107,9 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   const previewArea = useRef<HTMLDivElement>(null);
   const personal = settings.ballShellPlugins ?? [];
   const proposal = selected === 'proposal' ? draft?.candidate : undefined;
-  const saved = personal.find(entry => entry.id === selected);
   const choices = [
     { id: '', name: '经典反馈', motion: undefined, source: '默认' },
-    ...builtinShells.map(({id, motion}) => ({id, name: motion.name, motion, source: '内置'})),
+    ...listedBuiltinShells(settings).map(({id, motion}) => ({id, name: motion.name, motion, source: '内置'})),
     ...personal.map(({id, motion}) => ({id, name: motion.name, motion, source: '已安装'})),
     ...(draft?.candidate ? [{id: 'proposal', name: draft.candidate.name, motion: draft.candidate, source: '待应用'}] : []),
   ];
@@ -160,12 +184,21 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     });
   }
   function remove() {
-    if (!saved) return;
+    if (!current.id) return;
     void run('remove', async () => {
-      if (!await confirm({title:'移除球体插件', message:'移除「' + saved.motion.name + '」？' +
-        (settings.activeBallShell === saved.id ? '桌面球将恢复经典反馈。' : ''), action:'移除插件'})) return;
-      const result = await onChange({type:'deleteBallShell',id:saved.id});
-      if (mounted.current) choose(result.data.settings.activeBallShell ?? '');
+      if (proposal) {
+        if (!await confirm({ title:'放弃当前预览？', message:'「' + proposal.name + '」的预览将被移除，已填写的描述会保留。', action:'放弃预览' })) return;
+        setDraft('shell', old => old && { ...old, candidate: undefined, fromAi: undefined });
+        choose(activeId);
+        return;
+      }
+      if (!await confirm({title:'移除球体插件', message:'从列表移除「' + current.name + '」？' +
+        (activeId === current.id ? '桌面球将恢复经典反馈。' : ''), action:'移除插件'})) return;
+      const result = await onChange({type:'deleteBallShell',id:current.id});
+      if (mounted.current) {
+        choose(result.data.settings.activeBallShell ?? '');
+        setNotice({text:'已移除「' + current.name + '」。'});
+      }
     });
   }
 
@@ -196,7 +229,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         {choices.map(item => <label key={item.id} className="ball-shell-choice" title={item.name+' · '+item.source}>
           <input type="radio" name={groupId} checked={current.id === item.id} disabled={!!busy} value={item.id}
             aria-label={item.name} aria-description={item.source+(item.id === activeId ? '，使用中' : '')} onChange={() => choose(item.id)} />
-          {item.motion && (item.source !== '内置' || item.motion.version === 2) ? <MotionTrace motion={item.motion} /> :
+          {item.motion && (item.source !== '内置' || item.motion.version >= 2) ? <MotionTrace motion={item.motion} /> :
             <Icon name={item.id === 'still' ? 'collapse' : item.id === 'spring-return' ? 'restore' : item.id === 'paper-breath' ? 'clock' : 'layers'} size={16} />}
           <span className="ball-shell-name">{item.name}</span>
           {item.id === activeId ? <small>使用中</small> : item.id === 'proposal' && <small>待应用</small>}
@@ -247,7 +280,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
           <button type="button" className="plain-button" disabled={!!busy} onClick={() => void run('export', async () => {
             if (await exportBallShell(motion) && mounted.current) setNotice({text:'球体动效插件已导出。'});
           })}><Icon name="launch" size={13} />导出</button>
-          {saved && <button type="button" className="plain-button" disabled={!!busy} onClick={remove}><Icon name="trash" size={13} />移除</button>}
+          <button type="button" className="plain-button" disabled={!!busy} onClick={remove}><Icon name="trash" size={13} />{proposal ? '放弃预览' : '移除'}</button>
         </div>}
       </div>
     </div>
@@ -255,7 +288,8 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
       onClick={() => setShowAi(open => !open)}><Icon name="down" size={13} />AI 动效描述与生成</button>
     {showAi && <div className="ball-shell-composer" id={groupId+'-composer'}>
       <AiComposer target="shell" requestEpoch={String(requestEpoch) + '/' + selected} disabled={Boolean(busy)}
-        placeholder="例如，待机时球身静止。一架蓝色纸飞机从左下方起飞，用 2 秒绕到右上方的信封旁。信封轻轻一转，飞机隐去，停半秒后重新出发。"
+        recentShells={personal.slice(-8).reverse().map(entry => entry.motion)}
+        placeholder="写下你想看到的变化，或让 AI 自由构思。"
         generate={generateBallShell} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
         onPromptInvalidated={() => {
           if (draft?.fromAi) {

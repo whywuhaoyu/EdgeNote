@@ -2,11 +2,15 @@ use crate::{ball_design::id_is_valid, storage::Settings};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashSet}, fs::File, io::{Read, Write}, sync::LazyLock};
 use tauri::WebviewWindow;
+mod layer;
+mod split;
+use layer::SurfaceLayer;
+use split::Split;
 
 const FORMAT: &str = "edgenote.ball-shell-motion";
 const V1_FILE_LIMIT: usize = 16 * 1024;
 const FILE_LIMIT: usize = 64 * 1024;
-const FORMAT_ERROR: &str = "请选择球体动效插件 JSON（edgenote.ball-shell-motion，版本 1 或 2）。";
+const FORMAT_ERROR: &str = "请选择球体动效插件 JSON（edgenote.ball-shell-motion，版本 1、2 或 3）。";
 const SCENES: &[&str] = &["idle", "empty", "upcoming", "hover", "pressed", "focus", "deadline", "due"];
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -163,9 +167,15 @@ impl Ornament {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Scene {
     duration_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    release_ms: Option<u32>,
     frames: Vec<Frame>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ornaments: Vec<Ornament>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    layers: Vec<SurfaceLayer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    split: Option<Split>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -181,12 +191,15 @@ impl BallShellMotion {
     pub(crate) fn is_static(&self) -> bool { self.states.is_empty() }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
-        if self.format != FORMAT || !matches!(self.version, 1 | 2) { return Err(FORMAT_ERROR.into()); }
+        if self.format != FORMAT || !matches!(self.version, 1..=3) { return Err(FORMAT_ERROR.into()); }
         if self.name.trim().is_empty() || self.name.chars().count() > 32 || self.name.chars().any(char::is_control) {
             return Err("球体动效名称须为 1 至 32 个可见字符。".into());
         }
         for (name, scene) in &self.states {
             if !SCENES.contains(&name.as_str()) { return Err("球体动效包含未知状态。".into()); }
+            if scene.release_ms.is_some_and(|ms| self.version != 3 || name != "pressed" || !(1..=100).contains(&ms)) {
+                return Err("松开回弹仅支持 v3 的 pressed 状态，时长为 1–100 毫秒。".into());
+            }
             let max_ms = if name == "due" { 6000 } else { 8000 };
             if !(120..=max_ms).contains(&scene.duration_ms) { return Err(format!("{name} 的时长须为 120 至 {max_ms} 毫秒。")); }
             let frames = &scene.frames;
@@ -195,15 +208,17 @@ impl BallShellMotion {
             }
             for frame in frames {
                 let (scale, lift, turn) = (frame.scale.unwrap_or(1.0), frame.lift.unwrap_or(0.0), frame.turn.unwrap_or(0.0));
-                if !(0.86..=1.0).contains(&scale) || !(-4.0..=4.0).contains(&lift) || !(-8.0..=8.0).contains(&turn) {
-                    return Err(format!("{name} 的 scale 须在 0.86 至 1，lift 在 -4 至 4，turn 在 -8 至 8。"));
+                let max_lift = if self.version == 3 { 12. } else { 4. };
+                if !(0.86..=1.0).contains(&scale) || lift.abs() > max_lift || !(-8.0..=8.0).contains(&turn) {
+                    return Err(format!("{name} 的 scale 须在 0.86 至 1，lift 在 ±{max_lift}，turn 在 ±8。"));
                 }
                 if self.version == 1 && (frame.shift.is_some() || frame.scale_x.is_some() || frame.scale_y.is_some() || frame.easing.is_some() || !scene.ornaments.is_empty()) {
                     return Err("横移、横纵拉伸、分段缓动及球外物件需要球体动效版本 2。".into());
                 }
+                let (min_y,max_y) = if self.version == 3 { (0.72,1.15) } else { (0.88,1.08) };
                 if !(-4.0..=4.0).contains(&frame.shift.unwrap_or(0.0)) ||
-                    [frame.scale_x, frame.scale_y].into_iter().flatten().any(|v| !(0.88..=1.08).contains(&v)) {
-                    return Err(format!("{name} 的 shift 须在 -4 至 4，scaleX 和 scaleY 在 0.88 至 1.08。"));
+                    !(0.88..=1.08).contains(&frame.scale_x.unwrap_or(1.)) || !(min_y..=max_y).contains(&frame.scale_y.unwrap_or(1.)) {
+                    return Err(format!("{name} 的 shift 须在 ±4，scaleX 在 0.88 至 1.08，scaleY 在 {min_y} 至 {max_y}。"));
                 }
             }
             // 循环和到期提示首尾复位；按下或悬停可保持末帧，放开时由播放器恢复。
@@ -211,13 +226,19 @@ impl BallShellMotion {
             if !frames[0].at_rest() || (closes && !frames.last().unwrap().at_rest()) {
                 return Err(format!("{name} 的首帧须为原位；除悬停和按下外，末帧也须回到原位。"));
             }
+            if self.version != 3 && !scene.layers.is_empty() { return Err("球面图层需要动效版本 3。".into()); }
+            if self.version != 3 && scene.split.is_some() { return Err("整球分片需要动效版本 3。".into()); }
+            if self.version == 3 && !scene.ornaments.is_empty() { return Err("版本 3 支持整球形变和球面图层。".into()); }
+            if scene.layers.len() > 6 { return Err(format!("{name} 最多支持 6 个球面图层。")); }
             if scene.ornaments.len() > 3 { return Err(format!("{name} 最多支持 3 个球外物件。")); }
             let mut moves = frames.iter().any(|frame| !frame.at_rest());
             for ornament in &scene.ornaments { moves |= ornament.validate(name, closes)?; }
+            for layer in &scene.layers { moves |= layer.validate(name, closes)?; }
+            if let Some(split) = &scene.split { moves |= split.validate(name, closes)?; }
             if !moves { return Err(format!("{name} 缺少可播放的形变。")); }
         }
-        if self.version == 2 && serde_json::to_vec(self).map_err(|_|FORMAT_ERROR)?.len() > FILE_LIMIT {
-            return Err("v2 球体动效插件最大为 64 KiB。".into());
+        if self.version >= 2 && serde_json::to_vec(self).map_err(|_|FORMAT_ERROR)?.len() > FILE_LIMIT {
+            return Err("球体动效插件最大为 64 KiB。".into());
         }
         Ok(())
     }
@@ -233,6 +254,9 @@ pub struct BallShellPlugin {
 static BUILTINS: LazyLock<Vec<BallShellPlugin>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../src/ball-shell-presets.json")).expect("valid built-in shell catalog")
 });
+static RETIRED: LazyLock<Vec<BallShellPlugin>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../src/ball-shell-retired.json")).expect("valid retired shell catalog")
+});
 
 fn personal_id(id: &str) -> bool { id.starts_with("user-") && id_is_valid(id) }
 
@@ -242,8 +266,16 @@ pub(crate) fn validate_library(settings: &Settings) -> Result<(), String> {
         if !personal_id(&plugin.id) || !ids.insert(&plugin.id) { return Err("球体插件标识无效或重复。".into()); }
         plugin.motion.validate()?;
     }
+    let mut hidden = HashSet::new();
+    for id in &settings.hidden_ball_shells {
+        if !hidden.insert(id) || !BUILTINS.iter().chain(RETIRED.iter()).any(|entry| entry.id == *id) {
+            return Err("已移除的内置球体动效标识无效或重复。".into());
+        }
+    }
     if let Some(id) = &settings.active_ball_shell {
-        if !ids.contains(id) && !BUILTINS.iter().any(|p| p.id == *id) { return Err("找不到当前球体动效。".into()); }
+        if hidden.contains(id) || (!ids.contains(id) && !BUILTINS.iter().chain(RETIRED.iter()).any(|p| p.id == *id)) {
+            return Err("找不到当前球体动效。".into());
+        }
     }
     Ok(())
 }
@@ -256,12 +288,15 @@ pub(crate) fn apply(settings: &mut Settings, id: Option<String>, motion: Option<
         let id = selected.as_deref().filter(|id| personal_id(id)).ok_or("缺少有效的个人插件标识。")?;
         if let Some(existing) = BUILTINS.iter().chain(settings.ball_shell_plugins.iter()).find(|entry| entry.motion == motion) {
             selected = Some(existing.id.clone());
+            // 重新导入并应用被移除的内置作品，只恢复该作品。
+            settings.hidden_ball_shells.retain(|id| id != &existing.id);
         } else {
             if settings.ball_shell_plugins.iter().any(|entry| entry.id == id) { return Err("插件标识已被占用，请重新应用。".into()); }
             settings.ball_shell_plugins.push(BallShellPlugin { id: id.to_owned(), motion });
         }
     } else if let Some(id) = &selected {
-        if !BUILTINS.iter().chain(settings.ball_shell_plugins.iter()).any(|entry| entry.id == *id) {
+        if settings.hidden_ball_shells.contains(id) || (settings.active_ball_shell.as_ref() != Some(id)
+            && !BUILTINS.iter().chain(settings.ball_shell_plugins.iter()).any(|entry| entry.id == *id)) {
             return Err("找不到选定的球体动效，请重新选择。".into());
         }
     }
@@ -271,8 +306,14 @@ pub(crate) fn apply(settings: &mut Settings, id: Option<String>, motion: Option<
 }
 
 pub(crate) fn remove(settings: &mut Settings, id: &str) -> Result<bool, String> {
-    let Some(index) = settings.ball_shell_plugins.iter().position(|entry| entry.id == id) else { return Err("找不到个人球体插件。".into()) };
-    settings.ball_shell_plugins.remove(index);
+    if let Some(index) = settings.ball_shell_plugins.iter().position(|entry| entry.id == id) {
+        settings.ball_shell_plugins.remove(index);
+    } else if BUILTINS.iter().any(|entry| entry.id == id) {
+        if settings.hidden_ball_shells.iter().any(|hidden| hidden == id) { return Ok(false); }
+        settings.hidden_ball_shells.push(id.to_owned());
+    } else if !(settings.active_ball_shell.as_deref() == Some(id) && RETIRED.iter().any(|entry| entry.id == id)) {
+        return Err("找不到要移除的球体动效。".into());
+    }
     if settings.active_ball_shell.as_deref() == Some(id) { settings.active_ball_shell = None; }
     Ok(true)
 }
@@ -284,7 +325,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<BallShellMotion, String> {
 }
 
 fn decode(bytes: &[u8]) -> Result<BallShellMotion, String> {
-    if bytes.len() > FILE_LIMIT { return Err("v2 球体动效插件最大为 64 KiB。".into()); }
+    if bytes.len() > FILE_LIMIT { return Err("球体动效插件最大为 64 KiB。".into()); }
     let motion: BallShellMotion = serde_json::from_slice(bytes).map_err(|_| FORMAT_ERROR)?;
     if motion.version == 1 && bytes.len() > V1_FILE_LIMIT { return Err("v1 球体动效插件最大为 16 KiB。".into()); }
     Ok(motion)
@@ -334,6 +375,15 @@ pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallShellMotion, String> {
     if motion.validate().is_ok() { return Ok(motion); }
     for (name, scene) in &mut motion.states {
         let closes = !matches!(name.as_str(),"hover"|"pressed");
+        // All v3 layer and shell timelines share one clock. Preserve authored cues.
+        if motion.version == 3 {
+            if let Some(unit) = generated_time_unit(scene.frames.iter().map(|f| f.at), scene.duration_ms) {
+                for frame in &mut scene.frames { frame.at /= unit; }
+            }
+            for layer in &mut scene.layers { layer.normalize_generated(scene.duration_ms); }
+            if let Some(split) = &mut scene.split { split.normalize_generated(scene.duration_ms); }
+            continue;
+        }
         if motion.version == 2 {
             if let Some(unit) = generated_time_unit(scene.frames.iter().map(|f| f.at), scene.duration_ms) {
                 for frame in &mut scene.frames { frame.at /= unit; }
@@ -463,8 +513,117 @@ mod tests {
     use serde_json::{json, Value};
 
     #[test]
+    fn v3_preserves_layer_artwork_and_accepts_whole_shell_motion() {
+        for id in ["raking-light", "soft-landing", "ink-diffusion", "split-register"] {
+            let plugin = BUILTINS.iter().find(|p| p.id == id).unwrap();
+            let bytes = serde_json::to_vec(&plugin.motion).unwrap();
+            assert_eq!(parse(&bytes).unwrap(), plugin.motion);
+            assert_eq!(parse_generated(&bytes).unwrap(), plugin.motion);
+        }
+        let landing = &BUILTINS.iter().find(|p| p.id == "soft-landing").unwrap().motion;
+        let mut downgraded = landing.clone();
+        downgraded.version = 2;
+        assert!(downgraded.validate().is_err());
+        let mut oversized = landing.clone();
+        oversized.states.get_mut("idle").unwrap().frames[1].lift = Some(12.1);
+        assert!(oversized.validate().is_err());
+        let value = json!({"name":"刻线","format":FORMAT,"version":3,"states":{"idle":{"durationMs":2400,
+            "frames":[{"at":0},{"at":1}],"layers":[{"kind":"contour","color":"#448877","width":4,
+            "points":[[10,70],[25,18],[72,52]],"frames":[{"at":0,"reveal":0},{"at":0.4,"reveal":1},{"at":1,"reveal":0}]}]}}});
+        let bytes = |v: &Value| serde_json::to_vec(v).unwrap();
+        assert!(parse(&bytes(&value)).is_ok());
+        for (path, invalid) in [
+            ("/version",json!(2)), ("/states/idle/layers/0/kind",json!("external")),
+            ("/states/idle/layers/0/points",json!([[1,2],[1,2],[1,2]])),
+            ("/states/idle/layers/0/points/1/0",json!(110)),
+            ("/states/idle/layers/0/width",json!(28)),
+            ("/states/idle/layers/0/color",json!("url(abc)")),
+            ("/states/idle/layers/0/frames/1/at",json!(1.1)),
+            ("/states/idle/layers/0/frames/1/reveal",json!(2)),
+            ("/states/idle/layers/0/frames/2/reveal",json!(1)),
+        ] {
+            let mut bad = value.clone();
+            *bad.pointer_mut(path).unwrap() = invalid;
+            assert!(parse(&bytes(&bad)).is_err(), "{path}");
+        }
+        let mut generated = value.clone();
+        generated["states"]["idle"]["layers"][0]["frames"][1]["at"] = json!(960);
+        generated["states"]["idle"]["layers"][0]["frames"][2]["at"] = json!(2400);
+        assert_eq!(parse_generated(&bytes(&generated)).unwrap(), parse(&bytes(&value)).unwrap());
+        let mut excess = value.clone();
+        excess["states"]["idle"]["layers"] = json!(vec![&value["states"]["idle"]["layers"][0]; 7]);
+        assert!(parse(&bytes(&excess)).is_err());
+        let mut static_hidden = value.clone();
+        static_hidden["states"]["idle"]["layers"][0]["frames"] = json!([{"at":0,"opacity":0},{"at":1,"opacity":0,"x":80}]);
+        assert!(parse(&bytes(&static_hidden)).is_err());
+    }
+
+    #[test]
+    fn split_artwork_respects_version_bounds_and_return_pose() {
+        let item = BUILTINS.iter().find(|p| p.id == "split-register").unwrap();
+        let source = serde_json::to_value(&item.motion).unwrap();
+        for (pointer, value) in [
+            ("/version",json!(2)),
+            ("/states/idle/split/axis",json!("curve")),
+            ("/states/idle/split/frames/0",json!({"at":0,"gap":2})),
+            ("/states/idle/split/frames/9",json!({"at":1,"slide":2})),
+            ("/states/hover/split/frames/2",json!({"at":0.8,"gap":15})),
+            ("/states/hover/split/frames/2",json!({"at":0.8,"slide":11})),
+            ("/states/hover/split/frames/2",json!({"at":0.8,"fold":50})),
+        ] {
+            let mut invalid = source.clone();
+            *invalid.pointer_mut(pointer).unwrap() = value;
+            assert!(parse(&serde_json::to_vec(&invalid).unwrap()).is_err(), "{pointer}");
+        }
+        let mut timed = source.clone();
+        timed["states"]["hover"]["split"]["frames"] = json!([{"at":0},{"at":480,"gap":8}]);
+        let bytes = serde_json::to_vec(&timed).unwrap();
+        assert!(parse(&bytes).is_err());
+        assert!(parse_generated(&bytes).is_ok());
+    }
+
+    #[test]
+    fn release_is_a_short_opt_in_for_pressed_only() {
+        let mut value = json!({"format":FORMAT,"name":"回稳","version":3,"states":{"pressed":{
+            "durationMs":130, "frames":[{"at":0},{"at":1,"scale":0.95}], "releaseMs":95}}});
+        let accepts = |v:&Value| parse(&serde_json::to_vec(v).unwrap()).is_ok();
+        assert!(accepts(&value));
+        for invalid in [0,101] {
+            value["states"]["pressed"]["releaseMs"] = json!(invalid);
+            assert!(!accepts(&value));
+        }
+        value["states"]["pressed"]["releaseMs"] = json!(95);
+        value["version"] = json!(2);
+        assert!(!accepts(&value));
+        value["version"] = json!(3);
+        value["states"] = json!({"hover":value["states"]["pressed"]});
+        assert!(!accepts(&value));
+    }
+
+    #[test]
+    fn generated_fill_accepts_only_redundant_reveal_and_import_remains_strict() {
+        for kind in ["wash","facet"] {
+            let layer = json!({"kind":kind,"color":"#716E74","points":[[14,48],[46,22],[63,74]],
+                "frames":[{"at":0,"opacity":0},{"at":0.4,"opacity":0.55,"x":7},{"at":1,"opacity":0}]});
+            let source = json!({"format":FORMAT,"version":3,"name":"薄雾","states":{"idle":{
+                "durationMs":1400,"frames":[{"at":0},{"at":1}],"layers":[layer]}}});
+            let mut redundant = source.clone();
+            for (i,reveal) in [0,1,0].into_iter().enumerate() {
+                redundant["states"]["idle"]["layers"][0]["frames"][i]["reveal"] = json!(reveal);
+            }
+            let bytes = |v: &Value|serde_json::to_vec(v).unwrap();
+            assert!(parse(&bytes(&redundant)).is_err());
+            assert_eq!(parse_generated(&bytes(&redundant)).unwrap(),parse(&bytes(&source)).unwrap());
+            for invalid in [0.,0.45,1.4] {
+                redundant["states"]["idle"]["layers"][0]["frames"][1]["reveal"]=json!(invalid);
+                assert!(parse_generated(&bytes(&redundant)).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn v2_scene_keeps_the_actors_and_outgoing_easing_on_round_trip() {
-        let theater = BUILTINS.iter().find(|entry| entry.id == "clockwork-theatre").unwrap();
+        let theater = RETIRED.iter().find(|entry| entry.id == "clockwork-theatre").unwrap();
         let bytes = serde_json::to_vec(&theater.motion).unwrap();
         assert_eq!(parse(&bytes).unwrap(), theater.motion);
         let raw: Value = serde_json::from_slice(&bytes).unwrap();
@@ -529,7 +688,7 @@ mod tests {
 
     #[test]
     fn generated_ornament_units_and_sideways_path_stay_in_the_same_proportions() {
-        let mut value = serde_json::to_value(&BUILTINS.iter().find(|p| p.id == "paper-airmail").unwrap().motion).unwrap();
+        let mut value = serde_json::to_value(&RETIRED.iter().find(|p| p.id == "paper-airmail").unwrap().motion).unwrap();
         let scene=&mut value["states"]["idle"];
         scene["ornaments"][0]["size"]=json!(3.5);
         scene["ornaments"][1]["size"]=json!(0.14);
@@ -575,7 +734,7 @@ mod tests {
 
     #[test]
     fn generated_recipient_holds_its_pose_until_the_loop_edge() {
-        let mut doc = serde_json::to_value(&BUILTINS.iter().find(|p| p.id == "paper-airmail").unwrap().motion).unwrap();
+        let mut doc = serde_json::to_value(&RETIRED.iter().find(|p| p.id == "paper-airmail").unwrap().motion).unwrap();
         doc["states"]["idle"]["ornaments"][1]["frames"] = json!([{"at":0.4,"angle":62,"opacity":1.04}]);
         let bytes = serde_json::to_vec(&doc).unwrap();
         assert!(parse(&bytes).is_err());
@@ -608,7 +767,7 @@ mod tests {
 
     #[test]
     fn ball_shell_catalog_round_trips_and_rejects_content_or_unplayable_frames() {
-        for entry in BUILTINS.iter() {
+        for entry in BUILTINS.iter().chain(RETIRED.iter()) {
             let bytes = serde_json::to_vec(&entry.motion).unwrap();
             assert_eq!(parse(&bytes).unwrap(), entry.motion);
         }

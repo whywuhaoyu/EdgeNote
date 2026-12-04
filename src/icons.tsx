@@ -54,9 +54,10 @@ const shapes = {
   alert: 'M12 4 3 20h18zM12 9v5m0 3h.01',
 } as const;
 
-export function Icon({ name, size = 18 }: { name: keyof typeof shapes; size?: number }) {
+export function Icon({ name, size = 18, splitEdge = false }: { name: keyof typeof shapes; size?: number; splitEdge?: boolean }) {
   return <svg className="glyph" width={size} height={size} viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {splitEdge && <path d={shapes[name]} className="ball-split-icon-edge" />}
     <path d={shapes[name]} />
   </svg>;
 }

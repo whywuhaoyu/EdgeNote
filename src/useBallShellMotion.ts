@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { BallScenario } from './ball-design';
 import type { BallShellFrame, BallShellMotion } from './ball-shell';
 import { playShellOrnaments } from './ball-shell-ornaments';
+import { playShellLayers } from './ball-shell-layers';
+import { playShellSplit } from './ball-shell-split';
 import type { FloatingIslandShape } from './types';
 
 function loops(scene: BallScenario) {
@@ -34,7 +36,7 @@ function shellKeyframe(frame: BallShellFrame, version: BallShellMotion['version'
 
 interface ShellPlayback {
   animation: Animation;
-  ornaments: ReturnType<typeof playShellOrnaments>;
+  artwork: ReturnType<typeof playShellOrnaments>;
   motion: BallShellMotion;
   scene: BallScenario;
   shape: FloatingIslandShape;
@@ -56,8 +58,8 @@ export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, moti
     if (!playback) return;
     playback.animation.onfinish = null;
     playback.animation.cancel();
-    playback.ornaments.animations.forEach(animation => animation.cancel());
-    playback.ornaments.remove();
+    playback.artwork.animations.forEach(animation => animation.cancel());
+    playback.artwork.remove();
     active.current = undefined;
   }
   useLayoutEffect(() => stop, []);
@@ -80,13 +82,18 @@ export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, moti
       const same = previous && previous.motion === plugin && previous.shape === shape && previous.playKey === playKey;
       const rest = scene === 'idle' || scene === 'empty' || scene === 'upcoming';
       const last = plugin?.states.hover?.frames.at(-1);
-      const holds = plugin?.states.hover?.ornaments?.length || last && ((last.scale ?? 1) !== 1 || last.lift || last.turn || last.shift ||
+      const holds = plugin?.states.hover?.split || plugin?.states.hover?.layers?.length || plugin?.states.hover?.ornaments?.length || last && ((last.scale ?? 1) !== 1 || last.lift || last.turn || last.shift ||
         (last.scaleX ?? 1) !== 1 || (last.scaleY ?? 1) !== 1);
-      if (same && previous.scene === 'hover' && rest && holds) {
+      const release = previous?.scene === 'pressed' && (rest || scene === 'hover') ? plugin?.states.pressed?.releaseMs : undefined;
+      if (same && ((previous.scene === 'hover' && rest && holds) || release)) {
         if (!previous.returning) {
           previous.returning = true;
-          for (const animation of [previous.animation, ...previous.ornaments.animations]) {
-            animation.playbackRate = -1;
+          // Even a tap shorter than one paint has a contact pose before it springs back.
+          const time = Number(previous.animation.currentTime);
+          const contact = release ? Math.max(time, Math.min(32, Number(previous.animation.effect?.getTiming().duration) * .28)) : time;
+          for (const animation of [previous.animation, ...previous.artwork.animations]) {
+            if (release && contact > time) animation.currentTime = contact;
+            animation.playbackRate = release ? -Math.max(1, contact / release) : -1;
             if (Number(animation.currentTime) > 0) animation.play();
           }
         }
@@ -100,7 +107,7 @@ export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, moti
         if (previous.returning) {
           previous.animation.onfinish = null;
           previous.returning = false;
-          for (const animation of [previous.animation, ...previous.ornaments.animations]) {
+          for (const animation of [previous.animation, ...previous.artwork.animations]) {
             animation.playbackRate = 1;
             animation.play();
           }
@@ -112,12 +119,16 @@ export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, moti
         const timing: KeyframeAnimationOptions = {duration:track.durationMs, iterations:loops(scene) ? Infinity : 1,
           easing:'linear', fill:'both'};
         const animation = surface.animate(frames, {...timing, id:'edgenote-ball-shell'});
-        const ornaments = playShellOrnaments(surface, track, shape, timing);
-        active.current = { animation, ornaments, motion:plugin, scene, shape, playKey, returning:false };
+        const drawing = plugin.version === 3 ? playShellLayers(surface, track.layers ?? [], timing)
+          : playShellOrnaments(surface, track, shape, timing);
+        const split = track.split && playShellSplit(surface, track.split, shape, timing);
+        const artwork = split ? {animations:[...drawing.animations,...split.animations],
+          remove: () => { drawing.remove(); split.remove(); }} : drawing;
+        active.current = { animation, artwork, motion:plugin, scene, shape, playKey, returning:false };
       }
       const playback = active.current;
       if (!playback) return;
-      for (const animation of [playback.animation, ...playback.ornaments.animations]) {
+      for (const animation of [playback.animation, ...playback.artwork.animations]) {
         if (document.hidden && animation.playState === 'running') animation.pause();
         else if (!document.hidden && animation.playState === 'paused') animation.play();
       }

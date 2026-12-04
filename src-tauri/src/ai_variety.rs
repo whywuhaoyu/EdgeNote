@@ -150,7 +150,7 @@ impl Generation {
             .filter(|r| r.kind == kind && r.subject == subject)
             .take(8)
             .collect();
-        let pool = if kind == Kind::Shell {super::shell_briefs_for(description)} else {kind.briefs()};
+        let pool = kind.briefs();
         // Use unseen directions first. Once exhausted, reuse the least recently seen.
         let age = |id| {
             recent
@@ -169,7 +169,7 @@ impl Generation {
                 .finish()
         });
         let brief = choices[(seed % choices.len() as u64) as usize];
-        let prescribed_motion = kind == Kind::Shell && has_shell_timeline(description)
+        let prescribed_motion = kind == Kind::Shell && (has_shell_timeline(description) || has_surface_action(description))
             && !["不同版本","多种","几款","换一种","几种风格"].iter().any(|word|description.contains(word));
         let reproduce = prescribed_motion || [
             "完全照抄",
@@ -370,6 +370,7 @@ impl Gesture {
 // Read the leading gesture rather than guardrails or secondary press instructions.
 // “指针移入” describes the mouse, whereas “指针式轻颤” names a movement.
 pub(super) fn main_gesture(text: &str) -> Option<&'static str> {
+    if let Some(action) = surface_subject_action(text) { return Some(action) }
     let head = text.split(['；', ';']).next().unwrap_or(text);
     let boundary = ["悬停时", "按下时", "临期时", "指针移入时"]
         .iter()
@@ -416,6 +417,48 @@ pub(super) fn main_gesture(text: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, words)| words.iter().any(|word| gesture.contains(word)))
         .map(|(family, _)| *family)
+}
+// Compare the moving subject and what it does. Mentioning a quiet centre only as a
+// readability constraint does not make an unrelated sweep into an opening seam.
+fn surface_subject_action(text: &str) -> Option<&'static str> {
+    if wants_split(text) {return Some("球面分片重组")}
+    if wants_curved_highlight(text) {return Some("曲面材质高光")}
+    if wants_weighted_press(text) {return Some("整球受力回弹")}
+    let pairs: &[(&str, &[&str], &[&str])] = &[
+        ("留白开合", &["留白","空白","空隙","窄缝","裂隙","中缝","细缝","一道缝"], &["撑开","推开","裂开","裂出","开合","合回","合拢","张开","摊开","舒展","拉开"]),
+        ("色面扩散", &["墨","色面","晕","水迹","水痕","色渍","涟漪"], &["洇开","晕开","扩散","扩张","向外铺","漫开","漾开"]),
+        ("带状扫过", &["光","色带","笔带","亮痕","亮边"], &["扫过","扫出","横穿","横扫","掠过","滑过","划过"]),
+        ("层面翻折", &["切面","折面","片","折痕"], &["翻开","翻转","折起","翻起","翻折","折入"]),
+        ("描线显形", &["线","笔迹","轮廓"], &["描出","画出","勾出","描成","绘出","写出"]),
+    ];
+    for clause in text.split(['。','；',';','\n']) {
+        for &(family, subjects, moves) in pairs {
+            if subjects.iter().any(|s|clause.contains(s)) && moves.iter().any(|m|clause.contains(m)) {
+                // For the whitespace family require both words within the same short phrase.
+                if family != "留白开合" || clause.split(['，',',','：']).any(|p|
+                    subjects.iter().any(|s|p.contains(s)) && moves.iter().any(|m|p.contains(m))) {
+                    return Some(family)
+                }
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn wants_split(text: &str) -> bool {
+    text.split(['，','。','；',',',';','\n']).any(|clause|
+        !["不要","不用","不必","不做","无需","不分","避免","禁止","并非","不需要"].iter().any(|w|clause.contains(w)) &&
+        (["分片","分裂","裂成两","分成两半","分成两片","一分为二","两半","切成两","重新拼合","错位重组"]
+            .iter().any(|w|clause.contains(w)) || clause.contains("错位") && (clause.contains("重组") || clause.contains("球面"))))
+}
+pub(super) fn wants_curved_highlight(text: &str) -> bool {
+    ["玻璃","金属","曲面","弧面"].iter().any(|w|text.contains(w)) &&
+        ["高光","反光","反射光"].iter().any(|w|text.contains(w))
+}
+pub(super) fn wants_weighted_press(text: &str) -> bool {
+    ["按压","按下","按住","轻按"].iter().any(|w|text.contains(w)) &&
+        ["重量","受力","重压","重重","压扁","厚重"].iter().any(|w|text.contains(w)) &&
+        ["整球","整颗","球体","球身"].iter().any(|w|text.contains(w))
 }
 pub(super) fn similar_shell_descriptions(new: &str, old: &str, requested: &str) -> bool {
     main_gesture(new)
@@ -527,6 +570,22 @@ pub(super) const SHELL_OBJECTS: &[(&str, &[&str])] = &[
     ("cutout",&["原创剪影","多边形剪影","自绘剪影"]),
 ];
 
+pub(super) fn wants_legacy_ornament(text: &str) -> bool {
+    text.split(['，', '。', '；', ',', ';', '\n']).any(|clause| {
+        !["不要","没有","无需","不含","不加","不用","避免","禁止","不再","不需要"].iter().any(|w|clause.contains(w)) &&
+        (SHELL_OBJECTS.iter().any(|(_, words)| words.iter().any(|w|clause.contains(w))) ||
+            ["球外","边饰","自绘剪影","外物"].iter().any(|w|clause.contains(w)))
+    })
+}
+
+pub(super) fn has_surface_action(text: &str) -> bool {
+    wants_split(text) || wants_curved_highlight(text) || wants_weighted_press(text) ||
+    ["球面","边缘","球缘","轮廓","色面","切面","光带","笔带","细线","纹","晕","墨","折面","线条","亮带","弧","留白","色块","曲线","光泽","光痕"]
+        .iter().any(|word|text.contains(word)) &&
+    ["滑","扫","展开","张开","收","掠","扩","浮","退","浮现","散","显","消","隐","入","起伏","合","亮","露","移","画","描","转","流","开","压","推","慢慢","渐"]
+        .iter().any(|word|text.contains(word))
+}
+
 fn ornament_angle(text_before: &str) -> bool {
     let clause = text_before.rsplit(['。','；','\n']).next().unwrap_or(text_before);
     let item = SHELL_OBJECTS.iter().flat_map(|(_,words)|*words)
@@ -573,7 +632,7 @@ fn fit_ornament_sizes(mut text:String, requested:&str) -> Result<String,String> 
     Ok(text)
 }
 
-fn bounded_shell_quantities(text: &str) -> bool {
+fn bounded_shell_quantities(text: &str, legacy: bool) -> bool {
     for (pos,_) in text.char_indices() {
         let unit = &text[pos..];
         let before = text[..pos].trim_end();
@@ -589,14 +648,21 @@ fn bounded_shell_quantities(text: &str) -> bool {
         if (unit.starts_with('秒') && n>8.0) || (unit.starts_with("毫秒") && n>8000.0) {return false}
         if unit.starts_with('秒') || unit.starts_with("毫秒") {continue}
         let clause = context.rsplit(['，',',','；','。','\n']).next().unwrap_or(context);
-        if ["原宽的","原高的","原宽","原高"].iter().any(|anchor|clause.ends_with(anchor)) {
+        if ["原宽的","原宽","原始宽度的","原始宽度"].iter().any(|anchor|clause.ends_with(anchor)) {
             if !(88.0..=108.0).contains(&n) {return false}
+        } else if ["原高的","原高","原始高度的","原始高度"].iter().any(|anchor|clause.ends_with(anchor)) {
+            let (min,max) = if legacy {(88.,108.)} else {(72.,115.)};
+            if !(min..=max).contains(&n) {return false}
         } else {
             // Figure size and translation both use % of the ball diameter. Only
             // apply the translation bound when the text actually names that motion.
-            let travel = ["上移","上抬","上浮","下移","下沉","横移","侧移","平移","左移","右移","偏移","移动"].iter().filter_map(|word|clause.rfind(word)).max();
+            let last = |words: &[&str]| words.iter().filter_map(|word|clause.rfind(word)).max();
+            let vertical = last(&["上移","上抬","上浮","下移","下沉","抬升","下落","下坠","上升","下降","向上","向下","上下","纵向","垂直"]);
+            let horizontal = last(&["横移","侧移","左移","右移","向左","向右","水平","横向"]);
+            let travel = last(&["上移","上抬","上浮","下移","下沉","抬升","下落","下坠","上升","下降","横移","侧移","左移","右移","平移","偏移","移动"]);
             let size = ["大小","尺寸","宽度","长度","直径为","大小约","横向伸长","纵向伸长","压缩","伸展","透明度"].iter().filter_map(|word|clause.rfind(word)).max();
-            if travel.is_some() && travel > size && n>4.0 && !ornament_angle(clause) {return false}
+            let max = if !legacy && vertical > horizontal {12.0} else {4.0};
+            if travel.is_some() && travel > size && n.abs()>max && !ornament_angle(clause) {return false}
         }
     }
     true
@@ -606,13 +672,14 @@ fn bounded_shell_quantities(text: &str) -> bool {
 // A time, a physical amplitude, and an ending convey more than a character quota.
 pub(super) fn has_shell_timeline(text: &str) -> bool {
     let mut time = false;
+    let max_percent = if wants_legacy_ornament(text) {108.0} else {115.0};
     let mut amplitude = ["轨道","球外","绕球","沿球缘"].iter().any(|p|text.contains(p))
         && ["半圈","一圈","一周","四分之一圈","轨道1/"].iter().any(|p|text.contains(p));
     for (pos, _) in text.char_indices() {
         let unit = &text[pos..];
         if unit.starts_with("百分之") {
             let digits: String = unit["百分之".len()..].chars().take_while(|&c|quantity_char(c)).collect();
-            amplitude |= chinese_amount(&digits).is_some_and(|v|v>0.0 && v<=108.0);
+            amplitude |= chinese_amount(&digits).is_some_and(|v|v>0.0 && v<=max_percent);
         }
         let ms = unit.starts_with("毫秒") || unit.starts_with("ms");
         let seconds = unit.starts_with('秒') || unit.starts_with('s') && !unit.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic);
@@ -625,7 +692,7 @@ pub(super) fn has_shell_timeline(text: &str) -> bool {
         if raw.is_empty() {continue}
         if let Some(v) = chinese_amount(raw) {
             time |= (ms && v>0.0 && v<=8000.0) || (seconds && v>0.0 && v<=8.0);
-            amplitude |= (percent && v>0.0 && v<=108.0) || (angle && v>0.0 && (v<=8.0 || v<=720.0 && ornament_angle(before)));
+            amplitude |= (percent && v>0.0 && v<=max_percent) || (angle && v>0.0 && (v<=8.0 || v<=720.0 && ornament_angle(before)));
             amplitude |= clock_position && (1.0..=12.0).contains(&v);
         }
     }
@@ -649,7 +716,7 @@ pub(super) fn release_return_scene(text: &str) -> Option<&'static str> {
 
 pub(super) fn custom_ornament_brief(text: &str) -> bool {
     ["原创剪影","多边形剪影","自绘剪影"].iter().any(|w|text.contains(w)) ||
-        (two_color_request(text) || ["多色","自绘轮廓","各色块"].iter().any(|w|text.contains(w)))
+        wants_legacy_ornament(text) && (two_color_request(text) || ["多色","自绘轮廓","各色块"].iter().any(|w|text.contains(w)))
         && !SHELL_OBJECTS.iter().filter(|(name,_)|*name!="cutout").any(|(_,words)|words.iter().any(|w|text.contains(w)))
 }
 
@@ -778,6 +845,32 @@ pub(super) fn exclusive_shell_scene(text: &str) -> Option<&'static str> {
     Some(scene)
 }
 
+pub(super) fn surface_scenes(text: &str) -> Vec<&'static str> {
+    if let Some(scene) = exclusive_shell_scene(text) {return vec![scene]}
+    let triggers: &[(&str, &[&str])] = &[
+        ("idle",&["日常","待机","无人操作","平时","闲置时"]),
+        ("empty",&["空闲","没有待办时"]),("upcoming",&["下一件"]),("focus",&["专注"]),
+        ("deadline",&["临期","临近截止"]),("due",&["到期"]),
+        ("hover",&["悬停","指针移入","鼠标移入","鼠标停留","鼠标经过","指针停留"]),
+        ("pressed",&["按下","按住","按压","轻按时","轻按的瞬间","点击时"]),
+    ];
+    let mut scenes = Vec::new();
+    for &(scene, words) in triggers {
+        if text.split(['。','；','，',',',';','\n']).any(|clause| {
+            words.iter().any(|w|clause.contains(w)) &&
+            !["保持静止","不播放","无动效","无动作","保持原样","不做任何动作"].iter().any(|w|clause.contains(w))
+        }) {scenes.push(scene)}
+    }
+    let first = text.split(['。','；',';','\n']).next().unwrap_or(text);
+    // A full untriggered opening action followed by “悬停时……” supplies a daily loop plus an override.
+    if scenes.is_empty() || (!scenes.contains(&"idle") && !text.starts_with("只在") &&
+        !triggers.iter().any(|(_,words)|words.iter().any(|w|first.contains(w))) && has_surface_action(first) &&
+        !["静止","静置","不动"].iter().any(|w|first.contains(w))) {
+        scenes.insert(0,"idle");
+    }
+    scenes
+}
+
 fn unsupported_extents(text: &str) -> Vec<Extent> {
     let numeric =
         |c: char| c.is_ascii_digit() || ".+-±负半零一二两三四五六七八九十百点".contains(c);
@@ -840,7 +933,7 @@ fn unsupported_extents(text: &str) -> Vec<Extent> {
 
 pub(super) fn feasible_shell_description(text: String, requested: &str) -> Result<String, String> {
     let text=fit_ornament_sizes(text,requested)?;
-    if !bounded_shell_quantities(&text) {
+    if !bounded_shell_quantities(&text, wants_legacy_ornament(requested) || wants_legacy_ornament(&text)) {
         return Err("模型生成的球体动效描述超出可播放范围，请重新生成。".into());
     }
     let spans = unsupported_extents(&text);

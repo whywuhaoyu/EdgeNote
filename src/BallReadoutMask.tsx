@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 
 // The overlay and readout share a surface but can use different SVG view boxes.
 // Reserve the visible text lines, including a little space for antialiasing.
-export default function BallReadoutMask({ svg, id }: { svg: RefObject<SVGSVGElement>; id: string }) {
+export default function BallReadoutMask({ svg, id, feather = false }: { svg: RefObject<SVGSVGElement>; id: string; feather?: boolean }) {
   const holes = useRef<SVGGElement>(null);
   useLayoutEffect(() => {
     const picture = svg.current ?? holes.current?.ownerSVGElement;
@@ -88,6 +88,10 @@ export default function BallReadoutMask({ svg, id }: { svg: RefObject<SVGSVGElem
   }, [svg]);
   return <mask id={id} maskUnits="userSpaceOnUse" x="-100" y="-100" width="400" height="400">
     <rect x="-100" y="-100" width="400" height="400" fill="white" />
-    <g ref={holes} fill="black" />
+    {feather && <defs><filter id={id + '-feather'} filterUnits="userSpaceOnUse" x="-12" y="-12" width="124" height="124">
+      <feMorphology operator="dilate" radius="1.75" />
+      <feGaussianBlur stdDeviation="2.3" />
+    </filter></defs>}
+    <g ref={holes} fill="black" filter={feather ? `url(#${id}-feather)` : undefined} />
   </mask>;
 }

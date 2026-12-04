@@ -2006,6 +2006,7 @@ fn change(
             settings.active_ball_design = snapshot.data.settings.active_ball_design.take();
             settings.active_ball_shell = snapshot.data.settings.active_ball_shell.take();
             settings.ball_shell_plugins = std::mem::take(&mut snapshot.data.settings.ball_shell_plugins);
+            settings.hidden_ball_shells = std::mem::take(&mut snapshot.data.settings.hidden_ball_shells);
             if settings.dock != snapshot.data.settings.dock {
                 snapshot.workspace.first_run = None;
             }
@@ -2035,6 +2036,7 @@ fn change(
             settings.active_ball_design = None;
             settings.active_ball_shell = None;
             settings.ball_shell_plugins = std::mem::take(&mut snapshot.data.settings.ball_shell_plugins);
+            settings.hidden_ball_shells = std::mem::take(&mut snapshot.data.settings.hidden_ball_shells);
             snapshot.data.settings = settings;
         }
         Operation::ApplyBallShell { id, motion } => return crate::ball_shell::apply(&mut snapshot.data.settings, id, motion),
@@ -2954,6 +2956,49 @@ mod tests {
         let removed = reopened.apply(state.generation, Operation::DeleteBallShell {id:"user-one".into()}).unwrap();
         assert!(removed.applied && removed.snapshot.data.settings.active_ball_shell.is_none());
         assert!(removed.snapshot.data.settings.ball_shell_plugins.is_empty());
+    }
+
+    #[test]
+    fn retired_ball_shell_opens_and_removed_builtins_stay_hidden_after_reopen() {
+        use serde_json::json;
+        let directory = c2_test_directory("retired-ball-shell");
+        fs::create_dir_all(&directory).unwrap();
+        let store = Repository::new(directory.clone());
+        let old = from_legacy(AppData::default(), CalendarPreferences::default(), ReminderLedger::default()).unwrap();
+        let mut payload = serde_json::to_value(old).unwrap();
+        payload["data"]["settings"]["activeBallShell"] = json!("paper-airmail");
+        let personal = json!([{"id":"user-legacy","motion":{"format":"edgenote.ball-shell-motion","version":1,
+            "name":"个人动效","states":{"hover":{"durationMs":600,"frames":[{"at":0},{"at":1,"turn":3}]}}}}]);
+        payload["data"]["settings"]["ballShellPlugins"] = personal.clone();
+        fs::write(store.file(), serde_json::to_vec(&payload).unwrap()).unwrap();
+        let initial = store.load_snapshot().unwrap();
+        assert_eq!(initial.data.settings.active_ball_shell.as_deref(), Some("paper-airmail"));
+        let apply = |op| store.apply(initial.generation, op).unwrap();
+        let retired = apply(Operation::DeleteBallShell {id:"paper-airmail".into()});
+        assert!(retired.applied && retired.snapshot.data.settings.active_ball_shell.is_none());
+        let select = || Operation::ApplyBallShell {id:Some("paper-breath".into()), motion:None};
+        assert!(apply(select()).applied);
+        let removed = apply(Operation::DeleteBallShell {id:"paper-breath".into()});
+        assert!(removed.applied && removed.snapshot.data.settings.active_ball_shell.is_none());
+        assert!(apply(select()).error.is_some());
+        let stale = apply(Operation::SetSettings {settings:initial.data.settings.clone()});
+        assert_eq!(stale.snapshot.data.settings.hidden_ball_shells, ["paper-breath"]);
+        let reset = apply(Operation::ResetAppearance {settings:initial.data.settings});
+        assert_eq!(reset.snapshot.data.settings.hidden_ball_shells, ["paper-breath"]);
+        drop(store);
+        let reopened = Repository::new(directory);
+        let state = reopened.load_snapshot().unwrap();
+        let settings = state.data.settings;
+        assert!(settings.active_ball_shell.is_none());
+        assert_eq!(settings.hidden_ball_shells, ["paper-breath"]);
+        assert_eq!(settings.ball_shell_plugins, serde_json::from_value::<Vec<crate::ball_shell::BallShellPlugin>>(personal).unwrap());
+        let catalog: serde_json::Value = serde_json::from_str(include_str!("../../src/ball-shell-presets.json")).unwrap();
+        let motion = &catalog.as_array().unwrap().iter().find(|entry| entry["id"] == "paper-breath").unwrap()["motion"];
+        let restored = reopened.apply(state.generation, Operation::ApplyBallShell {
+            id:Some("user-reimport".into()), motion:Some(serde_json::from_value(motion.clone()).unwrap())
+        }).unwrap();
+        assert!(restored.applied && restored.snapshot.data.settings.hidden_ball_shells.is_empty());
+        assert_eq!(restored.snapshot.data.settings.active_ball_shell.as_deref(), Some("paper-breath"));
     }
 
     #[test]

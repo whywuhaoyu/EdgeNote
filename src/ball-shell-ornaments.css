@@ -14,3 +14,12 @@
   overflow: hidden;
 }
 .ball-shell-ornaments > g { transform-origin: 0 0; }
+.ball-shell-artwork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}

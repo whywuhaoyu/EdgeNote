@@ -633,6 +633,8 @@ pub struct Settings {
     pub(crate) active_ball_shell: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) ball_shell_plugins: Vec<crate::ball_shell::BallShellPlugin>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) hidden_ball_shells: Vec<String>,
     #[serde(default, skip_serializing_if = "FloatingIslandShape::is_circle")]
     pub floating_island_shape: FloatingIslandShape,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1022,6 +1024,7 @@ impl Default for AppData {
                 active_ball_design: None,
                 active_ball_shell: None,
                 ball_shell_plugins: Vec::new(),
+                hidden_ball_shells: Vec::new(),
                 floating_island_shape: FloatingIslandShape::Circle,
                 floating_island_auto_shape: false,
                 top_island_auto_hide: false,

@@ -69,7 +69,8 @@ function createStore(initial: SettingsDrafts, generation: number | undefined, di
     if (draft) updated[slot] = draft;
     else {
       delete updated[slot];
-      delete recentSuggestions[slot];
+      // 清空输入以开始下一款时，仍需记得刚给过的建议。主动放弃草稿才清除它。
+      if (slot !== 'shell' || next === undefined) delete recentSuggestions[slot];
     }
     pending.add(slot);
     publish(updated, state.error);

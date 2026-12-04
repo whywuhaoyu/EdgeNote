@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { FloatingBallDesign, IslandPalette } from './types';
 import type { BallDesign } from './ball-design';
+import type { BallShellMotion } from './ball-shell';
 
 export type AiTarget = 'palette' | 'ball' | 'shell';
 export type GeneratedPalette = { name: string; colors: Required<IslandPalette> };
@@ -14,7 +15,7 @@ export type AiProvider = {
 };
 
 export type AiConnection = { provider: string; model: string };
-export type AiRequest = AiConnection & { description: string };
+export type AiRequest = AiConnection & { description: string; recentShells?: BallShellMotion[] };
 export type AiSuggestion = { description: string; directionId?: string };
 export type AiPaperDraftResult = { title: string; body: string };
 

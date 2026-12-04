@@ -140,6 +140,7 @@ function trackFrames(track: Track): Keyframe[] {
 }
 
 type VisualProps = {
+  artworkId?: string;
   design: BallDesign;
   scenario: BallScenario;
   animate: boolean;
@@ -152,7 +153,7 @@ type VisualProps = {
 };
 
 function BallDesignVisual({ design: source, scenario, animate, paused = false, playKey, overlay = false, effectId, tuning,
-  diameter = 56 }: VisualProps) {
+  diameter = 56, artworkId }: VisualProps) {
   // The snapshot is deserialized again when another note is saved. Preserve the
   // artwork identity even when the next pointer event changes the other props.
   const previous = useRef(source);
@@ -233,7 +234,7 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
 
   if (!layers.length) return null;
   return <span className="ball-design-visual" aria-hidden="true">
-    <svg ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false"
+    <svg id={artworkId} ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false"
       data-ball-scenario={scenario} data-ball-artwork={design.name} data-ball-motif-count={adjustment?.count}
       data-ball-motif-size={adjustment?.size} data-ball-motif-speed={adjustment?.speed}>
       <defs>
@@ -469,6 +470,13 @@ export function ballLayoutStyle(design: BallDesign | undefined, scenario: BallSc
     '--design-badge-paper': badgePaper,
     '--design-badge-ink': badge?.color && contrastWithRange(badge.color, badgeRange) ? badge.color : legibleInk(rgb(badgePaper)),
   };
+  if (!themeInk) {
+    const paper = center.tint ?? hex(pigment);
+    const backdrop = {low:rgb(paper),high:rgb(paper)};
+    const iconInk = variables['--design-icon-ink'] as string;
+    variables['--split-readout-paper'] = contrastWithRange(center.ink,backdrop) ? paper : legibleInk(rgb(center.ink));
+    variables['--split-icon-paper'] = contrastWithRange(iconInk,backdrop,3) ? paper : legibleInk(rgb(iconInk));
+  }
   if (center.tint && !themeInk) {
     variables['--design-readout-tint'] = center.tint;
     if (design.version === 2) {

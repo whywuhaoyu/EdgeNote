@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { dragFloatingIsland, isDesktop } from './api';
@@ -7,6 +7,7 @@ import { useIslandWindowDrag } from './island-window-drag';
 import { resolveBallInteraction } from './ball-design';
 import BallDecoration from './BallDecoration';
 import { useBallShellMotion } from './useBallShellMotion';
+import BallShellArtwork from './BallShellArtwork';
 import type { BallShellMotion } from './ball-shell';
 import BallDesignVisual, { ballLayoutStyle } from './BallDesignVisual';
 import type { BallDeadlineScenario, BallDesign, BallScenario } from './ball-design';
@@ -62,6 +63,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   surfaceOpacity?: number;
 }) {
   const face = useRef<HTMLSpanElement>(null);
+  const sourceId = 'ball-skin-' + useId().replace(/:/g,'');
   const pulse = useRef<HTMLSpanElement>(null);
   const previousFeedback = useRef(feedbackKey);
   useEffect(() => {
@@ -97,7 +99,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   const protectedReadout = kind === 'focus' || kind === 'deadline' && (timerAvailable || Boolean(deadlinePhase));
   const pointer = interaction ?? previewPointer;
   const pointerScene = pointer === 'hover' || pointer === 'pressed' ? pointer : undefined;
-  const restingShell = pointerScene === 'hover' && shellMotion?.version === 2 && !shellMotion.states.hover;
+  const restingShell = pointerScene === 'hover' && shellMotion && shellMotion.version >= 2 && !shellMotion.states.hover;
   const shellScene = kind === 'focus' ? 'focus' : protectedReadout ? deadlinePhase ?? visualScenario
     : restingShell ? (previewPointer ? 'idle' : requested) : pointerScene ?? visualScenario;
   useBallShellMotion(face, shellMotion, shellScene, shape, motionEnabled, playKey, pointer === 'dragging');
@@ -136,16 +138,35 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   const showIcon = customIcon ? customIcon !== 'none' && (display !== 'count' || empty)
     : (content === 'icon' || content === 'auto' && !upcoming && !capsuleReadout) && design?.layout?.icon?.visible !== false;
   const icon = customIcon && customIcon !== 'none' ? customIcon : defaultIcon;
+  const split = shellMotion?.version === 3 && Object.values(shellMotion.states).some(track => track.split);
+  const shellArtwork = shellMotion?.version === 3 && Object.values(shellMotion.states).some(track => track.layers?.length);
+  const ornament = <BallDecoration key={playKey} appearance={design ? design.legacyAppearance : appearance}
+    animate={(standby ?? (visualScenario === 'idle' || visualScenario === 'empty' || visualScenario === 'upcoming' ||
+      visualScenario === 'due' || visualScenario === 'overdue')) && animateDecoration && !effect} />;
   return <>
+    {split && [-1,1].map(side => <span aria-hidden="true" key={side} className="ball-split-piece" data-shell-piece={side}>
+      <span className="ball-split-skin">
+        {Boolean(design?.layers.length) && <span className="ball-split-backdrop">
+          <svg className="ball-split-art"><use href={'#' + sourceId + '-design'} /></svg></span>}
+        {effect && <svg className="ball-split-art"><use href={'#' + sourceId + '-effect'} /></svg>}
+        {shellArtwork && <svg className="ball-split-shell-art" viewBox="0 0 100 100" preserveAspectRatio="none"><use href={'#' + sourceId + '-paint'} /></svg>}
+        <svg className="island-ball-ring" data-plain-paper={plainPaper || undefined}
+          viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
+          {shape === 'circle' ? <circle cx="50" cy="50" r="48"/> : <path d={contour}/>}
+        </svg>
+        {ornament}
+      </span>
+    </span>)}
     {design && design.layers.length > 0 && <span className="ball-design-backdrop" aria-hidden="true">
-      <BallDesignVisual design={design} scenario={visualScenario} animate={motionEnabled && !effect}
+      <BallDesignVisual artworkId={split ? sourceId + '-design' : undefined} design={design} scenario={visualScenario} animate={motionEnabled && !effect}
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} />
     </span>}
     {effect && <span className="ball-effect-overlay" data-effect-id={effect.id} aria-hidden="true">
-      <BallDesignVisual design={effect.design} scenario={effectScenario} animate={motionEnabled}
+      <BallDesignVisual artworkId={split ? sourceId + '-effect' : undefined} design={effect.design} scenario={effectScenario} animate={motionEnabled}
         effectId={effect.id} tuning={design?.motionMix?.tuning} diameter={diameter}
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
     </span>}
+    {shellArtwork && <BallShellArtwork paintId={split ? sourceId + '-paint' : undefined} />}
     {defaultFinish && !shellMotion && !(protectedReadout && ring > 0) && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
       data-animate={motionEnabled || undefined}
       data-paused={(interaction === 'dragging' || (pauseDecoration && visualScenario !== 'due')) || undefined}
@@ -161,9 +182,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
         {ring > 0 && <path className="island-ball-progress" d={contour} pathLength="100" strokeDasharray={`${ring} 100`} style={progressPaint} />}
       </>}
     </svg>
-    <BallDecoration key={playKey} appearance={design ? design.legacyAppearance : appearance}
-      animate={(standby ?? (visualScenario === 'idle' || visualScenario === 'empty' || visualScenario === 'upcoming' ||
-        visualScenario === 'due' || visualScenario === 'overdue')) && animateDecoration && !effect} />
+    {ornament}
     {!protectedReadout && !shellMotion && !interaction && <span ref={pulse} className="island-ball-feedback" aria-hidden="true" />}
     {showInteractionRim && <svg key={`interaction-${playKey ?? 0}`} className="ball-interaction-rim" data-state={interaction}
       data-animate={motionEnabled || undefined} viewBox={`0 0 ${width} 100`} preserveAspectRatio="none"
@@ -177,7 +196,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
       data-custom-icon={showIcon && Boolean(customIcon) || undefined}
       data-interaction={interaction} data-design-readout={styledReadout || undefined} data-design-title-timer={designTitleTimer || undefined}
       style={layoutStyle} aria-hidden="true">
-      {showIcon && <Icon name={icon} size={kind ? 12 : 20} />}
+      {showIcon && <Icon name={icon} size={kind ? 12 : 20} splitEdge={split} />}
       {upcoming && content === 'auto' && <strong className="island-ball-upcoming">
         <small>{upcoming.calendar ? <>{upcoming.calendar.day}<span className="island-ball-upcoming-time"> {upcoming.calendar.time}</span></> : upcoming.label}</small>
         <b>{upcoming.title}</b>
@@ -223,6 +242,9 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   onError: (reason: unknown) => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
+  const releaseDelay = useRef(0);
+  const openingAfterRelease = useRef<number>();
+  useEffect(() => () => window.clearTimeout(openingAfterRelease.current), []);
   const devicePixel = useBallDevicePixel();
   const interaction = useRef<Interaction>({ hovering: false, interacting: false });
   const [pointerHover, setPointerHover] = useState(false);
@@ -366,19 +388,45 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     }}
     onKeyUp={event => { if (event.key === 'Enter' || event.key === ' ') setPressed(false); }}
     onPointerDown={event => {
+      releaseDelay.current = 0;
       if (event.button === 0 && event.isPrimary) setPressed(true);
       drag.handle.onPointerDown(event);
     }}
     onPointerMove={event => {
       drag.handle.onPointerMove(event);
-      if (drag.moved()) setDragging(true);
+      if (drag.moved()) {
+        window.clearTimeout(openingAfterRelease.current);
+        openingAfterRelease.current = undefined;
+        setDragging(true);
+      }
     }}
-    onPointerUp={event => { setPressed(false); drag.handle.onPointerUp(event); }}
+    onPointerUp={event => {
+      const duration = shellMotion?.version === 3 ? shellMotion.states.pressed?.releaseMs : undefined;
+      if (duration && event.button === 0 && event.isPrimary && event.pointerType === 'mouse' && !drag.moved() &&
+        !timing && shownActivity?.kind !== 'focus' && motionEnabled &&
+        !matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches &&
+        event.currentTarget.querySelector('.island-ball-surface')?.getAnimations().some(a => a.id === 'edgenote-ball-shell')) {
+        releaseDelay.current = duration;
+      }
+      setPressed(false); drag.handle.onPointerUp(event);
+    }}
     onPointerCancel={event => { setPressed(false); drag.handle.onPointerCancel(event); }}
     onLostPointerCapture={event => { setPressed(false); drag.handle.onLostPointerCapture(event); }}
     onClick={event => {
-      if (drag.suppressesClick() && event.detail > 0) return;
-      if (!drag.moved()) onExpand();
+      if ((drag.suppressesClick() && event.detail > 0) || drag.moved()) return;
+      const delay = event.detail > 0 ? releaseDelay.current : 0;
+      releaseDelay.current = 0;
+      if (delay) {
+        if (openingAfterRelease.current !== undefined) return;
+        openingAfterRelease.current = window.setTimeout(() => {
+          openingAfterRelease.current = undefined;
+          onExpand();
+        }, delay);
+      } else {
+        window.clearTimeout(openingAfterRelease.current);
+        openingAfterRelease.current = undefined;
+        onExpand();
+      }
     }}>
     <span className="island-ball-surface" data-shape={shape} data-surface={material} data-ball-style={skin} data-display={display}
       data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}

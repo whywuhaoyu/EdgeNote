@@ -40,11 +40,15 @@ fn preview_from_accepted_shell_suggestion() {
     let description = job["description"].as_str().unwrap();
     let variation = job["variation"].as_str().unwrap();
     let model = (job.get("recordedReplies").is_none() && job.get("recordedSuggestion").is_none()).then(LocalModel::connect);
+    let saved = job.get("recentShells").map(|v|serde_json::from_value::<Vec<crate::ball_shell::BallShellMotion>>(v.clone()).unwrap()).unwrap_or_default();
+    let works = std::sync::Mutex::new(shell_history::RecentWorks::default());
+    works.lock().unwrap().sync(&saved).unwrap();
     let reply = tauri::async_runtime::block_on(async {
         if job["action"] == "suggest" {
             let previous = job["previous"].as_str().unwrap_or("");
             let recent: Vec<RecentSuggestion> = serde_json::from_value(job["recent"].clone()).unwrap();
-            let (brief, system, input) = suggestion_prompt(SuggestionTarget::Shell, description, variation, previous, &recent);
+            let (brief, system, mut input) = suggestion_prompt(SuggestionTarget::Shell, description, variation, previous, &recent);
+            input.push_str(&works.lock().unwrap().prompt());
             let bytes = match &model {
                 Some(model) => model.sample(system, &input, false).await,
                 None => serde_json::to_vec(&job["recordedSuggestion"]).unwrap(),
@@ -56,11 +60,11 @@ fn preview_from_accepted_shell_suggestion() {
             assert_eq!(job["action"], "generate");
             let local = model.as_ref();
             let mut recorded = job["recordedReplies"].as_array().into_iter().flatten();
-            generate_shell_preview(description, Some(variation), |input| {
+            generate_shell_with_history(description, Some(variation), &saved, &works, |input| {
                 let reply = recorded.next();
                 async move {
                     println!("GENERATION_INPUT {}", serde_json::to_string(&input).unwrap());
-                    if let Some(local) = local { return Ok(local.sample(SHELL_PROMPT, &input, true).await); }
+                    if let Some(local) = local { return Ok(local.sample(shell_model_prompt(description), &input, true).await); }
                     let content = reply.and_then(Value::as_str).ok_or("现场记录的回包已用完")?;
                     Ok(serde_json::to_vec(&json!({"choices":[{"finish_reason":"stop","message":{"content":content}}]})).unwrap())
                 }
@@ -75,15 +79,18 @@ fn preview_from_accepted_shell_suggestion() {
 #[ignore = "需要已运行的本地 Ollama 和现有模型，设置 EDGENOTE_QA_MODEL_PORT 后手动执行"]
 fn repeated_shell_prompt_with_local_model() {
     let model = LocalModel::connect();
-    let direction = "给桌面纸笺设计一款容易看清读数的小动作，具体风格自由发挥。";
+    let direction = "";
     tauri::async_runtime::block_on(async {
         let mut recent: Vec<RecentSuggestion> = Vec::new();
+        let mut saved = Vec::new();
+        let works = std::sync::Mutex::new(shell_history::RecentWorks::default());
         for index in 0..3 {
-            let previous = recent.last().map_or("", |old| old.description.as_str());
+            let previous = recent.first().map_or("", |old| old.description.as_str());
             let mut accepted = Err(String::new());
             for attempt in 0..2 {
                 let variation = format!("live-description-{index}-{attempt}");
-                let (brief, system, input) = suggestion_prompt(SuggestionTarget::Shell, direction, &variation, previous, &recent);
+                let (brief, system, mut input) = suggestion_prompt(SuggestionTarget::Shell, direction, &variation, previous, &recent);
+                input.push_str(&works.lock().unwrap().prompt());
                 let reply = model.sample(system, &input, false).await;
                 accepted = parse_directed_suggestion(&reply, previous, &recent, SuggestionTarget::Shell, Some(brief), direction);
                 if accepted.is_ok() { break; }
@@ -91,16 +98,15 @@ fn repeated_shell_prompt_with_local_model() {
             }
             let next = accepted.unwrap();
             println!("SUGGESTION {}", serde_json::to_string(&next).unwrap());
-            recent.push(RecentSuggestion { description: next.description, direction_id: next.direction_id.map(str::to_owned) });
-        }
-        // Generate from exactly the same text each time, independently of the three descriptions.
-        for index in 0..3 {
             let variation = format!("live-motion-{index}");
             let local = &model;
-            let motion = generate_varied(Kind::Shell, direction, Some(&variation), parse_shell_response, |input| async move {
-                Ok(local.sample(SHELL_PROMPT, &input, true).await)
+            let prompt = shell_model_prompt(&next.description);
+            let motion = generate_shell_with_history(&next.description, Some(&variation), &saved, &works, |input| async move {
+                Ok(local.sample(prompt, &input, true).await)
             }).await.unwrap();
             println!("MOTION {}", serde_json::to_string(&motion).unwrap());
+            saved.insert(0, motion);
+            recent.insert(0, RecentSuggestion { description: next.description, direction_id: next.direction_id.map(str::to_owned) });
         }
     });
 }

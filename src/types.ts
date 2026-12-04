@@ -183,6 +183,7 @@ export interface Settings {
   activeBallDesign?: ActiveBallDesign;
   activeBallShell?: string;
   ballShellPlugins?: BallShellPlugin[];
+  hiddenBallShells?: string[];
   floatingIslandShape?: FloatingIslandShape;
   floatingIslandAutoShape?: boolean;
   topIslandAutoHide?: boolean;

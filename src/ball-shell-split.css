@@ -1,0 +1,62 @@
+.ball-split-piece { display: none; }
+.ball-split-icon-edge { display: none; }
+/* A real opening exposes the desktop. Back only the glyph strokes with their paper color. */
+.island-ball-frame > .island-ball-surface[data-shell-split] > .island-ball-face > :is(span,strong,small) {
+  paint-order: stroke fill;
+  -webkit-text-stroke: clamp(2px,3.1cqw,3px) var(--split-readout-paper,var(--ball-paper));
+}
+.island-ball-surface[data-shell-split] > .island-ball-face > .glyph .ball-split-icon-edge {
+  display: inline;
+  stroke: var(--split-icon-paper,var(--ball-paper));
+  stroke-width: 4.2;
+}
+.island-ball-frame > .island-ball-surface[data-shell-split] > .island-ball-face[data-has-badge] > .island-ball-value,
+.island-ball-frame > .island-ball-surface[data-shell-split] > .island-ball-face > .island-ball-capsule-badge {
+  /* Badges already carry an opaque backing fitted to their own text color. */
+  -webkit-text-stroke: 0;
+}
+.island-ball-surface[data-shell-split][data-urgent=true] > .island-ball-face > .glyph {
+  --split-icon-paper: #fffaf4;
+}
+.island-ball-surface[data-shape=capsule][data-shell-split][data-urgent=true] > .island-ball-face:not([data-design-readout]) > .island-ball-value {
+  --split-readout-paper: #fffaf4;
+}
+@supports (color: contrast-color(currentColor)) {
+  .island-ball-surface[data-shell-split][data-urgent=true] > .island-ball-face > :is(.glyph,.island-ball-value) {
+    --split-icon-paper: contrast-color(currentColor);
+    --split-readout-paper: contrast-color(currentColor);
+  }
+}
+.island-ball-surface[data-shell-split] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.island-ball-surface[data-shell-split] > :is(.ball-design-backdrop,.ball-effect-overlay,.ball-shell-artwork,.ball-decoration),
+.island-ball-surface[data-shell-split] > .island-ball-ring > :not(.island-ball-progress) { opacity: 0; }
+.island-ball-surface[data-shell-split] > .ball-split-piece {
+  display: block; position: absolute; inset: -1px; pointer-events: none; border-radius: inherit;
+  --split-top: 0%; --split-bottom: 100%;
+}
+.island-ball-surface[data-shape=capsule][data-shell-split] > .ball-split-piece { --split-top: 25%; --split-bottom: 75%; }
+[data-shell-split=diagonal] > [data-shell-piece="1"] { clip-path: polygon(var(--split-top) 0,100% 0,100% 100%,var(--split-bottom) 100%); }
+[data-shell-split=diagonal] > [data-shell-piece="-1"] { clip-path: polygon(0 0,var(--split-top) 0,var(--split-bottom) 100%,0 100%); }
+[data-shell-split=horizontal] > [data-shell-piece="1"] { clip-path: inset(0 0 50%); }
+[data-shell-split=horizontal] > [data-shell-piece="-1"] { clip-path: inset(50% 0 0); }
+[data-shell-split=vertical] > [data-shell-piece="1"] { clip-path: inset(0 0 0 50%); }
+[data-shell-split=vertical] > [data-shell-piece="-1"] { clip-path: inset(0 50% 0 0); }
+.ball-split-skin {
+  display: block; position: absolute; inset: 0; border-radius: inherit; overflow: hidden;
+  border: 1px solid var(--ball-outline); background: var(--material-fill,var(--ball-paper));
+}
+[data-ball-style=outline] .ball-split-skin { border-color: var(--ball-accent); }
+[data-ball-style=glow] .ball-split-skin { box-shadow: inset 0 0 12px color-mix(in srgb,var(--ball-accent) 22%,transparent); }
+.ball-split-skin:has(.ball-split-backdrop) { background: transparent; }
+.ball-split-backdrop {
+  display: block; position: absolute; inset: 0; border-radius: inherit; overflow: hidden;
+  background: var(--material-fill); opacity: var(--material-alpha,100%);
+}
+[data-design-surface=artwork] :is(.ball-split-skin,.ball-split-backdrop) { background: transparent; border-color: transparent; box-shadow: none; }
+.ball-split-art { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
+.ball-split-shell-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.island-ball-surface[data-ball-style=paper] .ball-split-skin > .island-ball-ring[data-plain-paper] { opacity: 0; }

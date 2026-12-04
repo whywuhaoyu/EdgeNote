@@ -2,6 +2,8 @@
 mod credentials;
 #[path = "ai_variety.rs"]
 mod variety;
+#[path = "ai_shell_history.rs"]
+mod shell_history;
 use variety::{Generation, Kind};
 
 use crate::storage::{
@@ -216,6 +218,8 @@ pub(crate) struct PaletteRequest {
     description: String,
     variation: Option<String>,
     paper_kind: Option<PaperKind>,
+    #[serde(default)]
+    recent_shells: Vec<crate::ball_shell::BallShellMotion>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -270,6 +274,8 @@ pub(crate) struct SuggestionRequest {
     recent: Vec<RecentSuggestion>,
     #[serde(default)]
     target: SuggestionTarget,
+    #[serde(default)]
+    recent_shells: Vec<crate::ball_shell::BallShellMotion>,
 }
 
 #[derive(Deserialize)]
@@ -778,16 +784,36 @@ fn parse_directed_suggestion(bytes: &[u8], previous: &str, recent: &[RecentSugge
     let rules = target.rules();
     let description = suggestion_text(bytes, target)?;
     let description = if matches!(target,SuggestionTarget::Shell) {
-        let description = variety::keep_idle_direction(description,direction);
-        let result = variety::feasible_shell_description(description, direction)?;
-        variety::keep_cutout_subject(variety::keep_requested_release(result,direction)?, direction)
+        if brief.is_some() && direction.trim().is_empty() &&
+            (description.chars().count() > 160 || description.split(['。','！','？']).filter(|s|!s.trim().is_empty()).count() > 2) {
+            return Err(suggestion_format_error(target, "请用一两句话描述可见动作，保留主体、变化和收尾"));
+        }
+        if brief.is_some() && !variety::wants_legacy_ornament(direction) && variety::wants_legacy_ornament(&description) {
+            return Err(suggestion_format_error(target, "这条建议回到了球外图标，请重新构思球面动作"));
+        }
+        if variety::wants_split(direction) && !variety::wants_split(&description) {
+            return Err(suggestion_format_error(target,"请写出真实球面怎样分片、错开和复位"));
+        }
+        if variety::wants_curved_highlight(direction) && !variety::wants_curved_highlight(&description) {
+            return Err(suggestion_format_error(target,"请保留玻璃或金属曲面上的高光运动"));
+        }
+        if variety::wants_weighted_press(direction) && !variety::wants_weighted_press(&description) {
+            return Err(suggestion_format_error(target,"请写出整球受力的压缩及松开后的回弹"));
+        }
+        let surface = variety::has_surface_action(&description) && !variety::wants_legacy_ornament(&description);
+        let text = if surface {description} else {variety::feasible_shell_description(
+            variety::keep_idle_direction(description, direction), direction)?};
+        let text = variety::keep_requested_release(text, direction)?;
+        if surface {text} else {variety::keep_cutout_subject(text, direction)}
     } else {description};
     if description.chars().count()>rules.max_chars {
         return Err(suggestion_format_error(target,"请按完整段落精简起点、关键拍和结束条件"));
     }
     let characters = normalized_suggestion(&description);
     if description.chars().count() < rules.min_chars || characters.len() < rules.min_effective
-        || matches!(target, SuggestionTarget::Shell) && !variety::has_shell_timeline(&description) {
+        || matches!(target, SuggestionTarget::Shell) && !variety::has_shell_timeline(&description)
+            && !(description.chars().count() >= 18 && (variety::has_surface_action(&description) ||
+                brief.is_some() && variety::main_gesture(&description).is_some())) {
         return Err(rules.short.into());
     }
     let phrases = suggestion_trigrams(&characters);
@@ -1007,35 +1033,20 @@ const BALL_BRIEFS: &[PaletteBrief] = &[
     PaletteBrief { id: "ball-deepsea", concept: "深海生物与柔和荧光，保持完整主体并限制发光面积" },
 ];
 
+// Lenses describe compositional decisions. Objects, stories and colours are invented per request.
 const SHELL_BRIEFS: &[PaletteBrief] = &[
-    PaletteBrief { id: "shell-breath", concept: "潮汐呼吸：主要靠连续缩放，缓缓内收，更慢舒展；保持中心位置和方向" },
-    PaletteBrief { id: "shell-switch", concept: "机械键程：只在按下时短促下沉并保持，放开由应用复位；平日静置，尺寸恒定" },
-    PaletteBrief { id: "shell-bob", concept: "浮标升降：缓缓上浮，逐步加速回落后慢下来；只改变高度，轮廓大小和角度稳定" },
-    PaletteBrief { id: "shell-tick", concept: "分度指针：日常只朝一侧短转、止动再回正，形成有停顿的角度节拍" },
-    PaletteBrief { id: "shell-double", concept: "双拍提醒：仅临期或到期，大小两次收缩间留出短促空拍；首击和尾音力度明显不同" },
-    PaletteBrief { id: "shell-pendulum", concept: "钟摆：越过中线，先向一侧再向另一侧摆过，连续往复，不停成刻度也不收缩" },
-    PaletteBrief { id: "shell-spring", concept: "弹簧落地：快速下落、在最低处稍压扁，随即轻跃过原位，余震递减" },
-    PaletteBrief { id: "shell-lean", concept: "悬停探身：只在鼠标移入时整体斜倾并稍抬，末帧停住；移开自动释放，日常静止" },
-    PaletteBrief { id: "shell-wake", concept: "唤醒伸展：长时间原位静候，短暂向上探出再落回原点，动静时间形成鲜明反差" },
-    PaletteBrief { id: "shell-shuttle", concept: "磁轨横移：像磁吸滑块向一侧平移，在定位点减速吸住；整球不倾斜" },
-    PaletteBrief { id: "shell-fold", concept: "纸褶侧收：先收窄宽度，后舒展回原宽，高度保持原样；用两段不同速度表现纸的韧性" },
-    PaletteBrief { id: "shell-droplet", concept: "水滴着陆：先纵向拉长，接触最低点时落宽压扁；尾段逐渐恢复圆形，不改变球面内容" },
-    PaletteBrief { id: "shell-sway", concept: "拨片回摆：先向一侧横移，再少量越过中线，最后减速归中；靠位置变化而非转角表达摆幅" },
-    PaletteBrief { id: "shell-pass", concept: "边缘交接：两件轮廓不同的小物先后出现在球边相邻位置，在同一拍交接，球轻偏后归中" },
-    PaletteBrief { id: "shell-eclipse", concept: "掠过与让行：小物从一侧快速贴边经过，球短暂避让；剩余时间让球和轨道安静" },
-    PaletteBrief { id: "shell-lights", concept: "轮流亮灯：几枚不同颜色的小物散在边缘，轮流亮起又熄灭；以明暗而非整周公转组成节拍" },
-    PaletteBrief { id: "shell-winder", concept: "发条回拧：一个边饰在原处转动，球向反方向压缩蓄势；两者不同拍收尾" },
-    PaletteBrief { id: "shell-outpost", concept: "边缘驿站：信封短程移到停靠点等待，另一枚小物移近作回应，球身可一直静止" },
+    PaletteBrief { id: "shell-space", concept: "先决定画面的重心，再设计它怎样转移和安定" },
+    PaletteBrief { id: "shell-phase", concept: "从形状之间同时或错时的变化构思" },
+    PaletteBrief { id: "shell-boundary", concept: "从一处边界如何形成、经过和退去构思" },
+    PaletteBrief { id: "shell-mass", concept: "用形变的速度和幅度体现不同的重量" },
+    PaletteBrief { id: "shell-depth", concept: "考虑前后两层的显露顺序和遮叠关系" },
+    PaletteBrief { id: "shell-negative", concept: "考虑主体的轮廓与背景面积怎样共同构成画面" },
+    PaletteBrief { id: "shell-rhythm", concept: "从整段的速度反差和停顿位置构思" },
+    PaletteBrief { id: "shell-trace", concept: "思考一个动作经过后能留下怎样的痕迹" },
+    PaletteBrief { id: "shell-coupling", concept: "从一处受力到另一处回应的因果关系构思" },
 ];
-
-fn shell_briefs_for(request: &str) -> &'static [PaletteBrief] {
-    if variety::SHELL_OBJECTS.iter().any(|(_,words)|words.iter().any(|word|request.contains(word)))
-        || ["外物","球外","外侧小物","边饰","小物件","物体联动"].iter().any(|word|request.contains(word)) {
-        &SHELL_BRIEFS[SHELL_BRIEFS.iter().position(|b|b.id=="shell-pass").unwrap()..]
-    } else {SHELL_BRIEFS}
-}
-
-const SHELL_SUGGESTION_PROMPT: &str = "用中文给桌面悬笺球写一份能直接试播的动作说明。保留用户点名的场景、幅度、节拍、风格；用户留白时采用本轮构思，只选一项主动作，按动作需要组合轴。以两三行短句写清：何时触发、播放一次还是循环；从原位出发，经过多长时间到哪个位置或形状，再如何停留、减速或回弹；最后保持什么姿态或如何回到原位。为关键段落给具体秒数或毫秒、实际位移占球径的百分比、转角或目标宽高百分比，写出读者可以照做的数值。多个阶段的时间相加应等于该状态总时长。为不同动作选择合适量级，不把边界当示范数值，不堆无关状态。\n插件支持上、下、左、右平移（各不超过球径的4%）、倾转（最多8度）、整体小幅收缩（最多缩小14%）、单独改变宽度或高度（可缩短12%或伸长8%）；平移的数字和伸展的数字分开计算，平移绝不能超过球径4%。使用原宽、原高、球径做参照，缩至原宽和缩小多少是两种不同说法。每个状态总长0.12到8秒，到期最多6秒。日常、空闲、下一件、专注、临期都循环，末尾回正；到期只播一次并回正；悬停、按下只播一次，可以持住末姿。若用户写移开/松手才归位，请在说明中明确入场到目标即保持、待移开/松手才回原位；不能改成悬停若干秒便自动回去。鼠标提前移出悬停时从当前位置沿原路回到原位，不承诺另一条退出轨迹。若需待机小剧场或球外联动，可让主体静止或有反应；从彗星、纸飞机、信封、萤火虫、提灯、钥匙、齿轮、星芒中选至多三个球外小物。只有用户点名的角色无法用已有造型表达时，才可设计原创剪影：用一到四块实色多边形概括一个在小尺寸也认得出的轮廓，说明每块的形状或颜色。纸飞机、信封等已有轮廓优先原样使用。小物本身只会沿固定外圈运行、原地转动或明暗变化，整段尺寸和颜色固定，不能像球体那样伸缩、平移。不是每个动作都要加外物。给每个小物明确颜色、大小（球径的6%至16%）、轨道起点与方向、到哪一拍出现/停住/消失，以及同拍球体的回应。0度在正右，90度在下方，顺时针为正；也可以只在定点自转或淡入淡出。常驻循环的末态和开头能接上；收尾完全隐身时可以换到起点。对象只沿球缘现有轨道移动。不能自创贴图、投影、球内粒子或在桌面飞行，不写厘米、触觉和硬件。避开最近的动作构成和节奏。仅输出动作说明的自然分段，不输出 JSON。";
+const SHELL_SUGGESTION_PROMPT: &str = r#"为 48–96 像素的桌面悬笺球即兴设计一个有明确视觉个性的动作。用一两句自然的中文直接写用户会看到什么。写清触发时机、主要形状在球面的哪一带、怎样变化和收尾；用一个直观的速度或时长就够，不写参数清单、 JSON、项目符号或解释。自由发挥时自己发明题材和画面，中心的真实图标、文字和右上数字要容易辨认。球面支持渐变笔带、实色切面、轮廓线和柔边晕染的平移、舒展、转动、渐显与分拍，也支持整球受力下沉压扁并在松手回弹，或使真实球面一分为二、错位、翻折、重新合拢。玻璃或金属高光可贴着球面曲率游动。用户点名其中一种就只写那种；自由发挥时自主选择主体，不照搬这些例子。每款只讲一个清楚动作，可用一两层呼应。先想象真实小球的轮廓：亮处要随曲面渐细或渐弱，扩散要交代从哪里开始、边沿怎样推进，动作结束留一点安静。不要用均匀平板色块横穿读数。以上是判断画面是否清晰的准则，按这次构思取舍，不要列成固定题材。请在主体形状、运动机制、出现的位置和时间节奏上与最近作品拉开区别；换色、改名和反向运动都算重复。无需默认小物、吉祥物、图标或沿球绕圈。
+保留用户点名的动作和场景。若明确要求球外角色，沿用原指定外形和轨道，支持定点自转、淡入淡出和自绘剪影；仅此情况可写外物。若指定数字则照原意，整球左右移动最多球径4%、升降最多12%、宽度为原宽88%至108%、高度为原高72%至115%、转角最多8度、整体缩小最多14%；点名球外角色时沿用旧版范围，升降最多4%、高度为原高88%至108%；这些边界不必写进答案。循环末态接回开头，悬停或按下可持住，用户要求移开或松手才复位时保留。"#;
 
 fn ball_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &str, recent: &[RecentSuggestion]) -> String {
     let goal = "桌面悬笺球的静态材质、轮廓与各状态读数";
@@ -1156,7 +1167,7 @@ pub(crate) async fn generate_paper_draft(
 fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str, previous: &str, recent: &[RecentSuggestion])
     -> (&'static PaletteBrief, &'static str, String)
 {
-    let briefs = match target { SuggestionTarget::Palette => PALETTE_BRIEFS, SuggestionTarget::Ball => BALL_BRIEFS, SuggestionTarget::Shell => shell_briefs_for(direction) };
+    let briefs = match target { SuggestionTarget::Palette => PALETTE_BRIEFS, SuggestionTarget::Ball => BALL_BRIEFS, SuggestionTarget::Shell => SHELL_BRIEFS };
     let mut seen;
     let history = if matches!(target, SuggestionTarget::Shell) {
         seen = recent.iter().map(|r| RecentSuggestion { description:String::new(), direction_id:r.direction_id.clone() }).collect::<Vec<_>>();
@@ -1177,6 +1188,17 @@ fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str,
                 "沿用用户已选的主体、动作和触发场景，把时序和峰值具体化。用户只描述球体运动时，不另外添加外物"
             } else {brief.concept};
             let mut input=format!("设计目标：整颗悬笺球的运动与交互反馈。\n用户条件：{direction}\n本轮运动构思：{idea}。\n近期已见动作：{}。变化只放在用户留白的部分。",variety::shell_history(previous,recent));
+            if direction.trim().is_empty() {
+                input.push_str("\n自由发挥以日常待机自动播放为主，直接描述桌面平时就能看到的画面。近期已有的主体及动作关系均应避开，选择全新的构图，只写待机动作。");
+            }
+            let mut plans = Vec::new();
+            for text in std::iter::once(previous).chain(recent.iter().map(|r|r.description.as_str())) {
+                if variety::main_gesture(text).is_none() && !text.is_empty() && !plans.contains(&text) {plans.push(text)}
+                if plans.len()==3 {break}
+            }
+            if !plans.is_empty() {
+                input.push_str(&format!("\n最近的构图（仅作避重参考）：{}", plans.iter().map(|p|p.chars().take(90).collect::<String>()).collect::<Vec<_>>().join("；")));
+            }
             if let Some(scene)=variety::release_return_scene(direction) {
                 input.push_str(if scene=="hover" {"\n请分两段写：「指针仍在球上」写有时间和幅度的入场动作，并停在目标位置；「指针离开」才沿已走过的路径复位，停留再久也不提前回弹。"}
                     else {"\n请分两段写按住时到达并保持的姿势、松手后复位。"});
@@ -1216,7 +1238,12 @@ pub(crate) async fn suggest_ai_description(
         let subject = match request.target { SuggestionTarget::Palette => "主题", SuggestionTarget::Ball => "球面", SuggestionTarget::Shell => "球体动效" };
         return Err(format!("最近的{subject}描述超出大小限制，请重新生成描述。"));
     }
-    let (brief, prompt, input) = suggestion_prompt(request.target, direction, variation, previous, recent);
+    let (brief, prompt, mut input) = suggestion_prompt(request.target, direction, variation, previous, recent);
+    if matches!(request.target, SuggestionTarget::Shell) {
+        let mut works = shell_history::RECENT.lock().unwrap_or_else(|e| e.into_inner());
+        works.sync(&request.recent_shells)?;
+        input.push_str(&works.prompt());
+    }
     let bytes = model_response(
         &window,
         request.provider,
@@ -1254,40 +1281,88 @@ pub(crate) async fn generate_ball_shell(
 ) -> Result<crate::ball_shell::BallShellMotion, String> {
     check_window(&window)?;
     let description = generation_description(&request.description, BALL_REQUEST_LIMIT)?;
-    generate_shell_preview(description, request.variation.as_deref(), |input| {
+    generate_shell_with_history(description, request.variation.as_deref(), &request.recent_shells,
+        &shell_history::RECENT, |input| {
         let window = &window;
         let request = &request;
         async move { model_response(window, request.provider, &request.model, request.api_key.as_deref(),
-            SHELL_PROMPT, &input, CompletionFormat::Json, SHELL_FORMAT_ERROR).await }
+            shell_model_prompt(description), &input, CompletionFormat::Json, SHELL_FORMAT_ERROR).await }
     }).await
 }
 
 const SHELL_FORMAT_ERROR: &str = "模型没有返回完整的球体动效 JSON。";
-const SHELL_PROMPT: &str = r##"根据用户的动作说明生成可播放的球体插件，只输出一个 JSON。根对象仅含 format（固定 edgenote.ball-shell-motion）、version（数字2）、name（按本次动作取简短中文名）、states（对象）四项。把每个活动场景嵌在同一个 states 对象中，只写说明要求运动的场景。闲置不动等于省略该状态。移入与移出共用 hover，松开共用 pressed，不添加 exit 等其他状态。
+const LEGACY_ORNAMENT_PROMPT: &str = r##"根据用户的动作说明生成可播放的球体插件，只输出一个 JSON。根对象仅含 format（固定 edgenote.ball-shell-motion）、version（数字2）、name（按本次动作取简短中文名）、states（对象）四项。把每个活动场景嵌在同一个 states 对象中，只写说明要求运动的场景。闲置不动等于省略该状态。移入与移出共用 hover，松开共用 pressed，不添加 exit 等其他状态。
 场景只能是 idle（日常）、empty（空闲）、upcoming（下一件）、focus（专注）、deadline（临期）、hover（悬停）、pressed（按下）、due（到期）。每个场景必填 durationMs（120 到 8000 的整数毫秒，due 至多 6000）和 frames（2–12 个球体关键帧），另可含 ornaments。先按描述将各段时长换算为毫秒，相加得 durationMs；每帧 at = 从起点累计耗时 / durationMs，从0严格递增到1。悬停提前移出时播放器沿已走过的路径倒放，不为移出另加一次向前播放的回落段。需要定格时保留最后一帧的姿势。
 每帧可含 at、shift、lift、turn、scale、scaleX、scaleY、easing。shift 与 lift 表示相对球径百分数，左/上为负，右/下为正，范围均为 -4 到 4；上抬用负 lift。turn 是顺时针为正的角度，范围 -8 到 8。scale 是整体尺寸比例 0.86 到 1；scaleX 和 scaleY 独立乘到宽、高上，各为 0.88 到 1.08，百分比先除以100；不要用整体缩放代替压扁或拉宽。easing 在该帧上生效直到下一帧，可省略（linear），或填 ease-in（加速）、ease-out（减速）、ease-in-out（先慢后快再慢）。不要用 CSS 字符串代替数值，也不要把单位写进 JSON。省略的位移和转角为0，缩放为1，若要在多帧持住姿势要显式重复对应数值。
 首帧位于原位，写 {"at":0} 或加出发段的 easing。循环和到期单次都以 {"at":1} 回原位；hover 与 pressed 可以保持指定的末姿。外物：每个场景可以加 ornaments 数组（最多3个），每个仅含 kind、color、size、frames。优先使用八种现成的 kind：comet（彗星）、plane（纸飞机）、envelope（信封）、firefly（萤火虫）、lantern（提灯）、key（钥匙）、gear（齿轮）、spark（星芒）。仅当用户点名的独特物件不能用上述八种表达时，用 kind="cutout" 和 parts 表达原创剪影。parts 有1到4块实心多边形，每块是 {"points":[[x,y],...],"color":"#RRGGBB"}，可省略块颜色继承物件颜色。每块3到12个二维点，坐标在0到16，至少三点不共线。现成种类不能写 parts；纸飞机用 plane。color 用 #RRGGBB，size 为球径百分数6到16。每个外物有2–12帧，每帧为 {"at":0,"angle":0} 形式；at 从0到1严格递增，共用该场景的 durationMs。angle 为绕球位置(-720到720度，0正右，90在下，顺时针为正)。球体帧可用 {"at":0.5,"shift":1,"easing":"ease-out"}；外物帧只能用 {"at":0.5,"angle":90,"turn":0,"opacity":1} 这四种键，严禁写 easing、scaleX、scaleY、shift 或 size，末帧的 at 必须是1。小物是固定大小的图形，不能压扁和拉长。可加 turn（外物自转角，-720到720，默认0）、opacity（0到1，默认1）。持续循环或到期的外物，末帧的位置、自转角和透明度与首帧一致（角度可相差整圈）；首尾都完全隐身时可更换起点。悬停与按下可保持。球体和外物在相同 at 对拍，选择一两个清楚的主动作；只有外物在动时，球体 frames 写 [{"at":0},{"at":1}]。至少有球体变化或可见的外物运动。没有外物需求可省略 ornaments，不输出自创贴图。用户指定的时间、幅度、方向和缓动优先，未指定的轴可省略。不输出图层、粒子、文字样式或脚本。"##;
 
+const SHELL_PROMPT: &str = r##"你是桌面悬笺球的动效设计师。把用户选定的动作做成可播放的 JSON，只输出一个对象。先读出用户指定的主体、起因、相对位置、运动方向、节奏和结束姿势，再用关键帧逐项实现。自由构思时在轮廓、位置、节拍上发明新画面，保持中央图标/读数与右上数字清楚。用少数在 48px 也能看清的连续形状。亮度和宽度要服从球面曲率，笔触有渐细或渐弱的收梢；铺色从明确的起点开始，边沿渐变有方向。按本次设计选用，勿把这些例子做成固定构图。让画面在收尾停下来，避免一整片等宽实色从中央读数前飘过。只写用户要求的状态。
+格式 {"format":"edgenote.ball-shell-motion","version":3,"name":"自拟短中文名","states":{...}}。状态键为 idle 日常自动、empty 空闲、upcoming 下一件、focus 专注、deadline 临期、due 到期、hover 悬停、pressed 按下。无指定触发时用 idle。每个场景必有 durationMs（整数120..8000，due 不超过6000）及 frames（2..12帧）。球体不动则 frames 为 [{"at":0},{"at":1}]。整球帧可用 shift（水平位移 -4..4）、lift（升降 -12..12），二者单位均为球径百分数、向上为负；turn（-8..8度）、scale（0.86..1）、scaleX（宽度比例 0.88..1.08）、scaleY（高度比例 0.72..1.15）。设计有弹性的整球动作时，从落下压扁到回弹舒展要在小尺寸下也看得出差别。选整球形变时，只用球体 frames 即可。点名有重量的按压时用 pressed 中明显的正 lift 和较小 scaleY 表现受力，最后保持按住姿势，松手由播放器回弹。只有 version 3 的 pressed 场景可加可选 releaseMs（1..100 的整数毫秒），用于松开时短促可见的回弹。纯日常动作无需此字段。点名玻璃/金属高光时，用贴合球面曲线、两端收尖的渐变或多层高光表现材质。点名分片错位重组时只用 split 即可，无需装饰图层。按用户指定的主演机制执行，不强制组合。禁止 ornaments。
+场景可选 split，这是球面外观的真实双片分割，不属于 layers。应用在中心单独绘制一份连续可读的图标和读数，不要画第二份、切开文字或让数字跟随分片移动。split 只含 axis 与 frames。axis 只能填 diagonal（斜切）、horizontal（横切）、vertical（竖切）。每帧只能有 at、gap（短边百分比 0..12）、slide（切向错位 -10..10）、fold（翻折 0..45 度），默认原位均为0。2..12帧，从0到1；起始原位。日常循环和到期单次在末帧把 gap、slide、fold 归零，使轮廓准确合拢。悬停或按下可保持末姿。不要给 split 帧添加 easing 或球体/图层字段。各轨道共用场景时钟。点名错位时保证 slide 有清楚的位移；点名翻折时用 fold。
+layers 最多6层；一层只有 kind、points、color、可选 highlight、可选 width、frames。kind 可选 ribbon 平滑笔带、contour 折线、facet 有棱面片、wash 柔边晕染。points 是 3..12 个 [x,y] 数对，0..100 为球面内位置，(50,50) 是中心，y 向下。填色面必须有实际面积。color 和 highlight 都为 #RRGGBB；width 仅能用于 ribbon/contour（1..18）。想做色带渐变可给 highlight。图层应贴合边界，画在中下方、侧边或上缘等合适位置，避开中心读数。不同层使用不同的形状、时序或位移。
+每层 frames 各有 2..12 帧。帧只写 at 和需要改变的 x/y（相对初始形状的位移，-100..100）、scaleX/scaleY（0.1..3）、turn（-360..360）、opacity（0..1）、reveal（线条展开比例0..1，仅 ribbon/contour）、easing（linear/ease-in/ease-out/ease-in-out）。缺省 x/y/turn=0，scaleX/scaleY/opacity/reveal=1。每条帧序列 at 必须从0严格递增到1，表示经过的时间占总时长的比例。循环和到期帧的首尾图层姿势完全一致，整球从原位开始并回正。悬停、按下可保持末姿，移开或松手由播放器归位。每个状态至少一条清楚可见的运动。只使用上面声明的数值字段，不输出 SVG、脚本或外部素材。"##;
+
+fn shell_model_prompt(description: &str) -> &'static str {
+    if variety::wants_legacy_ornament(description) { LEGACY_ORNAMENT_PROMPT } else { SHELL_PROMPT }
+}
+
+#[cfg(test)]
 async fn generate_shell_preview<F: Future<Output = Result<Vec<u8>,String>>>(
     description: &str, variation: Option<&str>, complete: impl FnMut(String) -> F,
 ) -> Result<crate::ball_shell::BallShellMotion,String> {
+    generate_shell_with_history(description, variation, &[], &Default::default(), complete).await
+}
+
+async fn generate_shell_with_history<F: Future<Output = Result<Vec<u8>,String>>>(
+    description: &str, variation: Option<&str>, saved: &[crate::ball_shell::BallShellMotion],
+    history: &std::sync::Mutex<shell_history::RecentWorks>, mut complete: impl FnMut(String) -> F,
+) -> Result<crate::ball_shell::BallShellMotion,String> {
     let scene = variety::exclusive_shell_scene(description);
+    let surface = !variety::wants_legacy_ornament(description) && variety::has_surface_action(description);
+    let allowed = surface.then(||variety::surface_scenes(description));
     let full_orbit = scene==Some("idle") && description.split(['。','；','\n']).any(|sentence|
         ["一圈","整圈","绕行一周","环绕一周"].iter().any(|w|sentence.contains(w)) &&
         ["绕行","绕球","球外","轨道","环绕","沿球缘"].iter().any(|w|sentence.contains(w)) &&
         !["不满一圈","不到一圈","不用一圈","无需一圈","不要绕","往返","折返","原路返回"].iter().any(|w|sentence.contains(w)));
-    generate_varied(Kind::Shell, description, variation,
-        |bytes| {
-            let motion = parse_generated_shell_bytes(bytes, scene, full_orbit, variety::still_ball(description))?;
-            match_shell_description(motion, description, scene)
-        }, complete).await
+    let mut work = Generation::begin(Kind::Shell, description, variation)?;
+    if let Some(states) = &allowed {
+        work.input.push_str(&format!("\n本次 states 拥有且仅拥有这些键：{}。其他状态不输出。每个状态只编写这一段描述里的主要形状，循环的最后一帧可直接复制第一帧再把 at 改为1。",states.join("、")));
+    }
+    let recent = {
+        let mut works = history.lock().unwrap_or_else(|e| e.into_inner());
+        works.sync(saved)?;
+        works.prompt()
+    };
+    if !recent.is_empty() {
+        work.input.push_str(&recent);
+        work.input.push_str("具体动作以当前描述为准，不得为了避重替换描述的主体、触发场景或动作机制。");
+    }
+    let mut input = work.input.clone();
+    let replicate = ["原样重现","按原样复刻","保持一模一样","严格复刻","不做任何变化","不要任何变化"].iter().any(|w|description.contains(w));
+    for attempt in 0..2 {
+        let bytes = complete(input).await?;
+        let result = parse_generated_shell_bytes(&bytes, scene, full_orbit, variety::still_ball(description), allowed.as_deref())
+            .and_then(|motion| match_shell_description(motion, description, scene));
+        match result {
+            Ok(motion) => {
+                history.lock().unwrap_or_else(|e| e.into_inner()).accept(&motion, replicate)?;
+                return Ok(motion)
+            }
+            Err(reason) if attempt == 0 => input = work.correction(&reason),
+            Err(reason) => return Err(reason),
+        }
+    }
+    unreachable!()
 }
 
 fn match_shell_description(motion: crate::ball_shell::BallShellMotion, description: &str,
     scene: Option<&str>) -> Result<crate::ball_shell::BallShellMotion,String> {
     let mut value = serde_json::to_value(&motion).map_err(|_|SHELL_FORMAT_ERROR)?;
     let scenes = value["states"].as_object_mut().ok_or(SHELL_FORMAT_ERROR)?;
-    if variety::custom_ornament_brief(description) && variety::two_color_request(description) {
+    if !variety::wants_legacy_ornament(description) {
+        check_surface_intent(scenes, description)?;
+    }
+    if variety::wants_legacy_ornament(description) && variety::custom_ornament_brief(description) && variety::two_color_request(description) {
         let mut found=false;
         for object in scenes.values().flat_map(|s|s["ornaments"].as_array().into_iter().flatten()).filter(|o|o["kind"]=="cutout") {
             found=true;
@@ -1410,6 +1485,93 @@ fn match_shell_description(motion: crate::ball_shell::BallShellMotion, descripti
     if changed {crate::ball_shell::parse(&serde_json::to_vec(&value).map_err(|_|SHELL_FORMAT_ERROR)?)} else {Ok(motion)}
 }
 
+// Check features that can be directly observed in the player's curves. The wording of an
+// invented theme remains open. A user's selected script must survive both compilation attempts.
+fn check_surface_intent(scenes: &serde_json::Map<String, Value>, description: &str) -> Result<(), String> {
+    if scenes.values().any(|s|s["ornaments"].as_array().is_some_and(|a|!a.is_empty())) {
+        return Err("这段描述没有指定球外物件。请用 version 3 的球面图层或整球关键帧实现原动作。".into());
+    }
+    let declared = description.split(['，','。','；',',',';','\n']).filter(|clause|
+        !["不需要","不要","不加","没有","无需","避免","禁止","不做","不使用"].iter().any(|w|clause.contains(w))
+    ).collect::<Vec<_>>().join("，");
+    let names = |words: &[&str]| words.iter().any(|w|declared.contains(w));
+    let layers: Vec<_> = scenes.values().flat_map(|s|s["layers"].as_array().into_iter().flatten()).collect();
+    if variety::wants_split(&declared) {
+        let axis = if names(&["斜向分","斜切","斜线分","对角线","沿斜"]) {Some("diagonal")}
+            else if names(&["沿水平","水平切","水平分割","横切","横向切"]) {Some("horizontal")}
+            else if names(&["沿竖","沿垂直","竖向切","竖切","纵向切"]) {Some("vertical")} else {None};
+        let actual = scenes.values().any(|s| {
+            let split = &s["split"];
+            let moves = |axis:&str, min:f64|split["frames"].as_array().into_iter().flatten()
+                .any(|f|f[axis].as_f64().unwrap_or_default().abs()>=min);
+            split["axis"].as_str().is_some_and(|a|axis.is_none_or(|wanted|wanted==a)) &&
+                (moves("gap",1.) || moves("slide",1.) || moves("fold",3.)) &&
+                (!declared.contains("错位") || moves("slide",1.)) && (!declared.contains("翻折") || moves("fold",3.))
+        });
+        if !actual {return Err("请用对应场景的 split 分开真实球面，按指定轴向编写可见的 gap、slide 或 fold，再复位。不能用两片装饰层代替。".into())}
+    }
+    if variety::wants_weighted_press(&declared) {
+        let compressed = scenes.get("pressed").and_then(|s|s["frames"].as_array()).is_some_and(|frames|
+            frames.iter().any(|f|f["lift"].as_f64().unwrap_or(0.) >= 1.0) &&
+            frames.iter().any(|f|f["scaleY"].as_f64().unwrap_or(1.) <= 0.95));
+        if !compressed {return Err("描述指定有重量的按压。请在 pressed 的整球 frames 中让球身向下受力、纵向压扁，松开由播放器回弹。".into())}
+    }
+    if variety::wants_curved_highlight(&declared) {
+        let curved = layers.iter().any(|l| {
+            let points:Vec<_> = l["points"].as_array().into_iter().flatten().filter_map(|p|
+                Some((p[0].as_f64()?,p[1].as_f64()?))).collect();
+            let has_bend = points.windows(3).any(|p| {
+                let ((x,y),(u,v),(a,b))=(p[0],p[1],p[2]);
+                ((u-x)*(b-y)-(v-y)*(a-x)).abs()>2.
+            });
+            has_bend && matches!(l["kind"].as_str(),Some("ribbon"|"contour"|"facet"|"wash")) &&
+                (l["highlight"].as_str().is_some_and(|h|l["color"].as_str().is_some_and(|c|!h.eq_ignore_ascii_case(c))) || layers.len()>=2)
+        });
+        if !curved {return Err("请用有弧度和明暗层次的球面图层实现曲面高光，可使用渐变或相互配合的宽窄亮面。".into())}
+    }
+    let surface = variety::has_surface_action(&declared);
+    if surface && layers.is_empty() && !variety::wants_split(&declared) && !variety::wants_weighted_press(&declared)
+        && names(&["色面","切面","折面","墨","光带","纹路","线条","细线","光痕","亮带","晕染","笔带","曲线"]) {
+        return Err("描述指定了球面上的形状，请用 version 3 的 layers 做出主体和运动，不能仅缩放或倾转整球。".into());
+    }
+    if !surface || layers.is_empty() {return Ok(())}
+    for (count, numerals) in [(2, ["两道","两条"]), (3, ["三道","三条"])] {
+        if declared.split(['，','。','；','：','\n']).any(|part| numerals.iter().any(|n|part.contains(n)) &&
+            ["笔带","细线","弧线","线条","光带"].iter().any(|word|part.contains(word))) &&
+            !scenes.values().any(|s|s["layers"].as_array().into_iter().flatten().filter(|l|
+                matches!(l["kind"].as_str(),Some("ribbon"|"contour"))).count() >= count) {
+            return Err(format!("描述中有 {count} 道清楚可辨的线或笔带，请在同一场景分别绘制。"));
+        }
+    }
+    let spans = |field: &str, default: f64, threshold: f64| layers.iter().any(|layer| {
+        let mut min = f64::INFINITY;
+        let mut max = f64::NEG_INFINITY;
+        for frame in layer["frames"].as_array().into_iter().flatten() {
+            let value = frame[field].as_f64().unwrap_or(default);
+            min = min.min(value);
+            max = max.max(value);
+        }
+        max - min > threshold
+    });
+    if names(&["洇开","晕开","向外扩散","向外扩张","向外扩展","逐渐膨胀"])
+        && !(spans("scaleX",1.,0.03) || spans("scaleY",1.,0.03) ||
+            layers.len() >= 2 && (spans("reveal",1.,0.05) || spans("opacity",1.,0.05))) {
+        return Err("描述中的扩散需要看得见的面积变化。请让色面舒展或让多层轮廓依次显现。".into());
+    }
+    if names(&["划过","扫过","横扫","横穿","掠过","滑过"]) &&
+        !(spans("x",0.,1.) || spans("y",0.,1.) || spans("turn",0.,1.) || spans("reveal",1.,0.05) ||
+            layers.len() >= 2 && spans("opacity",1.,0.05)) {
+        return Err("描述中的扫过需要位置或线条进度的变化。请让主体经过指定区域。".into());
+    }
+    let body_moves = scenes.values().flat_map(|s|s["frames"].as_array().into_iter().flatten()).any(|frame|
+        [("scale",1.),("scaleX",1.),("scaleY",1.),("shift",0.),("lift",0.),("turn",0.)].iter().any(|(axis,neutral)|
+            (frame[*axis].as_f64().unwrap_or(*neutral)-neutral).abs()>0.0001));
+    if variety::still_ball(description) && body_moves {
+        return Err("描述要求球体保持静止。请保留球面图层的动作，整球 frames 只写 at=0 和 at=1。".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 fn parse_shell_response(bytes: &[u8]) -> Result<crate::ball_shell::BallShellMotion, String> {
     parse_scoped_shell_response(bytes, None)
@@ -1419,10 +1581,11 @@ const SHELL_STATES: &[&str] = &["idle","empty","upcoming","focus","deadline","ho
 
 #[cfg(test)]
 fn parse_scoped_shell_response(bytes: &[u8], only_scene: Option<&str>) -> Result<crate::ball_shell::BallShellMotion, String> {
-    parse_generated_shell_bytes(bytes,only_scene,false,false)
+    parse_generated_shell_bytes(bytes,only_scene,false,false,None)
 }
 
-fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbit: bool, still_ball: bool) -> Result<crate::ball_shell::BallShellMotion, String> {
+fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbit: bool, still_ball: bool,
+    allowed: Option<&[&str]>) -> Result<crate::ball_shell::BallShellMotion, String> {
     let response: Value = serde_json::from_slice(bytes).map_err(|_| SHELL_FORMAT_ERROR)?;
     if response.pointer("/choices/0/finish_reason").and_then(Value::as_str) == Some("length") {
         return Err("模型输出被截断，请用更少的状态和关键帧。".into());
@@ -1430,6 +1593,22 @@ fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbi
     let content = completion_content(&response, SHELL_FORMAT_ERROR)?;
     let mut input: Value = serde_json::from_str(content).map_err(|_| SHELL_FORMAT_ERROR)?;
     let trimmed;
+    if let Some(allowed) = allowed {
+        for name in allowed {
+            if input["states"].get(*name).is_none() && input.get(*name).is_none() {
+                return Err(format!("描述需要 {name} 场景，请生成 {} 并实现各自的动作。",allowed.join("、")));
+            }
+        }
+        for key in SHELL_STATES.iter().filter(|key|!allowed.contains(key)) {
+            if let Some(states) = input["states"].as_object_mut() {states.remove(*key);}
+            if let Some(root) = input.as_object_mut() {root.remove(*key);}
+        }
+        if let Some(states) = input["states"].as_object_mut() {
+            for scene in states.values_mut() {
+                if let Some(frames) = scene["frames"].as_array_mut() {frames.dedup();}
+            }
+        }
+    }
     let corrected_body_fields = strip_body_fields_from_ornaments(&mut input);
     let finished_orbit = full_orbit && complete_single_idle_orbit(&mut input);
     if finished_orbit && still_ball &&
@@ -1438,7 +1617,7 @@ fn parse_generated_shell_bytes(bytes: &[u8], only_scene: Option<&str>, full_orbi
         // even though the requested ball is stationary throughout this scene.
         input["states"]["idle"]["frames"]=json!([{"at":0},{"at":1}]);
     }
-    let content = if corrected_body_fields || finished_orbit {
+    let content = if allowed.is_some() || corrected_body_fields || finished_orbit {
         trimmed = input.to_string();
         trimmed.as_str()
     } else {content};
@@ -1537,6 +1716,7 @@ fn shell_frame_diagnostic(content: &str) -> Option<String> {
     // Only known state/axis names and numbers enter the correction prompt.
     let value: Value = serde_json::from_str(content).ok()?;
     let scenes = value.get("states")?.as_object()?;
+    let (lift_limit, min_height, max_height) = if value["version"] == 3 {(12.,0.72,1.15)} else {(4.,0.88,1.08)};
     let mut faults = Vec::new();
     for &state in SHELL_STATES {
         let Some(frames)=scenes.get(state).and_then(|s|s["frames"].as_array()) else {continue};
@@ -1544,8 +1724,8 @@ fn shell_frame_diagnostic(content: &str) -> Option<String> {
             if frame.get("angle").is_some() {
                 faults.push(format!("{state}.frames[{index}] 不能写外物的 angle。球静止时用两帧只写 at=0 和 at=1，轨道角全部放入 ornaments 的帧中"));
             }
-            for (axis,min,max) in [("scale",0.86,1.0),("scaleX",0.88,1.08),("scaleY",0.88,1.08),
-                ("lift",-4.0,4.0),("shift",-4.0,4.0),("turn",-8.0,8.0),("at",0.0,1.0)] {
+            for (axis,min,max) in [("scale",0.86,1.0),("scaleX",0.88,1.08),("scaleY",min_height,max_height),
+                ("lift",-lift_limit,lift_limit),("shift",-4.0,4.0),("turn",-8.0,8.0),("at",0.0,1.0)] {
                 if let Some(n)=frame[axis].as_f64().filter(|n|!(min..=max).contains(n)) {
                     faults.push(format!("{state}.frames[{index}].{axis}={n} 超出 [{min},{max}]，可改为 {}",n.clamp(min,max)));
                 }
@@ -1665,6 +1845,150 @@ mod tests {
             assert_eq!(parse_suggestion(failed.to_string().as_bytes(), "", &[], SuggestionTarget::Ball, None).unwrap_err(),
                 SUGGESTION_FORMAT_ERROR);
         }
+    }
+
+    #[test]
+    fn v3_suggestions_compile_and_verify_weight_highlight_and_actual_split_tracks() {
+        let works = std::sync::Mutex::new(shell_history::RecentWorks::default());
+        let press = "按下时整颗球向下压扁，重量集中在底缘，松开后弹起回到原位。";
+        let shine = "待机时薄薄的金属高光贴着球面弧线滑过，再沿边缘逐渐收细淡出。";
+        let split = "待机时整球沿斜线分成两片，沿切口轻轻错位翻折，随后合拢重组。";
+        let sample = |name: &str, scene: &str, data: Value|json!({"format":"edgenote.ball-shell-motion","version":3,"name":name,"states":{scene:data}});
+        let pressed = sample("受力","pressed",json!({"durationMs":360,"releaseMs":78,"frames":[{"at":0},{"at":0.6,"lift":7,"scaleY":0.82},{"at":1,"lift":5,"scaleY":0.87}]}));
+        let highlight = sample("辉光","idle",json!({"durationMs":2800,"frames":[{"at":0},{"at":1}],
+            "layers":[{"kind":"ribbon","points":[[10,65],[18,37],[40,18],[74,13]],"color":"#607281","highlight":"#D2EDEB",
+                "width":6,"frames":[{"at":0,"opacity":0},{"at":0.4,"x":12,"reveal":0.76},{"at":1,"opacity":0}]}]}));
+        let mut halves = sample("拼合","idle",json!({"durationMs":2400,"frames":[{"at":0},{"at":1}],
+            "split":{"axis":"diagonal","frames":[{"at":0},{"at":0.4,"gap":8,"slide":7,"fold":25},{"at":1}]}}));
+        let compile = |text: &str, value: &Value|tauri::async_runtime::block_on(generate_shell_with_history(text,None,&[],&works,|_|
+            std::future::ready(Ok(response(&value.to_string())))));
+        for (text, effect) in [(press,&pressed),(shine,&highlight),(split,&halves)] {
+            let suggestion = parse_directed_suggestion(&response(text),"",&[],SuggestionTarget::Shell,Some(&SHELL_BRIEFS[0]),text).unwrap();
+            assert_eq!(suggestion.description,text);
+            assert!(compile(text,effect).is_ok());
+        }
+        assert!(compile(split,&highlight).unwrap_err().contains("split"));
+        halves["states"]["idle"]["split"]["frames"][1]["slide"]=json!(0);
+        assert!(compile(split,&halves).unwrap_err().contains("split"));
+        halves["states"]["idle"]["split"]["frames"][1]["slide"]=json!(6);
+        assert_eq!(compile(split,&halves).unwrap_err(),shell_history::REPEAT);
+        halves["states"]["idle"]["split"]["axis"]=json!("vertical");
+        assert!(compile(split,&halves).unwrap_err().contains("split"));
+        assert!(compile("整球沿竖线分片错位，再重组。",&halves).is_ok());
+        let mut insufficient = pressed;
+        insufficient["states"]["pressed"]["frames"]=json!([{"at":0},{"at":1,"scale":0.96}]);
+        assert!(compile(press,&insufficient).unwrap_err().contains("压扁"));
+        let mut flat = highlight;
+        flat["states"]["idle"]["layers"][0]["points"]=json!([[10,40],[40,40],[85,40]]);
+        assert!(compile(shine,&flat).unwrap_err().contains("弧度"));
+    }
+
+    #[test]
+    fn v3_landing_uses_the_full_vertical_range_in_prose_frames_and_diagnostics() {
+        let description="待机时整球下沉球径12%，落地压至原高的72%，回弹时舒展至原高115%，一秒后回到原位。";
+        assert_eq!(variety::feasible_shell_description(description.into(),description).unwrap(),description);
+        assert!(variety::has_shell_timeline("1秒舒展至原高115%，然后归位。"));
+        for text in ["整球下沉球径13%","整球横移球径5%","整球缩至原宽的80%","整球伸展到原高的116%"] {
+            assert!(variety::feasible_shell_description(text.into(),text).is_err());
+        }
+        assert!(variety::feasible_shell_description(description.into(),"整球下沉，同时让纸飞机绕行").is_err());
+        let body = json!({"at":0.35,"lift":12,"scaleY":0.72});
+        let mut motion = json!({"format":"edgenote.ball-shell-motion","version":3,"name":"触地","states":{
+            "idle":{"durationMs":1000,"frames":[{"at":0},body,{"at":0.6,"lift":-12,"scaleY":1.15},{"at":1}]}
+        }});
+        assert!(shell_frame_diagnostic(&motion.to_string()).is_none());
+        let parsed=parse_shell_response(&response(&motion.to_string())).unwrap();
+        let saved = serde_json::to_value(&parsed).unwrap();
+        for frame in [1,2] {
+            for axis in ["lift","scaleY"] {
+                assert_eq!(saved["states"]["idle"]["frames"][frame][axis].as_f64(),motion["states"]["idle"]["frames"][frame][axis].as_f64());
+            }
+        }
+        motion["version"]=json!(2);
+        let diagnostics=shell_frame_diagnostic(&motion.to_string()).unwrap();
+        assert!(diagnostics.contains("scaleY") && diagnostics.contains("lift"));
+    }
+
+    #[test]
+    fn shell_free_mode_rejects_the_reworded_central_gap_and_scopes_states_before_validation() {
+        let open = "悬停时，球面中段的空白像被轻轻推开，上下两道柔边晕染向内收拢，左右实色切面后退。松手后空白缓缓合回原状。";
+        let again = "悬停时，球面中带的留白从中心向上下两侧缓缓撑开，边沿柔晕随之变淡；松开后留白合拢回原来的窄缝。";
+        let earlier = "整颗球先安静半拍，随后球面中段的留白像被轻轻撑开，从中心向左右舒展出一条干净的空白带。";
+        assert!(variety::similar_shell_descriptions(again,open,""));
+        assert!(variety::similar_shell_descriptions(open,earlier,""));
+        assert!(!variety::similar_shell_descriptions("一道窄光从左到右滑过，中央留白始终清晰。",earlier,""));
+        let previous = [RecentSuggestion{description:open.into(),direction_id:None}];
+        let (brief,_,input)=suggestion_prompt(SuggestionTarget::Shell,"","free",open,&previous);
+        assert!(input.contains("留白开合") && input.contains("只写待机动作"));
+        assert_eq!(parse_directed_suggestion(&response(again),open,&previous,SuggestionTarget::Shell,Some(brief),"").unwrap_err(),PALETTE_SUGGESTION_REPEAT);
+        assert_eq!(variety::surface_scenes(open),["hover"]);
+        let text = "三道暖橙笔带从球面右侧同时向外舒展，再渐淡收尾。按下时笔带向外推得更缓，松开即徐徐收回。";
+        assert_eq!(variety::surface_scenes(text),["idle","pressed"]);
+        assert_eq!(variety::surface_scenes("柔光如潮水一般从球面下缘掠过。"),["idle"]);
+        let layer=json!({"kind":"ribbon","points":[[14,46],[19,55],[4,72]],"color":"#BB7744",
+            "frames":[{"at":0},{"at":0.5,"x":12},{"at":1}]});
+        let scene=json!({"durationMs":1800,"frames":[{"at":0},{"at":1}],
+            "layers":[layer,layer,layer]});
+        let mut states:serde_json::Map<String,Value>=SHELL_STATES.iter().map(|key|(key.to_string(),json!({"invalid":"unused"}))).collect();
+        states.insert("idle".into(),scene.clone());
+        let mut held=scene;
+        held["frames"]=json!([{"at":0},{"at":1,"scale":0.96},{"at":1,"scale":0.96}]);
+        states.insert("pressed".into(),held);
+        let reply=json!({"format":"edgenote.ball-shell-motion","version":3,"name":"共振","states":states});
+        let output=tauri::async_runtime::block_on(generate_shell_preview(text,None,|input| {
+            assert!(input.contains("idle、pressed"));
+            std::future::ready(Ok(response(&reply.to_string())))
+        })).unwrap();
+        assert_eq!(serde_json::to_value(output).unwrap()["states"].as_object().unwrap().len(),2);
+    }
+
+    #[test]
+    fn blank_shell_suggestions_compile_into_three_distinct_previews_and_keep_the_accepted_action() {
+        let recent_works = std::sync::Mutex::new(shell_history::RecentWorks::default());
+        let mut descriptions = Vec::new();
+        let mut saved = Vec::new();
+        let layer = |kind, middle: Value| json!({"kind":kind,"color":"#527B78","points":[[12,65],[47,72],[61,90]],
+            "frames":[{"at":0},middle,{"at":1}]});
+        let art = |layer| json!({"format":"edgenote.ball-shell-motion","version":3,"name":"新动作",
+            "states":{"idle":{"durationMs":2200,"frames":[{"at":0},{"at":1}],"layers":[layer]}}});
+        let first = art(layer("ribbon",json!({"at":0.6,"x":29,"opacity":0.4})));
+        let sequence = [
+            ("待机时一束窄光从球面下缘斜斜扫过，停半拍再隐去。", first.clone()),
+            ("待机时薄墨从左侧洇开，边缘一寸寸变淡再收回。", art(layer("wash",json!({"at":0.55,"scaleX":1.6,"opacity":0.5})))),
+            ("待机时一片折面从球底向上翻转，片刻后安静合拢。", art(layer("facet",json!({"at":0.35,"turn":28})))),
+        ];
+        let preview = |text: &str, value: &Value, saved: &[crate::ball_shell::BallShellMotion]| {
+            tauri::async_runtime::block_on(generate_shell_with_history(text, Some("compile"), saved, &recent_works, |_|
+                std::future::ready(Ok(response(&value.to_string())))))
+        };
+        for (text, value) in &sequence {
+            let previous = descriptions.first().map_or("", |item: &RecentSuggestion|item.description.as_str());
+            let (brief, _, _) = suggestion_prompt(SuggestionTarget::Shell, "", "blank", previous, &descriptions);
+            let suggestion = parse_directed_suggestion(&response(text), previous, &descriptions,
+                SuggestionTarget::Shell, Some(brief), "").unwrap();
+            assert_eq!(shell_model_prompt(&suggestion.description), SHELL_PROMPT);
+            saved.insert(0, preview(&suggestion.description, value, &saved).unwrap());
+            descriptions.insert(0, RecentSuggestion {description:suggestion.description, direction_id:Some(brief.id.to_owned())});
+        }
+        let mut recoloured = first.clone();
+        recoloured["name"]=json!("另一个名字");
+        recoloured["states"]["idle"]["durationMs"]=json!(2600);
+        recoloured["states"]["idle"]["layers"][0]["color"]=json!("#905468");
+        recoloured["states"]["idle"]["layers"][0]["frames"][1]["x"]=json!(-26);
+        assert_eq!(preview("日常让柔光横穿球面下缘再消隐。", &recoloured, &saved).unwrap_err(),shell_history::REPEAT);
+        // A reopened app restores the saved work's visual signature before its first preview.
+        let fresh = std::sync::Mutex::default();
+        let recovered = tauri::async_runtime::block_on(generate_shell_with_history("只在待机时从右向左轻扫下缘。", None,
+            &saved, &fresh, |_| std::future::ready(Ok(response(&recoloured.to_string())))));
+        assert_eq!(recovered.unwrap_err(),shell_history::REPEAT);
+        let wrong=art(layer("facet",json!({"at":0.4,"opacity":0.3})));
+        assert!(preview(sequence[0].0,&wrong,&saved).unwrap_err().contains("扫过需要位置"));
+        let orbiter = |kind, turn| json!({"format":"edgenote.ball-shell-motion","version":2,"name":"绕行",
+            "states":{"idle":{"durationMs":2500,"frames":[{"at":0},{"at":1}],"ornaments":[
+                {"kind":kind,"color":"#8E7D60","size":12,"frames":[{"at":0,"angle":0},{"at":1,"angle":turn}]}]}}});
+        let plane = crate::ball_shell::parse(&serde_json::to_vec(&orbiter("plane",360)).unwrap()).unwrap();
+        let envelope = orbiter("envelope",-360);
+        assert_eq!(preview("让信封沿球外一圈。",&envelope,&[plane]).unwrap_err(),shell_history::REPEAT);
     }
 
     #[test]

@@ -7,6 +7,7 @@ import { Icon } from './icons';
 import PaperSelect from './PaperSelect';
 import { useSettingsDrafts } from './settings-drafts';
 import type { AiComposerDraft } from './types';
+import type { BallShellMotion } from './ball-shell';
 import { useAppConfirmation } from './AppConfirmation';
 
 const descriptionLimits = { palette: 420, ball: 800, shell: 800 };
@@ -27,9 +28,12 @@ function canRetrySuggestion(target: AiTarget, cause: unknown): boolean {
 const directions: Record<AiTarget, [string, string][]> = {
   palette: [['浅色纸面', '采用浅色纸面和深色正文'], ['深色纸面', '采用深色纸面和浅色正文']],
   shell: [
+    ['按压回弹', '按下时整颗球带着重量下沉压扁，松开后回弹站稳，保持清楚的受力反馈'],
+    ['曲面高光', '让玻璃或金属的高光贴着球面曲率经过，亮部渐细收梢，中心读数保持清楚'],
+    ['分片重组', '让真实球面分片错位，片缘展开后重新合拢成完整球体，中心读数保持单层、连贯可读'],
     ['整球环行', '让球心沿闭合路线移动，写清转弯、加速和回到起点的时刻'],
-    ['外物接力', '用两个球外物件讲一个有起因和回应的小场景，写清双方位置及交接的一拍'],
-    ['原创剪影', '为主题绘制一个小尺寸可辨认的原创剪影，写清轮廓、配色、行动与收尾'],
+    ['球面变化', '在球面上用连续图形表达一个有起伏的动作，让读数保持清楚'],
+    ['层次联动', '让球面上的两处形状在不同拍子上相互回应，读数周围留白'],
     ['柔和呼吸', '用小幅收缩与舒缓回位表现呼吸'],
     ['利落回弹', '按下短促收紧，悬停时轻抬，快速回稳'],
   ],
@@ -37,7 +41,7 @@ const directions: Record<AiTarget, [string, string][]> = {
 };
 
 export function AiComposer<T>({
-  target, placeholder, generate, onGenerated, onPromptInvalidated, onOpenServices, onDiscard, disabled = false, requestEpoch,
+  target, placeholder, generate, onGenerated, onPromptInvalidated, onOpenServices, onDiscard, disabled = false, requestEpoch, recentShells,
 }: {
   target: AiTarget;
   placeholder: string;
@@ -48,6 +52,7 @@ export function AiComposer<T>({
   onDiscard?: () => void;
   disabled?: boolean;
   requestEpoch?: number | string;
+  recentShells?: BallShellMotion[];
 }) {
   const { current, connection, loading } = useAiServices();
   const { drafts, setDraft, recentSuggestions } = useSettingsDrafts();
@@ -55,7 +60,7 @@ export function AiComposer<T>({
   const draft = drafts[target];
   const composer = draft?.composer;
   const { description = '', suggestion = '', authoredDirection = '' } = composer ?? {};
-  const direction = directions[target].find(([, value]) => value === composer?.direction)?.[1] ?? '';
+  const direction = composer?.direction ?? '';
   const [busy, setBusy] = useState<'suggest' | 'generate'>();
   const [error, setError] = useState('');
   const activeRequest = useRef<symbol>();
@@ -100,7 +105,7 @@ export function AiComposer<T>({
     activeRequest.current = request;
     setBusy(kind);
     setError('');
-    if (kind === 'generate' && suggestion) editComposer({ suggestion: undefined });
+    if (target !== 'shell' && kind === 'generate' && suggestion) editComposer({ suggestion: undefined });
     return request;
   }
 
@@ -144,7 +149,7 @@ export function AiComposer<T>({
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
           const response = await suggestAiDescription({ ...connection, description: direction, target,
-            variation: crypto.randomUUID(), previous, recent: history });
+            variation: crypto.randomUUID(), previous, recent: history, recentShells });
           if (request !== activeRequest.current) return;
           received = { ...response, description: response.description.trim() };
         } catch (cause) {
@@ -171,10 +176,14 @@ export function AiComposer<T>({
   async function generatePreview() {
     if (!connection || !available || disabled || !previewDescription.trim() || activeRequest.current) return;
     const request = beginRequest('generate');
-    if (previewSuggestion) editComposer({description: suggestion, suggestion: undefined});
     try {
-      const result = await generate({ ...connection, description: withPreference(previewDescription) });
-      if (request === activeRequest.current) onGenerated(result);
+      const result = await generate({ ...connection, description: withPreference(previewDescription), recentShells });
+      if (request === activeRequest.current) {
+        if (target === 'shell' && suggestion) {
+          editComposer({ description: previewDescription, suggestion: undefined });
+        }
+        onGenerated(result);
+      }
     } catch (cause) {
       if (request === activeRequest.current) setError(aiError(cause, '生成未完成，请稍后再试。'));
     } finally {
@@ -194,6 +203,8 @@ export function AiComposer<T>({
         <PaperSelect value={direction} disabled={disabled}
           onChange={event => { invalidatePrompt(); editComposer({ direction: event.target.value, suggestion: undefined }); }}>
           <option value="">自由发挥</option>
+          {direction && !directions[target].some(([, value]) => value === direction) &&
+            <option value={direction}>草稿中的偏好</option>}
           {directions[target].map(([label, value]) => <option value={value} key={value}>{label}</option>)}
         </PaperSelect>
       </label>
