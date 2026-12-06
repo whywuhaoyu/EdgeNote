@@ -63,8 +63,8 @@ const NOTES: &[PaletteBrief] = &[
         concept: "勾选式：正文以 Markdown 待办框 - [ ] 开头，把原文要做的事写入框后；已有准备事项可另起一行",
     },
     PaletteBrief {
-        id: "note-sentence",
-        concept: "一句话式：正文只写一个自然句，不分行，用原文的行动或负责人开头，再带出其余事实",
+        id: "note-bullets",
+        concept: "要点式：正文以 Markdown 无序列表 - 分条列出原文中的关键事项与细节，简明易扫读",
     },
 ];
 
@@ -127,7 +127,7 @@ impl Generation {
                 "note-subject" => "## <原文中的事项>\n<原文中的细节>",
                 "note-person" => "事项：<原文中的事项>\n准备：<原文中的准备细节>",
                 "note-when" => "<原文中的时间与事项>\n<原文中的另一项事实>",
-                _ => "<用一个完整句子串起原文已给事项及时间，不换行>",
+                _ => "- <原文中的主要事项>\n- <原文中的准备或时间细节>",
             };
             input.push_str(&format!("\n用户未指定格式时，按下列版式写 JSON 的 body。尖括号只代表已给出的内容，不输出占位符，不创建事实：\n{shape}"));
         }
@@ -988,10 +988,10 @@ impl Signature {
             Some("note-person")
         } else if rows.contains(&1) {
             Some("note-subject")
-        } else if rows.len() > 1 {
-            Some("note-when")
+        } else if rows.contains(&2) {
+            Some("note-bullets")
         } else {
-            Some("note-sentence")
+            Some("note-when")
         }
     }
     fn from(kind: Kind, v: &Value) -> Self {

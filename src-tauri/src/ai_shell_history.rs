@@ -91,8 +91,10 @@ impl Scene {
         Self { parts, staggered, placement, holds }
     }
     fn similar(&self, other: &Self) -> bool {
-        self.parts == other.parts && self.staggered == other.staggered &&
-            (self.placement == other.placement || self.holds == other.holds)
+        self.parts == other.parts
+            && self.staggered == other.staggered
+            && self.placement == other.placement
+            && self.holds == other.holds
     }
 }
 

@@ -53,7 +53,7 @@ export function retryLoadSnapshot(): Promise<Snapshot> {
   return isDesktop ? invoke('retry_load_snapshot') : loadSnapshot();
 }
 
-export type IslandMode = 'compact' | 'peek' | 'floatMenu' | 'capture' | 'captureSchedule' | 'captureReferences' | 'captureReview' | 'captureDetails' | 'capturePicker';
+export type IslandMode = 'compact' | 'peek' | 'floatMenu' | 'floatMenuPicker' | 'capture' | 'captureSchedule' | 'captureReferences' | 'captureReview' | 'captureDetails' | 'capturePicker';
 export async function setIslandMode(mode: IslandMode, dock: Dock, activate = false, floatingShapeOverride?: 'capsule'): Promise<void> {
   if (isDesktop) await invoke('set_island_mode', { mode, dock, activate, floatingShapeOverride });
 }
@@ -122,7 +122,7 @@ export function releaseEntryEdit(id: string, generation: number): Promise<void> 
 }
 export function getEntryEditOwners(): Promise<EntryEditOwners> { return invoke('get_entry_edit_owners'); }
 export function closeAuxWindow(generation?: number): Promise<void> { return invoke('close_aux_window', { generation }); }
-export function setNoteWindow(topmost?: boolean, collapsed?: boolean, generation?: number): Promise<void> { return invoke('set_note_window', { topmost, collapsed, generation }); }
+export function setNoteWindow(topmost?: boolean, collapsed?: boolean, generation?: number, options?: { dockSide?: 'left' | 'right'; pinnedExpanded?: boolean; peek?: boolean }): Promise<void> { return invoke('set_note_window', { topmost, collapsed, generation, ...options }); }
 export function startAuxDrag(): Promise<void> { return invoke('start_aux_drag'); }
 export function auxWindowControl(action: 'minimize' | 'toggleMaximize' | 'toggleTopmost'): Promise<boolean> {
   return invoke('aux_window_control', { action });

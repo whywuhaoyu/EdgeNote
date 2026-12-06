@@ -286,6 +286,7 @@ module.exports = async function verifyQuickCapture({
   }
 
   await tab('停靠').waitFor();
+  if (await tab('停靠').getAttribute('aria-selected') !== 'true') await tab('停靠').click();
   assert.equal((await state()).data.settings.islandExpandTrigger ?? 'hover','hover');
   const compactDone = main.locator('.island-compact-done');
   await compactDone.hover();
@@ -303,7 +304,7 @@ module.exports = async function verifyQuickCapture({
   for (const name of ['通用','外观','运行','数据与备份','停靠']) {
     await tab(name).click();
     await wait(async () => await tab(name).getAttribute('aria-selected') === 'true', '切换设置页签 ' + name);
-    const frame = await nativeFrame('悬笺 · 纸笺中心',1060,720);
+    const frame = await nativeFrame('悬笺 · 纸笺中心',1060,760);
     assert.ok(!await bench.locator('.category-rail').isVisible(), name + ' 不出现工作台分类栏');
     const paneStart = await settings.evaluate(node => node.getBoundingClientRect().left);
     assert.ok(paneStart <= 4, name + ' 设置区从内容窗口左边开始，未给分类栏留白');
@@ -381,7 +382,7 @@ module.exports = async function verifyQuickCapture({
   await bench.getByRole('button', { name: '返回纸笺中心', exact: true }).click();
   await bench.locator('.workbench[data-view=list]').waitFor();
   assert.ok(await bench.locator('.category-rail').isVisible(), '返回后恢复工作台分类');
-  await nativeFrame('悬笺 · 纸笺中心',1060,720);
+  await nativeFrame('悬笺 · 纸笺中心',1060,760);
   pass('顶部和两侧仅点击展开，清单快记入口可用，切回悬停即时生效，设置可返回纸笺中心');
 
   await openCapture();

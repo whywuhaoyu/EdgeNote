@@ -391,6 +391,38 @@ pub(crate) fn remove_ai_credential(
     Ok(false)
 }
 
+#[tauri::command]
+pub(crate) async fn test_ai_connection(
+    window: tauri::WebviewWindow,
+    provider: PaletteProvider,
+    model: String,
+    api_key: Option<String>,
+) -> Result<String, String> {
+    check_window(&window)?;
+    let model = model.trim();
+    if !valid_model_name(model) {
+        return Err("请填写模型服务提供的有效模型名称。".into());
+    }
+    let key = key_for_ipc(&window, provider, api_key.as_deref())?;
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|_| "无法初始化模型连接。")?;
+    let mut request = provider.request_body(model, "只回复一个好字", "好", CompletionFormat::PlainText);
+    if request.get("max_completion_tokens").is_some() {
+        request["max_completion_tokens"] = json!(8);
+    } else {
+        request["max_tokens"] = json!(8);
+    }
+    let bytes = exchange(&client, provider.endpoint(), &key, &request, "模型服务返回格式异常。").await?;
+    let response: Value = serde_json::from_slice(&bytes).map_err(|_| "模型服务返回格式异常。")?;
+    let _ = completion_content(&response, "模型服务未返回有效文本。")?;
+    Ok(format!("连接正常（{} · {}）", provider.label(), model))
+}
+
 fn completion_content<'a>(response: &'a Value, format_error: &str) -> Result<&'a str, String> {
     let output = response
         .pointer("/choices/0/message/content")
@@ -1038,18 +1070,23 @@ const BALL_BRIEFS: &[PaletteBrief] = &[
 
 // Lenses describe compositional decisions. Objects, stories and colours are invented per request.
 const SHELL_BRIEFS: &[PaletteBrief] = &[
-    PaletteBrief { id: "shell-space", concept: "先决定画面的重心，再设计它怎样转移和安定" },
-    PaletteBrief { id: "shell-phase", concept: "从形状之间同时或错时的变化构思" },
-    PaletteBrief { id: "shell-boundary", concept: "从一处边界如何形成、经过和退去构思" },
-    PaletteBrief { id: "shell-mass", concept: "用形变的速度和幅度体现不同的重量" },
-    PaletteBrief { id: "shell-depth", concept: "考虑前后两层的显露顺序和遮叠关系" },
-    PaletteBrief { id: "shell-negative", concept: "考虑主体的轮廓与背景面积怎样共同构成画面" },
-    PaletteBrief { id: "shell-rhythm", concept: "从整段的速度反差和停顿位置构思" },
-    PaletteBrief { id: "shell-trace", concept: "思考一个动作经过后能留下怎样的痕迹" },
-    PaletteBrief { id: "shell-coupling", concept: "从一处受力到另一处回应的因果关系构思" },
+    PaletteBrief { id: "shell-comet", concept: "拖尾光弧沿球缘绕行巡游，悬停提速收亮，按下果断沉弹" },
+    PaletteBrief { id: "shell-aurora", concept: "球面两侧双色柔光极光带错拍流动，像丝绸绕过边缘" },
+    PaletteBrief { id: "shell-ripple", concept: "两圈细亮水波纹从内向外错拍扩散消隐，节奏清透克制" },
+    PaletteBrief { id: "shell-prism", concept: "两条斜向琉璃高光切面错拍掠过球缘，像玻璃随光折闪" },
+    PaletteBrief { id: "shell-radar", concept: "一道柔和扇形光束带着领航亮弧绕球缘匀速扫描" },
+    PaletteBrief { id: "shell-jelly", concept: "悬停轻抬浮起，按下有分量的果冻压扁并在松手 Q 弹回位" },
+    PaletteBrief { id: "shell-split", concept: "球面斜向轻轻裂开一线错位，停半拍后精准合拢归位" },
+    PaletteBrief { id: "shell-depth", concept: "先用细轮廓线勾亮球缘，再用柔边光晕从侧下承托呼应" },
+    PaletteBrief { id: "shell-rhythm", concept: "用快慢反差和呼吸停顿让小尺寸球面一眼看得出层次感" },
 ];
-const SHELL_SUGGESTION_PROMPT: &str = r#"为 48–96 像素的桌面悬笺球即兴设计一个有明确视觉个性的动作。用一两句自然的中文直接写用户会看到什么。写清触发时机、主要形状在球面的哪一带、怎样变化和收尾；用一个直观的速度或时长就够，不写参数清单、 JSON、项目符号或解释。自由发挥时自己发明题材和画面，中心的真实图标、文字和右上数字要容易辨认。球面支持渐变笔带、实色切面、轮廓线和柔边晕染的平移、舒展、转动、渐显与分拍，也支持整球受力下沉压扁并在松手回弹，或使真实球面一分为二、错位、翻折、重新合拢。玻璃或金属高光可贴着球面曲率游动。用户点名其中一种就只写那种；自由发挥时自主选择主体，不照搬这些例子。每款只讲一个清楚动作，可用一两层呼应。先想象真实小球的轮廓：亮处要随曲面渐细或渐弱，扩散要交代从哪里开始、边沿怎样推进，动作结束留一点安静。不要用均匀平板色块横穿读数。以上是判断画面是否清晰的准则，按这次构思取舍，不要列成固定题材。请在主体形状、运动机制、出现的位置和时间节奏上与最近作品拉开区别；换色、改名和反向运动都算重复。无需默认小物、吉祥物、图标或沿球绕圈。
-保留用户点名的动作和场景。若明确要求球外角色，沿用原指定外形和轨道，支持定点自转、淡入淡出和自绘剪影；仅此情况可写外物。若指定数字则照原意，整球左右移动最多球径4%、升降最多12%、宽度为原宽88%至108%、高度为原高72%至115%、转角最多8度、整体缩小最多14%；点名球外角色时沿用旧版范围，升降最多4%、高度为原高88%至108%；这些边界不必写进答案。循环末态接回开头，悬停或按下可持住，用户要求移开或松手才复位时保留。"#;
+const SHELL_SUGGESTION_PROMPT: &str = r#"为 48–96 像素的桌面悬笺球即兴设计一款一眼就能看出质感、顺滑且不遮挡中心图标文字的球体动效。用两三句自然的中文直接写用户会看到什么，不要写参数清单、JSON、项目符号或解释。
+构思要点：
+- 如果用户未限定只做单一触发，尽量设计一套连贯的“日常循环 + 悬停回应 + 按下手感”组合，避免只做干巴巴的微弱晃动或单调位移；若用户只点名某一种触发，就严格只写那一种。
+- 优先使用清晰、高级、小尺寸下辨识度高的球面光效与物理反馈：沿球缘巡游的拖尾光弧、两侧错拍流动的双色极光光带、由内向外错拍散开的细圈涟漪、带领航亮弧的柔和雷达扫光、错拍掠过的琉璃反光切面、有重量感的果冻压扁回弹、真实球面双片错位翻折合拢，或柔光晕染与细边描线呼应。
+- 写清主要光效出现在球面的哪一带、颜色冷暖、运动方向与停顿留白；所有光效避开中心图标与右上角徽标读数区，在浅色宣纸球和深色磨砂球上都要清楚耐看。
+- 每次构思在主视觉机制、色彩气质和节拍上与近期建议拉开明显差距；不要重复换色套壳。无需默认球外小物或吉祥物。
+保留用户点名的动作和场景。若用户明确要求球外小物，沿用其指定外形与轨道；仅此情况可写外物。循环末态自然接回开头，悬停或按下可保持末姿并随移开或松手回位。"#;
 
 fn ball_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &str, recent: &[RecentSuggestion]) -> String {
     let goal = "桌面悬笺球的静态材质、轮廓与各状态读数";
@@ -1319,23 +1356,40 @@ const LEGACY_ORNAMENT_PROMPT: &str = r##"根据用户的动作说明生成可播
 每帧可含 at、shift、lift、turn、scale、scaleX、scaleY、easing。shift 与 lift 表示相对球径百分数，左/上为负，右/下为正，范围均为 -4 到 4；上抬用负 lift。turn 是顺时针为正的角度，范围 -8 到 8。scale 是整体尺寸比例 0.86 到 1；scaleX 和 scaleY 独立乘到宽、高上，各为 0.88 到 1.08，百分比先除以100；不要用整体缩放代替压扁或拉宽。easing 在该帧上生效直到下一帧，可省略（linear），或填 ease-in（加速）、ease-out（减速）、ease-in-out（先慢后快再慢）。不要用 CSS 字符串代替数值，也不要把单位写进 JSON。省略的位移和转角为0，缩放为1，若要在多帧持住姿势要显式重复对应数值。
 首帧位于原位，写 {"at":0} 或加出发段的 easing。循环和到期单次都以 {"at":1} 回原位；hover 与 pressed 可以保持指定的末姿。外物：每个场景可以加 ornaments 数组（最多3个），每个仅含 kind、color、size、frames。优先使用八种现成的 kind：comet（彗星）、plane（纸飞机）、envelope（信封）、firefly（萤火虫）、lantern（提灯）、key（钥匙）、gear（齿轮）、spark（星芒）。仅当用户点名的独特物件不能用上述八种表达时，用 kind="cutout" 和 parts 表达原创剪影。parts 有1到4块实心多边形，每块是 {"points":[[x,y],...],"color":"#RRGGBB"}，可省略块颜色继承物件颜色。每块3到12个二维点，坐标在0到16，至少三点不共线。现成种类不能写 parts；纸飞机用 plane。color 用 #RRGGBB，size 为球径百分数6到16。每个外物有2–12帧，每帧为 {"at":0,"angle":0} 形式；at 从0到1严格递增，共用该场景的 durationMs。angle 为绕球位置(-720到720度，0正右，90在下，顺时针为正)。球体帧可用 {"at":0.5,"shift":1,"easing":"ease-out"}；外物帧只能用 {"at":0.5,"angle":90,"turn":0,"opacity":1} 这四种键，严禁写 easing、scaleX、scaleY、shift 或 size，末帧的 at 必须是1。小物是固定大小的图形，不能压扁和拉长。可加 turn（外物自转角，-720到720，默认0）、opacity（0到1，默认1）。持续循环或到期的外物，末帧的位置、自转角和透明度与首帧一致（角度可相差整圈）；首尾都完全隐身时可更换起点。悬停与按下可保持。球体和外物在相同 at 对拍，选择一两个清楚的主动作；只有外物在动时，球体 frames 写 [{"at":0},{"at":1}]。至少有球体变化或可见的外物运动。没有外物需求可省略 ornaments，不输出自创贴图。用户指定的时间、幅度、方向和缓动优先，未指定的轴可省略。不输出图层、粒子、文字样式或脚本。"##;
 
-const SHELL_PROMPT: &str = r##"你是桌面悬笺球的动效设计师。把用户选定的动作做成可播放的 JSON，只输出一个对象。先读出用户指定的主体、起因、相对位置、运动方向、节奏和结束姿势，再用关键帧逐项实现。自由构思时在轮廓、位置、节拍上发明新画面，保持中央图标/读数与右上数字清楚。用少数在 48px 也能看清的连续形状。亮度和宽度要服从球面曲率，笔触有渐细或渐弱的收梢；铺色从明确的起点开始，边沿渐变有方向。按本次设计选用，勿把这些例子做成固定构图。让画面在收尾停下来，避免一整片等宽实色从中央读数前飘过。只写用户要求的状态。
-格式 {"format":"edgenote.ball-shell-motion","version":3,"name":"自拟短中文名","states":{...}}。状态键为 idle 日常自动、empty 空闲、upcoming 下一件、focus 专注、deadline 临期、due 到期、hover 悬停、pressed 按下。无指定触发时用 idle。每个场景必有 durationMs（整数120..8000，due 不超过6000）及 frames（2..12帧）。球体不动则 frames 为 [{"at":0},{"at":1}]。整球帧可用 shift（水平位移 -4..4）、lift（升降 -12..12），二者单位均为球径百分数、向上为负；turn（-8..8度）、scale（0.86..1）、scaleX（宽度比例 0.88..1.08）、scaleY（高度比例 0.72..1.15）。设计有弹性的整球动作时，从落下压扁到回弹舒展要在小尺寸下也看得出差别。选整球形变时，只用球体 frames 即可。点名有重量的按压时用 pressed 中明显的正 lift 和较小 scaleY 表现受力，最后保持按住姿势，松手由播放器回弹。只有 version 3 的 pressed 场景可加可选 releaseMs（1..100 的整数毫秒），用于松开时短促可见的回弹。纯日常动作无需此字段。点名玻璃/金属高光时，用贴合球面曲线、两端收尖的渐变或多层高光表现材质。点名分片错位重组时只用 split 即可，无需装饰图层。按用户指定的主演机制执行，不强制组合。禁止 ornaments。
-场景可选 split，这是球面外观的真实双片分割，不属于 layers。应用在中心单独绘制一份连续可读的图标和读数，不要画第二份、切开文字或让数字跟随分片移动。split 只含 axis 与 frames。axis 只能填 diagonal（斜切）、horizontal（横切）、vertical（竖切）。每帧只能有 at、gap（短边百分比 0..12）、slide（切向错位 -10..10）、fold（翻折 0..45 度），默认原位均为0。2..12帧，从0到1；起始原位。日常循环和到期单次在末帧把 gap、slide、fold 归零，使轮廓准确合拢。悬停或按下可保持末姿。不要给 split 帧添加 easing 或球体/图层字段。各轨道共用场景时钟。点名错位时保证 slide 有清楚的位移；点名翻折时用 fold。
-layers 最多6层；一层只有 kind、points、color、可选 highlight、可选 width、可选 blend（normal/screen/overlay，高光推荐 screen）、frames。kind 可选 ribbon 平滑笔带、contour 折线、facet 有棱面片、wash 柔边晕染。points 是 3..12 个 [x,y] 数对，0..100 为球面内位置，(50,50) 是中心，y 向下。填色面必须有实际面积。color 和 highlight 都为 #RRGGBB；width 仅能用于 ribbon/contour（1..18）。想做色带渐变可给 highlight。图层应贴合边界，画在中下方、侧边或上缘等合适位置，避开中心读数。不同层使用不同的形状、时序或位移。
-每层 frames 各有 2..12 帧。帧只写 at 和需要改变的 x/y（相对初始形状的位移，-100..100）、scaleX/scaleY（0.1..3）、turn（-360..360）、opacity（0..1）、reveal（线条展开比例0..1，仅 ribbon/contour）、easing（linear/ease-in/ease-out/ease-in-out/spring/snappy，弹性回弹推荐 spring，利落收尾推荐 snappy）。缺省 x/y/turn=0，scaleX/scaleY/opacity/reveal=1。每条帧序列 at 必须从0严格递增到1，表示经过的时间占总时长的比例。循环和到期帧的首尾图层姿势完全一致，整球从原位开始并回正。悬停、按下可保持末姿，移开或松手由播放器归位。每个状态至少一条清楚可见的运动。只使用上面声明的数值字段，不输出 SVG、脚本或外部素材。
-【优先推荐使用语义原语 recipes】：为避免手工估算弧线坐标失真，每个场景可直接提供 "recipes":[...]（最多4项，系统会将其精确编译为贴合球面曲率的图层、物理弹性关键帧或分片动画，同时可省略手写 frames/layers/split）。支持八种原语：
-1) {"kind":"arc-glint","startAngle":-140,"span":68,"sweep":115,"radius":41,"width":9,"color":"#537E78","highlight":"#DEEFF0","pause":0.28,"holdEnd":false} 曲面掠光；
-2) {"kind":"rim-sweep","startAngle":-120,"sweep":150,"radius":44.5,"width":3.2,"color":"#537E78","highlight":"#E6FBF6","holdEnd":false} 沿球缘描线展开；
-3) {"kind":"edge-wash","side":"bottom","color":"#537E78","highlight":"#B7DCD6","peakOpacity":0.68,"holdEnd":false} 边缘柔光晕染（side 可选 top/bottom/left/right/top-left/top-right/bottom-left/bottom-right）；
-4) {"kind":"elastic-body","mode":"press","intensity":1.0,"turn":0} 体积守恒弹性整球（mode 可选 press/double-press/hover-lift/bounce/breathe，double-press 表示轻重两拍下沉回弹，intensity 0.4..1.35）；
-5) {"kind":"split-choreo","axis":"diagonal","gap":5.5,"slide":4.5,"fold":12,"holdEnd":false} 双片错位重组；
-6) {"kind":"dual-arcs","startAngle":-135,"span":82,"radius":43,"width":4.2,"color":"#537E78","highlight":"#E4F7F3","holdEnd":false} 球面相对两侧双弧错拍呼应；
-7) {"kind":"pulse-ring","radius":43.5,"width":2.6,"color":"#537E78","highlight":"#E6FBF6","holdEnd":false} 球缘呼吸光环脉冲；
-8) {"kind":"pendulum-sway","angle":5.5,"shift":2.2} 整球节拍轻摇/轻颤回稳。
-范例A（曲面掠光）：{"format":"edgenote.ball-shell-motion","version":3,"name":"青釉掠光","states":{"idle":{"durationMs":3400,"recipes":[{"kind":"arc-glint","startAngle":-145,"span":64,"sweep":120,"color":"#4F7A74","highlight":"#E4F7F3"}]}}}
-范例B（弹性按压）：{"format":"edgenote.ball-shell-motion","version":3,"name":"温润按压","states":{"hover":{"durationMs":380,"recipes":[{"kind":"elastic-body","mode":"hover-lift","intensity":0.9},{"kind":"rim-sweep","startAngle":-115,"sweep":135,"holdEnd":true}]},"pressed":{"durationMs":160,"recipes":[{"kind":"elastic-body","mode":"press","intensity":1.05}]}}}
-若用户描述超出上述八种原语，可自由手写精确的 layers / frames / split。"##;
+const SHELL_PROMPT: &str = r##"你是顶级桌面微动效设计师，为 48–96px 悬笺球生成可播放的 v3 动效 JSON，只输出一个 JSON 对象，不加解释或代码块。
+核心审美准则：
+1) 拒绝干巴巴的微弱晃动（严禁只靠几度转角或微弱位移敷衍交差）。每个场景必须有在 48–96px 球面上清晰可读、丝滑耐看的光影/形态层次，同时绝不遮挡中心图标/读数与右上角数字。
+2) 配色必须适配当前球面底色：浅色宣纸球面优先用中高饱和度的清润色（如青釉 #2D6E66、鎏金 #C68334、靛蓝 #3D628E、朱砂 #B85240），深色磨砂球面用明亮通透的高光色（如极光青 #64D9C7、星耀金 #F0C46B、冰蓝 #80BFFF）。
+3) 严格遵守触发边界：若输入限制了本次 states 键则只输出那些键；若用户只点名单一状态（如“仅待机”或“悬停时”）则只写该状态；若用户未限制触发场景，推荐组合 idle + hover + pressed 三个状态，让日常视觉与悬停/按压手感浑然一体。禁止 ornaments。
+
+格式：{"format":"edgenote.ball-shell-motion","version":3,"name":"简短中文名","states":{...}}
+状态键仅限：idle（日常自动）、empty（空闲）、upcoming（下一件）、focus（专注）、deadline（临期）、due（到期）、hover（悬停）、pressed（按下）。每场景必填 durationMs（整数120..8000，due 不超6000）。
+
+【首选：程序化语义原语 recipes（强烈优先使用！）】
+在任意场景直接写 "recipes":[...]（最多4项，可省略手写 frames/layers/split，系统会按精确圆周轨道动力学、贴边曲率和弹性曲线自动编译为高质量图层与关键帧）：
+1) comet-orbit：沿球缘360°绕行巡游的三层拖尾流光彗星（尾迹+主光弧+亮头）。参数：startAngle(-180..180), radius(36..46.5), span(28..95), direction(1顺/-1逆), width(2..7), color, highlight, holdEnd。
+2) aurora-ribbon：球面相对两侧双色极光光带错拍流动。参数：startAngle, span(60..145), radius(38..46), width(4..12), color, secondaryColor, highlight, holdEnd。
+3) ripple-wave：由内向外错拍扩散的双圈清透细水波涟漪。参数：radius(34..46.5), width(1.4..4.5), color, highlight, holdEnd。
+4) radar-sweep：柔和扇形扫光配合领航亮弧沿球缘360°扫描。参数：startAngle, span(28..88), radius(38..46.5), direction(1/-1), color, highlight, holdEnd。
+5) prism-shimmer：两条斜向琉璃反光切面错拍掠过球缘并配呼应细弧。参数：startAngle, span(30..85), radius(37..45.5), color, highlight, holdEnd。
+6) jelly-pop：富有弹性的果冻压扁舒展（pressed 自动配短促回弹 releaseMs，hover 轻抬，idle 弹跳呼吸）。参数：intensity(0.5..1.35), turn(-7..7)。
+7) arc-glint：贴合球缘的曲面掠光（精确圆周轨道不漂移）。参数：startAngle, span(32..110), sweep(-170..170), radius(35..46.5), width(3..14), color, highlight, pause(0..0.45), holdEnd。
+8) rim-sweep：沿球缘一笔画展开的细亮描边。参数：startAngle, sweep(-260..260), radius(38..46.5), width(1.6..6.5), color, highlight, holdEnd。
+9) edge-wash：贴边柔光晕染呼吸。参数：side(top/bottom/left/right/top-left/top-right/bottom-left/bottom-right), color, highlight, peakOpacity(0.25..0.92), holdEnd。
+10) elastic-body：体积守恒弹性整球。参数：mode(press/double-press/hover-lift/bounce/breathe), intensity(0.4..1.35), turn(-7..7)。
+11) split-choreo：真实球面双片斜切/横切/竖切错位翻折合拢。参数：axis(diagonal/horizontal/vertical), gap(1.5..10.5), slide(-9..9), fold(0..35), holdEnd。
+12) dual-arcs：相对两侧双细弧错拍描绘呼应。参数：startAngle, span(45..135), radius(38..46.5), width(2..7.5), color, highlight, holdEnd。
+13) pulse-ring：球缘呼吸光环微胀脉冲。参数：radius(39..46.5), width(1.5..5.5), color, highlight, holdEnd。
+14) pendulum-sway：整球节拍轻摇回稳（建议搭配 rim-sweep 或 edge-wash 使用，避免单调空晃）。参数：angle(1.5..7.5), shift(0..3.5)。
+
+范例A（星轨流光·多状态）：{"format":"edgenote.ball-shell-motion","version":3,"name":"星轨流光","states":{"idle":{"durationMs":3400,"recipes":[{"kind":"comet-orbit","startAngle":-135,"radius":44,"span":56,"color":"#2D7A72","highlight":"#9FF2E3"}]},"hover":{"durationMs":360,"recipes":[{"kind":"elastic-body","mode":"hover-lift","intensity":0.85},{"kind":"rim-sweep","startAngle":-120,"sweep":150,"color":"#2D7A72","highlight":"#9FF2E3","holdEnd":true}]},"pressed":{"durationMs":180,"recipes":[{"kind":"jelly-pop","intensity":1.05}]}}}
+范例B（极光果冻）：{"format":"edgenote.ball-shell-motion","version":3,"name":"极光果冻","states":{"idle":{"durationMs":3800,"recipes":[{"kind":"aurora-ribbon","startAngle":-130,"span":102,"color":"#2F7F7A","secondaryColor":"#C8863B","highlight":"#EBFBF7"}]},"hover":{"durationMs":360,"recipes":[{"kind":"jelly-pop","intensity":0.85},{"kind":"pulse-ring","color":"#2F7F7A","highlight":"#EBFBF7","holdEnd":true}]},"pressed":{"durationMs":190,"recipes":[{"kind":"jelly-pop","intensity":1.15}]}}}
+范例C（琉璃涟漪）：{"format":"edgenote.ball-shell-motion","version":3,"name":"琉璃涟漪","states":{"idle":{"durationMs":3200,"recipes":[{"kind":"ripple-wave","radius":44.5,"width":2.3,"color":"#3C6C96","highlight":"#CFEAFF"},{"kind":"prism-shimmer","startAngle":-125,"color":"#3C6C96","highlight":"#E8F6FF"}]}}}
+
+【自定义精细手写模式（仅在超出上述14种原语时使用）】
+手写时每场景须含 frames（2..12帧，at 从0严格递增到1；不动写 [{"at":0},{"at":1}]）。整球字段：shift(-4..4)、lift(-12..12，上抬为负)、turn(-8..8)、scale(0.86..1)、scaleX(0.88..1.08)、scaleY(0.72..1.15)、easing(linear/ease-in/ease-out/ease-in-out/spring/snappy)。pressed 可加 releaseMs(1..100)。
+可选 split：{"axis":"diagonal|horizontal|vertical","frames":[{"at":0},{"at":0.5,"gap":0..12,"slide":-10..10,"fold":0..45},{"at":1}]}（循环末帧归零，split 帧不写 easing）。
+可选 layers（最多6层）：{"kind":"ribbon|contour|facet|wash","points":[[x,y],...3..12个在0..100],"color":"#RRGGBB","highlight":"#RRGGBB","width":1..18,"blend":"normal|screen|overlay","frames":[2..12帧，字段 at/x/y/scaleX/scaleY/turn/opacity/reveal/easing]}。循环和到期首尾帧必须闭合一致，悬停/按下可保持末姿。不输出 SVG、脚本或外部素材。"##;
 
 fn shell_model_prompt(description: &str) -> &'static str {
     if variety::wants_legacy_ornament(description) { LEGACY_ORNAMENT_PROMPT } else { SHELL_PROMPT }

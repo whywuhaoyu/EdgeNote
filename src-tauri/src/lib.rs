@@ -285,6 +285,10 @@ async fn apply_operation(
             | Operation::ApplyBuiltinBallDesign { .. } | Operation::RestoreDefaultBallDesign
             | Operation::FinishFirstRun { .. } | Operation::RestoreFirstRunDock
     );
+    let draft_only = matches!(
+        &operation,
+        Operation::SaveDraft { .. } | Operation::SetSettingsDraft { .. }
+    );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
     if mutation.applied && apply_note_visibility {
         // 归档或恢复后，独立窗根据当前状态显示，窗口布局仍保留。
@@ -298,7 +302,13 @@ async fn apply_operation(
     if mutation.applied && apply_window_settings {
         refresh_window_settings(&app, &mutation.snapshot, false);
     }
-    notify_changes(&app);
+    if draft_only {
+        if mutation.applied && source.label() != "workbench" {
+            let _ = app.emit_to("workbench", "data-changed", ());
+        }
+    } else {
+        notify_changes(&app);
+    }
     mutation.snapshot.clear_entry_history();
     Ok(mutation)
 }
@@ -586,7 +596,7 @@ fn set_island_mode(
     if !matches!(dock.as_str(), "top" | "left" | "right" | "float") {
         return Err("不支持的停靠位置".to_string());
     }
-    if mode == IslandMode::FloatMenu && dock != "float" {
+    if matches!(mode, IslandMode::FloatMenu | IslandMode::FloatMenuPicker) && dock != "float" {
         return Err("只有悬笺球可以打开快捷菜单。".into());
     }
     if floating_shape_override.is_some_and(|shape| shape != FloatingIslandShape::Capsule
@@ -1653,6 +1663,7 @@ pub fn run() {
             ai_palette::get_ai_providers,
             ai_palette::save_ai_credential,
             ai_palette::remove_ai_credential,
+            ai_palette::test_ai_connection,
             ai_palette::generate_theme_palette,
             ai_palette::generate_paper_draft,
             ai_palette::suggest_ai_description,

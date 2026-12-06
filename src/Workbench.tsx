@@ -2,6 +2,7 @@ import type { BallShellAction } from './ball-shell';
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { version } from '../package.json';
 import * as api from './api';
 import { OrderGrip, useOrderDrag } from './OrderControls';
 import { moveInOrder, prioritizeOrder } from './order-model';
@@ -38,6 +39,7 @@ import { WindowBackground } from './window-background';
 import LibrarySettings from './LibrarySettings';
 import FileReferenceRecovery from './FileReferenceRecovery';
 import SalesContentPack from './SalesContentPack';
+import { SalesEntitlementSettings, useSalesEntitlement } from './SalesEntitlement';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
 import DraftConflict from './DraftConflict';
@@ -48,8 +50,8 @@ import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts, tem
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
-import { categoryNameLengthRange, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels, settingsSectionIds, surfaceOpacityRange } from './types';
-import type { AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, SettingsSection, Snapshot, TemplateEditorDraft, V2Operation, WorkbenchRequest } from './types';
+import { appearancePageIds, categoryNameLengthRange, defaultPanelWidth, entryPriority, floatingIslandSizeRange, islandPanelHeightRange, islandPanelWidthRange, islandSideLengthRange, islandSpeedIds, islandThemeIds, islandWidthRange, priorityLabels, priorityLevels, settingsSectionIds, surfaceOpacityRange } from './types';
+import type { AppearancePage, AppearanceSurface, BackupPreview, CaptureReference, Category, Dock, Draft, Entry, IslandSpeed, IslandTheme, Monitor, NamedPalette, OccurrenceEdit, Repeat, Schedule, Settings, SettingsSection, Snapshot, TemplateEditorDraft, V2Operation, WorkbenchRequest } from './types';
 import './main-panel.css';
 import './workbench-rail.css';
 import './schedule-editor.css';
@@ -115,13 +117,43 @@ type ListReturn = {
 };
 const settingsSections = {
   general: ['通用', 'settings'],
-  templates: ['纸笺模板', 'note'],
-  dock: ['停靠', 'pin'],
   appearance: ['外观', 'layers'],
-  ai: ['AI', 'spark'],
-  runtime: ['运行', 'play'],
+  dock: ['停靠与展开', 'pin'],
+  ai: ['AI 助手', 'spark'],
+  runtime: ['运行与系统', 'play'],
+  templates: ['纸笺模板', 'note'],
   data: ['数据与备份', 'drive'],
 } as const;
+const settingsSearchEntries: ReadonlyArray<{
+  label: string;
+  group: string;
+  keywords: string;
+  section: SettingsSection;
+  surface?: AppearancePage;
+}> = [
+  { label: '分类名称字数上限与网格吸附', group: '通用', keywords: '分类 字数 画布 网格 吸附 减少动效', section: 'general' },
+  { label: '窗口不透明度', group: '通用', keywords: '透明 不透明度 玻璃 纸面', section: 'general' },
+  { label: '全局主题与配色', group: '外观', keywords: '主题 配色 暖纸 石墨 深色 浅色 AI 配色', section: 'appearance', surface: 'theme' },
+  { label: '界面字体与字号', group: '外观', keywords: '字体 字号 大小 排版', section: 'appearance', surface: 'typography' },
+  { label: '背景图片', group: '外观', keywords: '背景 壁纸 图片', section: 'appearance', surface: 'wallpaper' },
+  { label: '悬笺球形态、动效与 AI 生成', group: '外观', keywords: '悬笺球 球体动效 球内动效 球面 星轨 极光 涟漪 AI 生成 大小 圆球 胶囊', section: 'appearance', surface: 'ball' },
+  { label: '纸笺岛外观与展开动效', group: '外观', keywords: '纸笺岛 胶囊 宽度 动效', section: 'appearance', surface: 'island' },
+  { label: '纸笺面板分类栏与外观', group: '外观', keywords: '纸笺面板 分类 材质', section: 'appearance', surface: 'quickPanel' },
+  { label: '纸笺中心材质外观', group: '外观', keywords: '纸笺中心 主窗口 材质', section: 'appearance', surface: 'workbench' },
+  { label: '停靠位置与自由悬浮球', group: '停靠与展开', keywords: '停靠 顶部 左侧 右侧 悬浮球 边缘 自动隐藏 显示器 跨屏 全屏', section: 'dock' },
+  { label: '展开方式与收起速度', group: '停靠与展开', keywords: '悬停 点击 展开 收起 速度 防误触', section: 'dock' },
+  { label: '纸笺面板默认尺寸', group: '停靠与展开', keywords: '面板 尺寸 宽高 大小 拖拽 自由角', section: 'dock' },
+  { label: 'AI 模型服务与密钥', group: 'AI 助手', keywords: 'AI 模型 DeepSeek OpenAI Ollama API Key 密钥 服务', section: 'ai' },
+  { label: '开机启动与全局快捷键', group: '运行与系统', keywords: '开机 自启 快捷键 Ctrl+Alt+N Ctrl+Alt+F F4 退出', section: 'runtime' },
+  { label: '纸笺模板管理', group: '纸笺模板', keywords: '模板 新建 导入', section: 'templates' },
+  { label: '资料库路径、备份与恢复', group: '数据与备份', keywords: '数据 备份 恢复 导入 导出 资料库 迁移', section: 'data' },
+];
+const panelSizePresets = [
+  { id: 'compact', label: '紧凑', width: 380, height: 480 },
+  { id: 'standard', label: '标准', width: 460, height: 560 },
+  { id: 'wide', label: '宽屏', width: 560, height: 640 },
+] as const;
+const defaultAppearanceOrder = [...appearancePageIds];
 const defaultSettingsOrder = [...settingsSectionIds];
 const draftId = 'main';
 type EditorClaim = { id: string; generation: number };
@@ -184,6 +216,7 @@ export default function Workbench() {
 
 function WorkbenchContent() {
   const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying, clearError } = useSnapshot(true);
+  const entitlement = useSalesEntitlement();
   const settingsDrafts = useSettingsDraftStore(snapshot, dispatch);
   const { confirm, dismissConfirmation, showAlert } = useAppConfirmation();
   const initialRequest = api.isDesktop ? null : new URLSearchParams(location.search);
@@ -253,7 +286,10 @@ function WorkbenchContent() {
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
   const [islandSettingsSection, setIslandSettingsSection] = useState<SettingsSection>('general');
-  const settingsScroller = useRef<HTMLElement>(null);
+  const [appearanceSurface, setAppearanceSurface] = useState<AppearancePage>('theme');
+  const [settingsQuery, setSettingsQuery] = useState('');
+  const settingsSearchRef = useRef<HTMLInputElement>(null);
+  const settingsScroller = useRef<HTMLDivElement>(null);
   const settingsTabs = useRef<HTMLElement>(null);
   const [appearanceReturn, setAppearanceReturn] = useState<{
     from: { section: 'ai'; page: 'theme' | 'ball' } | { section: 'general'; page: AppearanceSurface };
@@ -272,23 +308,10 @@ function WorkbenchContent() {
     slider?.scrollIntoView({ block: 'center' });
   }, [view, opacityTarget]);
   useLayoutEffect(() => {
-    const scroller = settingsScroller.current;
     const nav = settingsTabs.current;
-    const bar = nav?.closest<HTMLElement>('.settings-sticky-bar');
     const selected = nav?.querySelector<HTMLElement>('[aria-selected=true]');
-    if (view !== 'settings' || !scroller || !nav || !bar || !selected) return;
-    const align = () => {
-      scroller.style.scrollPaddingTop = `${bar.offsetHeight + 8}px`;
-      const bounds = nav.getBoundingClientRect();
-      const tab = selected.getBoundingClientRect();
-      if (tab.left < bounds.left) nav.scrollLeft += tab.left - bounds.left;
-      else if (tab.right > bounds.right) nav.scrollLeft += tab.right - bounds.right;
-    };
-    align();
-    const observer = new ResizeObserver(align);
-    observer.observe(nav);
-    observer.observe(bar);
-    return () => observer.disconnect();
+    if (view !== 'settings' || !nav || !selected) return;
+    selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [view, islandSettingsSection]);
   const openRelatedSetting = (from: NonNullable<typeof appearanceReturn>['from'], trigger: HTMLElement | null) => {
     if (!snapshot) return;
@@ -405,6 +428,11 @@ function WorkbenchContent() {
   useEffect(() => {
     if (view !== 'list' && view !== 'review') setReviewReturn(false);
   }, [view]);
+  useEffect(() => {
+    const clearComposing = () => { composing.current = false; };
+    window.addEventListener('blur', clearComposing);
+    return () => window.removeEventListener('blur', clearComposing);
+  }, []);
   useLayoutEffect(() => {
     const list = categoryList.current;
     if (list && !list.hidden) list.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
@@ -1267,13 +1295,14 @@ function WorkbenchContent() {
     return settingsQueue.current;
   };
   const settingsOrder = prioritizeOrder(defaultSettingsOrder, snapshot?.data.settings.settingsSectionOrder ?? [], section => section);
+  const appearancePages = prioritizeOrder(defaultAppearanceOrder, snapshot?.data.settings.appearancePageOrder ?? [], page => page);
   const moveSettingsSection = (id: string, target: string, after: boolean) => updateSettings(current => {
     const order = prioritizeOrder(defaultSettingsOrder, current.settingsSectionOrder ?? [], section => section);
     const next = moveInOrder(order, id, target, after);
     return next ? { settingsSectionOrder: prioritizeOrder(defaultSettingsOrder, next, section => section) } : {};
   });
   const settingsOrderDrag = useOrderDrag(moveSettingsSection, !snapshot || settingsWrites > 0,
-    '.island-settings-tabs', undefined, undefined, 'horizontal');
+    '.island-settings-tabs', undefined, undefined, 'vertical');
   const saveAppearance = (write: (generation: number) => Promise<Snapshot>) => {
     const generation = snapshot?.generation;
     if (generation === undefined) return Promise.reject(new Error('请等资料载入后再操作。'));
@@ -1649,15 +1678,18 @@ function WorkbenchContent() {
         }} />}
       onEdit={(text, textStyles) => fillDraft({ ...draft, text, textStyles })}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
-    {!draft.editingId && <PaperDraftAssistant target="entry" disabled={busy || draft.bodyFormat !== 'markdown'} onApply={result => {
-      const active = draftRef.current;
-      if (!active || active.editingId || composing.current) throw new Error('请结束当前输入后再使用草稿。');
-      const { title, body } = paperTextParts(active.text);
-      const newTitle = title.trim() ? title : result.title;
-      const next = body.trim() ? `${newTitle}\n${body}\n\n${result.body}` : `${newTitle}\n${result.body}`;
-      if (next.length > 20000) throw new Error('草稿超出纸笺长度，请先缩短正文。');
-      fillDraft({ ...active, text: next });
-    }} />}
+    <PaperDraftAssistant target="entry" sourceText={draft.text} disabled={busy || draft.bodyFormat !== 'markdown'}
+      onOpenServices={() => { setIslandSettingsSection('ai'); navigatePage('settings'); }}
+      onApply={(result, mode = 'append') => {
+        const active = draftRef.current;
+        if (!active || composing.current) throw new Error('请结束当前输入后再使用草稿。');
+        const { title, body } = paperTextParts(active.text);
+        const newTitle = mode === 'replace' ? (result.title.trim() || title) : (title.trim() ? title : result.title);
+        const next = mode === 'replace' ? `${newTitle}\n${result.body}`
+          : body.trim() ? `${newTitle}\n${body}\n\n${result.body}` : `${newTitle}\n${result.body}`;
+        if (next.length > 20000) throw new Error('草稿超出纸笺长度，请先缩短正文。');
+        fillDraft({ ...active, text: next, ...(mode === 'replace' ? { textStyles: [] } : {}) });
+      }} />
     <div className="workbench-entry-properties">
       <label><span>归属分类</span>
         {editing?.archived ? <output className="entry-archive-category">归档</output> : <PaperSelect disabled={busy} value={draft.categoryId ?? ''}
@@ -1773,14 +1805,22 @@ function WorkbenchContent() {
         <button aria-pressed={calendarOpen} onClick={openCalendarView}><Icon name="calendar" />月历</button>
       </nav>
       <div className="workbench-drag" data-tauri-drag-region />
-      <label className="workbench-search"><Icon name="search" size={16} /><input type="search"
+      <label className="workbench-search"><OutlineIcon name="search" size={15} /><input type="search"
         aria-label={calendarOpen ? '搜索日历纸笺' : '搜索纸笺和标签'} aria-keyshortcuts="Control+F"
         title={calendarOpen ? '搜索日历纸笺（Ctrl+F）' : '搜索当前范围（Ctrl+F）'}
         placeholder={calendarOpen ? '搜索日历纸笺…' : '搜索当前范围…'}
         ref={searchRef} value={calendarOpen ? calendarQuery : currentKeyword} onChange={event => {
           if (calendarOpen) setCalendarQuery(event.target.value);
           else { changeSearch(event.target.value); if (settingsOpen || reviewOpen) navigatePage('list'); }
-        }} /></label>
+        }} />
+        {(calendarOpen ? calendarQuery : currentKeyword) && <button type="button" className="workbench-search-clear"
+          aria-label={calendarOpen ? '清除日历搜索' : '清除当前搜索'}
+          onClick={event => {
+            event.preventDefault();
+            if (calendarOpen) { setCalendarQuery(''); searchRef.current?.focus({ preventScroll: true }); }
+            else clearSearch();
+          }}><OutlineIcon name="close" size={12} /></button>}
+      </label>
       {api.isDesktop && <button type="button" className="icon-button workbench-quick-find" aria-label="全局快速定位"
         title="全局快速定位（Ctrl+Alt+F）" aria-keyshortcuts="Control+Alt+F"
         onClick={() => { void api.openQuickFind().catch(announce); }}><OutlineIcon name="focus" size={17} /></button>}
@@ -1792,6 +1832,9 @@ function WorkbenchContent() {
       }}><Icon name="plus" size={14} /><span>新建纸笺</span></button>
       <button className="plain-button workbench-pin" disabled={!api.isDesktop} aria-label="纸笺中心置顶" title={topmost ? '取消置顶' : '置顶纸笺中心'} aria-pressed={topmost}
         onClick={() => { void api.auxWindowControl('toggleTopmost').then(setTopmost).catch(announce); }}><Icon name="pin" size={14} /><span>{topmost ? '已置顶' : '置顶'}</span></button>
+      {settingsOpen && islandSettingsSection !== 'templates' && <span className="settings-save-state" data-state={settingsSaveState} role="status">
+        {settingsSaveState === 'error' ? '保存未完成' : settingsSaveState === 'pending' ? '正在保存…' : '自动保存'}
+      </span>}
       {settingsOpen && <button type="button" className="text-button island-settings-return" aria-label="返回纸笺中心"
         onClick={() => navigatePage('list')}>返回纸笺中心<Icon name="arrow" size={14} /></button>}
       <div className="workbench-window-controls" role="group" aria-label="窗口操作">
@@ -1941,68 +1984,118 @@ function WorkbenchContent() {
             <button className="plain-button" onClick={() => { setIslandSettingsSection('data'); navigatePage('settings'); }}>数据与备份</button>
           </>}
         </EmptyState>
-      </section> : view === 'settings' ? <section ref={settingsScroller} className="workbench-settings" aria-labelledby="settings-title"><div className="settings-panel" data-section={islandSettingsSection}>
-        <div className="settings-sticky-bar">
-        <header className="settings-header">
-          <h1 id="settings-title">全局设置</h1>
-          <nav ref={settingsTabs} className="island-settings-tabs" role="tablist" aria-label="偏好设置分类"
+      </section> : view === 'settings' ? <section className="workbench-settings" aria-labelledby="settings-title"><div className="settings-panel settings-shell" data-section={islandSettingsSection}>
+        <aside className="settings-sidebar" aria-label="偏好设置导航">
+          <h1 id="settings-title" className="sr-only">全局设置</h1>
+          <div className="settings-search-wrap">
+            <label className="settings-search-box">
+              <OutlineIcon name="search" size={15} />
+              <input ref={settingsSearchRef} type="search" aria-label="搜索设置项" placeholder="搜索设置项…"
+                value={settingsQuery} onChange={event => setSettingsQuery(event.currentTarget.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Escape' && settingsQuery) { event.preventDefault(); setSettingsQuery(''); }
+                }} />
+              {settingsQuery && <button type="button" className="settings-search-clear" aria-label="清空设置搜索"
+                onClick={event => {
+                  event.preventDefault();
+                  setSettingsQuery('');
+                  settingsSearchRef.current?.focus({ preventScroll: true });
+                }}><OutlineIcon name="close" size={13} /></button>}
+            </label>
+            {settingsQuery.trim() && (() => {
+              const q = settingsQuery.trim().toLowerCase();
+              const hits = settingsSearchEntries.filter(item =>
+                item.label.toLowerCase().includes(q) || item.group.toLowerCase().includes(q) || item.keywords.toLowerCase().includes(q)
+              );
+              return <div className="settings-search-results" role="listbox" aria-label="设置搜索结果">
+                {hits.length ? hits.map(hit => <button key={`${hit.section}-${hit.surface ?? ''}-${hit.label}`} type="button" role="option"
+                  onClick={() => {
+                    selectSettingsSection(hit.section);
+                    if (hit.surface) setAppearanceSurface(hit.surface);
+                    setSettingsQuery('');
+                  }}>
+                  <strong>{hit.label}</strong>
+                  <small>{hit.group}</small>
+                </button>) : <p className="settings-search-empty">未找到匹配设置项</p>}
+              </div>;
+            })()}
+          </div>
+          <nav ref={settingsTabs} className="island-settings-tabs" role="tablist" aria-orientation="vertical" aria-label="偏好设置分类"
             onKeyDown={event => {
-              if (!snapshot || event.altKey || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              if (!snapshot || event.altKey || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
               const focused = (event.target as HTMLElement).closest<HTMLElement>('[role=tab]')?.dataset.orderId;
               const current = settingsOrder.findIndex(section => section === (focused ?? islandSettingsSection));
               const last = settingsOrder.length - 1;
               const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? last
-                : (current + (event.key === 'ArrowRight' ? 1 : last)) % settingsOrder.length;
+                : (current + (event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : last)) % settingsOrder.length;
               const next = settingsOrder[nextIndex];
               selectSettingsSection(next);
               event.currentTarget.querySelector<HTMLButtonElement>(`#island-tab-${next}`)?.focus({ preventScroll: true });
             }}>
             {settingsOrder.map((section, index) => {
               const [title, icon] = settingsSections[section];
-              return <button type="button" id={`island-tab-${section}`} key={section}
-                role="tab" aria-selected={islandSettingsSection === section} aria-controls="island-settings-content"
-                aria-keyshortcuts={snapshot ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined}
-                title={snapshot ? '按住名称拖动，或按 Alt 加左右方向键调整顺序' : undefined}
-                disabled={!snapshot && section !== 'data'} tabIndex={islandSettingsSection === section ? 0 : -1}
-                {...settingsOrderDrag.row(section)} {...settingsOrderDrag.handle(section)}
-                onClick={() => selectSettingsSection(section)}
-                onKeyDown={event => {
-                  const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
-                  if (!event.altKey || !step || !snapshot) return;
-                  event.preventDefault();
-                  const target = settingsOrder[index + step];
-                  if (settingsWrites > 0 || !target) return;
-                  const tab = event.currentTarget;
-                  void moveSettingsSection(section, target, step > 0).then(() => {
-                    requestAnimationFrame(() => {
-                      if (tab.isConnected && (document.activeElement === tab || document.activeElement === document.body)) {
-                        tab.focus({ preventScroll: true });
-                        tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                      }
+              const isSelected = islandSettingsSection === section;
+              const hasSubnav = section === 'appearance' && isSelected && Boolean(snapshot);
+              return <div key={section} className="settings-nav-group" data-has-subnav={hasSubnav || undefined}>
+                <button type="button" id={`island-tab-${section}`}
+                  role="tab" aria-selected={isSelected} aria-controls="island-settings-content"
+                  aria-keyshortcuts={snapshot ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+                  title={snapshot ? '按住拖动，或按 Alt 加方向键调整顺序' : undefined}
+                  disabled={!snapshot && section !== 'data'} tabIndex={isSelected ? 0 : -1}
+                  {...settingsOrderDrag.row(section)} {...settingsOrderDrag.handle(section)}
+                  onClick={() => selectSettingsSection(section)}
+                  onKeyDown={event => {
+                    const step = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1
+                      : event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : 0;
+                    if (!event.altKey || !step || !snapshot) return;
+                    event.preventDefault();
+                    const target = settingsOrder[index + step];
+                    if (settingsWrites > 0 || !target) return;
+                    const tab = event.currentTarget;
+                    void moveSettingsSection(section, target, step > 0).then(() => {
+                      requestAnimationFrame(() => {
+                        if (tab.isConnected && (document.activeElement === tab || document.activeElement === document.body)) {
+                          tab.focus({ preventScroll: true });
+                          tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                        }
+                      });
                     });
-                  });
-                }}>
-                <span className="settings-tab-label"><OutlineIcon name={icon} size={15} />{title}</span>
-              </button>;
+                  }}>
+                  <span className="settings-tab-label"><OutlineIcon name={icon} size={15} /><span>{title}</span></span>
+                  {section === 'appearance' && <OutlineIcon name="down" size={13} />}
+                </button>
+                {hasSubnav && <div className="settings-subnav" role="group" aria-label="外观对象">
+                  {appearancePages.map(page => <button key={page} type="button" data-object={page}
+                    aria-pressed={appearanceSurface === page}
+                    onClick={() => {
+                      setAppearanceSurface(page);
+                      if (settingsScroller.current) settingsScroller.current.scrollTop = 0;
+                    }}>
+                    {appearanceNames[page]}
+                  </button>)}
+                </div>}
+              </div>;
             })}
           </nav>
-          <div className="settings-header-actions">
-            {islandSettingsSection === 'appearance' && snapshot && <button type="button" className="text-button island-appearance-reset"
-              disabled={settingsSaving}
-              onClick={() => { void resetAppearance(); }}>重置外观设置</button>}
-            {islandSettingsSection !== 'templates' && <span className="settings-save-state" data-state={settingsSaveState} role="status">
-              {settingsSaveState === 'error' ? '保存未完成' : settingsSaveState === 'pending' ? '正在保存…' : '自动保存'}
-            </span>}
-          </div>
-        </header>
+          <footer className="settings-sidebar-footer">
+            {islandSettingsSection === 'appearance' && snapshot ? <button type="button" className="text-button island-appearance-reset"
+              disabled={settingsSaving} onClick={() => { void resetAppearance(); }}>重置外观设置</button>
+              : <span className="settings-sidebar-brand">悬笺 EdgeNote</span>}
+            <small className="settings-sidebar-version">v{version}</small>
+          </footer>
+        </aside>
+        <div ref={settingsScroller} className="settings-workspace" data-section={islandSettingsSection}>
         {(failure || notice) && <div className="settings-feedback" data-error={Boolean(failure)}>
           <span role="status" aria-live={failure ? 'off' : undefined}>{failure || notice}</span>
           {storageRecoveryActions}
         </div>}
-        </div>
         <div id="island-settings-content" role="tabpanel" aria-labelledby={`island-tab-${islandSettingsSection}`}>
-         {islandSettingsSection === 'general' && snapshot && <section className="settings-section settings-general-page" aria-label="通用设置">
+         {islandSettingsSection === 'general' && snapshot && <section className="settings-section settings-readable-page settings-general-page" aria-label="通用设置">
+           <header className="settings-page-header">
+             <h2>通用</h2>
+             <p>管理分类命名上限、看板交互与各窗口不透明度</p>
+           </header>
            <section className="island-appearance-options settings-category-names" aria-labelledby="settings-category-heading">
              <h2 id="settings-category-heading">纸笺与画布</h2>
              <div className="island-category-limit-setting">
@@ -2046,18 +2139,29 @@ function WorkbenchContent() {
         {snapshot && (islandSettingsSection === 'appearance' || returnLink) &&
           <div key={snapshot.generation} hidden={islandSettingsSection !== 'appearance'}>
           <IslandAppearanceSettings settings={snapshot.data.settings} categories={categories} defaultCategories={defaultCategories}
+             surface={appearanceSurface} onSurfaceChange={setAppearanceSurface} hideTopNav
              systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation} onChangeBallDesign={changeBallDesign}
              onSaveNamedPalette={saveNamedPalette}
              onOpenAiSettings={page => openRelatedSetting({ section: 'ai', page }, document.activeElement instanceof HTMLElement ? document.activeElement : null)}
              onOpenOpacity={(page, trigger) => openRelatedSetting({ section: 'general', page }, trigger)}
              saving={settingsWrites > 0} settingsOnDisk={!snapshot.saveError && snapshot.savedRevision >= snapshot.revision}
              appearanceResetKey={appearanceResetKey} /></div>}
-        {islandSettingsSection === 'ai' && <AiServiceSettings
-          returnLabel={returnLink?.from.section === 'ai' ? `返回${appearanceNames[returnLink.from.page]}外观` : undefined}
-          onReturn={returnToAppearance} />}
-        {islandSettingsSection === 'dock' && <section className="settings-section settings-dock-page" aria-label="停靠">
-          <fieldset className="settings-dock">
-            <legend>屏幕停靠位置</legend>
+        {islandSettingsSection === 'ai' && <div className="settings-readable-page">
+          <header className="settings-page-header">
+            <h2>AI 助手</h2>
+            <p>配置大模型接入服务、连接检测与界面及动效生成偏好</p>
+          </header>
+          <AiServiceSettings
+            returnLabel={returnLink?.from.section === 'ai' ? `返回${appearanceNames[returnLink.from.page]}外观` : undefined}
+            onReturn={returnToAppearance} />
+        </div>}
+        {islandSettingsSection === 'dock' && <section className="settings-section settings-readable-page settings-dock-page" aria-label="停靠">
+          <header className="settings-page-header">
+            <h2>停靠与展开</h2>
+            <p>控制桌面入口形态、防误触展开节奏与纸笺面板默认尺寸</p>
+          </header>
+          <fieldset className="settings-dock settings-card">
+            <legend>桌面停靠形态</legend>
             <div className="settings-dock-options">
               {(Object.keys(dockLabels) as Dock[]).map(value => <label className="settings-dock-option" key={value}>
                 <input className="sr-only" type="radio" name="workbench-dock" aria-label={dockLabels[value]} value={value} checked={settings?.dock === value}
@@ -2066,7 +2170,7 @@ function WorkbenchContent() {
                 <span className="settings-dock-label">{dockLabels[value]}</span>
               </label>)}
             </div>
-            {floatingDock && <p className="settings-floating-island-hint">按住悬笺球或纸笺面板标题旁的圆点即可拖动。</p>}
+            {floatingDock && <p className="settings-floating-island-hint">按住悬笺球或纸笺面板标题旁的圆点即可拖动落点；滚轮可直接调节球径。</p>}
             {settings?.dock === 'top' && <label className="settings-row settings-top-auto-hide">
               <span className="settings-top-auto-hide-mark" aria-hidden="true"><Icon name="arrow" size={16} /></span>
               <span>收起时藏到顶边
@@ -2078,10 +2182,10 @@ function WorkbenchContent() {
                 checked={settings.topIslandAutoHide ?? false} onChange={event => updateSettings({ topIslandAutoHide: event.target.checked })} />
             </label>}
           </fieldset>
-          <fieldset className="settings-expand-trigger">
-            <legend>展开方式</legend>
-            {floatingDock ? <p className="settings-floating-island-hint">单击悬笺球打开纸笺面板，滚动鼠标滚轮调整大小。</p> : <div className="settings-trigger-options">
-              {([['hover', '悬停展开', '鼠标移入时打开纸笺面板'], ['click', '仅点击展开', '单击时打开纸笺面板']] as const).map(([value, label, hint]) => <label key={value}>
+          <fieldset className="settings-expand-trigger settings-card">
+            <legend>展开与收起节奏</legend>
+            {floatingDock ? <p className="settings-floating-island-hint">单击悬笺球打开纸笺面板，输入记录期间自动锁定面板防止误收起。</p> : <div className="settings-trigger-options">
+              {([['hover', '悬停展开', '鼠标移入停靠边缘后缓冲打开，减少路过误触'], ['click', '仅点击展开', '需要主动单击时才打开纸笺面板']] as const).map(([value, label, hint]) => <label key={value}>
                 <input type="radio" className="sr-only" name="island-expand-trigger" value={value} checked={islandExpandTrigger === value}
                   aria-label={label} aria-describedby={`trigger-hint-${value}`}
                   onChange={() => updateSettings({ islandExpandTrigger: value })} />
@@ -2102,7 +2206,7 @@ function WorkbenchContent() {
             </div>
             <p className="settings-quick-guide">在纸笺面板点「＋」快记。按 <kbd>Ctrl+Alt+N</kbd> 或从托盘选「快速记录」，可直接打开快记。</p>
           </fieldset>
-          <div className="settings-dock-details">
+          <div className="settings-dock-details settings-card">
             <MonitorPicker available={monitors ?? undefined} preferredId={settings?.monitor ?? ''} disabled={!settings}
               onChange={monitor => updateSettings({ monitor: monitor || null })} />
             <label className="settings-row">
@@ -2111,11 +2215,41 @@ function WorkbenchContent() {
                 disabled={!floatingDock} checked={settings?.floatingIslandCrossMonitor ?? false}
                 onChange={event => updateSettings({ floatingIslandCrossMonitor: event.target.checked })} />
             </label>
-            <label className="settings-row"><span>全屏时避让</span><input type="checkbox" role="switch" aria-label="全屏时避让" checked={settings?.hideFullscreen ?? true} onChange={event => updateSettings({ hideFullscreen: event.target.checked })} /></label>
+            <label className="settings-row"><span>全屏时避让<small>观看视频或运行全屏应用时自动隐藏桌面入口</small></span><input type="checkbox" role="switch" aria-label="全屏时避让" checked={settings?.hideFullscreen ?? true} onChange={event => updateSettings({ hideFullscreen: event.target.checked })} /></label>
           </div>
+          <section className="settings-card settings-panel-size-card" aria-labelledby="panel-size-preset-heading">
+            <div className="settings-card-head">
+              <h3 id="panel-size-preset-heading">纸笺面板尺寸与自由角缩放</h3>
+              <button type="button" className="plain-button" disabled={!settings}
+                onClick={() => updateSettings({ islandPanelWidth: defaultPanelWidth(settings?.dock ?? 'top'), islandPanelHeight: islandPanelHeightRange.default })}>
+                恢复默认尺寸
+              </button>
+            </div>
+            {(() => {
+              const curW = settings?.islandPanelWidth ?? defaultPanelWidth(settings?.dock ?? 'top');
+              const curH = settings?.islandPanelHeight ?? islandPanelHeightRange.default;
+              const matched = panelSizePresets.find(preset => preset.width === curW && preset.height === curH)?.id ?? 'custom';
+              return <div className="settings-size-preset-grid" role="group" aria-label="纸笺面板尺寸预设">
+                {panelSizePresets.map(preset => <button key={preset.id} type="button" className="settings-size-preset"
+                  aria-pressed={matched === preset.id} disabled={!settings}
+                  onClick={() => updateSettings({ islandPanelWidth: preset.width, islandPanelHeight: preset.height })}>
+                  <strong>{preset.label}</strong>
+                  <small>{preset.width} × {preset.height}</small>
+                </button>)}
+                <div className="settings-size-preset" data-active={matched === 'custom' || undefined}>
+                  <strong>当前尺寸</strong>
+                  <small>{curW} × {curH}</small>
+                </div>
+              </div>;
+            })()}
+            <p className="settings-floating-island-hint">展开面板后可直接拖拽外侧自由角缩放按钮或外边缘细边实时缩放，聚焦缩放按钮也支持键盘方向键逐级微调（{islandPanelWidthRange.min}–{islandPanelWidthRange.max} × {islandPanelHeightRange.min}–{islandPanelHeightRange.max}）。</p>
+          </section>
         </section>}
-        {islandSettingsSection === 'runtime' && <section className="settings-section settings-runtime-page" aria-label="运行设置">
-          <h2>启动与桌面</h2>
+        {islandSettingsSection === 'runtime' && <section className="settings-section settings-readable-page settings-runtime-page" aria-label="运行设置">
+          <header className="settings-page-header">
+            <h2>运行与系统</h2>
+            <p>管理开机自启、系统全局快捷键与应用退出</p>
+          </header>
           <div className="settings-runtime-options">
             <div className="settings-row settings-runtime-option">
               <span><strong><Icon name="launch" size={16} />开机启动</strong>
@@ -2127,7 +2261,7 @@ function WorkbenchContent() {
                   disabled={!autostart || autostartSaving || !api.isDesktop} onChange={event => { void changeAutostart(event.target.checked); }} />}
             </div>
           </div>
-          <section className="settings-runtime-shortcuts" aria-labelledby="runtime-shortcut-heading">
+          <section className="settings-runtime-shortcuts settings-card" aria-labelledby="runtime-shortcut-heading">
             <h2 id="runtime-shortcut-heading">快捷键</h2>
             <dl>
               <div><dt>快速记录</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>N</kbd></dd>
@@ -2143,15 +2277,26 @@ function WorkbenchContent() {
               <div><dt>编辑选中纸笺的正文</dt><dd><kbd>F4</kbd></dd></div>
             </dl>
           </section>
-          <div className="settings-row settings-runtime-exit">
+          <div className="settings-row settings-runtime-exit settings-card">
             <span><strong>结束运行</strong><small id="settings-exit-hint">退出前会保存草稿</small></span>
             <button type="button" className="plain-button settings-exit" aria-describedby="settings-exit-hint"
               onClick={() => { void flush().then(() => api.exit()).catch(announce); }}><Icon name="close" size={15} />退出应用</button>
           </div>
         </section>}
-        {islandSettingsSection === 'templates' && snapshot && <TemplateLibrary key={snapshot.generation}
-          snapshot={snapshot} dispatch={dispatch} clearError={clearError} edit={templateEdit} onEdit={setTemplateEdit} />}
-        {islandSettingsSection === 'data' && <div className="library-settings">
+        {islandSettingsSection === 'templates' && snapshot && <div className="settings-templates-page">
+          <header className="settings-page-header">
+            <h2>纸笺模板</h2>
+            <p>管理可复用的纸笺标题、Markdown 正文与预设分类清单属性</p>
+          </header>
+          <TemplateLibrary key={snapshot.generation}
+            snapshot={snapshot} dispatch={dispatch} clearError={clearError} edit={templateEdit} onEdit={setTemplateEdit} />
+        </div>}
+        {islandSettingsSection === 'data' && <div className="settings-readable-page library-settings">
+          <header className="settings-page-header">
+            <h2>数据与备份</h2>
+            <p>资料库存储位置、完整备份迁移与授权状态</p>
+          </header>
+          <SalesEntitlementSettings entitlement={entitlement} />
           <LibrarySettings busy={busy} onChanged={async () => {
             setGroup('all');
             setSearch('');
@@ -2180,6 +2325,7 @@ function WorkbenchContent() {
               return next;
             }} />}
         </div>}
+        </div>
         </div>
       </div></section> : !reviewOpen && snapshot && <section className="workbench-main" aria-label={selectedTitle}>
         {(reviewReturn || originalList) && <div className="workbench-review-return">
@@ -2294,9 +2440,27 @@ function WorkbenchContent() {
                 data-entry-id={item.id} data-occurrence={occurrence?.originalDate} data-editing={beingEdited || undefined}
                 data-quick-located={quickLocated || undefined}
                 tabIndex={canOperate ? 0 : quickLocated ? -1 : undefined} onKeyDown={event => {
-                  if (event.key !== 'F4' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing || !canOperate) return;
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.nativeEvent.isComposing) return;
                   if ((event.target as Element).closest('input, textarea, select, [contenteditable=true]')) return;
-                  event.preventDefault(); if (!event.repeat) void openBodyEditor(item);
+                  if (event.key === 'F4' && canOperate) {
+                    event.preventDefault(); if (!event.repeat) void openBodyEditor(item);
+                    return;
+                  }
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === 'Enter' && !item.trashed) {
+                    event.preventDefault();
+                    if (!event.repeat) void openEditor(item, { occurrenceDate: occurrence?.originalDate });
+                    return;
+                  }
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    const cards = [...(entryList.current?.querySelectorAll<HTMLElement>('.workbench-entry[tabindex="0"]') ?? [])];
+                    const index = cards.indexOf(event.currentTarget);
+                    const nextCard = cards[index + (event.key === 'ArrowDown' ? 1 : -1)];
+                    if (nextCard) {
+                      event.preventDefault();
+                      nextCard.focus();
+                    }
+                  }
                 }}>
                 <div className="entry-topline">
                   {canOperate && <button type="button" className="entry-check" role="checkbox" aria-checked={done}

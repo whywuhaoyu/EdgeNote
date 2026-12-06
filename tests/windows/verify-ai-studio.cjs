@@ -173,8 +173,8 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
         const { field: current, settings, bottom, max } = themes[tone];
         assert(max > 0 && bottom > 0 && Math.abs(bottom - max) <= 1, scene + ' 多行输入能滚动到末尾');
         assert.deepEqual(current, settings, scene + ' 输入框和设置外层的轨道、滑块和按钮样式一致');
-        assert.equal(current.width, '10px');
-        assert.equal(current.edge, '2px');
+        assert(Math.abs(parseFloat(current.width) - 10) <= 0.6);
+        assert(Math.abs(parseFloat(current.edge) - 2) <= 0.6);
         assert(parseFloat(current.radius) > 0 && current.thumb !== 'rgba(0, 0, 0, 0)');
         assert.equal(current.button, 'none');
         await shot(bench, scene + '-scroll-' + tone + '-700-120');

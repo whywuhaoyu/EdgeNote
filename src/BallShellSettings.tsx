@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { AiComposer } from './AiComposer';
 import { useAppConfirmation } from './AppConfirmation';
@@ -77,7 +77,7 @@ function MotionTrace({motion}: {motion: BallShellMotion}) {
   </svg>;
 }
 
-export default function BallShellSettings({settings, onChange, onOpenAiSettings, motionEnabled, requestEpoch, themeStyle, tone, backdrop}: {
+export default function BallShellSettings({settings, onChange, onOpenAiSettings, motionEnabled, requestEpoch, themeStyle, tone, backdrop, onBackdrop, studioMode, onPreviewMotion}: {
   settings: Settings;
   onChange: (action: BallShellAction) => Promise<Snapshot>;
   onOpenAiSettings: () => void;
@@ -86,6 +86,9 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   themeStyle: CSSProperties;
   tone: string;
   backdrop: 'light' | 'dark';
+  onBackdrop?: (backdrop: 'light' | 'dark') => void;
+  studioMode?: boolean;
+  onPreviewMotion?: (motion: BallShellMotion | undefined, scene: BallScenario, playKey: number) => void;
 }) {
   const { drafts, setDraft } = useSettingsDrafts();
   const { confirm } = useAppConfirmation();
@@ -138,6 +141,10 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   }, [selected]);
   const phase = scene === 'deadline' || scene === 'due' || scene === 'overdue' ? scene : undefined;
   const activity = phase ? 'deadline' : scene === 'focus' ? 'focus' : undefined;
+  useEffect(() => {
+    if (!studioMode || !onPreviewMotion) return;
+    onPreviewMotion(motion, scene, replay);
+  }, [studioMode, onPreviewMotion, motion, scene, replay]);
 
   function choose(id: string) {
     setSelected(id);
@@ -187,7 +194,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   }
   function cloneForTweak(source: BallShellMotion) {
     const baseName = source.name.replace(/\s*·\s*副本$/u, '');
-    const copyName = (baseName + ' · 副本').slice(0, 24);
+    const copyName = (baseName + ' · 副本').slice(0, 32);
     preview({ ...structuredClone(source), name: copyName }, false);
     setNotice({ text: `已克隆「${source.name}」，可自由调节奏、幅度、配色或改名后应用。` });
   }
@@ -253,7 +260,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     });
   }
 
-  return <section className="island-appearance-options ball-preset-settings ball-shell-settings" aria-label="球体动效">
+  return <section className={`island-appearance-options ball-preset-settings ball-shell-settings${studioMode ? ' ball-shell-studio-mode' : ''}`} aria-label="球体动效">
     <header className="ball-preset-library-title">
       <div className="ball-preset-library-name"><h2>球体动效</h2></div>
       <div className="ball-shell-tools">
@@ -287,13 +294,18 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         </label>)}
       </div>
       <div className="ball-shell-detail" ref={previewArea}>
-        <div className="ball-shell-stage island-preview appearance-desktop-preview" data-tone={tone} data-backdrop={backdrop} data-preview-scene={scene}
+        {!studioMode && <div className="ball-shell-stage island-preview appearance-subpreview" data-tone={tone} data-backdrop={backdrop} data-preview-scene={scene}
           style={{...themeStyle, '--island-ball-size':diameter+'px', '--material-alpha':opacity+'%'} as CSSProperties}>
           <span className="ball-shell-stage-name">{current.name === sceneLabel ? current.name : current.name + ' · ' + sceneLabel}</span>
+          {onBackdrop && <button type="button" className="ball-shell-stage-backdrop"
+            title={backdrop === 'dark' ? '切换浅色预览底' : '切换深色预览底'}
+            onClick={() => onBackdrop(backdrop === 'dark' ? 'light' : 'dark')}>
+            {backdrop === 'dark' ? '深底' : '浅底'}
+          </button>}
           <div className="island-ball-frame island-preview-ball-frame" data-shape={shape} role="img" aria-label={current.name + '球体预览'}
             onPointerEnter={() => setPointer('hover')} onPointerLeave={() => setPointer('outside')}
             onPointerDown={() => setPointer('pressed')} onPointerUp={() => setPointer('hover')} onPointerCancel={() => setPointer('outside')}>
-            <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface={material}
+            <span className="ball-subpreview-ball island-ball-surface" data-shape={shape} data-surface={material}
               data-ball-style={settings.floatingIslandStyle ?? 'paper'} data-display={settings.floatingIslandDisplay ?? 'smart'}
               data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}
               data-activity={activity} data-urgent={phase ? true : undefined}>
@@ -305,7 +317,8 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
                 playKey={replay} motionEnabled={motionEnabled} />
             </span>
           </div>
-        </div>
+          <span className="ball-shell-stage-tip" aria-hidden="true">悬停/按住预览球可实测手感</span>
+        </div>}
         <div className="ball-shell-tools ball-shell-playback">
           {playable.length > 1 ? <div className="ball-shell-scenes" role="radiogroup" aria-label="球体试播状态" onKeyDown={e => {
             if (e.key !== 'Home' && e.key !== 'End') return;
@@ -330,7 +343,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         {proposal && <div className="ball-shell-tweak-panel" role="group" aria-label="微调预览">
           <div className="ball-shell-tweak-name">
             <label htmlFor={groupId + '-name'}>名称</label>
-            <input id={groupId + '-name'} type="text" maxLength={24} value={proposal.name} disabled={!!busy}
+            <input id={groupId + '-name'} type="text" maxLength={32} value={proposal.name} disabled={!!busy}
               onChange={event => {
                 const name = event.currentTarget.value.replace(/[\r\n]+/g, ' ');
                 setDraft('shell', old => old?.candidate ? { ...old, candidate: { ...old.candidate, name } } : old);
@@ -378,9 +391,23 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     <button type="button" className="plain-button ball-shell-composer-toggle" aria-expanded={showAi} aria-controls={groupId+'-composer'}
       onClick={() => setShowAi(open => !open)}><Icon name="down" size={13} />AI 动效描述与生成</button>
     {showAi && <div className="ball-shell-composer" id={groupId+'-composer'}>
-      <AiComposer target="shell" requestEpoch={String(requestEpoch) + '/' + selected} disabled={Boolean(busy)}
+      <div className="ball-shell-quick-prompts" role="group" aria-label="快捷灵感风格">
+        <span className="ball-shell-quick-label">一键灵感</span>
+        <div className="ball-shell-quick-chips">
+          {SHELL_QUICK_PROMPTS.map(item => (
+            <button key={item.label} type="button" className="ball-shell-quick-chip" disabled={Boolean(busy)}
+              onClick={() => {
+                setDraft('shell', old => ({ ...old, composer: { ...old?.composer, description: item.prompt, suggestion: undefined } }));
+                setNotice({ text: `已填入「${item.label}」多态描述，可直接点「生成预览」或按喜好改写。` });
+              }}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <AiComposer target="shell" requestEpoch={requestEpoch} disabled={Boolean(busy)}
         recentShells={personal.slice(-8).reverse().map(entry => entry.motion)}
-        placeholder="写下你想看到的变化，或让 AI 自由构思。"
+        placeholder="写下你想看到的变化，或点上方灵感标签一键填充。"
         generate={request => generateBallShell({ ...request, ballContext: currentBallContext() })} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
         onPromptInvalidated={() => {
           if (draft?.fromAi) {
@@ -393,6 +420,17 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
     {notice && <p className="ball-shell-notice" role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
   </section>;
 }
+
+const SHELL_QUICK_PROMPTS: ReadonlyArray<{ label: string; prompt: string }> = [
+  { label: '星轨流光', prompt: '日常时一道青玉拖尾光弧沿球缘匀速绕行巡游，悬停轻抬并沿球缘勾亮一圈细光，按下果断沉压并在松手短促回弹。' },
+  { label: '双色极光', prompt: '日常时球面相对两侧泛起青绿与琥珀金双色柔光极光带错拍流动，悬停轻浮提亮，按下柔润压扁并弹性回位。' },
+  { label: '水波涟漪', prompt: '日常时两圈清透细亮水波纹由内向外错拍扩散消隐，悬停泛起单圈细光微浮，按下轻快下沉回弹。' },
+  { label: '琉璃掠光', prompt: '日常时两条斜向琉璃反光切面错拍掠过球缘并配呼应细弧，悬停高光定格微抬，按下有分量地压扁回位。' },
+  { label: '雷达扫光', prompt: '日常时一道柔和青蓝扇形光束带着领航亮弧沿球缘匀速扫过，悬停定格提亮，按下利落沉弹。' },
+  { label: '果冻弹跳', prompt: '日常时球身轻盈呼吸微浮，悬停活泼上抬并伴细光勾边，按下像果冻般明显压扁且松手带过冲回弹。' },
+  { label: '斜切合拢', prompt: '日常时球面沿斜向缓缓错开一线细缝后精准合拢，悬停轻轻错开定格，按下利落压实回弹。' },
+  { label: '呼吸光环', prompt: '日常时球缘外圈细光环随呼吸柔和微胀收放，底部承托一抹柔边光晕，悬停提亮，按下轻沉回弹。' },
+];
 
 const sceneNames: Record<BallScenario,string> = {idle:'日常', empty:'空闲', upcoming:'下一件', hover:'悬停', pressed:'按下',
   focus:'专注', deadline:'临近截止', due:'到期', overdue:'逾期'};

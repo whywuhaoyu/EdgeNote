@@ -276,7 +276,8 @@ export interface CanvasNode { x: number; y: number; width: number; height: numbe
 export interface CanvasGroup { name: string }
 export interface CanvasLink { id: string; sourceId: string; targetId: string; label: string }
 export interface CanvasViewport { x: number; y: number; zoom: number }
-export interface NoteLayout { x: number; y: number; width: number; height: number; topmost: boolean; visible: boolean; collapsed?: boolean }
+export type NoteDockSide = 'left' | 'right';
+export interface NoteLayout { x: number; y: number; width: number; height: number; topmost: boolean; visible: boolean; collapsed?: boolean; dockSide?: NoteDockSide; pinnedExpanded?: boolean }
 export interface Workspace {
   firstRun?: { step: 'welcome' } | { step: 'ball'; previousDock: Settings['dock'] };
   settingsDrafts?: SettingsDrafts;

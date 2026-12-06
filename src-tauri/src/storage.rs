@@ -122,6 +122,31 @@ fn is_false(value: &bool) -> bool {
     !value
 }
 
+pub fn validate_single_draft(data: &AppData, draft: &Draft) -> Result<(), String> {
+    validate_references(&draft.references)?;
+    validate_text_styles(&draft.text, &draft.text_styles)?;
+    if !matches!(draft.kind.as_str(), "task" | "note") || draft.text.chars().count() > 20_000 {
+        return Err("草稿类型或长度无效。".into());
+    }
+    if let Some(cat_id) = &draft.category_id {
+        if !data.categories.iter().any(|c| &c.id == cat_id) {
+            return Err("草稿分类不存在。".into());
+        }
+    }
+    if let Some(schedule) = &draft.schedule {
+        validate_schedule(schedule)?;
+    }
+    if let Some(date) = &draft.occurrence_date {
+        parse_date(date)?;
+    }
+    if let Some(id) = &draft.editing_id {
+        if !data.items.iter().any(|item| &item.id == id) {
+            return Err("编辑草稿引用的纸笺不存在。".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_text_styles(text: &str, spans: &[TextStyleSpan]) -> Result<(), String> {
     if spans.is_empty() {
         return Ok(());

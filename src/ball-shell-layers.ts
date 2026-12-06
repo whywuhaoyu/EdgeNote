@@ -5,21 +5,49 @@ type Point = [number, number];
 const midpoint = (a: Point, b: Point) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 let sequence = 0;
 
+function isClosedRibbon(points: Point[], kind: BallShellLayer['kind']) {
+  return kind === 'ribbon' && points.length >= 6 &&
+    Math.hypot(points[0][0] - points[points.length - 1][0], points[0][1] - points[points.length - 1][1]) < 1.0;
+}
+
 function drawing({ points, kind }: BallShellLayer) {
   if (kind === 'facet' || kind === 'contour') {
     return 'M' + points.join(' L') + (kind === 'facet' ? ' Z' : '');
   }
-  const closed = kind === 'wash';
-  const last = points.length - 1;
-  let d = 'M' + (closed ? midpoint(points[last], points[0]) : points[0]);
+  const closedLoop = isClosedRibbon(points, kind);
+  const pts = closedLoop ? points.slice(0, -1) : points;
+  const closed = kind === 'wash' || closedLoop;
+  const last = pts.length - 1;
+  let d = 'M' + (closed ? midpoint(pts[last], pts[0]) : pts[0]);
   for (let i = closed ? 0 : 1; i < last; i++) {
-    d += ` Q${points[i]} ${midpoint(points[i], points[i + 1])}`;
+    d += ` Q${pts[i]} ${midpoint(pts[i], pts[i + 1])}`;
   }
-  return d + (closed ? ` Q${points[last]} ${midpoint(points[last], points[0])} Z` : ` T${points[last]}`);
+  return d + (closed ? ` Q${pts[last]} ${midpoint(pts[last], pts[0])} Z` : ` T${pts[last]}`);
 }
 
-function paint(layer: BallShellLayer, defs: SVGDefsElement) {
+function paint(layer: BallShellLayer, defs: SVGDefsElement, isAuraWash: boolean) {
   if (!layer.highlight) return layer.color;
+  if (isAuraWash) {
+    const gradient = document.createElementNS(ns, 'radialGradient');
+    gradient.id = 'shell-paint-' + (++sequence);
+    const xs = layer.points.map(p => p[0]), ys = layer.points.map(p => p[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const r = Math.max(12, Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.58);
+    gradient.setAttribute('gradientUnits', 'userSpaceOnUse');
+    gradient.setAttribute('cx', String(cx));
+    gradient.setAttribute('cy', String(cy));
+    gradient.setAttribute('r', String(r));
+    for (const [offset, color, opacity] of [['0%', layer.highlight, '0.92'], ['55%', layer.color, '0.68'], ['100%', layer.color, '0']]) {
+      const stop = document.createElementNS(ns, 'stop');
+      stop.setAttribute('offset', offset);
+      stop.setAttribute('stop-color', color);
+      stop.setAttribute('stop-opacity', opacity);
+      gradient.append(stop);
+    }
+    defs.append(gradient);
+    return `url(#${gradient.id})`;
+  }
   const gradient = document.createElementNS(ns, 'linearGradient');
   gradient.id = 'shell-paint-' + (++sequence);
   const xs = layer.points.map(p => p[0]), ys = layer.points.map(p => p[1]);
@@ -28,7 +56,11 @@ function paint(layer: BallShellLayer, defs: SVGDefsElement) {
   gradient.setAttribute('x2', String(Math.max(...xs)));
   gradient.setAttribute('y1', String(Math.max(...ys)));
   gradient.setAttribute('y2', String(Math.min(...ys)));
-  for (const [offset, color] of [['0%',layer.color], ['78%',layer.highlight], ['100%',layer.highlight]]) {
+  const isWideRibbon = layer.kind === 'ribbon' && (layer.width ?? 4) >= 6;
+  const stops: [string, string][] = isWideRibbon
+    ? [['0%', layer.color], ['52%', layer.highlight], ['100%', layer.color]]
+    : [['0%', layer.color], ['76%', layer.highlight], ['100%', layer.highlight]];
+  for (const [offset, color] of stops) {
     const stop = document.createElementNS(ns, 'stop');
     stop.setAttribute('offset', offset);
     stop.setAttribute('stop-color', color);
@@ -43,13 +75,17 @@ export function playShellLayers(surface: HTMLElement, layers: BallShellLayer[], 
   const artwork = document.createElementNS(ns, 'g');
   const defs = document.createElementNS(ns, 'defs');
   const animations: Animation[] = [];
+  const darkSurface = surface.closest('[data-tone]')?.getAttribute('data-tone') === 'dark';
   if (stage && layers.length) {
     artwork.append(defs);
     stage.append(artwork);
     layers.forEach((layer, index) => {
       const path = document.createElementNS(ns, 'path');
       const stroke = layer.kind === 'ribbon' || layer.kind === 'contour';
-      const color = paint(layer, defs);
+      // 10+ 顶点的手工晕染保留宣纸洇墨纤维（如内置「洇墨」），其余 AI/原语光晕使用顺滑径向柔光。
+      const isInkWash = layer.kind === 'wash' && layer.points.length >= 10;
+      const isAuraWash = layer.kind === 'wash' && !isInkWash;
+      const color = paint(layer, defs, isAuraWash);
       path.dataset.shellLayer = layer.kind;
       path.setAttribute('d', drawing(layer));
       path.setAttribute('fill', stroke ? 'none' : color);
@@ -61,28 +97,29 @@ export function playShellLayers(surface: HTMLElement, layers: BallShellLayer[], 
         path.setAttribute('stroke-linejoin', 'round');
         path.setAttribute('stroke-dasharray', '100 101');
       }
-      const softness = layer.kind === 'wash' ? .95
+      const softness = isInkWash ? .95
+        : isAuraWash ? 2.1
         : layer.kind === 'ribbon' && (layer.width ?? 4) >= 8 ? (layer.width ?? 4) * .16 : 0;
+      const luminousStroke = stroke && Boolean(layer.highlight) && !softness;
       if (softness) {
-        // The wide light band and ink bleed have a soft boundary. Thin highlights stay sharp.
         const filter = document.createElementNS(ns, 'filter');
         filter.id = 'shell-softness-' + (++sequence);
-        filter.setAttribute('filterUnits','userSpaceOnUse');
-        for (const axis of ['x','y']) filter.setAttribute(axis, '-8');
-        for (const length of ['width','height']) filter.setAttribute(length, '116');
-        if (layer.kind === 'wash') {
+        filter.setAttribute('filterUnits', 'userSpaceOnUse');
+        for (const axis of ['x', 'y']) filter.setAttribute(axis, '-12');
+        for (const length of ['width', 'height']) filter.setAttribute(length, '124');
+        if (isInkWash) {
           const grain = document.createElementNS(ns, 'feTurbulence');
-          grain.setAttribute('type','fractalNoise');
-          grain.setAttribute('baseFrequency','.16 .24');
-          grain.setAttribute('numOctaves','1');
-          grain.setAttribute('seed',String(index + 7));
-          grain.setAttribute('result','fibers');
+          grain.setAttribute('type', 'fractalNoise');
+          grain.setAttribute('baseFrequency', '.16 .24');
+          grain.setAttribute('numOctaves', '1');
+          grain.setAttribute('seed', String(index + 7));
+          grain.setAttribute('result', 'fibers');
           const bleed = document.createElementNS(ns, 'feDisplacementMap');
-          bleed.setAttribute('in','SourceGraphic');
-          bleed.setAttribute('in2','fibers');
-          bleed.setAttribute('scale','4.8');
-          bleed.setAttribute('xChannelSelector','R');
-          bleed.setAttribute('yChannelSelector','G');
+          bleed.setAttribute('in', 'SourceGraphic');
+          bleed.setAttribute('in2', 'fibers');
+          bleed.setAttribute('scale', '4.8');
+          bleed.setAttribute('xChannelSelector', 'R');
+          bleed.setAttribute('yChannelSelector', 'G');
           filter.append(grain, bleed);
         }
         const blur = document.createElementNS(ns, 'feGaussianBlur');
@@ -90,9 +127,14 @@ export function playShellLayers(surface: HTMLElement, layers: BallShellLayer[], 
         filter.append(blur);
         defs.append(filter);
         path.setAttribute('filter', `url(#${filter.id})`);
+      } else if (luminousStroke) {
+        const glowColor = darkSurface ? (layer.highlight ?? layer.color) : layer.color;
+        path.style.filter = `drop-shadow(0 0 ${darkSurface ? 1.8 : 0.9}px ${glowColor})`;
       }
       artwork.append(path);
-      if (layer.blend && layer.blend !== 'normal') path.style.mixBlendMode = layer.blend;
+      // 浅色纸面使用 screen 滤色会近乎隐身，自动回落为 normal 保证轮廓与流光清晰可读。
+      const effectiveBlend = layer.blend === 'screen' && !darkSurface ? 'normal' : layer.blend;
+      if (effectiveBlend && effectiveBlend !== 'normal') path.style.mixBlendMode = effectiveBlend;
       const xs = layer.points.map(point => point[0]), ys = layer.points.map(point => point[1]);
       path.style.transformOrigin = `${(Math.min(...xs) + Math.max(...xs)) / 2}px ${(Math.min(...ys) + Math.max(...ys)) / 2}px`;
       const poses: Keyframe[] = layer.frames.map(pose => ({

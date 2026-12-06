@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { aiError, getAiProviders, removeAiCredential, saveAiCredential } from './ai-client';
+import { aiError, getAiProviders, removeAiCredential, saveAiCredential, testAiConnection } from './ai-client';
 import type { AiConnection, AiProvider } from './ai-client';
 import { isDesktop } from './api';
 import { useAppConfirmation } from './AppConfirmation';
@@ -111,6 +111,7 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
     setFailed(false);
     try {
       if (remove && !await confirm({ title: '移除本机密钥？', message: '下次使用这个服务前，需要重新保存密钥。', action: '移除密钥' })) return;
+      if (!remove && custom && validModel(customModel.trim())) chooseModel(customModel.trim());
       const saved = remove ? await removeAiCredential(current.id) : await saveAiCredential(current.id, key.trim());
       setCredentialStatus(current.id, saved);
       setKey('');
@@ -118,6 +119,24 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
     } catch (cause) {
       setFailed(true);
       setFeedback(aiError(cause, '暂时无法更新本机密钥。'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verifyConnection() {
+    const targetModel = custom ? customModel.trim() : connection?.model ?? '';
+    if (!current || busy || !validModel(targetModel) || (!key.trim() && !current.credentialSaved)) return;
+    setBusy(true);
+    setFeedback('正在测试模型连通性…');
+    setFailed(false);
+    try {
+      if (custom) chooseModel(targetModel);
+      const message = await testAiConnection({ provider: current.id, model: targetModel, apiKey: key.trim() || undefined });
+      setFeedback(message);
+    } catch (cause) {
+      setFailed(true);
+      setFeedback(aiError(cause, '连接测试失败，请检查模型名称与密钥。'));
     } finally {
       setBusy(false);
     }
@@ -161,7 +180,10 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
             <label>接口密钥<input type="password" value={key} maxLength={2048} autoComplete="off" spellCheck={false}
               placeholder={current.credentialSaved ? '填写新密钥以替换' : '输入服务商提供的密钥'}
               onChange={event => setKey(event.target.value)} /></label>
-            <button type="submit" className="primary-button" disabled={!key.trim()}>{current.credentialSaved ? '更新密钥' : '保存密钥'}</button>
+            <button type="submit" className="primary-button" disabled={!key.trim() || (custom && !validModel(customModel.trim()))}>{current.credentialSaved ? '更新密钥' : '保存密钥'}</button>
+            <button type="button" className="plain-button"
+              disabled={(!key.trim() && !current.credentialSaved) || (custom && !validModel(customModel.trim()))}
+              onClick={() => { void verifyConnection(); }}>测试连接</button>
             {current.credentialSaved && <button type="button" className="plain-button" onClick={() => { void changeCredential(true); }}>移除密钥</button>}
           </div>
         </fieldset>

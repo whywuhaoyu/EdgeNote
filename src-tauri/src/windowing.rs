@@ -28,6 +28,7 @@ pub enum IslandMode {
     Compact,
     Peek,
     FloatMenu,
+    FloatMenuPicker,
     Capture,
     CaptureSchedule,
     CaptureReferences,
@@ -552,6 +553,7 @@ fn arrange_island_on_ui(
     let (width, height) = match mode {
         IslandMode::Peek => (f64::from(island_panel_width), f64::from(island_panel_height)),
         IslandMode::FloatMenu => (216.0, 120.0),
+        IslandMode::FloatMenuPicker => (236.0, 252.0),
         IslandMode::Capture | IslandMode::CaptureSchedule | IslandMode::CaptureReferences
         | IslandMode::CaptureReview | IslandMode::CaptureDetails => (576.0, 320.0),
         IslandMode::CapturePicker => (576.0, 440.0),
@@ -688,13 +690,14 @@ pub fn foreground_owner() -> Option<isize> {
     Some(if owner.is_null() { foreground } else { owner } as isize)
 }
 
-// 从屏幕右侧中点向上下排布。第一列用满后再向左开列，避开本应用已收起的便签。
+// 从屏幕左/右侧中点向上下排布。第一列用满后再向内开列，避开本应用已收起的便签。
 fn free_edge_slot(
     area: RECT,
     width: i32,
     height: i32,
     gap: i32,
     occupied: &[RECT],
+    left_side: bool,
 ) -> Option<(i32, i32)> {
     let rows = ((area.bottom - area.top + gap) / (height + gap)).max(1);
     let columns = ((area.right - area.left + gap) / (width + gap)).max(1);
@@ -709,7 +712,11 @@ fn free_edge_slot(
         }
     }
     for column in 0..columns {
-        let x = area.right - width - column * (width + gap);
+        let x = if left_side {
+            area.left + column * (width + gap)
+        } else {
+            area.right - width - column * (width + gap)
+        };
         for &y in &slots {
             if !occupied
                 .iter()
@@ -735,11 +742,13 @@ mod edge_tests {
             bottom: 680,
         };
         let (width, height, gap) = (48, 268, 8);
-        let first = free_edge_slot(area, width, height, gap, &[]).unwrap();
+        let first = free_edge_slot(area, width, height, gap, &[], false).unwrap();
         assert_eq!(first, (-48, 116));
+        let first_left = free_edge_slot(area, width, height, gap, &[], true).unwrap();
+        assert_eq!(first_left, (-1600, 116));
         let mut occupied = vec![];
         for _ in 0..10 {
-            let (x, y) = free_edge_slot(area, width, height, gap, &occupied).unwrap();
+            let (x, y) = free_edge_slot(area, width, height, gap, &occupied, false).unwrap();
             assert!(
                 x >= area.left
                     && y >= area.top
@@ -844,9 +853,58 @@ mod edge_tests {
     }
 }
 
+pub fn infer_note_dock_side(window: &WebviewWindow) -> Option<crate::repository::NoteDockSide> {
+    let rect = window_rect(window).ok()?;
+    let center = POINT {
+        x: rect.left.saturating_add((rect.right - rect.left) / 2),
+        y: rect.top.saturating_add((rect.bottom - rect.top) / 2),
+    };
+    let area = work_area(center).ok()?;
+    let span = (area.right - area.left).max(1);
+    if rect.left <= area.left + 32 || rect.left - area.left < span / 4 {
+        Some(crate::repository::NoteDockSide::Left)
+    } else {
+        Some(crate::repository::NoteDockSide::Right)
+    }
+}
+
+pub fn snapped_note_edge(window: &WebviewWindow) -> Option<(crate::repository::NoteDockSide, i32, i32)> {
+    let rect = window_rect(window).ok()?;
+    let width = (rect.right - rect.left).max(1);
+    let height = (rect.bottom - rect.top).max(1);
+    let center = POINT {
+        x: rect.left.saturating_add(width / 2),
+        y: rect.top.saturating_add(height / 2),
+    };
+    let area = work_area(center).ok()?;
+    if (rect.left - area.left).abs() <= 10 {
+        Some((
+            crate::repository::NoteDockSide::Left,
+            (area.left + 24).min((area.right - width).max(area.left)),
+            rect.top.clamp(area.top, (area.bottom - height).max(area.top)),
+        ))
+    } else if (area.right - rect.right).abs() <= 10 {
+        Some((
+            crate::repository::NoteDockSide::Right,
+            (area.right - width - 24).max(area.left),
+            rect.top.clamp(area.top, (area.bottom - height).max(area.top)),
+        ))
+    } else {
+        None
+    }
+}
+
 pub fn place_note(
     window: &WebviewWindow,
     layout: &crate::repository::NoteWindow,
+) -> Result<(), String> {
+    place_note_with_peek(window, layout, false)
+}
+
+pub fn place_note_with_peek(
+    window: &WebviewWindow,
+    layout: &crate::repository::NoteWindow,
+    peek: bool,
 ) -> Result<(), String> {
     // Tao 调整最小尺寸时会把当时的窗口尺寸重新应用一次。放在同一 UI 线程完成，
     // 避免工作线程的 SetWindowPos 被排队中的旧尺寸覆盖。
@@ -855,7 +913,7 @@ pub fn place_note(
     let (send, receive) = std::sync::mpsc::sync_channel(1);
     window
         .run_on_main_thread(move || {
-            let _ = send.send(place_note_on_ui(&target, &layout));
+            let _ = send.send(place_note_on_ui(&target, &layout, peek));
         })
         .map_err(|error| error.to_string())?;
     receive.recv().map_err(|_| "纸笺窗口已关闭。".to_string())?
@@ -864,9 +922,11 @@ pub fn place_note(
 fn place_note_on_ui(
     window: &WebviewWindow,
     layout: &crate::repository::NoteWindow,
+    peek: bool,
 ) -> Result<(), String> {
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
     let was_visible = unsafe { IsWindowVisible(hwnd) != 0 };
+    let effective_collapsed = layout.collapsed && !peek;
     let width = layout.width.clamp(1, 16_384) as i32;
     let height = layout.height.clamp(1, 16_384) as i32;
     let area = work_area(POINT {
@@ -887,21 +947,22 @@ fn place_note_on_ui(
         .map(|monitor| monitor.scale_factor())
         .unwrap_or(1.0);
     let pixels = |logical: f64| (logical * scale).round() as i32;
-    let width = (if layout.collapsed {
+    let width = (if effective_collapsed {
         pixels(38.0)
     } else {
         width
     })
     .min(area.right - area.left)
     .max(1);
-    let height = (if layout.collapsed {
+    let height = (if effective_collapsed {
         pixels(214.0)
     } else {
         height
     })
     .min(area.bottom - area.top)
     .max(1);
-    let (x, y) = if layout.collapsed {
+    let left_side = layout.dock_side == Some(crate::repository::NoteDockSide::Left);
+    let (x, y) = if effective_collapsed {
         let occupied: Vec<_> = window
             .app_handle()
             .webview_windows()
@@ -914,8 +975,19 @@ fn place_note_on_ui(
             .filter_map(|other| window_rect(other).ok())
             .filter(|rect| rect.right - rect.left == width)
             .collect();
-        free_edge_slot(area, width, height, pixels(6.0), &occupied)
+        free_edge_slot(area, width, height, pixels(6.0), &occupied, left_side)
             .ok_or("屏幕边缘已放满纸笺，请先展开一张。")?
+    } else if layout.collapsed && peek {
+        let edge_x = if left_side {
+            area.left + pixels(6.0)
+        } else {
+            area.right - width - pixels(6.0)
+        };
+        let current_top = window_rect(window).ok().map(|r| r.top).unwrap_or(layout.y);
+        (
+            edge_x.clamp(area.left, (area.right - width).max(area.left)),
+            current_top.clamp(area.top, (area.bottom - height).max(area.top)),
+        )
     } else {
         (
             layout.x.clamp(area.left, area.right - width),
@@ -924,16 +996,16 @@ fn place_note_on_ui(
     };
     window
         .set_min_size(Some(tauri::LogicalSize::new(
-            if layout.collapsed { 1.0 } else { 236.0 },
-            if layout.collapsed { 1.0 } else { 180.0 },
+            if effective_collapsed { 1.0 } else { 236.0 },
+            if effective_collapsed { 1.0 } else { 180.0 },
         )))
         .map_err(|e| e.to_string())?;
     window
-        .set_resizable(!layout.collapsed)
+        .set_resizable(!effective_collapsed && !(layout.collapsed && peek))
         .map_err(|e| e.to_string())?;
     let flags = SWP_NOACTIVATE
         | SWP_NOZORDER
-        | if layout.collapsed {
+        | if effective_collapsed {
             // 无边框竖条不采用普通可调整窗口的系统最小跟踪宽度。
             windows_sys::Win32::UI::WindowsAndMessaging::SWP_NOSENDCHANGING
         } else {
@@ -943,9 +1015,13 @@ fn place_note_on_ui(
         return Err("无法恢复纸笺窗口位置。".into());
     }
     unsafe {
-        if layout.collapsed {
+        if effective_collapsed {
             let radius = pixels(12.0);
-            let region = CreateRoundRectRgn(0, 0, width + radius, height + 1, radius * 2, radius * 2);
+            let region = if left_side {
+                CreateRoundRectRgn(-radius, 0, width + 1, height + 1, radius * 2, radius * 2)
+            } else {
+                CreateRoundRectRgn(0, 0, width + radius, height + 1, radius * 2, radius * 2)
+            };
             if region.is_null() || SetWindowRgn(hwnd, region, 1) == 0 {
                 if !region.is_null() {
                     DeleteObject(region);

@@ -34,7 +34,7 @@ import FloatingIslandButton, { FloatingBallFace } from './FloatingIslandButton';
 import { activeBallShell } from './ball-shell';
 import { useFloatingEntryMotion } from './floating-entry-motion';
 import { useIslandWindowDrag } from './island-window-drag';
-import PanelResizeGrip from './PanelResizeGrip';
+import PanelResizeGrip, { paperPanelResizeGeometry } from './PanelResizeGrip';
 import type { NativeDragPointer } from './island-window-drag';
 import PaperSelect from './PaperSelect';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
@@ -184,6 +184,7 @@ export default function Island() {
   const [status, setStatus] = useState('');
   const [mode, setMode] = useState<IslandMode>(api.isDesktop ? 'compact' : 'peek');
   const [floatDesignPicker, setFloatDesignPicker] = useState(false);
+  const [switchedFloatDesignKey, setSwitchedFloatDesignKey] = useState<string | null>(null);
   const [celebrateKey, setCelebrateKey] = useState(0);
   const [applyingFloatDesign, setApplyingFloatDesign] = useState(false);
   const floatDesignPending = useRef(false);
@@ -273,8 +274,13 @@ export default function Island() {
   useEffect(() => {
     const preference = matchMedia('(prefers-reduced-motion: reduce)');
     const changed = () => setSystemReducedMotion(preference.matches);
+    const resetComposing = () => { composing.current = false; };
     preference.addEventListener('change', changed);
-    return () => preference.removeEventListener('change', changed);
+    window.addEventListener('blur', resetComposing);
+    return () => {
+      preference.removeEventListener('change', changed);
+      window.removeEventListener('blur', resetComposing);
+    };
   }, []);
   const islandSurface = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -344,6 +350,10 @@ export default function Island() {
   const captureLayoutRef = useRef<api.IslandMode>(captureLayout);
   captureLayoutRef.current = captureLayout;
   const appliedCaptureLayout = useRef<api.IslandMode>('capture');
+  const floatMenuLayout: api.IslandMode = floatDesignPicker ? 'floatMenuPicker' : 'floatMenu';
+  const floatMenuLayoutRef = useRef<api.IslandMode>(floatMenuLayout);
+  floatMenuLayoutRef.current = floatMenuLayout;
+  const appliedFloatMenuLayout = useRef<api.IslandMode>('floatMenu');
 
   useLayoutEffect(() => {
     if (animatedMode.current === mode || !islandSurface.current) return;
@@ -390,7 +400,7 @@ export default function Island() {
         const failure = result?.saveError || currentState.current?.saveError;
         if (failure) throw new Error(failure);
       }
-      const nativeMode = next === 'capture' ? captureLayoutRef.current : next;
+      const nativeMode = next === 'capture' ? captureLayoutRef.current : next === 'floatMenu' ? floatMenuLayoutRef.current : next;
       const restoresPanelPosition = dock === 'float' && next === 'peek' && Boolean(currentState.current?.workspace.paperPanelPosition);
       if (next !== modeRef.current) waitingForPanelPointer.current = restoresPanelPosition;
       const enteredFromTopEdge = next === 'peek' && (!activate || (pointerClick && !restoresPanelPosition)) &&
@@ -403,6 +413,9 @@ export default function Island() {
       if (next === 'capture') {
         appliedCaptureLayout.current = nativeMode;
         if (modeRef.current !== 'capture') setStatus('');
+      }
+      if (next === 'floatMenu') {
+        appliedFloatMenuLayout.current = nativeMode;
       }
       if (next === 'compact') setPinned(false);
       if (next !== modeRef.current) setCategoryForm(null);
@@ -521,6 +534,11 @@ export default function Island() {
       switchRef.current('capture');
     }
   }, [mode, captureLayout]);
+  useLayoutEffect(() => {
+    if (mode === 'floatMenu' && requestedMode.current === 'floatMenu' && floatMenuLayout !== appliedFloatMenuLayout.current) {
+      switchRef.current('floatMenu', true);
+    }
+  }, [mode, floatMenuLayout]);
   useEffect(() => { setFeedCategory(undefined); }, [content, settings?.islandCategoryId, snapshot?.generation]);
   useEffect(() => {
     if (status !== '已记下') return;
@@ -868,8 +886,11 @@ export default function Island() {
     try {
       const flushed = await flushCapture();
       if (flushed?.saveError) throw new Error(flushed.saveError);
+      const isTaskCapture = current.kind === 'task'
+        || (Boolean(defaults?.task) && draftCategory === defaults?.task)
+        || Boolean(schedule && (schedule.remind || schedule.time || schedule.repeat !== 'none'));
       const result = await dispatch({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null,
-        kind: schedule && schedule.repeat !== 'none' ? 'task' : current.kind,
+        kind: isTaskCapture ? 'task' : current.kind,
         text: title, textStyles, bodyFormat: current.bodyFormat, categoryId: draftCategory, tags: current.tags, references: current.references,
         checklist: current.checklist, priority: entryPriority(current),
         schedule, draftId }, snapshot.generation);
@@ -1027,7 +1048,7 @@ export default function Island() {
     }
   });
   const canCollapsePeek = useRef<() => boolean>(() => false);
-  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && guideGeneration === undefined && !captureInPanel && !captureLocked && !panelDrag.isActive() && !resizingPanel.current &&
+  canCollapsePeek.current = () => requestedMode.current === 'peek' && !pinned && !toolsOpen && guideGeneration === undefined && !captureInPanel && !captureLocked && !panelDrag.isActive() && !resizingPanel.current &&
     !waitingForPanelPointer.current && !categoryForm && !categoryDirectoryOpen && feedSearch === null && !openingWindow.current && !previewTrigger;
   const schedulePeekCollapse = (checkPointer = false) => {
     if (!canCollapsePeek.current()) return;
@@ -1172,24 +1193,35 @@ export default function Island() {
     calendar: compactUpcoming && compactUpcoming.date !== tomorrow
       ? { day: compactUpcoming.date.slice(5).replace('-', '/'), time: compactUpcoming.time ?? '全天' } : undefined,
   } : undefined;
-  const floatingTitle = summaryCompact
-    ? (floatingDisplay === 'title' && floatFallback && compactSubject ? '下一项' : undefined)
-    : compactSubject && compactText;
+  const floatingTitle = !snapshot && error
+    ? '读取失败'
+    : summaryCompact
+      ? (floatingDisplay === 'title' && floatFallback && compactSubject ? '下一项' : undefined)
+      : compactSubject && compactText;
   const ballDesign = settings?.activeBallDesign?.design;
   const savedBallDesigns = settings?.ballDesigns ?? [];
-  const applyFloatDesign = async (action: Extract<BallDesignAction, { type: 'applyBallDesign' | 'applyBuiltinBallDesign' | 'restoreDefaultBallDesign' }>) => {
+  const applyFloatDesign = async (
+    action: Extract<BallDesignAction, { type: 'applyBallDesign' | 'applyBuiltinBallDesign' | 'restoreDefaultBallDesign' }>,
+    itemKey: string,
+  ) => {
     if (!snapshot || floatDesignPending.current || requestedMode.current !== 'floatMenu') return;
     floatDesignPending.current = true;
     setApplyingFloatDesign(true);
+    setSwitchedFloatDesignKey(itemKey);
     setStatus('');
     try {
       const updated = await dispatch(action, snapshot.generation);
       if (updated.saveError) throw new Error(updated.saveError);
+      setCelebrateKey(value => value + 1);
+      if (motionEnabled) {
+        await new Promise<void>(resolve => setTimeout(resolve, 140));
+      }
       if (requestedMode.current === 'floatMenu') {
         restoreBallFocus.current = true;
         switchMode('compact');
       }
     } catch (reason) {
+      setSwitchedFloatDesignKey(null);
       report(reason);
       requestAnimationFrame(() => {
         if (requestedMode.current === 'floatMenu') firstFloatAction.current?.focus();
@@ -1357,6 +1389,14 @@ export default function Island() {
       <button type="button" onClick={() => { focusAction('finish'); setToolsOpen(false); }}><Icon name="stop" size={15} />结束专注</button>
     </> : focusTarget && <button type="button" onClick={() => { focusAction('start'); setToolsOpen(false); }}><Icon name="focus" size={15} />开始专注</button>}
     <button type="button" onClick={() => openInlineCapture()}><Icon name="edit" size={16} />快记</button>
+    {snapshot && settings && dock !== 'float' && <button type="button" onClick={() => {
+      setToolsOpen(false);
+      void mutate({ type: 'setSettings', settings: { ...settings, islandExpandTrigger: expandTrigger === 'click' ? 'hover' : 'click' } });
+    }}><Icon name="pin" size={15} />{expandTrigger === 'click' ? '切换为悬停展开' : '切换为仅点击展开'}</button>}
+    {snapshot && settings && dock === 'top' && <button type="button" onClick={() => {
+      setToolsOpen(false);
+      void mutate({ type: 'setSettings', settings: { ...settings, topIslandAutoHide: !settings.topIslandAutoHide } });
+    }}><Icon name="arrow" size={15} />{settings.topIslandAutoHide ? '常驻显示顶部胶囊' : '收起时藏到顶边'}</button>}
     {api.isDesktop && !captureInPanel && feedSearch === null && savedOrder.length > 0 && <button type="button" disabled={orderSaving}
       title="清除所有手动纸笺位置，按截止时间排序"
       onClick={event => {
@@ -1518,7 +1558,9 @@ export default function Island() {
     </div>;
   }
   const panelBackground = mode === 'peek' ? settings?.backgroundImage : undefined;
-  const resizeGrip = api.isDesktop && mode === 'peek' && snapshot && !captureInPanel && !categoryForm && !categoryDirectoryOpen && !previewTrigger &&
+  const resizeEnabled = Boolean(api.isDesktop && mode === 'peek' && snapshot && !captureInPanel && !categoryForm && !categoryDirectoryOpen && !previewTrigger);
+  const resizeCorner = resizeEnabled && snapshot ? paperPanelResizeGeometry(dock, snapshot.workspace).corner : undefined;
+  const resizeGrip = resizeEnabled && snapshot &&
     <PanelResizeGrip key={`${snapshot.generation}:${dock}`} dock={dock} generation={snapshot.generation} workspace={snapshot.workspace} revision={snapshot.revision}
       preferred={[settings?.islandPanelWidth ?? defaultPanelWidth(dock), settings?.islandPanelHeight ?? islandPanelHeightRange.default]}
       onSave={async ([width, height]) => (await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation)).revision}
@@ -1641,6 +1683,7 @@ export default function Island() {
       onQuickActions={() => {
         if (requestedMode.current !== 'compact' || openingWindow.current) return;
         setStatus('');
+        setSwitchedFloatDesignKey(null);
         setFloatDesignPicker(false);
         switchMode('floatMenu', true);
       }}
@@ -1705,51 +1748,80 @@ export default function Island() {
         actions[next]?.focus();
       }}>
       {floatDesignPicker ? <>
-        <button ref={firstFloatAction} type="button" role="menuitem" tabIndex={-1} disabled={applyingFloatDesign}
-          onClick={() => setFloatDesignPicker(false)}><StitchIcon name="back" size={15} />返回快捷操作</button>
-        {showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
-        <button type="button" role="menuitem" tabIndex={-1} disabled={applyingFloatDesign}
-          onClick={() => { void applyFloatDesign({ type: 'restoreDefaultBallDesign' }); }}>
-          <span className="island-float-menu-preview" data-shape="circle" aria-hidden="true">
-            <span className="island-ball-surface" data-shape="circle" data-surface={paintMaterial} data-ball-style="paper">
-              <FloatingBallFace value={3} count={3} shape="circle" display="count" motionEnabled={false} surfaceOpacity={paintOpacity} />
-            </span>
-          </span>
-          <span>恢复默认圆球</span>
-          {!ballDesign && !settings?.floatingBallAppearance && floatingShape === 'circle' && (settings?.floatingIslandStyle ?? 'paper') === 'paper' && <Icon name="check" size={14} />}
-        </button>
-        {savedBallDesigns.map(({ id, design }) => {
-          const active = settings?.activeBallDesign?.id === id && ballDesign && sameBallDesign(ballDesign, design);
-          const previewShape = design.base?.shape ?? floatingShape;
-          return <button key={id} type="button" role="menuitemradio" tabIndex={-1} aria-checked={active} title={design.name}
-            disabled={applyingFloatDesign} onClick={() => { void applyFloatDesign({ type: 'applyBallDesign', id }); }}>
-            <span className="island-float-menu-preview" data-shape={previewShape} aria-hidden="true">
-              <span className="island-ball-surface" data-shape={previewShape}
-                data-surface={design.base?.material ?? paintMaterial}
-                data-ball-style={design.base?.style ?? 'paper'}
-                data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}>
-                <FloatingBallFace value={3} count={3} shape={previewShape} display="count" design={design}
-                  appearance={design.legacyAppearance} motionEnabled={false} surfaceOpacity={design.base?.opacity ?? paintOpacity} />
+        <header className="island-float-picker-head">
+          <button ref={firstFloatAction} type="button" className="island-float-picker-back" role="menuitem"
+            aria-label="返回快捷操作" tabIndex={-1} disabled={applyingFloatDesign}
+            onClick={() => { setSwitchedFloatDesignKey(null); setFloatDesignPicker(false); }}>
+            <Icon name="back" size={13} /><span>返回</span>
+          </button>
+          <strong className="island-float-picker-title" aria-hidden="true">切换球面</strong>
+        </header>
+        {showFeedback && <small className="island-float-picker-feedback" role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
+        <div className="island-float-picker-list">
+          {savedBallDesigns.length > 0 && <div className="island-float-picker-group-label" aria-hidden="true">我的方案</div>}
+          {savedBallDesigns.map(({ id, design }) => {
+            const active = Boolean(settings?.activeBallDesign?.id === id && ballDesign && sameBallDesign(ballDesign, design));
+            const justApplied = switchedFloatDesignKey === `saved:${id}`;
+            const previewShape = design.base?.shape ?? floatingShape;
+            return <button key={id} type="button" role="menuitemradio" tabIndex={-1}
+              aria-checked={active} aria-label={design.name} title={design.name}
+              data-just-applied={justApplied || undefined}
+              disabled={applyingFloatDesign}
+              onClick={() => { void applyFloatDesign({ type: 'applyBallDesign', id }, `saved:${id}`); }}>
+              <span className="island-float-menu-preview" data-shape={previewShape} aria-hidden="true">
+                <span className="island-ball-surface" data-shape={previewShape}
+                  data-surface={design.base?.material ?? paintMaterial}
+                  data-ball-style={design.base?.style ?? 'paper'}
+                  data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}>
+                  <FloatingBallFace value="" count={0} shape={previewShape} display="smart" design={design}
+                    appearance={design.legacyAppearance} motionEnabled={false} surfaceOpacity={design.base?.opacity ?? paintOpacity} />
+                </span>
               </span>
-            </span>
-            <span>{design.name}</span>
-            {active && <Icon name="check" size={14} />}
-          </button>;
-        })}
-        {floatingIslandShapes.map(([shape, name]) => {
-          const active = !ballDesign && !settings?.floatingBallAppearance && floatingShape === shape;
-          const style = ballDesign || settings?.floatingBallAppearance ? 'paper' : settings?.floatingIslandStyle ?? 'paper';
-          return <button key={shape} type="button" role="menuitemradio" tabIndex={-1} aria-checked={active}
-            disabled={applyingFloatDesign} onClick={() => { void applyFloatDesign({ type: 'applyBuiltinBallDesign', shape, style }); }}>
-            <span className="island-float-menu-preview" data-shape={shape} aria-hidden="true">
-              <span className="island-ball-surface" data-shape={shape} data-surface={paintMaterial} data-ball-style={style}>
-                <FloatingBallFace value={3} count={3} shape={shape} display="count" motionEnabled={false} surfaceOpacity={paintOpacity} />
+              <span className="island-float-menu-name">{design.name}</span>
+              {(justApplied || active) && <span className="island-float-menu-badge" data-applied={justApplied || undefined} aria-hidden="true">
+                <Icon name="check" size={12} />{justApplied ? '已启用' : '当前'}
+              </span>}
+            </button>;
+          })}
+          {savedBallDesigns.length > 0 && <div className="island-float-picker-group-label" aria-hidden="true">内置形态</div>}
+          {floatingIslandShapes.map(([shape, name]) => {
+            const active = !ballDesign && !settings?.floatingBallAppearance && floatingShape === shape;
+            const justApplied = switchedFloatDesignKey === `builtin:${shape}`;
+            const style = ballDesign || settings?.floatingBallAppearance ? 'paper' : settings?.floatingIslandStyle ?? 'paper';
+            const fullLabel = `内置 · ${name}`;
+            return <button key={shape} type="button" role="menuitemradio" tabIndex={-1}
+              aria-checked={active} aria-label={fullLabel} title={fullLabel}
+              data-just-applied={justApplied || undefined}
+              disabled={applyingFloatDesign}
+              onClick={() => { void applyFloatDesign({ type: 'applyBuiltinBallDesign', shape, style }, `builtin:${shape}`); }}>
+              <span className="island-float-menu-preview" data-shape={shape} aria-hidden="true">
+                <span className="island-ball-surface" data-shape={shape} data-surface={paintMaterial} data-ball-style={style}>
+                  <FloatingBallFace value="" count={0} shape={shape} display="smart" motionEnabled={false} surfaceOpacity={paintOpacity} />
+                </span>
               </span>
-            </span>
-            <span>内置 · {name}</span>
-            {active && <Icon name="check" size={14} />}
-          </button>;
-        })}
+              <span className="island-float-menu-name">{fullLabel}</span>
+              {(justApplied || active) && <span className="island-float-menu-badge" data-applied={justApplied || undefined} aria-hidden="true">
+                <Icon name="check" size={12} />{justApplied ? '已启用' : '当前'}
+              </span>}
+            </button>;
+          })}
+        </div>
+        <footer className="island-float-picker-foot">
+          {(() => {
+            const isDefaultCircle = !ballDesign && !settings?.floatingBallAppearance && floatingShape === 'circle' && (settings?.floatingIslandStyle ?? 'paper') === 'paper';
+            const justReset = switchedFloatDesignKey === 'reset:default';
+            return <button type="button" className="island-float-picker-reset" role="menuitem"
+              aria-label="恢复默认圆球" tabIndex={-1} disabled={applyingFloatDesign}
+              data-active={isDefaultCircle || undefined} data-just-applied={justReset || undefined}
+              onClick={() => { void applyFloatDesign({ type: 'restoreDefaultBallDesign' }, 'reset:default'); }}>
+              <Icon name="restore" size={13} />
+              <span>恢复默认圆球</span>
+              {(justReset || isDefaultCircle) && <span className="island-float-menu-badge" data-applied={justReset || undefined} aria-hidden="true">
+                {justReset ? '已恢复' : '默认'}
+              </span>}
+            </button>;
+          })()}
+        </footer>
       </> : <>
       <button ref={firstFloatAction} type="button" role="menuitem" tabIndex={-1} onClick={openInlineCapture}><Icon name="plus" size={15} />快记</button>
       <button type="button" role="menuitem" tabIndex={-1} title={!summaryCompact && compactSubject ? islandTextTitle(compactSubject.text).text : undefined}
@@ -1763,7 +1835,7 @@ export default function Island() {
       <button type="button" role="menuitem" tabIndex={-1}
         onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={15} />偏好设置</button>
       <button type="button" role="menuitem" tabIndex={-1}
-        onClick={() => { setStatus(''); setFloatDesignPicker(true); }}><Icon name="note" size={15} />切换球面方案</button>
+        onClick={() => { setStatus(''); setSwitchedFloatDesignKey(null); setFloatDesignPicker(true); }}><Icon name="note" size={15} />切换球面方案</button>
       <button type="button" role="menuitem" tabIndex={-1} disabled={!snapshot || !settings || applyingFloatDesign}
         onClick={async () => {
           if (!snapshot || !settings || requestedMode.current !== 'floatMenu') return;
@@ -1781,6 +1853,7 @@ export default function Island() {
       </>}
       {!floatDesignPicker && showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
     </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}
+      data-resize-corner={resizeCorner}
       data-background-image={Boolean(panelBackground?.opacity) || undefined}>
       <WindowBackground image={panelBackground} />
       {mode === 'peek' &&
@@ -1806,7 +1879,6 @@ export default function Island() {
             <button className="icon-button small" type="button" aria-label="设置" title="偏好设置"
               disabled={captureLocked} onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('settings')); }}><StitchIcon name="gear" size={16} /></button>
             {foldAction}
-            {resizeGrip}
           </div>
         </header>}
       <div className={mode === 'peek' ? 'island-feed-layout' : 'island-capture-layout'} data-category-placement={mode === 'peek' ? categoryPlacement : undefined}>
@@ -1833,12 +1905,20 @@ export default function Island() {
         <div className="island-capture-body">
         <header className="island-capture-heading">
           <span className="island-capture-mark"><Icon name="note" size={15} /></span><h2>{captureInPanel ? '快记' : '快速记录'}</h2>
+          <button type="button" className="island-capture-kind" disabled={captureLocked}
+            title="切换记为待办或便签"
+            onClick={() => {
+              const nextKind = draft.kind === 'task' ? 'note' : 'task';
+              const autoCat = (!draft.categoryId || draft.categoryId === defaults?.note || draft.categoryId === defaults?.task)
+                ? (defaults?.[nextKind] ?? null) : draft.categoryId;
+              changeDraft({ ...draftRef.current, kind: nextKind, categoryId: autoCat });
+            }}>{draft.kind === 'task' ? '待办' : '便签'}</button>
           {!captureInPanel && <button className="icon-button island-fold" type="button" aria-label="收起快记" title="收起快记"
             disabled={captureLocked} onClick={() => switchMode('compact')}><Icon name="down" size={16} /></button>}
         </header>
-        {guideCapture && <p className="island-guide-hint">写下一件待办，选好时间后打开「到时提醒」。收进托盘会继续提醒，退出悬笺会停止提醒。</p>}
+        {guideCapture && <p className="island-guide-hint">选好时间并勾选「到时提醒」；留在托盘即会准时弹窗。</p>}
         <div className="island-capture-line" data-island-motion-part>
-          <FormattedTextarea className="island-capture" ref={editor} aria-label="快记内容" placeholder="记下一件事，或粘贴链接"
+          <FormattedTextarea className="island-capture" ref={editor} aria-label="快记内容" placeholder="记下一件事，或粘贴链接（如：明早9点提醒我交周报）"
           value={draft.text} text={draft.text} textStyles={draft.textStyles} maxLength={20000} disabled={saving} readOnly={captureSavePending} showToolbar={formatOpen}
           onEdit={(text, textStyles) => {
             if (captureSavePending) return;
@@ -1850,8 +1930,16 @@ export default function Island() {
             const reference = pastedReference(event.clipboardData.getData('text/plain'));
             if (reference) { event.preventDefault(); appendReferences([reference]); }
           }} onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) { event.preventDefault(); void save(); }
+          onCompositionEnd={() => { composing.current = false; }}
+          onBlur={() => { composing.current = false; }}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return;
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && review && candidateTime) {
+              event.preventDefault();
+              void save('reminder');
+              return;
+            }
+            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void save(); }
           }} /></div>
         {(draft.checklist?.length || entryPriority(draft) !== 'normal') && <p className="island-capture-summary">
           {[entryPriority(draft) !== 'normal' ? priorityLabels[entryPriority(draft)] : '',
@@ -1925,6 +2013,7 @@ export default function Island() {
             <input ref={tagField} autoFocus aria-label="快记标签" placeholder="输入标签，多个用逗号隔开" value={tagText} disabled={saving}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={event => { composing.current = false; editPendingTag(event.currentTarget.value); }}
+              onBlur={() => { composing.current = false; }}
               onChange={event => editPendingTag(event.currentTarget.value)}
               onKeyDown={event => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229 && !composing.current) {
@@ -2028,7 +2117,11 @@ export default function Island() {
       </div>}
       {mode === 'peek' &&
         <section id="island-feed-results" key={activeCategory ?? ''} className={peekLayout === 'empty' && firstRun?.step !== 'ball' ? 'island-feed-empty' : 'island-feed-scroll'}
-          onScroll={() => { if (bodyPreview && !previewTrigger) closeBodyPreview(); }}
+          onScroll={() => {
+            if (!bodyPreview) return;
+            if (!previewTrigger) closeBodyPreview();
+            else if (previewTrigger.isConnected) setBodyPreview(value => value?.trigger ? { ...value, ...bodyPreviewPlacement(value.trigger, true) } : value);
+          }}
           hidden={captureInPanel} aria-live={!snapshot ? 'polite' : undefined} data-island-motion-part>
           {firstRun?.step === 'ball' && <div className="island-guide-return">
             <span>桌面悬笺球</span>
@@ -2038,6 +2131,7 @@ export default function Island() {
           {guideGeneration !== undefined && !activeCategory ? <div className="island-first-run" aria-labelledby="island-welcome-title">
             <Icon name="note" size={24} />
             <h2 id="island-welcome-title" ref={guideFocus} tabIndex={-1}>欢迎使用悬笺</h2>
+            <p className="island-first-run-hint">常驻桌面的轻量待办与纸笺 · 悬停顶边速览 · <kbd>Ctrl+Alt+N</kbd> 随时快记</p>
             <div className="island-first-run-actions">
               <button type="button" className="primary-button" disabled={guideBusy}
                 onClick={() => { void followFirstRun('write'); }}><Icon name="plus" size={14} />写第一张纸笺</button>
@@ -2073,6 +2167,7 @@ export default function Island() {
       {mode === 'capture' && showFeedback && <p role={feedbackRole} title={snapshot?.saveError ?? undefined} className="island-message">{showFeedback}</p>}
       </div>
       </div>
+      {resizeGrip}
       {mode === 'peek' && !captureInPanel && snapshot && showFeedback && !readerWrite.feedback?.onRetry && <footer className="island-feed-footer">
           <span className="island-message" role={feedbackRole} title={showFeedback}>{showFeedback}</span>
         </footer>}

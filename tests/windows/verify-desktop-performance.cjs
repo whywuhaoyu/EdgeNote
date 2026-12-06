@@ -145,5 +145,8 @@ module.exports = async ({ main, state, invoke, change, getPage, wait, pass, slee
   const sorted = results.latencyMs.slice().sort((a, b) => a - b);
   results.inputP95Ms = sorted[Math.ceil(sorted.length * .95) - 1];
   publish();
-  pass(`${count} 条纸笺：输入到下一帧的 P95 为 ${results.inputP95Ms.toFixed(1)} ms`);
+  assert.equal(results.samples['静置'].checkpointWrites, 0, '静置期间主资料库文件零落盘写入');
+  assert.ok(results.samples['静置'].percentOfOneCpu < 15, `静置 CPU 占用应低于预算（实测 ${results.samples['静置'].percentOfOneCpu.toFixed(2)}%）`);
+  assert.ok(results.inputP95Ms < 120, `快记输入 P95 延迟应低于 120ms（实测 ${results.inputP95Ms.toFixed(1)}ms）`);
+  pass(`${count} 条纸笺：输入到下一帧的 P95 为 ${results.inputP95Ms.toFixed(1)} ms（静置零写盘、预算达标）`);
 };

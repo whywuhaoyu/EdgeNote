@@ -67,7 +67,7 @@ fn normalize_hex_color(raw: &str) -> Option<String> {
     }
 }
 
-fn sanitize_frame_times(frames: &mut Vec<Value>) -> bool {
+fn sanitize_frame_times(frames: &mut Vec<Value>, duration_ms: f64) -> bool {
     if frames.is_empty() {
         return false;
     }
@@ -77,10 +77,20 @@ fn sanitize_frame_times(frames: &mut Vec<Value>) -> bool {
         return true;
     }
     let max_at = frames.iter().filter_map(|f| f["at"].as_f64()).fold(0.0_f64, f64::max);
-    if max_at > 1.0 && max_at <= 100.0 {
+    if max_at > 1.0 {
+        let sec = duration_ms / 1000.0;
+        let unit = if (max_at - duration_ms).abs() <= 1.0 {
+            duration_ms.max(1.0)
+        } else if duration_ms >= 1200.0 && (max_at - sec).abs() <= 0.15 {
+            sec.max(1.0)
+        } else if max_at <= 100.0 {
+            100.0
+        } else {
+            max_at
+        };
         for f in frames.iter_mut() {
             if let Some(at) = f["at"].as_f64() {
-                f["at"] = json!(round2((at / 100.0).clamp(0.0, 1.0)));
+                f["at"] = json!(round2((at / unit).clamp(0.0, 1.0)));
                 changed = true;
             }
         }
@@ -320,6 +330,7 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
         }
 
         // 模型手写 split 或 layers 时常省掉整球静止 frames，自动补齐
+        let scene_dur = scene_obj.get("durationMs").and_then(Value::as_f64).unwrap_or(2400.0);
         if !scene_obj.get("frames").is_some_and(Value::is_array) {
             scene_obj.insert("frames".into(), json!([{"at": 0.0}, {"at": 1.0}]));
             changed = true;
@@ -344,6 +355,12 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                 if retain_keys(frame, &["at", "scale", "lift", "turn", "shift", "scaleX", "scaleY", "easing"]) {
                     changed = true;
                 }
+                for pct_scale in ["scaleX", "scaleY", "scale"] {
+                    if let Some(v) = frame.get(pct_scale).and_then(Value::as_f64).filter(|v| (70.0..=125.0).contains(v)) {
+                        frame.insert(pct_scale.into(), json!(round2(v / 100.0)));
+                        changed = true;
+                    }
+                }
                 clamp_field(frame, "shift", -4.0, 4.0, &mut changed);
                 clamp_field(frame, "lift", -lift_max, lift_max, &mut changed);
                 clamp_field(frame, "turn", -8.0, 8.0, &mut changed);
@@ -351,7 +368,7 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                 clamp_field(frame, "scaleX", 0.88, 1.08, &mut changed);
                 clamp_field(frame, "scaleY", sy_min, sy_max, &mut changed);
             }
-            if sanitize_frame_times(frames) {
+            if sanitize_frame_times(frames, scene_dur) {
                 changed = true;
             }
             // 确保首帧为原位，闭合态末帧回到原位
@@ -419,7 +436,7 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                     clamp_field(frame, "slide", -10.0, 10.0, &mut changed);
                     clamp_field(frame, "fold", 0.0, 45.0, &mut changed);
                 }
-                if sanitize_frame_times(frames) {
+                if sanitize_frame_times(frames, scene_dur) {
                     changed = true;
                 }
                 if !frames.is_empty() {
@@ -646,7 +663,7 @@ pub(crate) fn sanitize_generated_shell(value: &mut Value) -> bool {
                             changed = true;
                         }
                     }
-                    if sanitize_frame_times(frames) {
+                    if sanitize_frame_times(frames, scene_dur) {
                         changed = true;
                     }
                     if closes && frames.len() >= 2 {
@@ -747,16 +764,54 @@ fn sample_arc_points(center_x: f64, center_y: f64, radius: f64, start_deg: f64, 
         .collect()
 }
 
+fn is_dark_context(context: Option<&BallSurfaceContext>) -> bool {
+    context.and_then(|c| c.tone.as_deref()) == Some("dark")
+}
+
+fn glow_blend(context: Option<&BallSurfaceContext>) -> &'static str {
+    if is_dark_context(context) { "screen" } else { "normal" }
+}
+
+/// 计算以球心 (50, 50) 为公转中心的精确刚体轨道变换 (dx, dy, turn)，
+/// 与前端按图层包围盒中心设置 transformOrigin 的渲染逻辑严丝合缝。
+fn orbit_pose_for_points(points: &[[f64; 2]], delta_deg: f64) -> (f64, f64, f64) {
+    if points.is_empty() {
+        return (0.0, 0.0, round2(delta_deg.clamp(-360.0, 360.0)));
+    }
+    let (mut min_x, mut max_x) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
+    for &[x, y] in points {
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+    }
+    let bx = (min_x + max_x) * 0.5;
+    let by = (min_y + max_y) * 0.5;
+    let vx = bx - 50.0;
+    let vy = by - 50.0;
+    let rad = delta_deg * PI / 180.0;
+    let cos = rad.cos();
+    let sin = rad.sin();
+    let new_bx = 50.0 + vx * cos - vy * sin;
+    let new_by = 50.0 + vx * sin + vy * cos;
+    (
+        round2((new_bx - bx).clamp(-99.0, 99.0)),
+        round2((new_by - by).clamp(-99.0, 99.0)),
+        round2(delta_deg.clamp(-360.0, 360.0)),
+    )
+}
+
 fn default_colors(context: Option<&BallSurfaceContext>) -> (String, String) {
-    let dark = context.and_then(|c| c.tone.as_deref()) == Some("dark");
+    let dark = is_dark_context(context);
     if let Some(accent) = context.and_then(|c| c.accent_color.as_deref()).filter(|c| is_hex_color(c)) {
-        let highlight = if dark { "#E8FAF5" } else { "#F5FFF9" };
+        let highlight = if dark { "#E8FAF5" } else { "#D6EDE6" };
         return (accent.to_string(), highlight.to_string());
     }
     if dark {
-        ("#6FA8A0".to_string(), "#E6FBF6".to_string())
+        ("#5BC0B2".to_string(), "#E6FBF6".to_string())
     } else {
-        ("#537E78".to_string(), "#DEEFF0".to_string())
+        ("#2F7D6F".to_string(), "#8FD3C5".to_string())
     }
 }
 
@@ -777,40 +832,33 @@ fn compile_arc_glint(recipe: &Value, closes: bool, context: Option<&BallSurfaceC
     let active = 1.0 - pause;
     let hold_end = !closes && recipe["holdEnd"].as_bool().unwrap_or(false);
 
-    // 沿球面曲率精确采样的主光带弧线
+    // 沿球面曲率精确采样的主光带弧线，并用精确刚体轨道运动学贴合球缘滑动
     let ribbon_points = sample_arc_points(50.0, 50.0, radius, start_deg, span_deg, 6);
-    let mid_rad = (start_deg + span_deg * 0.5) * PI / 180.0;
-    let step_pose = |frac: f64| -> (f64, f64, f64) {
-        let angle = (frac - 0.5) * sweep_deg;
-        let rad = mid_rad + angle * PI / 180.0;
-        let dx = radius * (rad.cos() - mid_rad.cos()) * 0.72;
-        let dy = radius * (rad.sin() - mid_rad.sin()) * 0.72;
-        (round2(dx.clamp(-42.0, 42.0)), round2(dy.clamp(-42.0, 42.0)), round2(angle.clamp(-140.0, 140.0)))
-    };
-
-    let (x0, y0, t0) = step_pose(0.0);
-    let (x1, y1, t1) = step_pose(0.25);
-    let (x2, y2, t2) = step_pose(0.55);
-    let (x3, y3, t3) = step_pose(0.85);
-    let (x4, y4, t4) = step_pose(1.0);
-
-    let frames = if hold_end {
-        json!([
-            {"at": 0.0, "x": x0, "y": y0, "turn": t0, "opacity": 0.0, "easing": "ease-in"},
-            {"at": 0.35, "x": x1, "y": y1, "turn": t1, "opacity": 0.85, "easing": "ease-out"},
-            {"at": 0.75, "x": x2, "y": y2, "turn": t2, "opacity": 0.96, "easing": "ease-out"},
-            {"at": 1.0, "x": x2, "y": y2, "turn": t2, "opacity": 0.92}
-        ])
-    } else {
-        json!([
-            {"at": 0.0, "x": x0, "y": y0, "turn": t0, "opacity": 0.0},
-            {"at": round2(active * 0.12), "x": x0, "y": y0, "turn": t0, "opacity": 0.0, "easing": "ease-in"},
-            {"at": round2(active * 0.32), "x": x1, "y": y1, "turn": t1, "opacity": 0.78, "easing": "ease-in-out"},
-            {"at": round2(active * 0.58), "x": x2, "y": y2, "turn": t2, "opacity": 0.96, "easing": "ease-out"},
-            {"at": round2(active * 0.82), "x": x3, "y": y3, "turn": t3, "opacity": 0.74, "easing": "ease-out"},
-            {"at": round2(active), "x": x4, "y": y4, "turn": t4, "opacity": 0.0},
-            {"at": 1.0, "x": x4, "y": y4, "turn": t4, "opacity": 0.0}
-        ])
+    let build_frames = |pts: &[[f64; 2]]| -> Value {
+        let step_pose = |frac: f64| orbit_pose_for_points(pts, (frac - 0.5) * sweep_deg);
+        let (x0, y0, t0) = step_pose(0.0);
+        let (x1, y1, t1) = step_pose(0.25);
+        let (x2, y2, t2) = step_pose(0.55);
+        let (x3, y3, t3) = step_pose(0.85);
+        let (x4, y4, t4) = step_pose(1.0);
+        if hold_end {
+            json!([
+                {"at": 0.0, "x": x0, "y": y0, "turn": t0, "opacity": 0.0, "easing": "ease-in"},
+                {"at": 0.35, "x": x1, "y": y1, "turn": t1, "opacity": 0.85, "easing": "ease-out"},
+                {"at": 0.75, "x": x2, "y": y2, "turn": t2, "opacity": 0.96, "easing": "ease-out"},
+                {"at": 1.0, "x": x2, "y": y2, "turn": t2, "opacity": 0.92}
+            ])
+        } else {
+            json!([
+                {"at": 0.0, "x": x0, "y": y0, "turn": t0, "opacity": 0.0},
+                {"at": round2(active * 0.12), "x": x0, "y": y0, "turn": t0, "opacity": 0.0, "easing": "ease-in"},
+                {"at": round2(active * 0.32), "x": x1, "y": y1, "turn": t1, "opacity": 0.82, "easing": "ease-in-out"},
+                {"at": round2(active * 0.58), "x": x2, "y": y2, "turn": t2, "opacity": 0.98, "easing": "ease-out"},
+                {"at": round2(active * 0.82), "x": x3, "y": y3, "turn": t3, "opacity": 0.76, "easing": "ease-out"},
+                {"at": round2(active), "x": x4, "y": y4, "turn": t4, "opacity": 0.0},
+                {"at": 1.0, "x": x4, "y": y4, "turn": t4, "opacity": 0.0}
+            ])
+        }
     };
 
     // 内侧收尖月牙高光切面，增强玻璃/陶瓷曲率反射
@@ -826,16 +874,21 @@ fn compile_arc_glint(recipe: &Value, closes: bool, context: Option<&BallSurfaceC
         "color": color,
         "highlight": highlight,
         "width": round2(width),
-        "frames": frames
+        "frames": build_frames(&ribbon_points)
     });
     let sharp_glint = json!({
         "kind": "facet",
         "points": facet_points,
-        "color": highlight,
-        "blend": "screen",
-        "frames": frames
+        "color": if is_dark_context(context) { highlight.clone() } else { color },
+        "highlight": if is_dark_context(context) { Value::Null } else { json!(highlight) },
+        "blend": glow_blend(context),
+        "frames": build_frames(&facet_points)
     });
-    vec![main_ribbon, sharp_glint]
+    let mut sharp_clean = sharp_glint;
+    if sharp_clean["highlight"].is_null() {
+        sharp_clean.as_object_mut().unwrap().remove("highlight");
+    }
+    vec![main_ribbon, sharp_clean]
 }
 
 fn compile_rim_sweep(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Value {
@@ -1101,7 +1154,7 @@ fn compile_pulse_ring(recipe: &Value, closes: bool, context: Option<&BallSurface
     let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
     let radius = recipe["radius"].as_f64().unwrap_or(43.5).clamp(35.0, 47.0);
     let width = recipe["width"].as_f64().unwrap_or(2.6).clamp(1.2, 6.0);
-    let points = sample_arc_points(50.0, 50.0, radius, -90.0, 355.0, 10);
+    let points = sample_arc_points(50.0, 50.0, radius, -90.0, 360.0, 12);
     let hold_end = !closes && recipe["holdEnd"].as_bool().unwrap_or(false);
 
     let frames = if hold_end {
@@ -1119,12 +1172,12 @@ fn compile_pulse_ring(recipe: &Value, closes: bool, context: Option<&BallSurface
         ])
     };
     json!({
-        "kind": "contour",
+        "kind": "ribbon",
         "points": points,
         "color": color,
         "highlight": highlight,
         "width": round2(width),
-        "blend": "screen",
+        "blend": glow_blend(context),
         "frames": frames
     })
 }
@@ -1147,6 +1200,332 @@ fn compile_pendulum_sway(recipe: &Value, closes: bool) -> Value {
             {"at": 1.0, "turn": round2(angle * 0.82), "shift": round2(shift * 0.8)}
         ])
     }
+}
+
+/// 星轨彗星绕球：三层精确刚体轨道（外柔光尾 + 锐利主光弧 + 菱形星核）沿球缘流畅巡航。
+fn compile_comet_orbit(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Vec<Value> {
+    let (def_color, def_hl) = default_colors(context);
+    let color = pick_hex(recipe["color"].as_str(), &def_color);
+    let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
+    let radius = recipe["radius"].as_f64().unwrap_or(44.5).clamp(36.0, 47.0);
+    let start_deg = recipe["startAngle"].as_f64().unwrap_or(-120.0).clamp(-360.0, 360.0);
+    let tail_deg = recipe["span"].as_f64().unwrap_or(54.0).clamp(24.0, 96.0);
+    let ccw = recipe["direction"].as_str() == Some("ccw");
+    let sweep = if closes {
+        if ccw { -360.0 } else { 360.0 }
+    } else {
+        let s = recipe["sweep"].as_f64().unwrap_or(140.0).clamp(-300.0, 300.0);
+        if ccw && s > 0.0 { -s } else { s }
+    };
+    let tail_span = if sweep < 0.0 { tail_deg } else { -tail_deg };
+    let tail_points = sample_arc_points(50.0, 50.0, radius, start_deg + tail_span, -tail_span, 7);
+    let core_points = sample_arc_points(50.0, 50.0, radius, start_deg + tail_span * 0.45, -tail_span * 0.45, 5);
+    let head_rad = start_deg * PI / 180.0;
+    let hx = 50.0 + radius * head_rad.cos();
+    let hy = 50.0 + radius * head_rad.sin();
+    let nx = head_rad.cos();
+    let ny = head_rad.sin();
+    let tx = -ny;
+    let ty = nx;
+    let head_points = vec![
+        [round2((hx + tx * 3.8).clamp(1.0, 99.0)), round2((hy + ty * 3.8).clamp(1.0, 99.0))],
+        [round2((hx + nx * 2.2).clamp(1.0, 99.0)), round2((hy + ny * 2.2).clamp(1.0, 99.0))],
+        [round2((hx - tx * 3.2).clamp(1.0, 99.0)), round2((hy - ty * 3.2).clamp(1.0, 99.0))],
+        [round2((hx - nx * 2.2).clamp(1.0, 99.0)), round2((hy - ny * 2.2).clamp(1.0, 99.0))],
+    ];
+
+    let build_orbit = |pts: &[[f64; 2]], peak_opacity: f64| -> Value {
+        let steps = if closes { 10usize } else { 5usize };
+        let mut frames = Vec::with_capacity(steps + 1);
+        for i in 0..=steps {
+            let at = round2(i as f64 / steps as f64);
+            let deg = sweep * (i as f64 / steps as f64);
+            let (x, y, turn) = orbit_pose_for_points(pts, deg);
+            let opacity = if closes {
+                peak_opacity
+            } else if i == 0 {
+                0.0
+            } else {
+                peak_opacity
+            };
+            frames.push(json!({
+                "at": at,
+                "x": x,
+                "y": y,
+                "turn": turn,
+                "opacity": round2(opacity),
+                "easing": if closes { "linear" } else { "ease-out" }
+            }));
+        }
+        Value::Array(frames)
+    };
+
+    vec![
+        json!({
+            "kind": "ribbon",
+            "points": tail_points,
+            "color": color,
+            "highlight": highlight,
+            "width": 6.5,
+            "blend": glow_blend(context),
+            "frames": build_orbit(&tail_points, 0.56)
+        }),
+        json!({
+            "kind": "contour",
+            "points": core_points,
+            "color": color,
+            "highlight": highlight,
+            "width": 2.4,
+            "frames": build_orbit(&core_points, 0.96)
+        }),
+        json!({
+            "kind": "facet",
+            "points": head_points,
+            "color": if is_dark_context(context) { highlight.clone() } else { color },
+            "highlight": highlight,
+            "frames": build_orbit(&head_points, 0.98)
+        }),
+    ]
+}
+
+/// 极光流光双带：球缘两侧错拍流淌的双层渐变光带，既有明暗呼吸又有曲率推进。
+fn compile_aurora_ribbon(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Vec<Value> {
+    let (def_color, def_hl) = default_colors(context);
+    let color = pick_hex(recipe["color"].as_str(), &def_color);
+    let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
+    let secondary = pick_hex(recipe["secondaryColor"].as_str(), if is_dark_context(context) { "#8EA8FF" } else { "#5A7EA6" });
+    let radius = recipe["radius"].as_f64().unwrap_or(43.5).clamp(36.0, 47.0);
+    let start_deg = recipe["startAngle"].as_f64().unwrap_or(-145.0).clamp(-360.0, 360.0);
+    let span = recipe["span"].as_f64().unwrap_or(112.0).clamp(60.0, 160.0);
+    let sweep = recipe["sweep"].as_f64().unwrap_or(95.0).clamp(-180.0, 180.0);
+
+    let pts_a = sample_arc_points(50.0, 50.0, radius, start_deg, span, 7);
+    let pts_b = sample_arc_points(50.0, 50.0, (radius - 2.6).max(34.0), start_deg + 170.0, span * 0.85, 7);
+    let build_flow = |pts: &[[f64; 2]], dir: f64, delay: f64| -> Value {
+        let p0 = orbit_pose_for_points(pts, -dir * sweep * 0.35);
+        let p1 = orbit_pose_for_points(pts, 0.0);
+        let p2 = orbit_pose_for_points(pts, dir * sweep * 0.45);
+        let p3 = orbit_pose_for_points(pts, dir * sweep * 0.72);
+        if !closes {
+            return json!([
+                {"at": 0.0, "x": p0.0, "y": p0.1, "turn": p0.2, "opacity": 0.0, "reveal": 0.2, "easing": "ease-out"},
+                {"at": 0.55, "x": p1.0, "y": p1.1, "turn": p1.2, "opacity": 0.92, "reveal": 1.0, "easing": "ease-out"},
+                {"at": 1.0, "x": p2.0, "y": p2.1, "turn": p2.2, "opacity": 0.88, "reveal": 1.0}
+            ]);
+        }
+        let a1 = round2((0.18 + delay).min(0.45));
+        let a2 = round2((0.48 + delay).min(0.72));
+        let a3 = round2((0.76 + delay).min(0.92));
+        json!([
+            {"at": 0.0, "x": p0.0, "y": p0.1, "turn": p0.2, "opacity": 0.0, "reveal": 0.15, "easing": "ease-in-out"},
+            {"at": a1, "x": p1.0, "y": p1.1, "turn": p1.2, "opacity": 0.88, "reveal": 0.92, "easing": "ease-in-out"},
+            {"at": a2, "x": p2.0, "y": p2.1, "turn": p2.2, "opacity": 0.94, "reveal": 1.0, "easing": "ease-out"},
+            {"at": a3, "x": p3.0, "y": p3.1, "turn": p3.2, "opacity": 0.0, "reveal": 0.25},
+            {"at": 1.0, "x": p0.0, "y": p0.1, "turn": p0.2, "opacity": 0.0, "reveal": 0.15}
+        ])
+    };
+    vec![
+        json!({
+            "kind": "ribbon",
+            "points": pts_a,
+            "color": color,
+            "highlight": highlight,
+            "width": 7.2,
+            "blend": glow_blend(context),
+            "frames": build_flow(&pts_a, 1.0, 0.0)
+        }),
+        json!({
+            "kind": "ribbon",
+            "points": pts_b,
+            "color": secondary,
+            "highlight": highlight,
+            "width": 5.0,
+            "blend": glow_blend(context),
+            "frames": build_flow(&pts_b, -1.0, 0.14)
+        }),
+    ]
+}
+
+/// 水波涟漪扩散：两圈以球心 (50,50) 对称展开的细环错拍向外漾开，清爽克制。
+fn compile_ripple_wave(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Vec<Value> {
+    let (def_color, def_hl) = default_colors(context);
+    let color = pick_hex(recipe["color"].as_str(), &def_color);
+    let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
+    let width = recipe["width"].as_f64().unwrap_or(2.2).clamp(1.2, 5.0);
+    // 12 点平滑闭合圆环（ribbon Catmull-Rom 曲线），中心严格在 (50,50)
+    let ring = sample_arc_points(50.0, 50.0, 44.0, -90.0, 360.0, 12);
+    if !closes {
+        return vec![json!({
+            "kind": "ribbon",
+            "points": ring,
+            "color": color,
+            "highlight": highlight,
+            "width": round2(width),
+            "frames": [
+                {"at": 0.0, "scaleX": 0.78, "scaleY": 0.78, "opacity": 0.0, "easing": "ease-out"},
+                {"at": 0.55, "scaleX": 1.01, "scaleY": 1.01, "opacity": 0.86, "easing": "ease-out"},
+                {"at": 1.0, "scaleX": 1.0, "scaleY": 1.0, "opacity": 0.78}
+            ]
+        })];
+    }
+    vec![
+        json!({
+            "kind": "ribbon",
+            "points": ring,
+            "color": color,
+            "highlight": highlight,
+            "width": round2(width),
+            "frames": [
+                {"at": 0.0, "scaleX": 0.68, "scaleY": 0.68, "opacity": 0.0, "easing": "ease-out"},
+                {"at": 0.16, "scaleX": 0.78, "scaleY": 0.78, "opacity": 0.88, "easing": "ease-out"},
+                {"at": 0.62, "scaleX": 1.05, "scaleY": 1.05, "opacity": 0.0},
+                {"at": 1.0, "scaleX": 0.68, "scaleY": 0.68, "opacity": 0.0}
+            ]
+        }),
+        json!({
+            "kind": "ribbon",
+            "points": ring,
+            "color": color,
+            "highlight": highlight,
+            "width": round2((width * 0.75).max(1.2)),
+            "frames": [
+                {"at": 0.0, "scaleX": 0.68, "scaleY": 0.68, "opacity": 0.0},
+                {"at": 0.34, "scaleX": 0.68, "scaleY": 0.68, "opacity": 0.0, "easing": "ease-out"},
+                {"at": 0.50, "scaleX": 0.80, "scaleY": 0.80, "opacity": 0.76, "easing": "ease-out"},
+                {"at": 0.92, "scaleX": 1.06, "scaleY": 1.06, "opacity": 0.0},
+                {"at": 1.0, "scaleX": 0.68, "scaleY": 0.68, "opacity": 0.0}
+            ]
+        }),
+    ]
+}
+
+/// 雷达扇光扫描：外圈渐变弧扇 + 锋利前导光标沿球缘 360° 巡扫，科技仪表质感。
+fn compile_radar_sweep(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Vec<Value> {
+    let (def_color, def_hl) = default_colors(context);
+    let color = pick_hex(recipe["color"].as_str(), &def_color);
+    let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
+    let start_deg = recipe["startAngle"].as_f64().unwrap_or(-90.0).clamp(-360.0, 360.0);
+    let span = recipe["span"].as_f64().unwrap_or(52.0).clamp(25.0, 90.0);
+    let sweep = if closes { 360.0 } else { recipe["sweep"].as_f64().unwrap_or(150.0).clamp(-300.0, 300.0) };
+
+    let outer = sample_arc_points(50.0, 50.0, 46.5, start_deg - span, span, 5);
+    let mut inner = sample_arc_points(50.0, 50.0, 34.5, start_deg - span, span, 4);
+    inner.reverse();
+    let mut wedge = outer;
+    wedge.extend(inner);
+
+    let lead_rad = start_deg * PI / 180.0;
+    let lead = vec![
+        [round2(50.0 + 34.0 * lead_rad.cos()), round2(50.0 + 34.0 * lead_rad.sin())],
+        [round2(50.0 + 40.5 * lead_rad.cos()), round2(50.0 + 40.5 * lead_rad.sin())],
+        [round2(50.0 + 46.8 * lead_rad.cos()), round2(50.0 + 46.8 * lead_rad.sin())],
+    ];
+    let build = |pts: &[[f64; 2]], peak: f64| -> Value {
+        let steps = if closes { 10usize } else { 5usize };
+        let mut frames = Vec::with_capacity(steps + 1);
+        for i in 0..=steps {
+            let (x, y, turn) = orbit_pose_for_points(pts, sweep * (i as f64 / steps as f64));
+            frames.push(json!({
+                "at": round2(i as f64 / steps as f64),
+                "x": x, "y": y, "turn": turn,
+                "opacity": if !closes && i == 0 { 0.0 } else { round2(peak) },
+                "easing": if closes { "linear" } else { "ease-out" }
+            }));
+        }
+        Value::Array(frames)
+    };
+    vec![
+        json!({
+            "kind": "facet",
+            "points": wedge,
+            "color": color,
+            "highlight": highlight,
+            "blend": glow_blend(context),
+            "frames": build(&wedge, if is_dark_context(context) { 0.52 } else { 0.34 })
+        }),
+        json!({
+            "kind": "contour",
+            "points": lead,
+            "color": color,
+            "highlight": highlight,
+            "width": 2.4,
+            "frames": build(&lead, 0.95)
+        }),
+    ]
+}
+
+/// 琉璃棱镜折射：对角两枚收尖月牙高光贴合球面曲率错拍掠过。
+fn compile_prism_shimmer(recipe: &Value, closes: bool, context: Option<&BallSurfaceContext>) -> Vec<Value> {
+    let mut r1 = recipe.clone();
+    if r1.get("startAngle").is_none() { r1["startAngle"] = json!(-148.0); }
+    if r1.get("span").is_none() { r1["span"] = json!(62.0); }
+    if r1.get("sweep").is_none() { r1["sweep"] = json!(118.0); }
+    if r1.get("width").is_none() { r1["width"] = json!(6.5); }
+    let mut layers = compile_arc_glint(&r1, closes, context);
+    let (def_color, def_hl) = default_colors(context);
+    let color = pick_hex(recipe["color"].as_str(), &def_color);
+    let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
+    let counter_pts = sample_arc_points(50.0, 50.0, 44.0, 28.0, 48.0, 5);
+    let c0 = orbit_pose_for_points(&counter_pts, -35.0);
+    let c1 = orbit_pose_for_points(&counter_pts, 5.0);
+    let c2 = orbit_pose_for_points(&counter_pts, 45.0);
+    layers.push(json!({
+        "kind": "contour",
+        "points": counter_pts,
+        "color": color,
+        "highlight": highlight,
+        "width": 2.2,
+        "frames": if closes {
+            json!([
+                {"at": 0.0, "x": c0.0, "y": c0.1, "turn": c0.2, "opacity": 0.0},
+                {"at": 0.24, "x": c0.0, "y": c0.1, "turn": c0.2, "opacity": 0.0, "easing": "ease-out"},
+                {"at": 0.52, "x": c1.0, "y": c1.1, "turn": c1.2, "opacity": 0.88, "easing": "ease-in-out"},
+                {"at": 0.78, "x": c2.0, "y": c2.1, "turn": c2.2, "opacity": 0.0},
+                {"at": 1.0, "x": c2.0, "y": c2.1, "turn": c2.2, "opacity": 0.0}
+            ])
+        } else {
+            json!([
+                {"at": 0.0, "x": c0.0, "y": c0.1, "turn": c0.2, "opacity": 0.0, "easing": "ease-out"},
+                {"at": 0.65, "x": c1.0, "y": c1.1, "turn": c1.2, "opacity": 0.9, "easing": "ease-out"},
+                {"at": 1.0, "x": c2.0, "y": c2.1, "turn": c2.2, "opacity": 0.85}
+            ])
+        }
+    }));
+    layers
+}
+
+/// 果冻 Q 弹活力：三拍体积守恒弹性压扁与舒展过冲，小尺寸下也有饱满触感。
+fn compile_jelly_pop(recipe: &Value, closes: bool) -> (Value, Option<u32>) {
+    let k = recipe["intensity"].as_f64().unwrap_or(1.05).clamp(0.5, 1.3);
+    let sx_wide = round2((1.0 + 0.075 * k).clamp(1.02, 1.08));
+    let sy_flat = round2((1.0 - 0.18 * k).clamp(0.74, 0.92));
+    let sx_tall = round2((1.0 - 0.065 * k).clamp(0.90, 0.97));
+    let sy_tall = round2((1.0 + 0.10 * k).clamp(1.03, 1.14));
+    let lift_dn = round2((4.8 * k).clamp(2.0, 7.5));
+    let lift_up = round2((-3.8 * k).clamp(-6.5, -1.5));
+    if !closes {
+        return (
+            json!([
+                {"at": 0.0, "easing": "snappy"},
+                {"at": 0.42, "lift": lift_dn, "scaleX": sx_wide, "scaleY": sy_flat, "easing": "spring"},
+                {"at": 0.78, "lift": round2(lift_dn * 0.65), "scaleX": round2(1.0 + (sx_wide - 1.0) * 0.7), "scaleY": round2(sy_flat + 0.04), "easing": "snappy"},
+                {"at": 1.0, "lift": round2(lift_dn * 0.75), "scaleX": round2(1.0 + (sx_wide - 1.0) * 0.78), "scaleY": round2(sy_flat + 0.03)}
+            ]),
+            Some(78),
+        );
+    }
+    (
+        json!([
+            {"at": 0.0, "easing": "ease-in"},
+            {"at": 0.18, "lift": lift_dn, "scaleX": sx_wide, "scaleY": sy_flat, "easing": "spring"},
+            {"at": 0.40, "lift": lift_up, "scaleX": sx_tall, "scaleY": sy_tall, "easing": "ease-in-out"},
+            {"at": 0.58, "lift": round2(lift_dn * 0.35), "scaleX": round2(1.0 + (sx_wide - 1.0) * 0.45), "scaleY": round2(1.0 - (1.0 - sy_flat) * 0.42), "easing": "spring"},
+            {"at": 0.74, "lift": round2(lift_up * 0.25), "scaleX": 0.985, "scaleY": 1.025, "easing": "ease-out"},
+            {"at": 0.86},
+            {"at": 1.0}
+        ]),
+        None,
+    )
 }
 
 /// 将模型输出的语义动效原语（`recipes`）确定性编译为标准 v3 `frames` / `layers` / `split`。
@@ -1181,18 +1560,18 @@ pub(crate) fn compile_shell_recipes(
             .unwrap_or_default();
 
         for recipe in recipes.iter().take(4) {
-            let kind = recipe["kind"].as_str().unwrap_or("");
-            match kind {
-                "arc-glint" => {
+            let raw_kind = recipe["kind"].as_str().unwrap_or("").trim().to_ascii_lowercase();
+            match raw_kind.as_str() {
+                "arc-glint" | "glint" | "light-sweep" => {
                     layers.extend(compile_arc_glint(recipe, closes, context));
                 }
-                "rim-sweep" => {
+                "rim-sweep" | "rim" | "border-sweep" => {
                     layers.push(compile_rim_sweep(recipe, closes, context));
                 }
-                "edge-wash" => {
+                "edge-wash" | "wash" | "glow" | "aura" => {
                     layers.push(compile_edge_wash(recipe, closes, context));
                 }
-                "elastic-body" => {
+                "elastic-body" | "elastic" | "press" => {
                     let (frames, release_ms) = compile_elastic_body(recipe, state, closes);
                     scene_obj.insert("frames".into(), frames);
                     if state == "pressed" && !scene_obj.contains_key("releaseMs") {
@@ -1201,21 +1580,45 @@ pub(crate) fn compile_shell_recipes(
                         }
                     }
                 }
-                "split-choreo" => {
+                "split-choreo" | "split" => {
                     scene_obj.insert("split".into(), compile_split_choreo(recipe, closes));
                 }
-                "dual-arcs" => {
+                "dual-arcs" | "arcs" => {
                     layers.extend(compile_dual_arcs(recipe, closes, context));
                 }
-                "pulse-ring" => {
+                "pulse-ring" | "pulse" | "ring" => {
                     layers.push(compile_pulse_ring(recipe, closes, context));
                 }
-                "pendulum-sway" => {
+                "pendulum-sway" | "pendulum" | "sway" => {
                     scene_obj.insert("frames".into(), compile_pendulum_sway(recipe, closes));
+                }
+                "comet-orbit" | "comet" | "orbit" | "star-orbit" => {
+                    layers.extend(compile_comet_orbit(recipe, closes, context));
+                }
+                "aurora-ribbon" | "aurora" | "ribbon-flow" => {
+                    layers.extend(compile_aurora_ribbon(recipe, closes, context));
+                }
+                "ripple-wave" | "ripple" | "wave" => {
+                    layers.extend(compile_ripple_wave(recipe, closes, context));
+                }
+                "radar-sweep" | "radar" | "scan" => {
+                    layers.extend(compile_radar_sweep(recipe, closes, context));
+                }
+                "prism-shimmer" | "prism" | "shimmer" | "glass" => {
+                    layers.extend(compile_prism_shimmer(recipe, closes, context));
+                }
+                "jelly-pop" | "jelly" | "bounce-pop" => {
+                    let (frames, release_ms) = compile_jelly_pop(recipe, closes);
+                    scene_obj.insert("frames".into(), frames);
+                    if state == "pressed" && !scene_obj.contains_key("releaseMs") {
+                        if let Some(ms) = release_ms {
+                            scene_obj.insert("releaseMs".into(), json!(ms));
+                        }
+                    }
                 }
                 other => {
                     return Err(format!(
-                        "{state}.recipes 包含未知原语 {other}。仅支持 arc-glint、rim-sweep、edge-wash、elastic-body、split-choreo、dual-arcs、pulse-ring、pendulum-sway。"
+                        "{state}.recipes 包含未知原语 {other}。支持 comet-orbit、aurora-ribbon、ripple-wave、radar-sweep、prism-shimmer、jelly-pop、arc-glint、rim-sweep、edge-wash、elastic-body、split-choreo、dual-arcs、pulse-ring、pendulum-sway。"
                     ));
                 }
             }
@@ -1491,5 +1894,93 @@ mod tests {
         let parsed_noisy = ball_shell::parse(&serde_json::to_vec(&noisy).unwrap())
             .expect("sanitized noisy v3 motion should pass validation");
         assert!(!parsed_noisy.is_static());
+    }
+
+    #[test]
+    fn six_new_procedural_recipes_compile_and_pass_aesthetics_on_light_and_dark() {
+        let light_ctx = BallSurfaceContext {
+            tone: Some("light".into()),
+            paper_color: Some("#F8F5EB".into()),
+            accent_color: Some("#4D7770".into()),
+            shape: Some("circle".into()),
+        };
+        let dark_ctx = BallSurfaceContext {
+            tone: Some("dark".into()),
+            paper_color: Some("#1C222A".into()),
+            accent_color: Some("#66D6C4".into()),
+            shape: Some("circle".into()),
+        };
+
+        for (label, ctx, expect_screen) in [
+            ("light", &light_ctx, false),
+            ("dark", &dark_ctx, true),
+        ] {
+            let mut raw = json!({
+                "format": "edgenote.ball-shell-motion",
+                "version": 3,
+                "name": format!("六大新配方-{label}"),
+                "states": {
+                    "idle": {
+                        "durationMs": 3400,
+                        "recipes": [
+                            { "kind": "comet-orbit", "startAngle": -135, "radius": 44, "span": 56 }
+                        ]
+                    },
+                    "focus": {
+                        "durationMs": 3600,
+                        "recipes": [
+                            { "kind": "aurora-ribbon", "startAngle": -125, "span": 100 }
+                        ]
+                    },
+                    "upcoming": {
+                        "durationMs": 3000,
+                        "recipes": [
+                            { "kind": "ripple-wave", "radius": 44.5, "width": 2.4 }
+                        ]
+                    },
+                    "deadline": {
+                        "durationMs": 2800,
+                        "recipes": [
+                            { "kind": "radar-sweep", "startAngle": -100, "span": 54, "radius": 44 }
+                        ]
+                    },
+                    "hover": {
+                        "durationMs": 420,
+                        "recipes": [
+                            { "kind": "prism-shimmer", "startAngle": -130, "holdEnd": true },
+                            { "kind": "jelly-pop", "intensity": 0.9 }
+                        ]
+                    },
+                    "pressed": {
+                        "durationMs": 190,
+                        "recipes": [
+                            { "kind": "jelly-pop", "intensity": 1.1 }
+                        ]
+                    }
+                }
+            });
+
+            assert!(compile_shell_recipes(&mut raw, Some(ctx)).unwrap(), "{label} should compile");
+            evaluate_shell_aesthetics(&raw, Some(ctx))
+                .unwrap_or_else(|err| panic!("{label} aesthetics failed: {err}"));
+
+            let idle_layers = raw["states"]["idle"]["layers"].as_array().unwrap();
+            assert_eq!(idle_layers.len(), 3, "{label} comet-orbit should emit 3 layers");
+            let first_blend = idle_layers[0]["blend"].as_str().unwrap_or("normal");
+            assert_eq!(
+                first_blend == "screen",
+                expect_screen,
+                "{label} blend mismatch: got {first_blend}"
+            );
+            assert!(
+                raw["states"]["pressed"]["releaseMs"].as_u64().is_some(),
+                "{label} jelly-pop pressed should include releaseMs"
+            );
+
+            let bytes = serde_json::to_vec(&raw).unwrap();
+            let parsed = ball_shell::parse(&bytes)
+                .unwrap_or_else(|err| panic!("{label} strict v3 parse failed: {err}"));
+            assert!(!parsed.is_static());
+        }
     }
 }

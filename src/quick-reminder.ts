@@ -14,6 +14,8 @@ const numberPattern = '[0-9]{1,2}|[零〇一二两三四五六七八九十]{1,3}
 const relativeDay = /^(今天|今日|今早|今晚上?|明天|明日|明早|明晚上?|后天)/u;
 const weekday = /^(本|这|下)?(?:周|星期)([一二三四五六日天])/u;
 const absoluteDay = /^\d{4}-\d{2}-\d{2}(?!\d)/u;
+const monthDay = /^(?<m>[01]?[0-9])月(?<d>[0-3]?[0-9])[日号]/u;
+const relativeOffset = /^(?:(?<halfHour>半个?小时)|(?<relHours>[0-9]{1,2}|[一二两三四五六七八九十])(?:(?<plusHalf>个半)?小时)|(?<relMinutes>[0-9]{1,3}|[一二两三四五六七八九十]{1,3})分钟?)后/u;
 const reminderRequest = /^(?:请)?提醒我[\s，,：:]*/u;
 const periodPattern = '凌晨|早晨|早上|上午|中午|下午|傍晚|晚上|夜里';
 const periodPrefix = new RegExp(`^(?:${periodPattern})[\\s，,：:]*`, 'u');
@@ -84,14 +86,43 @@ export function parseQuickReminder(text: string, now = new Date()): QuickReminde
   const absolute = absoluteDay.exec(normalized);
   const dateMatch = relative ?? weekly ?? absolute;
   if (Number.isNaN(now.getTime())) return null;
-  const dateLength = dateMatch?.[0].length;
+  const relSpan = relativeOffset.exec(normalized);
+  if (relSpan?.groups) {
+    const afterRel = raw.slice(relSpan[0].length).replace(/^[\s，,：:；;。]+/u, '');
+    const relTitle = afterRel.replace(reminderRequest, '').trim();
+    if (relTitle) {
+      let deltaMinutes = 0;
+      if (relSpan.groups.halfHour) {
+        deltaMinutes = 30;
+      } else if (relSpan.groups.relHours) {
+        const h = numberValue(relSpan.groups.relHours);
+        if (h > 0 && h <= 48) deltaMinutes = h * 60 + (relSpan.groups.plusHalf ? 30 : 0);
+      } else if (relSpan.groups.relMinutes) {
+        const m = numberValue(relSpan.groups.relMinutes);
+        if (m > 0 && m <= 720) deltaMinutes = m;
+      }
+      if (deltaMinutes > 0) {
+        const target = new Date(now.getTime() + deltaMinutes * 60_000);
+        return {
+          title: relTitle,
+          choices: [{
+            date: dateKey(target),
+            time: `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')}`,
+          }],
+        };
+      }
+    }
+  }
+  const md = !relative && !weekly && !absolute ? monthDay.exec(normalized) : null;
+  const anyDateMatch = dateMatch ?? md;
+  const dateLength = anyDateMatch?.[0].length;
   const timeMatch = clock.exec(normalized.slice(dateLength ?? 0));
   if (!timeMatch?.groups) return unresolvedReminder(input, raw, dateLength);
   const { hour24, minute24, hour, fraction, minute, period: typedPeriod } = timeMatch.groups;
   const end = (dateLength ?? 0) + timeMatch[0].length;
   const suffix = raw.slice(end);
   const afterTime = suffix.replace(/^[\s，,：:；;。]+/u, '');
-  if (!dateMatch && !typedPeriod && hour24 === undefined && raw === input && !reminderRequest.test(afterTime)) return null;
+  if (!anyDateMatch && !typedPeriod && hour24 === undefined && raw === input && !reminderRequest.test(afterTime)) return null;
   const title = afterTime.replace(reminderRequest, '').trim();
   if (!title || /^\.[A-Za-z0-9]+(?:\s|$)/u.test(suffix) || /^[0-9０-９:：]/u.test(suffix)) {
     return unresolvedReminder(input, raw, dateLength);
@@ -113,7 +144,7 @@ export function parseQuickReminder(text: string, now = new Date()): QuickReminde
     return target;
   };
   const dayGroups: Date[] = [];
-  if (!dateMatch) dayGroups.push(base);
+  if (!anyDateMatch) dayGroups.push(base);
   else if (note) dayGroups.push(offset(dayOffsets[note]));
   if (weekly) {
     const delta = weekdays[weekly[2]] - (base.getDay() || 7);
@@ -124,6 +155,19 @@ export function parseQuickReminder(text: string, now = new Date()): QuickReminde
   }
   const absoluteDate = absolute ? parseDay(absolute[0]) : null;
   if (absoluteDate) dayGroups.push(absoluteDate);
+  if (md?.groups) {
+    const monthNum = Number(md.groups.m);
+    const dayNum = Number(md.groups.d);
+    if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
+      let year = now.getFullYear();
+      let candidateDay = parseDay(`${year}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`);
+      if (candidateDay && dateKey(candidateDay) < dateKey(now)) {
+        year += 1;
+        candidateDay = parseDay(`${year}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`);
+      }
+      if (candidateDay) dayGroups.push(candidateDay);
+    }
+  }
 
   let acceptedDays = 0;
   for (const date of dayGroups) {

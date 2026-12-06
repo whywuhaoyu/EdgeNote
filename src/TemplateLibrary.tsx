@@ -216,7 +216,16 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
       <aside aria-label="模板列表">
         <div className="template-library-tools">
           <label className="template-search"><Icon name="search" size={15} /><input type="search" aria-label="搜索模板"
-            placeholder="搜索" value={query} onChange={event => setQuery(event.target.value)} /></label>
+            placeholder="搜索模板…" value={query} onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); setQuery(''); } }} />
+            {query && <button type="button" className="template-search-clear" aria-label="清空模板搜索"
+              onClick={event => {
+                const input = event.currentTarget.parentElement?.querySelector('input');
+                event.preventDefault();
+                setQuery('');
+                input?.focus({ preventScroll: true });
+              }}><Icon name="close" size={12} /></button>}
+          </label>
           <button type="button" className="plain-button template-new" aria-label="新建模板" title="新建模板" disabled={locked}
             onClick={() => { void select(); }}><Icon name="plus" size={15} /><span>新建</span></button>
         </div>

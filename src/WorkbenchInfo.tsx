@@ -5,14 +5,30 @@ import changelog from '../CHANGELOG.md?raw';
 import { Icon } from './icons';
 import './workbench-info.css';
 
+function extractVersionToken(title: string): string | undefined {
+  return /^v?(\d+\.\d+\.\d+(?:-[\w.]+)?)\b/.exec(title.trim())?.[1];
+}
+
+function compareReleaseTitles(a: string, b: string): number {
+  const parse = (title: string) => {
+    const match = /^v?(\d+)\.(\d+)\.(\d+)\b/.exec(title.trim());
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  };
+  const va = parse(a);
+  const vb = parse(b);
+  if (!va || !vb) return 0;
+  return vb[0] - va[0] || vb[1] - va[1] || vb[2] - va[2];
+}
+
 const releases = changelog.split(/^## /m).slice(1).map(section => {
   const [summary, ...topics] = section.split(/^### /m);
   const parse = (text: string) => {
     const [title, ...lines] = text.trim().split(/\r?\n/);
-    return { title, items: lines.filter(line => line.startsWith('- ')).map(line => line.slice(2)) };
+    return { title, versionToken: extractVersionToken(title), items: lines.filter(line => line.startsWith('- ')).map(line => line.slice(2)) };
   };
   return { ...parse(summary), topics: topics.map(parse).filter(topic => topic.items.length) };
-}).filter(release => release.items.length || release.topics.length);
+}).filter(release => release.items.length || release.topics.length)
+  .sort((a, b) => compareReleaseTitles(a.title, b.title));
 
 const releasesPerPage = 7;
 const releasePageCount = Math.ceil(releases.length / releasesPerPage);
@@ -38,10 +54,11 @@ function WorkbenchChanges() {
   return <div className="workbench-info-changes">
     <div ref={content} id={contentId} className="workbench-info-content" role="region" tabIndex={0} aria-label="各版本变更">
       <div className="workbench-releases">
-        {releases.slice(firstRelease, firstRelease + releasesPerPage).map(({ title, items, topics }, index) => {
-          const latest = firstRelease + index === 0;
-          return <details className="workbench-release" key={title} open={latest}>
-            <summary><span>{title}</span>{latest && title.startsWith(version) && <small>当前版本</small>}</summary>
+        {releases.slice(firstRelease, firstRelease + releasesPerPage).map(({ title, versionToken, items, topics }, index) => {
+          const isCurrent = versionToken === version;
+          const defaultOpen = isCurrent || (firstRelease === 0 && index === 0);
+          return <details className="workbench-release" key={title} data-current={isCurrent || undefined} open={defaultOpen}>
+            <summary><span>{title}</span>{isCurrent && <small className="workbench-release-current">当前版本</small>}</summary>
             <ChangesList items={items} />
             {topics.map(topic => <details className="workbench-release-topic" key={topic.title}>
               <summary>{topic.title}</summary>
@@ -53,7 +70,7 @@ function WorkbenchChanges() {
       </div>
     </div>
     {releasePageCount > 1 && <nav className="workbench-release-pages" aria-label="版本更新记录分页">
-      <span role="status">第 {page + 1} 页 / 共 {releasePageCount} 页</span>
+      <span role="status">第 {page + 1} 页 / 共 {releasePageCount} 页 · 共 {releases.length} 个版本</span>
       <div>
         <button type="button" aria-controls={contentId} aria-disabled={page === 0}
           onClick={() => goToPage(page - 1)}>上一页</button>

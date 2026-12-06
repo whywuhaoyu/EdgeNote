@@ -263,6 +263,12 @@ export const FormattedTextarea = forwardRef<HTMLTextAreaElement, FormatterProps>
         setComposing(false);
         if (saved) remember(saved.state, { text, styles: textStyles }, saved.selection);
         onCompositionEnd?.(event);
+      }} onBlur={event => {
+        if (composition.current) {
+          composition.current = undefined;
+          setComposing(false);
+        }
+        textareaProps.onBlur?.(event);
       }} onChange={event => {
         const nextText = (writeText ? writeText(event.currentTarget.value) : event.currentTarget.value).replace(/\r\n?/g, '\n');
         const previous = composition.current?.state ?? { text, styles: textStyles };

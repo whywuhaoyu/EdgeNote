@@ -437,6 +437,9 @@ pub async fn set_note_window(
     app: AppHandle,
     topmost: Option<bool>,
     collapsed: Option<bool>,
+    dock_side: Option<crate::repository::NoteDockSide>,
+    pinned_expanded: Option<bool>,
+    peek: Option<bool>,
     generation: Option<u64>,
 ) -> Result<(), String> {
     let id = note_for_label(source.label()).ok_or("请在正文编辑窗口中调整窗口。")?;
@@ -457,6 +460,16 @@ pub async fn set_note_window(
             .get(&id)
             .cloned()
             .unwrap_or_default();
+        if let Some(peek_state) = peek {
+            if layout.collapsed
+                && topmost.is_none()
+                && collapsed.is_none()
+                && dock_side.is_none()
+                && pinned_expanded.is_none()
+            {
+                return windowing::place_note_with_peek(&source, &layout, peek_state);
+            }
+        }
         let mut patch = geometry(&source, &layout)?;
         if let Some(x) = patch.x {
             layout.x = x;
@@ -474,11 +487,38 @@ pub async fn set_note_window(
         if let Some(topmost) = topmost {
             layout.topmost = topmost;
         }
+        let resolved_side = if let Some(side) = dock_side {
+            Some(side)
+        } else if collapsed == Some(true) && !previous.collapsed {
+            windowing::infer_note_dock_side(&source)
+        } else {
+            None
+        };
+        if let Some(side) = resolved_side {
+            layout.dock_side = Some(side);
+        }
+        if let Some(pinned) = pinned_expanded {
+            layout.pinned_expanded = pinned;
+        }
         if let Some(collapsed) = collapsed {
             layout.collapsed = collapsed;
+            if collapsed {
+                layout.pinned_expanded = false;
+            }
         }
         patch.topmost = topmost;
-        patch.collapsed = collapsed;
+        patch.collapsed = collapsed.map(|c| {
+            if c {
+                patch.pinned_expanded = Some(false);
+            }
+            c
+        });
+        if resolved_side.is_some() {
+            patch.dock_side = resolved_side;
+        }
+        if pinned_expanded.is_some() {
+            patch.pinned_expanded = pinned_expanded;
+        }
         if let Err(message) = windowing::place_note(&source, &layout) {
             let _ = windowing::place_note(&source, &previous);
             return Err(message);
@@ -658,11 +698,38 @@ pub fn persist_note_geometry(app: &AppHandle, force: bool) -> Result<(), String>
             continue;
         }
         if let Some(window) = app.get_webview_window(&label_for_note(&id)) {
-            let patch = geometry(&window, layout)?;
+            if layout.collapsed {
+                continue;
+            }
+            let mut patch = geometry(&window, layout)?;
+            // 拖至屏幕左/右工作区外缘（<= 10px）松手且未设置固定展开时，自动贴边折叠停靠
+            if !layout.pinned_expanded {
+                if let Some((side, safe_x, safe_y)) = windowing::snapped_note_edge(&window) {
+                    let mut snapped = layout.clone();
+                    snapped.x = safe_x;
+                    snapped.y = safe_y;
+                    if let Some(w) = patch.width {
+                        snapped.width = w;
+                    }
+                    if let Some(h) = patch.height {
+                        snapped.height = h;
+                    }
+                    snapped.dock_side = Some(side);
+                    snapped.collapsed = true;
+                    if windowing::place_note(&window, &snapped).is_ok() {
+                        patch.x = Some(safe_x);
+                        patch.y = Some(safe_y);
+                        patch.dock_side = Some(side);
+                        patch.collapsed = Some(true);
+                    }
+                }
+            }
             if patch.x.is_some()
                 || patch.y.is_some()
                 || patch.width.is_some()
                 || patch.height.is_some()
+                || patch.collapsed.is_some()
+                || patch.dock_side.is_some()
             {
                 let mutation = runtime
                     .store

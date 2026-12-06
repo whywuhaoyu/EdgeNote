@@ -37,10 +37,12 @@ function EffectSwatch({ effect }: { effect: BallEffect }) {
   </span>;
 }
 
-export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop, onBackdrop, motionEnabled, busy, onChange }: {
+export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop, onBackdrop, motionEnabled, busy, onChange, studioMode, onPreviewEffect }: {
   settings: Settings; themeStyle: CSSProperties; tone: string; backdrop: 'light' | 'dark';
   onBackdrop: (backdrop: 'light' | 'dark') => void; motionEnabled: boolean; busy: boolean;
   onChange: (action: BallDesignAction) => Promise<Snapshot>;
+  studioMode?: boolean;
+  onPreviewEffect?: (design: BallDesign | undefined, scenario: BallScenario, playKey: number) => void;
 }) {
   const [scope, setScope] = useState<Scope>('all');
   const [scenario, setScenario] = useState<BallScenario>('idle');
@@ -90,6 +92,10 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
   const total = scenario === 'empty' ? 0 : upcoming ? 1 : 3;
   const subject = display === 'count' || scenario === 'empty' ? undefined : upcoming?.title ?? '整理本周工作';
   const locked = busy || working;
+  useEffect(() => {
+    if (!studioMode || !onPreviewEffect) return;
+    onPreviewEffect(design, scenario, replay);
+  }, [studioMode, onPreviewEffect, design, scenario, replay]);
   async function run(task: () => Promise<string | void>) {
     if (pending.current || busy) return;
     pending.current = true;
@@ -158,14 +164,14 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
         <EffectSwatch effect={item} />
         <span>{item.design.name}</span></button>)}</div>
       <div className="ball-effect-detail">
-        <div className="ball-effect-stage">
+        {!studioMode && <div className="ball-effect-stage">
         <header className="ball-effect-preview-heading"><h3 ref={previewHeading} tabIndex={-1}>{selected.design.name}</h3>
           <span>{sceneNames[scenario]}</span></header>
-        <div className="ball-effect-preview island-preview appearance-desktop-preview" data-tone={tone} data-backdrop={backdrop}
+        <div className="ball-effect-preview island-preview appearance-subpreview" data-tone={tone} data-backdrop={backdrop}
           data-preview-effect={selected.id} style={{ ...themeStyle, '--island-ball-size': (settings.floatingIslandSize ?? 56) + 'px',
             '--material-alpha': opacity + '%' } as CSSProperties}>
           <div className="island-ball-frame island-preview-ball-frame" data-shape={shape} role="img" aria-label={selected.design.name + '动效预览'}>
-            <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface={material}
+            <span className="ball-subpreview-ball island-ball-surface" data-shape={shape} data-surface={material}
               data-ball-style={settings.floatingIslandStyle ?? 'paper'}
               data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}
               data-display={display} data-urgent={Boolean(phase) || undefined}
@@ -181,7 +187,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
             </span>
           </div>
         </div>
-        </div>
+        </div>}
         <div className="ball-effect-tools">
         <div className="ball-effect-controls">
           <label>试播状态 <PaperSelect value={scenario} onChange={event => setScenario(event.currentTarget.value as BallScenario)}>
@@ -258,9 +264,11 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
         });
       }}>
         <label>搭配名称 <input autoFocus maxLength={64} value={copyName} disabled={locked}
+          aria-invalid={[...copyName.trim()].length > 32 || undefined}
           onChange={event => setCopyName(event.currentTarget.value)} /></label>
         <button type="button" className="plain-button" disabled={locked} onClick={() => setCopyName(undefined)}>取消</button>
         <button className="primary-button" disabled={locked || !copyName.trim() || [...copyName.trim()].length > 32}>保存副本</button>
+        {[...copyName.trim()].length > 32 && <small className="island-setting-hint" role="alert">请输入 32 字以内的名称。</small>}
       </form>}
     </div>}
     {feedback && <p className="ball-preset-feedback" data-error={feedback.error || undefined}

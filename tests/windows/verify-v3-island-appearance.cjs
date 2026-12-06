@@ -327,7 +327,7 @@ module.exports = async function verifyIslandAppearance({
   await shot(bench,'03-floating-ball-appearance');
   const beforePreviewOnly = await getSettings();
   const previewSize = () => preview.evaluate(el => [el.clientWidth,el.clientHeight]);
-  const foldDirection = () => preview.locator('header .glyph:last-child').evaluate(el => getComputedStyle(el).transform);
+  const foldDirection = () => preview.locator('header .island-preview-fold .glyph').evaluate(el => getComputedStyle(el).transform);
   const expandedRowsFit = () => preview.locator('.island-preview-list').evaluate(list => {
     const rows = [...list.querySelectorAll('.island-preview-agenda > div')];
     const bounds = list.getBoundingClientRect();

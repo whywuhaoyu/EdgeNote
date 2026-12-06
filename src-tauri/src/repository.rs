@@ -69,6 +69,13 @@ impl Default for Viewport {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteDockSide {
+    Left,
+    Right,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteWindow {
@@ -80,6 +87,10 @@ pub struct NoteWindow {
     pub visible: bool,
     #[serde(default)]
     pub collapsed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock_side: Option<NoteDockSide>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned_expanded: bool,
 }
 
 impl Default for NoteWindow {
@@ -92,6 +103,8 @@ impl Default for NoteWindow {
             topmost: false,
             visible: false,
             collapsed: false,
+            dock_side: None,
+            pinned_expanded: false,
         }
     }
 }
@@ -106,6 +119,8 @@ pub struct NoteWindowPatch {
     pub topmost: Option<bool>,
     pub visible: Option<bool>,
     pub collapsed: Option<bool>,
+    pub dock_side: Option<NoteDockSide>,
+    pub pinned_expanded: Option<bool>,
 }
 
 impl NoteWindowPatch {
@@ -130,6 +145,12 @@ impl NoteWindowPatch {
         }
         if let Some(value) = self.collapsed {
             window.collapsed = value;
+        }
+        if let Some(value) = self.dock_side {
+            window.dock_side = Some(value);
+        }
+        if let Some(value) = self.pinned_expanded {
+            window.pinned_expanded = value;
         }
     }
 }
@@ -832,17 +853,27 @@ impl Repository {
             Operation::SetOccurrence { id, .. } => current.data.items.iter().find(|item| item.id == *id),
             _ => None,
         };
+        let draft_only_key = match &operation {
+            Operation::SaveDraft { id, .. } => Some(id.clone()),
+            _ => None,
+        };
         let result = change(&mut next, operation, now).and_then(|changed| {
             if changed {
-                if matches!(next.workspace.first_run, Some(FirstRun::Welcome)) && !next.data.items.is_empty() {
-                    next.workspace.first_run = None;
-                }
-                if let Some(previous) = previous_schedule_item {
-                    if let Some(updated) = next.data.items.iter().find(|item| item.id == previous.id) {
-                        next.reminders.rearm_rescheduled(previous, updated, now);
+                if let Some(ref draft_key) = draft_only_key {
+                    if let Some(saved_draft) = next.data.drafts.get(draft_key) {
+                        crate::storage::validate_single_draft(&next.data, saved_draft)?;
                     }
+                } else {
+                    if matches!(next.workspace.first_run, Some(FirstRun::Welcome)) && !next.data.items.is_empty() {
+                        next.workspace.first_run = None;
+                    }
+                    if let Some(previous) = previous_schedule_item {
+                        if let Some(updated) = next.data.items.iter().find(|item| item.id == previous.id) {
+                            next.reminders.rearm_rescheduled(previous, updated, now);
+                        }
+                    }
+                    validate_snapshot(&next)?;
                 }
-                validate_snapshot(&next)?;
             }
             Ok(changed)
         });

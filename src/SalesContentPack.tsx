@@ -130,11 +130,11 @@ export default function SalesContentPack({ snapshot, onApply }: {
           <h3>{name}</h3>
           {summary && <p>{summary}</p>}
           {design && <>
-            <div className="island-preview appearance-desktop-preview sales-pack-ball" data-backdrop={content.id === 'launch-ball-midnight-orbit' ? 'dark' : 'light'}
+            <div className="island-preview appearance-subpreview sales-pack-ball" data-backdrop={content.id === 'launch-ball-midnight-orbit' ? 'dark' : 'light'}
               style={{ '--island-ball-size': (design.base?.size ?? 96) + 'px', '--material-alpha': previewOpacity + '%' } as CSSProperties}>
               <div className="island-ball-frame island-preview-ball-frame" data-shape={shape} role="img"
                 aria-label={name + (urgent ? '临期预览' : '日常预览')}>
-                <span className="island-preview-ball island-ball-surface" data-shape={shape} data-surface={previewSurface}
+                <span className="ball-subpreview-ball island-ball-surface" data-shape={shape} data-surface={previewSurface}
                   data-ball-style={design.base?.style ?? 'paper'} data-design-surface={design.base?.showSurface === false ? 'artwork' : undefined}
                   data-activity={urgent ? 'deadline' : undefined} data-urgent={urgent || undefined}>
                   <FloatingBallFace design={design} diameter={design.base?.size ?? 96} scenario={phase} shape={shape} display="smart" count={3} totalCount={3}

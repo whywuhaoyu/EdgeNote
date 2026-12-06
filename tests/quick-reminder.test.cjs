@@ -71,7 +71,11 @@ for (const [input, result] of [
   ['明天九点5发送', null],
   ['三点意见需要汇总', null],
   ['15:30:47 日志', null],
-  ['明早九点 5号楼送材料', expected('5号楼送材料', choice('2026-11-19', '09:00'))]
+  ['明早九点 5号楼送材料', expected('5号楼送材料', choice('2026-11-19', '09:00'))],
+  ['半小时后提醒我看锅', expected('看锅', choice('2026-11-18', '12:30'))],
+  ['45分钟后复盘会议纪要', expected('复盘会议纪要', choice('2026-11-18', '12:45'))],
+  ['两小时后回拨电话', expected('回拨电话', choice('2026-11-18', '14:00'))],
+  ['12月1日 08:15 提交报告', expected('提交报告', choice('2026-12-01', '08:15'))]
 ]) {
   assert.deepEqual(parseQuickReminder(input, wednesday), result, input);
 }

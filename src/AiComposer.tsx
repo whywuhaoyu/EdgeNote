@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { aiError, suggestAiDescription } from './ai-client';
 import type { AiRequest, AiSuggestion, AiTarget } from './ai-client';
@@ -62,6 +62,7 @@ export function AiComposer<T>({
   const { description = '', suggestion = '', authoredDirection = '' } = composer ?? {};
   const direction = composer?.direction ?? '';
   const [busy, setBusy] = useState<'suggest' | 'generate'>();
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const activeRequest = useRef<symbol>();
   const service = JSON.stringify([connection?.provider, connection?.model]);
@@ -100,13 +101,27 @@ export function AiComposer<T>({
     onPromptInvalidated();
   }
 
+  useEffect(() => {
+    if (!busy) {
+      setElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+
   function beginRequest(kind: 'suggest' | 'generate') {
     const request = Symbol();
     activeRequest.current = request;
     setBusy(kind);
     setError('');
-    if (target !== 'shell' && kind === 'generate' && suggestion) editComposer({ suggestion: undefined });
     return request;
+  }
+
+  function cancelActiveRequest() {
+    activeRequest.current = undefined;
+    setBusy(undefined);
   }
 
   function finishRequest(request: symbol) {
@@ -179,8 +194,8 @@ export function AiComposer<T>({
     try {
       const result = await generate({ ...connection, description: withPreference(previewDescription), recentShells });
       if (request === activeRequest.current) {
-        if (target === 'shell' && suggestion) {
-          editComposer({ description: previewDescription, suggestion: undefined });
+        if (suggestion) {
+          editComposer({ description: target === 'shell' ? previewDescription : description, suggestion: undefined });
         }
         onGenerated(result);
       }
@@ -213,9 +228,15 @@ export function AiComposer<T>({
       <div className="ai-prompt-field">
         <div className="ai-prompt-heading">
           <label htmlFor={id}>{descriptionLabel}</label>
-          <button type="button" className="plain-button" aria-disabled={disabled || !available || Boolean(busy)}
-            onClick={event => { void suggest(event.currentTarget); }}>
-            {busy === 'suggest' ? '正在想描述…' : suggestion ? '换一条描述' : 'AI 帮我写描述'}
+          <button type="button" className="plain-button" aria-disabled={disabled || loading || Boolean(busy)}
+            onClick={event => {
+              if (!available) {
+                if (!disabled && !loading && !busy) onOpenServices();
+                return;
+              }
+              void suggest(event.currentTarget);
+            }}>
+            {busy === 'suggest' ? (elapsed >= 2 ? `正在想描述 ${elapsed}s…` : '正在想描述…') : suggestion ? '换一条描述' : 'AI 帮我写描述'}
           </button>
         </div>
         <textarea id={id} rows={4} ref={input} value={description} maxLength={descriptionLimit}
@@ -231,6 +252,7 @@ export function AiComposer<T>({
         <button type="button" className="plain-button" disabled={disabled} onClick={applySuggestion}>用这条描述 <kbd>Tab</kbd></button>
       </div>}
       <div className="palette-generator-actions">
+        {busy && <button type="button" className="plain-button" onClick={cancelActiveRequest}>取消等待</button>}
         {drafts[target] && <button type="button" className="plain-button" disabled={disabled || Boolean(busy)}
           onClick={async () => {
             if (!await confirm({ title: '放弃当前' + targetNames[target] + '草稿？',
@@ -240,7 +262,7 @@ export function AiComposer<T>({
             setDraft(target, undefined);
           }}>放弃草稿</button>}
         <button type="button" className="primary-button" disabled={disabled || !available || !previewDescription.trim() || Boolean(busy)}
-          onClick={() => { void generatePreview(); }}><Icon name="spark" size={14} />{busy === 'generate' ? '正在生成…' : previewSuggestion ? '用建议生成预览' : '生成预览'}</button>
+          onClick={() => { void generatePreview(); }}><Icon name="spark" size={14} />{busy === 'generate' ? (elapsed >= 2 ? `正在生成 ${elapsed}s…` : '正在生成…') : previewSuggestion ? '用建议生成预览' : '生成预览'}</button>
       </div>
       {error && <p className="palette-generator-error" role="alert">{error}</p>}
     </div>

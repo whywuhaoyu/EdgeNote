@@ -420,12 +420,16 @@ pub(crate) fn parse_generated(bytes: &[u8]) -> Result<BallShellMotion, String> {
         let max_turn = frames.iter().filter_map(|f|f.turn).map(f64::abs).fold(0.0,f64::max);
         let max_shrink = frames.iter().filter_map(|f|f.scale).map(|s|1.0-s).fold(0.0,f64::max);
         for frame in &mut *frames {
-            if motion.version == 2 {
+            if matches!(motion.version, 2 | 3) {
                 if max_shift > 4.0 && max_shift <= 12.0 {
-                    frame.shift = frame.shift.map(|v| (v / max_shift * 4.0).clamp(-4.0,4.0));
+                    frame.shift = frame.shift.map(|v| (v / max_shift * 4.0).clamp(-4.0, 4.0));
                 }
-                for value in [&mut frame.scale_x, &mut frame.scale_y].into_iter().flatten() {
-                    if (88.0..=108.0).contains(value) { *value /= 100.0; }
+                let sy_bounds = if motion.version == 3 { 72.0..=115.0 } else { 88.0..=108.0 };
+                if let Some(sx) = &mut frame.scale_x {
+                    if (88.0..=108.0).contains(sx) { *sx /= 100.0; }
+                }
+                if let Some(sy) = &mut frame.scale_y {
+                    if sy_bounds.contains(sy) { *sy /= 100.0; }
                 }
             }
             let lift_limit = if motion.version == 3 { 12.0 } else { 4.0 };

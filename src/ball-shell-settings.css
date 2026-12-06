@@ -32,14 +32,24 @@
 .ball-shell-choice:has(:disabled) { cursor: default; }
 .ball-shell-detail { display: grid; min-width: 0; gap: 5px; }
 .ball-shell-detail .ball-shell-stage[data-backdrop] {
-  position: relative; display: grid; place-items: center; margin: 0; min-height: max(116px, calc(var(--island-ball-size) + 35px)); aspect-ratio: auto;
-  padding: 23px 7px 7px; border-radius: 4px; --shell-stage: #f2ecde; --shell-dot: #d3c9b6; --shell-label: #5b5244;
+  position: relative; display: grid; place-items: center; margin: 0; min-height: max(126px, calc(var(--island-ball-size) + 46px)); aspect-ratio: auto;
+  padding: 24px 8px 20px; border-radius: 4px; --shell-stage: #f2ecde; --shell-dot: #d3c9b6; --shell-label: #5b5244;
   background: radial-gradient(circle, var(--shell-dot) .8px, transparent 1.1px) 0 0 / 12px 12px var(--shell-stage);
 }
 .ball-shell-detail .ball-shell-stage[data-backdrop=dark] { --shell-stage: #242c34; --shell-dot: #47515c; --shell-label: #c4cdd1; }
 .ball-shell-stage-name {
-  position: absolute; inset: 4px 7px auto; color: var(--shell-label); text-align: start;
+  position: absolute; inset: 4px 54px auto 7px; color: var(--shell-label); text-align: start;
   font: var(--workbench-hint-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+}
+.ball-shell-stage-backdrop {
+  position: absolute; inset: 3px 5px auto auto; z-index: 2; padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--shell-label) 28%, transparent);
+  border-radius: 3px; background: color-mix(in srgb, var(--shell-stage) 82%, transparent); color: var(--shell-label);
+  font: var(--workbench-hint-font); line-height: 1.45; cursor: pointer;
+}
+.ball-shell-stage-backdrop:hover { background: color-mix(in srgb, var(--shell-label) 14%, var(--shell-stage)); }
+.ball-shell-stage-tip {
+  position: absolute; inset: auto 7px 3px; color: var(--shell-label); opacity: .72; text-align: center;
+  font: var(--workbench-hint-font); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ball-shell-playback { justify-content: space-between; }
 .ball-shell-scenes { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
@@ -71,9 +81,51 @@
 }
 .ball-shell-composer-toggle:last-child { margin-block-end: -11px; }
 .ball-shell-composer-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
-.ball-shell-composer { min-width: 0; }
+.ball-shell-composer { min-width: 0; display: grid; gap: 6px; padding-top: 6px; }
+.ball-shell-quick-prompts {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 6px 8px;
+  border-radius: 4px; background: var(--settings-table); border: 1px solid var(--settings-line);
+}
+.ball-shell-quick-label { flex: none; font: var(--workbench-hint-font); color: var(--settings-muted); }
+.ball-shell-quick-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.ball-shell-quick-chip {
+  padding: 2px 8px; min-height: 24px; border-radius: 999px; border: 1px solid var(--settings-line);
+  background: var(--sample-fill); color: var(--settings-ink); font: var(--workbench-hint-font);
+  cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.ball-shell-quick-chip:hover:not(:disabled) {
+  border-color: var(--settings-primary); color: var(--settings-primary);
+  background: color-mix(in srgb, var(--sample-fill) 86%, var(--settings-primary));
+}
+.ball-shell-quick-chip:disabled { opacity: .55; cursor: default; }
 .ball-shell-notice { margin: 0; font: var(--workbench-hint-font); overflow-wrap: anywhere; color: var(--settings-muted); }
 .ball-shell-notice[role=alert] { color: var(--danger, var(--settings-ink)); }
+.ball-shell-studio-mode > .ball-preset-library-title {
+  margin: -18px -20px 6px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--settings-line);
+  border-radius: 10px 10px 0 0;
+}
+.ball-shell-studio-mode .ball-shell-browser {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.ball-shell-studio-mode .ball-shell-choices {
+  max-height: 280px;
+  gap: 8px;
+}
+.ball-shell-studio-mode .ball-shell-choice {
+  min-height: 40px;
+  padding: 6px 11px;
+  border: 1px solid var(--settings-line);
+  border-radius: 7px;
+  background: var(--settings-paper);
+}
+.ball-shell-studio-mode .ball-shell-composer-toggle {
+  margin-inline: -20px;
+  padding-inline: 20px;
+}
+.ball-shell-studio-mode .ball-shell-composer-toggle:last-child { margin-block-end: -18px; border-radius: 0 0 10px 10px; }
 @container shell-gallery (max-width: 620px) {
   .ball-shell-browser { grid-template-columns: minmax(0,1fr); }
 }

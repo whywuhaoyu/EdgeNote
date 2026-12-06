@@ -148,7 +148,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     !design.states && !design.legacyAppearance && design.base?.showSurface !== false);
   const hasInteractionArt = (interaction === 'pressed' || interaction === 'hover') &&
     (design?.states?.[interaction] || effect?.design.states?.[interaction]);
-  const showInteractionRim = !shellMotion && !protectedReadout && interaction && !hasInteractionArt && design?.base?.showSurface !== false;
+  const showInteractionRim = (!shellMotion || ((interaction === 'hover' || interaction === 'pressed') && !shellMotion.states[interaction])) && !protectedReadout && interaction && !hasInteractionArt && design?.base?.showSurface !== false;
   const progressStyle = design?.layout?.progress;
   const progressPaint = progressStyle && { stroke: progressStyle.color, strokeWidth: progressStyle.width };
   const customIcon = presentation?.icon && presentation.icon !== 'auto' ? presentation.icon : undefined;

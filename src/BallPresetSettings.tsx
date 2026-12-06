@@ -1,11 +1,11 @@
-import type { BallShellAction } from './ball-shell';
+import type { BallShellAction, BallShellMotion } from './ball-shell';
 import { lazy, Suspense, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { AiComposer } from './AiComposer';
 import { generateBallDesign, type AiRequest } from './ai-client';
 import { useAppConfirmation } from './AppConfirmation';
-import { ballDesignExample, exportBallDesign, importBallDesign, importedBallSurface, legacyBallDesign, sameBallDesign as sameDesign, validateBallDesign } from './ball-design';
-import type { BallDesign, BallDesignAction, BallDesignPreset } from './ball-design';
+import { ballDesignExample, exportBallDesign, importBallDesign, importedBallSurface, legacyBallDesign, sameBallDesign as sameDesign, staticBallSurface, validateBallDesign } from './ball-design';
+import type { BallDesign, BallDesignAction, BallDesignPreset, BallScenario } from './ball-design';
 import { StitchIcon as Icon } from './icons';
 import { ballPresetLimit, floatingIslandShapes, floatingIslandStyles } from './types';
 import type { BallEditorDraft, FloatingBallPreset, Settings, Snapshot } from './types';
@@ -57,6 +57,7 @@ function PresetPagination({ label, listId, page, pageCount, onPage }: {
 export default function BallPresetSettings({
   settings, preview, previewStage, themeStyle, tone, backdrop, onBackdrop, motionEnabled,
   appearanceResetKey, onPreview, onOpenAiSettings, onChange, onRevealPreview, onBuiltinApplied,
+  studioTab, onPreviewMotion, onPreviewEffect,
 }: {
   settings: Settings;
   themeStyle: CSSProperties;
@@ -72,6 +73,9 @@ export default function BallPresetSettings({
   onChange: (action: BallDesignAction | BallShellAction) => Promise<Snapshot>;
   onRevealPreview: (trigger: HTMLButtonElement) => void;
   onBuiltinApplied: () => void;
+  studioTab?: 'basic' | 'shell' | 'effect' | 'custom';
+  onPreviewMotion?: (motion: BallShellMotion | undefined, scene: BallScenario, playKey: number) => void;
+  onPreviewEffect?: (design: BallDesign | undefined, scenario: BallScenario, playKey: number) => void;
 }) {
   const id = useId();
   const { confirm } = useAppConfirmation();
@@ -307,14 +311,27 @@ export default function BallPresetSettings({
     });
   }
 
+  async function resolveImportedSurface(original: BallDesign): Promise<{ design: BallDesign; strippedCustomMix?: boolean }> {
+    try {
+      return { design: await importedBallSurface(original) };
+    } catch (cause) {
+      if (original.motionMix && cause instanceof Error && cause.message.includes('自定义球内动效')) {
+        const { motionMix: _mix, ...withoutMix } = original;
+        return { design: staticBallSurface(withoutMix), strippedCustomMix: true };
+      }
+      throw cause;
+    }
+  }
+
   function validate() {
     if (!canValidate) return;
     void run('validate', '方案验证失败，请检查 JSON。', async () => {
       const original = await validateBallDesign(json);
-      const design = await importedBallSurface(original);
+      const { design, strippedCustomMix } = await resolveImportedSurface(original);
       if (!mounted.current) return;
-      showCandidate(design, original === design ? selected : undefined);
-      setFeedback({ text: original === design ? '验证通过。' : '已提取静态球面。自定义球内动效仅保留在原稿中。' });
+      showCandidate(design, !strippedCustomMix && original === design ? selected : undefined);
+      setFeedback({ text: strippedCustomMix ? '已忽略未内置的球内动效并提取静态球面，可在下方另选球内动效。'
+        : original === design ? '验证通过。' : '已提取静态球面。自定义球内动效仅保留在原稿中。' });
     });
   }
 
@@ -322,11 +339,12 @@ export default function BallPresetSettings({
     void run('import', '导入未完成，请检查方案文件。', async () => {
       const original = await importBallDesign();
       if (!original) return;
-      const design = await importedBallSurface(original);
+      const { design, strippedCustomMix } = await resolveImportedSurface(original);
       if (!mounted.current) return;
       setSource('json');
       showCandidate(design);
-      setFeedback({ text: original === design ? '已导入预览。' : '已导入静态球面。自定义球内动效仅保留在原文件中。' });
+      setFeedback({ text: strippedCustomMix ? '已忽略未内置的球内动效并导入静态球面，可在下方另选球内动效。'
+        : original === design ? '已导入预览。' : '已导入静态球面。自定义球内动效仅保留在原文件中。' });
     });
   }
 
@@ -354,18 +372,24 @@ export default function BallPresetSettings({
     else if (bounds.top < top) scroller.scrollTop += bounds.top - top;
   });
 
-  return <><section className="island-appearance-options ball-preset-settings" aria-labelledby={id}>
+  const showBuiltins = !studioTab || studioTab === 'basic';
+  const showCustom = !studioTab || studioTab === 'custom';
+  const showShell = !studioTab || studioTab === 'shell';
+  const showEffect = !studioTab || studioTab === 'effect';
+
+  return <>{(showBuiltins || showCustom) && <section className={`island-appearance-options ball-preset-settings${studioTab === 'basic' ? ' ball-preset-builtins-only' : ''}`} aria-labelledby={id}>
     <header className="ball-preset-heading">
       <div className="ball-preset-library-name">
-        <h2 id={id}>球面方案</h2>
+        <h2 id={id}>{studioTab === 'custom' ? '自定义球面方案' : '基础与形态'}</h2>
         {active && <small className="ball-preset-current" title={active.design.name}>使用中 · {active.design.name}</small>}
       </div>
       <button type="button" className="plain-button" disabled={Boolean(busy)}
         onClick={() => applyBuiltin({ type: 'restoreDefaultBallDesign' })}>恢复默认圆球</button>
     </header>
+    {showBuiltins && <>
     <div className="ball-preset-builtins">
       <fieldset className="island-appearance-row" disabled={Boolean(busy)}>
-        <legend>内置形态</legend>
+        <legend>球体形态</legend>
         <div className="island-ball-style-options island-ball-shape-options">
           {floatingIslandShapes.map(([shape, label]) => <label key={shape} className="island-ball-style-choice">
             <input type="radio" className="sr-only" name="悬笺球形态" value={shape} checked={builtin && builtinShape === shape}
@@ -376,7 +400,7 @@ export default function BallPresetSettings({
         </div>
       </fieldset>
       <fieldset className="island-appearance-row" disabled={Boolean(busy)}>
-        <legend>内置球面</legend>
+        <legend>球面材质</legend>
         <div className="island-ball-style-options">
           {floatingIslandStyles.map(([style, label]) => <label key={style} className="island-ball-style-choice">
             <input type="radio" className="sr-only" name="球面样式" value={style} checked={builtin && builtinStyle === style}
@@ -389,7 +413,8 @@ export default function BallPresetSettings({
     </div>
     {feedback?.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
       data-error={feedback.error || undefined}>{feedback.text}</p>}
-    <details className="ball-preset-custom" ref={node => { if (node && reopenEditor.current) { node.open = true; reopenEditor.current = false; } }}>
+    </>}
+    {showCustom && <details className="ball-preset-custom" open={studioTab === 'custom' ? true : undefined} ref={node => { if (node && reopenEditor.current) { node.open = true; reopenEditor.current = false; } }}>
       <summary id={id + '-custom'} className="ball-preset-toggle"><span>自定义方案 <small>AI 设计与文件导入</small></span><Icon name="down" size={15} /></summary>
       <div className="ball-preset-content" role="region" aria-labelledby={id + '-custom'}>
       <section className="ball-preset-library" aria-labelledby={id + '-library'}>
@@ -573,13 +598,16 @@ export default function BallPresetSettings({
           data-error={feedback.error || undefined}>{feedback.text}</p>}
       </section>
       </div>
-    </details>
-  </section>
-    <Suspense fallback={<p role="status">正在载入球体动效…</p>}>
-      <BallShellSettings themeStyle={themeStyle} tone={tone} backdrop={backdrop} requestEpoch={appearanceResetKey} settings={settings} onChange={onChange} onOpenAiSettings={onOpenAiSettings} motionEnabled={motionEnabled} />
-    </Suspense>
-    <Suspense fallback={<p role="status">正在载入球内动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
+    </details>}
+  </section>}
+    {showShell && <Suspense fallback={<p role="status">正在载入球体动效…</p>}>
+      <BallShellSettings themeStyle={themeStyle} tone={tone} backdrop={backdrop} onBackdrop={onBackdrop}
+        studioMode={Boolean(studioTab)} onPreviewMotion={onPreviewMotion}
+        requestEpoch={appearanceResetKey} settings={settings} onChange={onChange} onOpenAiSettings={onOpenAiSettings} motionEnabled={motionEnabled} />
+    </Suspense>}
+    {showEffect && <Suspense fallback={<p role="status">正在载入球内动效…</p>}><BallEffectLibrary settings={settings} themeStyle={themeStyle} tone={tone}
         backdrop={backdrop} onBackdrop={onBackdrop} motionEnabled={motionEnabled} busy={Boolean(busy)}
+        studioMode={Boolean(studioTab)} onPreviewEffect={onPreviewEffect}
       onChange={async action => {
         const snapshot = await onChange(action);
         if (mounted.current && action.type === 'applyBallDesign') {
@@ -587,6 +615,6 @@ export default function BallPresetSettings({
           onPreview(undefined);
         }
         return snapshot;
-      }} /></Suspense>
+      }} /></Suspense>}
   </>;
 }

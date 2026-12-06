@@ -49,6 +49,10 @@ export default function NoteWindow({ id }: { id: string }) {
   const category = snapshot?.data.categories.find(item => item.id === entry?.categoryId);
   const layout = snapshot?.workspace.windows[id];
   const collapsed = layout?.collapsed ?? false;
+  const dockSide = layout?.dockSide ?? 'right';
+  const [edgePeek, setEdgePeek] = useState(false);
+  const edgeHoverTimer = useRef<ReturnType<typeof setTimeout>>();
+  const edgeLeaveTimer = useRef<ReturnType<typeof setTimeout>>();
   const settings = snapshot?.data.settings;
   const { theme, palette } = windowTheme(settings);
   const tone = islandThemeTone(theme, palette);
@@ -73,12 +77,30 @@ export default function NoteWindow({ id }: { id: string }) {
   }, [theme, palette, tone]);
 
   useEffect(() => {
-    if (!editing || collapsed) bodyFocused.current = false;
+    const resetComposing = () => { composing.current = false; };
+    window.addEventListener('blur', resetComposing);
+    return () => {
+      window.removeEventListener('blur', resetComposing);
+      clearTimeout(edgeHoverTimer.current);
+      clearTimeout(edgeLeaveTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!collapsed) {
+      clearTimeout(edgeHoverTimer.current);
+      clearTimeout(edgeLeaveTimer.current);
+      setEdgePeek(false);
+    }
+  }, [collapsed]);
+
+  useEffect(() => {
+    if (!editing || (collapsed && !edgePeek)) bodyFocused.current = false;
     else if (!busy && !pendingCommit && !bodyFocused.current && bodyInput.current) {
       bodyInput.current.focus();
       bodyFocused.current = true;
     }
-  }, [busy, collapsed, editing, pendingCommit]);
+  }, [busy, collapsed, edgePeek, editing, pendingCommit]);
 
   useNativeDraftFlush(async () => {
     if (composing.current || busy) throw new Error('请先完成当前正文输入。');
@@ -254,14 +276,17 @@ export default function NoteWindow({ id }: { id: string }) {
     } catch (reason) { announce(reason); }
     finally { setBusy(false); }
   };
-  const setLayout = async (topmost?: boolean, folded?: boolean) => {
+  const setLayout = async (topmost?: boolean, folded?: boolean, dockSideOverride?: 'left' | 'right') => {
     if (busy || composing.current) { setNotice('请先完成当前正文输入。'); return; }
     dismissConfirmation();
+    clearTimeout(edgeHoverTimer.current);
+    clearTimeout(edgeLeaveTimer.current);
     try {
       const result = await flush();
       const failure = result?.saveError || snapshotRef.current?.saveError;
       if (failure) throw new Error(failure);
-      await api.setNoteWindow(topmost, folded, snapshot?.generation);
+      if (folded !== undefined) setEdgePeek(false);
+      await api.setNoteWindow(topmost, folded, snapshot?.generation, dockSideOverride ? { dockSide: dockSideOverride } : undefined);
     }
     catch (reason) { announce(reason); }
   };
@@ -286,27 +311,62 @@ export default function NoteWindow({ id }: { id: string }) {
   const editAction = currentDraft ? '继续编辑草稿' : body.trim() ? '编辑正文' : '添加正文';
   const failure = snapshot?.saveError || error;
 
-  if (collapsed) return <main className="note-window folded note-edge-slip" data-theme={theme} data-tone={tone} aria-label="已收起的正文窗口">
-    <button className="note-edge-open" type="button" aria-label="展开窗口" title={notice || `展开正文窗口 · ${entryTitle}（Alt+M）`}
-      onClick={() => { void setLayout(undefined, false); }}>
+  if (collapsed && !edgePeek) return <main className="note-window folded note-edge-slip" data-dock-side={dockSide} data-theme={theme} data-tone={tone} aria-label="已收起的正文窗口"
+    onPointerEnter={() => {
+      clearTimeout(edgeLeaveTimer.current);
+      clearTimeout(edgeHoverTimer.current);
+      edgeHoverTimer.current = setTimeout(() => {
+        void api.setNoteWindow(undefined, undefined, snapshot?.generation, { peek: true })
+          .then(() => setEdgePeek(true))
+          .catch(() => {});
+      }, 260);
+    }}
+    onPointerLeave={() => { clearTimeout(edgeHoverTimer.current); }}>
+    <button className="note-edge-open" type="button" aria-label="展开窗口" title={notice || `展开正文窗口 · ${entryTitle}（悬停速览，单击展开，Alt+M）`}
+      onClick={() => { clearTimeout(edgeHoverTimer.current); void setLayout(undefined, false); }}>
       <Icon name="down" size={16} /><i className="note-edge-rule" aria-hidden="true" />
       <span className="note-edge-title">{entryTitle}</span>
     </button>
   </main>;
 
-  return <main className={`note-window ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-theme={theme} data-tone={tone} data-editing={editing || undefined}
-    aria-label="正文编辑">
+  return <main className={`note-window ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-theme={theme} data-tone={tone} data-editing={editing || undefined} data-edge-peek={edgePeek || undefined}
+    aria-label="正文编辑"
+    onPointerEnter={() => { if (collapsed && edgePeek) clearTimeout(edgeLeaveTimer.current); }}
+    onPointerLeave={() => {
+      const hasFocusInEditor = Boolean(document.activeElement?.closest('input, textarea, [contenteditable="true"]'));
+      if (!collapsed || !edgePeek || Boolean(currentDraft) || hasFocusInEditor || composing.current || busy) return;
+      clearTimeout(edgeLeaveTimer.current);
+      edgeLeaveTimer.current = setTimeout(() => {
+        const stillFocused = Boolean(document.activeElement?.closest('input, textarea, [contenteditable="true"]'));
+        if (Boolean(draftRef.current) || stillFocused || composing.current || busy) return;
+        void api.setNoteWindow(undefined, undefined, snapshot?.generation, { peek: false })
+          .then(() => setEdgePeek(false))
+          .catch(() => {});
+      }, 450);
+    }}>
     <header className="note-titlebar">
       <div data-tauri-drag-region className="note-drag">
         <Icon name="edit" size={18} />
         <strong data-tauri-drag-region title={entry ? entryTitle : undefined}>{entry ? entryTitle : '正文编辑'}</strong>
       </div>
-      <button className="icon-button small note-pin" aria-pressed={layout?.topmost ?? false} aria-label="窗口置顶"
+      {collapsed && edgePeek ? <button className="icon-button small note-pin" aria-pressed={false} aria-label="固定展开"
+        title="固定展开到桌面" onClick={() => { void setLayout(undefined, false); }}>
+        <Icon name="pin" size={16} />
+      </button> : <button className="icon-button small note-pin" aria-pressed={layout?.topmost ?? false} aria-label="窗口置顶"
         title={layout?.topmost ? '取消置顶' : '窗口置顶'} onClick={() => { void setLayout(!layout?.topmost); }}>
         <Icon name="pin" size={16} />
-      </button>
-      <button className="icon-button small" aria-label="收起窗口" title="收起到屏幕右侧（Alt+M）"
-        onClick={() => { void setLayout(undefined, true); }}><Icon name="arrow" size={16} /></button>
+      </button>}
+      <button className="icon-button small" aria-label="收起窗口" title={collapsed && edgePeek ? '立即收回边缘' : '收起到屏幕边缘（Alt+M，也可拖至左右屏边自动吸附）'}
+        onClick={() => {
+          if (collapsed && edgePeek) {
+            if (composing.current || busy) { setNotice('请先完成当前正文输入。'); return; }
+            clearTimeout(edgeLeaveTimer.current);
+            void flush().then(() => api.setNoteWindow(undefined, undefined, snapshot?.generation, { peek: false }))
+              .then(() => setEdgePeek(false)).catch(announce);
+          } else {
+            void setLayout(undefined, true);
+          }
+        }}><Icon name="arrow" size={16} /></button>
       <button className="icon-button small" aria-label="关闭窗口" title="关闭窗口" onClick={() => { void close(); }}><Icon name="close" size={16} /></button>
     </header>
     {!entry || entry.archived || entry.trashed ? <div className="note-status">
@@ -317,6 +377,7 @@ export default function NoteWindow({ id }: { id: string }) {
       </div>}
     </div> : <>
       <div className="note-content" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
+        onBlur={() => { composing.current = false; }}
         onKeyDown={event => {
           if (editing && event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !composing.current) {
             event.preventDefault(); void save();
