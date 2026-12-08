@@ -86,3 +86,18 @@ test('sculpted eyelids and mouths differentiate focus, pout, worried, smug, slee
   assert.equal(spirit.spiritMouthForMood('smug'), 'smirk');
   assert.equal(spirit.resolveSpiritMood({ scenario: 'idle', interaction: 'settled', drowsy: false, celebrating: false }), 'dizzy');
 });
+
+test('curious eyes remain symmetric across idle, upcoming, glance and pointer tracking', () => {
+  const cases = [
+    spirit.spiritTargetPose('curious', { scenario: 'idle' }),
+    spirit.spiritTargetPose('curious', { scenario: 'upcoming' }),
+    spirit.spiritTargetPose('curious', { scenario: 'idle', glanceX: 0.8, glanceY: -0.4 }),
+    spirit.spiritTargetPose('curious', { scenario: 'idle', pointerX: -0.7, pointerY: 0.2 }),
+    spirit.spiritTargetPose('curious', { scenario: 'idle', pointerX: 0.7, pointerY: -0.3 }),
+  ];
+  for (const pose of cases) {
+    assert.equal(pose.openL, pose.openR, 'left and right eyes must have identical height');
+    assert.equal(pose.widthL, pose.widthR, 'left and right eyes must have identical width');
+  }
+  assert.equal(cases[1].tilt, 0, 'upcoming resting face should stay horizontally level');
+});

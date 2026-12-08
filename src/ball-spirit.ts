@@ -183,7 +183,7 @@ export function spiritTargetPose(
     openR: 1,
     widthL: 1,
     widthR: 1,
-    tilt: hasPointer ? px * 3.5 : gx * 2,
+    tilt: hasPointer ? px * 1.2 : 0,
     squishX: 1,
     squishY: 1,
     browL: 0,
@@ -270,8 +270,8 @@ export function spiritTargetPose(
       base.gazeY = hasPointer ? py * 0.4 : -0.04;
       base.openL = 0.96;
       base.openR = 0.96;
-      base.widthL = 1.1;
-      base.widthR = 1.06;
+      base.widthL = 1.08;
+      base.widthR = 1.08;
       base.lidTopL = 0.36;
       base.lidTopR = 0.22;
       base.lidTiltL = 0.2;
@@ -292,8 +292,8 @@ export function spiritTargetPose(
     case 'dizzy':
       base.gazeX = 0;
       base.gazeY = 0;
-      base.openL = 1.04;
-      base.openR = 0.88;
+      base.openL = 1;
+      base.openR = 1;
       base.widthL = 1.06;
       base.widthR = 1.06;
       base.squishX = 1.06;
@@ -364,14 +364,14 @@ export function spiritTargetPose(
     case 'curious':
     default:
       if (options.scenario === 'upcoming' && !hasPointer) {
-        base.gazeX = 0.45;
-        base.gazeY = -0.25;
-        base.openL = 1.08;
-        base.openR = 0.94;
-        base.tilt = 3;
+        base.gazeX = 0.35;
+        base.gazeY = -0.18;
+        base.openL = 1.02;
+        base.openR = 1.02;
+        base.tilt = 0;
       } else if (hasPointer) {
-        base.openL = px < -0.15 ? 1.08 : 0.96;
-        base.openR = px > 0.15 ? 1.08 : 0.96;
+        base.openL = 1.02;
+        base.openR = 1.02;
       }
       break;
   }
