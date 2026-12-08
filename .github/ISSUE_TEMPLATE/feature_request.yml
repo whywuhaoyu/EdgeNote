@@ -1,0 +1,24 @@
+name: 功能建议 (Feature Request)
+description: 提出新功能、体验改进或球面/动效定制想法
+title: "[建议]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      placeholder: 描述你在什么日常场景下遇到了不便
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的实现方式
+      placeholder: 你希望这个功能长什么样、怎么操作最顺手？
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 参考或补充（可选）
+      placeholder: 如有界面草图、动效 JSON 或其他参考可贴在这里

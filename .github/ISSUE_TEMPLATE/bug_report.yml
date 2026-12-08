@@ -1,0 +1,44 @@
+name: 问题反馈 (Bug Report)
+description: 反馈悬笺在桌面停靠、悬笺球、编辑器、提醒或数据保存中的异常
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈！请尽量提供准确的复现步骤。上传截图前请注意遮挡个人纸笺内容。
+  - type: input
+    id: version
+    attributes:
+      label: 悬笺版本
+      placeholder: 例如 v0.4.36
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows 版本与屏幕环境
+      placeholder: 例如 Windows 11 24H2，双屏 125% + 100% DPI
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 切换停靠方式到……
+        2. 点击或拖动……
+        3. 观察到……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望表现与实际表现
+      placeholder: 简要说明本来应该发生什么，实际发生了什么
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或补充说明（可选）
+      placeholder: 可直接粘贴截图（注意打码隐私内容）或补充日志

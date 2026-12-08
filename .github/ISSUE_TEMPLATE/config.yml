@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 更新记录与历史版本
+    url: https://github.com/whywuhaoyu/EdgeNote/blob/main/CHANGELOG.md
+    about: 查看各版本的更新与修复内容
+  - name: 自定义球面与动效文档
+    url: https://github.com/whywuhaoyu/EdgeNote/blob/main/docs/ball-design/README.md
+    about: 编写和校验自定义悬笺球 JSON 插件
