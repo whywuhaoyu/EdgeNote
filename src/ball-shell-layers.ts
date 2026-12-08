@@ -72,13 +72,16 @@ function paint(layer: BallShellLayer, defs: SVGDefsElement, isAuraWash: boolean)
 
 export function playShellLayers(surface: HTMLElement, layers: BallShellLayer[], timing: KeyframeAnimationOptions) {
   const stage = surface.querySelector<SVGGElement>('[data-shell-paint]');
+  const splitStages = Array.from(surface.querySelectorAll<SVGGElement>('[data-shell-split-paint]'));
   const artwork = document.createElementNS(ns, 'g');
+  const splitArtworks = splitStages.map(() => document.createElementNS(ns, 'g'));
   const defs = document.createElementNS(ns, 'defs');
   const animations: Animation[] = [];
   const darkSurface = surface.closest('[data-tone]')?.getAttribute('data-tone') === 'dark';
   if (stage && layers.length) {
     artwork.append(defs);
     stage.append(artwork);
+    splitStages.forEach((splitStage, idx) => splitStage.append(splitArtworks[idx]));
     layers.forEach((layer, index) => {
       const path = document.createElementNS(ns, 'path');
       const stroke = layer.kind === 'ribbon' || layer.kind === 'contour';
@@ -144,7 +147,14 @@ export function playShellLayers(surface: HTMLElement, layers: BallShellLayer[], 
         ...(stroke && { strokeDashoffset: String((1 - (pose.reveal ?? 1)) * 100) }),
       }));
       animations.push(path.animate(poses, {...timing, id:`edgenote-shell-layer-${index}`}));
+      // 分片壳内的矢量图层独立驱动 WAAPI，避免 Chromium <use> 影子克隆冻结帧动画。
+      splitArtworks.forEach((splitArtwork, splitIndex) => {
+        const mirror = path.cloneNode(false) as SVGPathElement;
+        delete mirror.dataset.shellLayer;
+        splitArtwork.append(mirror);
+        animations.push(mirror.animate(poses, {...timing, id:`edgenote-shell-split-layer-${splitIndex}-${index}`}));
+      });
     });
   }
-  return {animations, remove: () => artwork.remove()};
+  return {animations, remove: () => { artwork.remove(); splitArtworks.forEach(node => node.remove()); }};
 }

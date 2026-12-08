@@ -1,7 +1,8 @@
 use crate::repository::{NoteWindow, NoteWindowPatch, Snapshot};
 use crate::{edit_claims, windowing, Runtime};
 use serde::Serialize;
-use std::time::Instant;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowLongW, IsIconic, IsZoomed, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_NOTOPMOST,
@@ -140,6 +141,7 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
             .build()
             .map_err(|error| error.to_string())?;
             windowing::configure_app_frame(&window)?;
+            crate::apply_window_capture_exclusion(app, &window);
             window
         }
     };
@@ -150,6 +152,7 @@ pub fn open_workbench_inner(app: &AppHandle, request: WorkbenchRequest) -> Resul
         windowing::set_visible(&window, true)?;
     }
     windowing::activate_window(&window)?;
+    mark_aux_visible(app, "workbench");
     if request.entry_id.is_some() || request.date.is_some() || request.section.is_some()
         || request.category_id.is_some() || request.saved_view.is_some()
     {
@@ -324,7 +327,9 @@ fn note_window(
     if let Some(layout) = layout {
         windowing::place_note(&window, layout)?;
     }
+    crate::apply_window_capture_exclusion(app, &window);
     windowing::set_visible(&window, true)?;
+    mark_aux_visible(app, &label);
     Ok(window)
 }
 
@@ -555,6 +560,7 @@ pub fn hide_aux_window(
                     }
                 }
                 windowing::set_visible(source, false)?;
+                mark_aux_hidden(app, label);
                 edit_claims::release_window_edits(app, label)
             };
             if let Some(owners) = owners {
@@ -563,7 +569,9 @@ pub fn hide_aux_window(
             return Ok(());
         }
         if label == "reminders" {
-            return windowing::set_visible(source, false);
+            windowing::set_visible(source, false)?;
+            mark_aux_hidden(app, label);
+            return Ok(());
         }
         return Err("此窗口只能收起。".into());
     };
@@ -585,6 +593,7 @@ pub fn hide_aux_window(
     )?;
     patch.visible = Some(false);
     windowing::set_visible(source, false)?;
+    mark_aux_hidden(app, label);
     let owners = edit_claims::release_window_edits(app, label);
     let mutation = runtime
         .store
@@ -631,6 +640,7 @@ pub fn restore_notes(app: &AppHandle, reposition: bool) -> Result<(), String> {
                         .is_some_and(|layout| layout.visible);
                 if !wanted && windowing::window_visible(window) {
                     windowing::set_visible(window, false)?;
+                    mark_aux_hidden(app, window.label());
                     if let Some(next) = edit_claims::release_window_edits(app, window.label()) {
                         owners = Some(next);
                     }
@@ -739,4 +749,182 @@ pub fn persist_note_geometry(app: &AppHandle, force: bool) -> Result<(), String>
         }
     }
     Ok(())
+}
+
+const DEFAULT_WORKBENCH_IDLE_TTL_SECS: u64 = 180;
+const DEFAULT_NOTE_IDLE_TTL_SECS: u64 = 90;
+const DEFAULT_REMINDERS_IDLE_TTL_SECS: u64 = 45;
+
+fn idle_reclaim_override_secs() -> Option<u64> {
+    std::env::var("EDGENOTE_IDLE_RECLAIM_SECS")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+}
+
+fn idle_reclaim_ttl_with_override(label: &str, override_secs: Option<u64>) -> Option<Duration> {
+    let default_secs = if label == "workbench" {
+        DEFAULT_WORKBENCH_IDLE_TTL_SECS
+    } else if label == "reminders" {
+        DEFAULT_REMINDERS_IDLE_TTL_SECS
+    } else if note_for_label(label).is_some() {
+        DEFAULT_NOTE_IDLE_TTL_SECS
+    } else {
+        return None;
+    };
+    match override_secs {
+        Some(0) => None,
+        Some(secs) => Some(Duration::from_secs(secs)),
+        None => Some(Duration::from_secs(default_secs)),
+    }
+}
+
+fn expired_hidden_labels(
+    hidden_since: &BTreeMap<String, Instant>,
+    now: Instant,
+    override_secs: Option<u64>,
+) -> Vec<String> {
+    hidden_since
+        .iter()
+        .filter_map(|(label, since)| {
+            let ttl = idle_reclaim_ttl_with_override(label, override_secs)?;
+            (now.saturating_duration_since(*since) >= ttl).then(|| label.clone())
+        })
+        .collect()
+}
+
+pub fn mark_aux_hidden(app: &AppHandle, label: &str) {
+    let runtime = app.state::<Runtime>();
+    if idle_reclaim_ttl_with_override(label, idle_reclaim_override_secs()).is_some() {
+        if let Ok(mut hidden) = runtime.hidden_aux_since.lock() {
+            hidden.insert(label.to_owned(), Instant::now());
+        }
+    }
+    let _ = app.emit_to(label, "window-hidden", ());
+}
+
+pub fn mark_aux_visible(app: &AppHandle, label: &str) {
+    let runtime = app.state::<Runtime>();
+    if let Ok(mut hidden) = runtime.hidden_aux_since.lock() {
+        hidden.remove(label);
+    }
+    let _ = app.emit_to(label, "window-shown", ());
+}
+
+pub fn reclaim_idle_windows(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    if crate::ensure_not_restoring(&runtime).is_err() {
+        return;
+    }
+    let override_secs = idle_reclaim_override_secs();
+    let now = Instant::now();
+    let candidates = {
+        let Ok(hidden) = runtime.hidden_aux_since.lock() else {
+            return;
+        };
+        if hidden.is_empty() {
+            return;
+        }
+        expired_hidden_labels(&hidden, now, override_secs)
+    };
+    if candidates.is_empty() {
+        return;
+    }
+    let Ok(_creation) = runtime.window_creation.lock() else {
+        return;
+    };
+    if crate::ensure_not_restoring(&runtime).is_err() {
+        return;
+    }
+    if runtime.flush.lock().map_or(true, |guard| guard.is_some()) {
+        return;
+    }
+    let now = Instant::now();
+    for label in candidates {
+        let still_expired = runtime.hidden_aux_since.lock().is_ok_and(|hidden| {
+            hidden.get(&label).is_some_and(|since| {
+                idle_reclaim_ttl_with_override(&label, override_secs)
+                    .is_some_and(|ttl| now.saturating_duration_since(*since) >= ttl)
+            })
+        });
+        if !still_expired {
+            continue;
+        }
+        let Some(window) = app.get_webview_window(&label) else {
+            if let Ok(mut hidden) = runtime.hidden_aux_since.lock() {
+                hidden.remove(&label);
+            }
+            if let Ok(mut editors) = runtime.draft_editors.lock() {
+                editors.remove(&label);
+            }
+            continue;
+        };
+        if windowing::window_visible(&window) {
+            if let Ok(mut hidden) = runtime.hidden_aux_since.lock() {
+                hidden.remove(&label);
+            }
+            continue;
+        }
+        let has_claims = runtime
+            .entry_edit_claims
+            .lock()
+            .map_or(true, |claims| claims.has_window_claims(&label));
+        if has_claims {
+            continue;
+        }
+        if let Ok(mut hidden) = runtime.hidden_aux_since.lock() {
+            hidden.remove(&label);
+        }
+        if let Ok(mut editors) = runtime.draft_editors.lock() {
+            editors.remove(&label);
+        }
+        let _ = window.destroy();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_ttl_applies_only_to_reclaimable_aux_windows() {
+        assert_eq!(
+            idle_reclaim_ttl_with_override("workbench", None),
+            Some(Duration::from_secs(DEFAULT_WORKBENCH_IDLE_TTL_SECS))
+        );
+        assert_eq!(
+            idle_reclaim_ttl_with_override("reminders", None),
+            Some(Duration::from_secs(DEFAULT_REMINDERS_IDLE_TTL_SECS))
+        );
+        assert_eq!(
+            idle_reclaim_ttl_with_override(&label_for_note("note-1"), None),
+            Some(Duration::from_secs(DEFAULT_NOTE_IDLE_TTL_SECS))
+        );
+        assert_eq!(idle_reclaim_ttl_with_override("main", None), None);
+        assert_eq!(idle_reclaim_ttl_with_override("quick-find", None), None);
+        assert_eq!(idle_reclaim_ttl_with_override("workbench", Some(0)), None);
+        assert_eq!(
+            idle_reclaim_ttl_with_override("workbench", Some(5)),
+            Some(Duration::from_secs(5))
+        );
+    }
+
+    #[test]
+    fn expired_hidden_labels_filters_by_elapsed_ttl() {
+        let now = Instant::now();
+        let mut hidden = BTreeMap::new();
+        hidden.insert("workbench".to_owned(), now - Duration::from_secs(181));
+        hidden.insert("reminders".to_owned(), now - Duration::from_secs(10));
+        hidden.insert(label_for_note("a"), now - Duration::from_secs(95));
+        hidden.insert("quick-find".to_owned(), now - Duration::from_secs(600));
+
+        let expired = expired_hidden_labels(&hidden, now, None);
+        assert!(expired.contains(&"workbench".to_owned()));
+        assert!(expired.contains(&label_for_note("a")));
+        assert!(!expired.contains(&"reminders".to_owned()));
+        assert!(!expired.contains(&"quick-find".to_owned()));
+
+        let fast_expired = expired_hidden_labels(&hidden, now, Some(5));
+        assert!(fast_expired.contains(&"reminders".to_owned()));
+        assert!(!fast_expired.contains(&"quick-find".to_owned()));
+    }
 }

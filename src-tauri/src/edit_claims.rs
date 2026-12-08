@@ -93,6 +93,10 @@ impl EntryEditClaims {
         self.revision += 1;
         Ok(Some(self.snapshot()))
     }
+
+    pub(crate) fn has_window_claims(&self, label: &str) -> bool {
+        self.labels.values().any(|owner| owner == label)
+    }
 }
 
 pub(crate) fn emit_owners(app: &AppHandle, owners: EntryEditOwners) {

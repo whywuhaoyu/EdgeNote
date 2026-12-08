@@ -70,18 +70,31 @@
   flex: 1; grid-template-rows: auto minmax(var(--note-edit-height), 1fr); gap: 0; margin: 0;
   border-radius: 7px; background: var(--note-writing-paper);
 }
+.note-writing > .cm-md-editor {
+  flex: 1; min-height: var(--note-edit-height); width: 100%; max-width: 100%; min-width: 0;
+  background: var(--note-writing-paper);
+}
+.note-writing > .cm-md-editor .cm-md-workspace {
+  flex: 1; min-height: var(--note-edit-height); max-height: none;
+}
+.note-writing > .cm-md-editor .cm-md-status:not(:has(.cm-md-status-tasks, .cm-md-status-notice)) {
+  display: none;
+}
+.note-writing > .cm-md-editor .cm-md-status > span:first-child {
+  display: none;
+}
 .note-writing .text-format-controls { min-height: 35px; padding: 3px 8px; border-bottom: 0; border-radius: 7px 7px 0 0; }
 .note-writing .text-format-controls > button[aria-pressed=true] { background: var(--soft); color: var(--accent); }
-.note-window .note-text, .note-body-empty {
+.note-window textarea.note-text, .note-body-empty {
   width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 7px;
   background: var(--note-writing-paper); color: var(--ink); font: inherit;
 }
-.note-window .note-text {
+.note-window textarea.note-text {
   display: block; min-height: var(--note-edit-height); height: 100%; field-sizing: fixed; resize: none;
   border-color: var(--note-control-line); border-radius: 0 0 7px 7px; overflow-wrap: anywhere;
 }
-.note-window .note-text:focus-visible { outline: var(--field-focus-width) solid var(--palette-focus, var(--accent)); outline-offset: -1px; }
-.note-text::placeholder { color: var(--muted); }
+.note-window textarea.note-text:focus-visible { outline: var(--field-focus-width) solid var(--palette-focus, var(--accent)); outline-offset: -1px; }
+textarea.note-text::placeholder { color: var(--muted); }
 .note-body-reader { flex: 1; min-height: 90px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .note-body-empty {
   flex: 1; min-height: 96px; display: flex; align-items: center; justify-content: center; gap: 7px;

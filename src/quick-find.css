@@ -87,6 +87,50 @@
 
 .quick-find-search::placeholder { color: var(--find-muted); opacity: 1; }
 
+.quick-find-mode-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--find-edge);
+  border-radius: 6px;
+  background: var(--find-field);
+  color: var(--find-muted);
+  font: 500 1.15rem/1 var(--stitch-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.quick-find-mode-chip:hover { color: var(--find-ink); background: var(--find-active); }
+.quick-find-mode-chip[aria-pressed=true] {
+  border-color: var(--find-accent);
+  background: color-mix(in srgb, var(--find-accent) 14%, var(--find-paper));
+  color: var(--find-accent);
+}
+
+.quick-find-row-badge {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--find-edge);
+  border-radius: 999px;
+  background: var(--find-field);
+  color: var(--find-accent);
+  font-size: 1.05rem;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.quick-find-toast {
+  flex: none;
+  margin: 0;
+  padding: 4px 14px 7px;
+  color: var(--find-accent);
+  font-size: 1.15rem;
+}
+
 .quick-find-archive {
   display: flex;
   align-items: center;

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyOperation, getFocus, loadSnapshot, onNative, retryLoadSnapshot } from './api';
+import { createVisibilitySyncGate } from './state-sync';
 import { uiFontScaleRange } from './types';
 import type { Snapshot, V2Operation } from './types';
 
-export function useSnapshot(watchFocus = false, observe = true) {
+export function useSnapshot(watchFocus = false, observe = true, suspendWhenHidden = true) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
   const current = useRef<Snapshot | null>(null);
@@ -56,27 +57,47 @@ export function useSnapshot(watchFocus = false, observe = true) {
     }
     let active = true;
     const refresh = () => { if (active) void reload(() => active); };
-    const dataSubscription = onNative('data-changed', refresh).catch(reason => {
-        if (active) setError(`无法监听数据变化：${String(reason)}`);
-        return () => {};
-    });
-    const subscriptions = [dataSubscription];
-    if (watchFocus) subscriptions.push(onNative('focus-changed', () => {
+    const refreshFocus = () => {
       const prior = current.current;
       if (!active || !prior) return;
       void getFocus().then(focus => {
         if (active && current.current === prior) accept({ ...prior, focus });
       }).catch(reason => { if (active) setError(`无法读取专注状态：${String(reason)}`); });
-    }).catch(reason => {
+    };
+    const gate = createVisibilitySyncGate({
+      isDocumentHidden: () => suspendWhenHidden && typeof document !== 'undefined' && document.hidden,
+      onSyncData: refresh,
+      onSyncFocus: refreshFocus,
+    });
+    const onVisibilityChange = () => {
+      if (suspendWhenHidden && typeof document !== 'undefined' && !document.hidden) gate.notifyVisible();
+    };
+    const onWindowFocus = () => gate.notifyVisible();
+    if (suspendWhenHidden && typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange);
+    if (suspendWhenHidden && typeof window !== 'undefined') window.addEventListener('focus', onWindowFocus);
+    const dataSubscription = onNative('data-changed', () => gate.notifyDataChanged()).catch(reason => {
+        if (active) setError(`无法监听数据变化：${String(reason)}`);
+        return () => {};
+    });
+    const subscriptions = [dataSubscription];
+    if (suspendWhenHidden) {
+      subscriptions.push(
+        onNative('window-hidden', () => gate.notifyHidden()).catch(() => () => {}),
+        onNative('window-shown', () => gate.notifyVisible()).catch(() => () => {}),
+      );
+    }
+    if (watchFocus) subscriptions.push(onNative('focus-changed', () => gate.notifyFocusChanged()).catch(reason => {
       if (active) setError(`无法监听专注变化：${String(reason)}`);
       return () => {};
     }));
     void dataSubscription.then(refresh);
     return () => {
       active = false;
+      if (suspendWhenHidden && typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (suspendWhenHidden && typeof window !== 'undefined') window.removeEventListener('focus', onWindowFocus);
       for (const subscription of subscriptions) void subscription.then(stop => stop());
     };
-  }, [accept, observe, reload, watchFocus]);
+  }, [accept, observe, reload, suspendWhenHidden, watchFocus]);
 
   const dispatch = useCallback(async (operation: V2Operation, expectedGeneration?: number) => {
     const generation = expectedGeneration ?? current.current?.generation;

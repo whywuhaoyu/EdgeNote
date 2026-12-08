@@ -141,6 +141,8 @@ function trackFrames(track: Track): Keyframe[] {
 
 type VisualProps = {
   artworkId?: string;
+  defsPrefix?: string;
+  omitDefs?: boolean;
   design: BallDesign;
   scenario: BallScenario;
   animate: boolean;
@@ -153,7 +155,7 @@ type VisualProps = {
 };
 
 function BallDesignVisual({ design: source, scenario, animate, paused = false, playKey, overlay = false, effectId, tuning,
-  diameter = 56, artworkId }: VisualProps) {
+  diameter = 56, artworkId, defsPrefix, omitDefs = false }: VisualProps) {
   // The snapshot is deserialized again when another note is saved. Preserve the
   // artwork identity even when the next pointer event changes the other props.
   const previous = useRef(source);
@@ -164,7 +166,8 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
   const svg = useRef<SVGSVGElement>(null);
   const playing = useRef<Animation[]>([]);
   const hold = useRef(paused);
-  const paintPrefix = useId().replace(/:/g, '-');
+  const generatedPrefix = useId().replace(/:/g, '-');
+  const paintPrefix = defsPrefix ?? generatedPrefix;
   const viewBox = useMemo(() => designViewBox(design), [design]);
   const scene = ballScene(design, scenario);
   const builtin = useBuiltinBallEffect(effectId, design);
@@ -234,13 +237,13 @@ function BallDesignVisual({ design: source, scenario, animate, paused = false, p
 
   if (!layers.length) return null;
   return <span className="ball-design-visual" aria-hidden="true">
-    <svg id={artworkId} ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false"
+    <svg id={omitDefs ? undefined : artworkId} ref={svg} viewBox={viewBox} preserveAspectRatio="none" focusable="false"
       data-ball-scenario={scenario} data-ball-artwork={design.name} data-ball-motif-count={adjustment?.count}
       data-ball-motif-size={adjustment?.size} data-ball-motif-speed={adjustment?.speed}>
-      <defs>
+      {!omitDefs && <defs>
         {layers.map(({ layer, index }) => layer.paint && gradient(layer.paint, `${paintPrefix}-${index}`))}
         {protectReadout && <BallReadoutMask svg={svg} id={maskId} />}
-      </defs>
+      </defs>}
       <g mask={overlay ? mask : undefined}>
         {layers.map(({ layer, index, tracks, placement }) => drawLayer(layer, `${paintPrefix}-${index}`,
           tracks, index, !overlay && protectReadout && isAccentLayer(layer) ? mask : undefined, placement))}

@@ -1,18 +1,16 @@
 import type { BallShellAction } from './ball-shell';
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { version } from '../package.json';
 import * as api from './api';
 import { OrderGrip, useOrderDrag } from './OrderControls';
 import { moveInOrder, prioritizeOrder } from './order-model';
-import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, scheduleForOccurrence, upcomingOccurrence, type Occurrence } from './calendar-utils';
+import { calendarCreateFormId, dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, scheduleForOccurrence, upcomingOccurrence, type Occurrence } from './calendar-utils';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
 import CategoryDialog from './CategoryDialog';
 import EmptyState from './EmptyState';
-import WorkbenchInfo from './WorkbenchInfo';
-import WeeklyReview from './WeeklyReview';
 import type { WeeklyReviewPeriod } from './weekly-review';
 import TemplateLibrary, { newTemplateEdit } from './TemplateLibrary';
 import TemplatePicker from './TemplatePicker';
@@ -26,8 +24,6 @@ import { useSnapshot } from './state';
 import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { SettingsDraftContext, useSettingsDraftStore } from './settings-drafts';
 import { useEntryEditOwners } from './entry-edit-ownership';
-import Canvas from './Canvas';
-import { CalendarView, calendarCreateFormId } from './Calendar';
 import IslandAppearanceSettings, { appearanceNames, WindowOpacitySettings } from './IslandAppearanceSettings';
 import { paletteNameAvailable, sameNamedPalette } from './PaletteGenerator';
 import type { BallDesignAction } from './ball-design';
@@ -38,7 +34,6 @@ import { activeNamedPalette, getSurfaceAppearance, islandSpeedTiming, islandThem
 import { WindowBackground } from './window-background';
 import LibrarySettings from './LibrarySettings';
 import FileReferenceRecovery from './FileReferenceRecovery';
-import SalesContentPack from './SalesContentPack';
 import { SalesEntitlementSettings, useSalesEntitlement } from './SalesEntitlement';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
@@ -47,6 +42,8 @@ import { PaperChecklist, PaperTags } from './PaperChecklist';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
 import { StyledText } from './TextFormatting';
 import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts, templateInsertOffset } from './PaperMarkdown';
+import { resolveNewEntryKind } from './entry-kind';
+import { collectBacklinks, entryTitleOf, resolveWikiTarget } from './wiki-links';
 import { PaperDraftAssistant } from './PaperDraftAssistant';
 import { sameTextStyles } from './text-styles';
 import { captureReferenceLabels } from './capture-references';
@@ -58,6 +55,12 @@ import './schedule-editor.css';
 
 import AdvancedSchedule, { ScheduleSwitch } from './AdvancedSchedule';
 import { DateField, TimeField } from './ScheduleFields';
+
+const LazyCalendarView = lazy(() => import('./Calendar').then(m => ({ default: m.CalendarView })));
+const LazyCanvas = lazy(() => import('./Canvas'));
+const LazyWeeklyReview = lazy(() => import('./WeeklyReview'));
+const LazyWorkbenchInfo = lazy(() => import('./WorkbenchInfo'));
+const LazySalesContentPack = lazy(() => import('./SalesContentPack'));
 
 function EntryReferences({ references, entryId, dragging, choosing, onChoose, onOpen, onRemove }: {
   references: CaptureReference[];
@@ -136,23 +139,17 @@ const settingsSearchEntries: ReadonlyArray<{
   { label: '全局主题与配色', group: '外观', keywords: '主题 配色 暖纸 石墨 深色 浅色 AI 配色', section: 'appearance', surface: 'theme' },
   { label: '界面字体与字号', group: '外观', keywords: '字体 字号 大小 排版', section: 'appearance', surface: 'typography' },
   { label: '背景图片', group: '外观', keywords: '背景 壁纸 图片', section: 'appearance', surface: 'wallpaper' },
-  { label: '悬笺球形态、动效与 AI 生成', group: '外观', keywords: '悬笺球 球体动效 球内动效 球面 星轨 极光 涟漪 AI 生成 大小 圆球 胶囊', section: 'appearance', surface: 'ball' },
-  { label: '纸笺岛外观与展开动效', group: '外观', keywords: '纸笺岛 胶囊 宽度 动效', section: 'appearance', surface: 'island' },
-  { label: '纸笺面板分类栏与外观', group: '外观', keywords: '纸笺面板 分类 材质', section: 'appearance', surface: 'quickPanel' },
+  { label: '悬笺球形态、纸灵双眼与 AI 生成', group: '外观', keywords: '悬笺球 球体动效 球内动效 球面 灵动双眼 纸灵 眼睛 表情 星轨 极光 涟漪 AI 生成 大小 圆球 胶囊', section: 'appearance', surface: 'ball' },
+  { label: '纸笺岛外观、液态耳翼与毛玻璃', group: '外观', keywords: '纸笺岛 胶囊 宽度 动效 液态 内凹 耳翼 贴边 轮廓 毛玻璃 真实模糊 桌面透视', section: 'appearance', surface: 'island' },
+  { label: '纸笺面板尺寸、分类栏与外观', group: '外观', keywords: '纸笺面板 面板 尺寸 宽高 大小 预设 分类 材质', section: 'appearance', surface: 'quickPanel' },
   { label: '纸笺中心材质外观', group: '外观', keywords: '纸笺中心 主窗口 材质', section: 'appearance', surface: 'workbench' },
-  { label: '停靠位置与自由悬浮球', group: '停靠与展开', keywords: '停靠 顶部 左侧 右侧 悬浮球 边缘 自动隐藏 显示器 跨屏 全屏', section: 'dock' },
-  { label: '展开方式与收起速度', group: '停靠与展开', keywords: '悬停 点击 展开 收起 速度 防误触', section: 'dock' },
-  { label: '纸笺面板默认尺寸', group: '停靠与展开', keywords: '面板 尺寸 宽高 大小 拖拽 自由角', section: 'dock' },
+  { label: '停靠位置与自由悬浮球', group: '停靠与展开', keywords: '停靠 顶部 左侧 右侧 悬浮球 边缘 自动隐藏 极简细边 细边 显示器 跨屏 全屏', section: 'dock' },
+  { label: '展开方式与收起速度', group: '停靠与展开', keywords: '悬停 点击 展开 收起 速度 防误触 长关 暂停', section: 'dock' },
   { label: 'AI 模型服务与密钥', group: 'AI 助手', keywords: 'AI 模型 DeepSeek OpenAI Ollama API Key 密钥 服务', section: 'ai' },
-  { label: '开机启动与全局快捷键', group: '运行与系统', keywords: '开机 自启 快捷键 Ctrl+Alt+N Ctrl+Alt+F F4 退出', section: 'runtime' },
+  { label: '开机启动、录屏隐身与全局快捷键', group: '运行与系统', keywords: '开机 自启 录屏 投屏 共享 隐身 鼠标穿透 穿透 快捷键 Ctrl+Alt+N Ctrl+Alt+F Ctrl+Alt+I Ctrl+Alt+P F4 退出', section: 'runtime' },
   { label: '纸笺模板管理', group: '纸笺模板', keywords: '模板 新建 导入', section: 'templates' },
   { label: '资料库路径、备份与恢复', group: '数据与备份', keywords: '数据 备份 恢复 导入 导出 资料库 迁移', section: 'data' },
 ];
-const panelSizePresets = [
-  { id: 'compact', label: '紧凑', width: 380, height: 480 },
-  { id: 'standard', label: '标准', width: 460, height: 560 },
-  { id: 'wide', label: '宽屏', width: 560, height: 640 },
-] as const;
 const defaultAppearanceOrder = [...appearancePageIds];
 const defaultSettingsOrder = [...settingsSectionIds];
 const draftId = 'main';
@@ -251,7 +248,7 @@ function WorkbenchContent() {
   const [located, setLocated] = useState<{ id: string; generation: number }>();
   const [pendingLocation, setPendingLocation] = useState<{ request: WorkbenchRequest; generation: number; fromReview: boolean }>();
   const locationAttempt = useRef(0);
-  const [shortcutStatus, setShortcutStatus] = useState<{ capture: boolean; find: boolean }>();
+  const [runtimeState, setRuntimeState] = useState<api.RuntimeStatus>();
   const [topIslandAutoHideBlocked, setTopIslandAutoHideBlocked] = useState(false);
   const entryList = useRef<HTMLElement>(null);
   const [readerTarget, setReaderTarget] = useState<{ id: string; generation: number; originalDate?: string; trigger: HTMLButtonElement }>();
@@ -921,7 +918,7 @@ function WorkbenchContent() {
     let active = true;
     const refresh = () => {
       void api.runtimeStatus().then(status => {
-        if (active) setShortcutStatus({ capture: status.shortcutRegistered, find: status.quickFindShortcutRegistered });
+        if (active) setRuntimeState(status);
       }).catch(() => undefined);
     };
     const subscription = api.onNative('runtime-status-changed', refresh);
@@ -1137,7 +1134,14 @@ function WorkbenchContent() {
     const next = { date: patch.repeat && patch.repeat !== 'none' ? today : '', time: null, repeat: 'none' as Repeat,
       remind: false, ...active.schedule, ...patch };
     if (!next.time) next.remind = false;
-    fillDraft({ ...active, schedule: next.date ? next : null });
+    const nextSchedule = next.date ? next : null;
+    const nextKind = active.editingId ? active.kind : resolveNewEntryKind({
+      currentKind: active.kind,
+      categoryId: active.categoryId,
+      schedule: nextSchedule,
+      defaultCategories: snapshotRef.current?.data.defaultCategories,
+    });
+    fillDraft({ ...active, kind: nextKind, schedule: nextSchedule });
   };
   const finishEditorSave = async () => {
     draftRef.current = null;
@@ -1167,9 +1171,15 @@ function WorkbenchContent() {
     try {
       const flushed = await flush();
       if (flushed?.saveError) throw new Error(flushed.saveError);
+      const resolvedKind = draft.editingId ? draft.kind : resolveNewEntryKind({
+        currentKind: draft.kind,
+        categoryId: draft.categoryId,
+        schedule: draft.schedule,
+        defaultCategories,
+      });
       const result = await dispatch({ type: 'saveEntry', id: draft.editingId || crypto.randomUUID(), expectedRevision: draft.baseRevision ?? null,
-        kind: draft.kind, text: draft.text, textStyles: draft.textStyles ?? [], bodyFormat: draft.bodyFormat,
-        categoryId: draft.categoryId ?? (!draft.editingId ? defaultCategories?.[draft.kind] ?? null : null),
+        kind: resolvedKind, text: draft.text, textStyles: draft.textStyles ?? [], bodyFormat: draft.bodyFormat,
+        categoryId: draft.categoryId ?? (!draft.editingId ? defaultCategories?.[resolvedKind] ?? null : null),
         schedule: draft.schedule ?? null,
         tags: draft.tags, priority: entryPriority(draft), checklist: draft.checklist, references: draft.references,
         effectiveFrom: editing?.schedule?.repeat && editing.schedule.repeat !== 'none' ? effectiveFrom || today : undefined, draftId }, snapshot?.generation);
@@ -1303,6 +1313,13 @@ function WorkbenchContent() {
   });
   const settingsOrderDrag = useOrderDrag(moveSettingsSection, !snapshot || settingsWrites > 0,
     '.island-settings-tabs', undefined, undefined, 'vertical');
+  const moveAppearancePage = (id: string, target: string, after: boolean) => updateSettings(current => {
+    const order = prioritizeOrder(defaultAppearanceOrder, current.appearancePageOrder ?? [], page => page);
+    const next = moveInOrder(order, id, target, after);
+    return next ? { appearancePageOrder: prioritizeOrder(defaultAppearanceOrder, next, page => page) } : {};
+  });
+  const appearanceOrderDrag = useOrderDrag(moveAppearancePage, !snapshot || settingsWrites > 0,
+    '.island-settings-tabs', undefined, undefined, 'vertical');
   const saveAppearance = (write: (generation: number) => Promise<Snapshot>) => {
     const generation = snapshot?.generation;
     if (generation === undefined) return Promise.reject(new Error('请等资料载入后再操作。'));
@@ -1344,7 +1361,8 @@ function WorkbenchContent() {
       islandSurface: 'paper', workbenchSurface: 'paper', floatingIslandSurface: 'paper', quickPanelSurface: undefined,
       surfaceOpacities: { ...current.surfaceOpacities, ball: surfaceOpacityRange.default },
       floatingIslandSize: floatingIslandSizeRange.default, floatingIslandStyle: 'paper', floatingBallAppearance: undefined,
-      floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined, floatingBallEmptyMode: 'next' }), true);
+      floatingIslandShape: 'circle', floatingIslandAutoShape: false, floatingIslandDisplay: undefined, floatingBallEmptyMode: 'next',
+      floatingBallSpirit: false, islandLiquidEdge: false, realBackdropBlur: false }), true);
   };
   const stepCategoryNameLimit = (step: number) => updateSettings(current => ({
     categoryNameLimit: Math.max(categoryNameLengthRange.min, Math.min(categoryNameLengthRange.max,
@@ -1658,6 +1676,15 @@ function WorkbenchContent() {
       }} />
     <PaperBodyEditor key={snapshot.generation + ':' + editorKey}
       ref={textarea} text={draft.text} textStyles={draft.textStyles} bodyFormat={draft.bodyFormat}
+      wikiTargets={items.filter(item => !item.trashed && item.id !== draft.editingId).map(item => ({ id: item.id, title: entryTitleOf(item) }))}
+      onOpenWikiLink={targetTitle => {
+        const hit = resolveWikiTarget(targetTitle, items, draft.editingId ?? undefined);
+        if (hit && snapshot) {
+          void showRequest({ reveal: { id: hit.id, generation: snapshot.generation, includeArchived: true } });
+        } else {
+          setNotice(`未找到名为「${targetTitle}」的纸笺，可新建同名纸笺完成关联。`);
+        }
+      }}
       onFocus={() => { lastTextField.current = 'body'; }}
       placeholder="记下这一刻…" maxLength={20000} disabled={busy}
       onEnableMarkdown={() => fillDraft({ ...draft, bodyFormat: 'markdown' })}
@@ -1678,6 +1705,23 @@ function WorkbenchContent() {
         }} />}
       onEdit={(text, textStyles) => fillDraft({ ...draft, text, textStyles })}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} />
+    {draft.editingId && (() => {
+      const backlinks = collectBacklinks(draft.editingId, items);
+      if (!backlinks.length) return null;
+      return <section className="paper-backlinks" aria-label="反向链接">
+        <h3 className="paper-backlinks-heading"><OutlineIcon name="link" size={13} />反向链接（{backlinks.length}）</h3>
+        <ul className="paper-backlinks-list">
+          {backlinks.map(item => <li key={item.entry.id} className="paper-backlinks-item">
+            <button type="button" onClick={() => {
+              if (snapshot) void showRequest({ reveal: { id: item.entry.id, generation: snapshot.generation, includeArchived: true } });
+            }}>
+              <strong>{item.title}</strong>
+              <small>{item.snippet}</small>
+            </button>
+          </li>)}
+        </ul>
+      </section>;
+    })()}
     <PaperDraftAssistant target="entry" sourceText={draft.text} disabled={busy || draft.bodyFormat !== 'markdown'}
       onOpenServices={() => { setIslandSettingsSection('ai'); navigatePage('settings'); }}
       onApply={(result, mode = 'append') => {
@@ -1693,7 +1737,16 @@ function WorkbenchContent() {
     <div className="workbench-entry-properties">
       <label><span>归属分类</span>
         {editing?.archived ? <output className="entry-archive-category">归档</output> : <PaperSelect disabled={busy} value={draft.categoryId ?? ''}
-          onChange={event => fillDraft({ ...draft, categoryId: event.target.value || null })}>
+          onChange={event => {
+            const categoryId = event.target.value || null;
+            const kind = draft.editingId ? draft.kind : resolveNewEntryKind({
+              currentKind: draft.kind,
+              categoryId,
+              schedule: draft.schedule,
+              defaultCategories,
+            });
+            fillDraft({ ...draft, kind, categoryId });
+          }}>
           {(!draft.categoryId || !draft.editingId) && <option value="">{draft.editingId ? '未分类' : '使用默认分类'}</option>}
           {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
         </PaperSelect>}
@@ -1748,8 +1801,17 @@ function WorkbenchContent() {
       searchRef.current?.select();
     };
     const focusSearch = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
           event.defaultPrevented || event.isComposing || editorModal || document.querySelector('dialog[open]')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('.cm-editor, textarea, input[type="text"], [contenteditable="true"]')) return;
+        event.preventDefault();
+        void api.openQuickFind();
+        return;
+      }
+      if (key !== 'f') return;
       event.preventDefault();
       if (settingsOpen || reviewOpen) {
         navigatePage('list');
@@ -1859,7 +1921,7 @@ function WorkbenchContent() {
     </div>}
     <div className="workbench-body" data-background-image={Boolean(workbenchBackground?.opacity) || undefined}>
       <WindowBackground image={workbenchBackground} />
-      {calendarMounted && <CalendarView model={{ snapshot, dispatch, mutate }} inline={{
+      {calendarMounted && <Suspense fallback={null}><LazyCalendarView model={{ snapshot, dispatch, mutate }} inline={{
         active: calendarOpen, query: calendarQuery, setQuery: setCalendarQuery,
         registerDraftFlush: registerCalendarDraftFlush,
         onEdit: (item, occurrenceDate, adjustOccurrence) => openEditor(item, { occurrenceDate, adjustOccurrence, fromCalendar: true }),
@@ -1869,12 +1931,12 @@ function WorkbenchContent() {
             aria-live={failure ? 'off' : 'polite'} title={toast}>{toast}</span>
           {storageRecoveryActions}
         </> : undefined,
-      }} />}
-      {snapshot && (reviewOpen || reviewReturn) && <WeeklyReview key={snapshot.generation} active={reviewOpen}
+      }} /></Suspense>}
+      {snapshot && (reviewOpen || reviewReturn) && <Suspense fallback={null}><LazyWeeklyReview key={snapshot.generation} active={reviewOpen}
         data={snapshot.data} clock={clock} period={reviewPeriod} onPeriodChange={setReviewPeriod}
         onBack={closeWeeklyReview}
         onLocate={id => showRequest({ reveal: { id, generation: snapshot.generation, includeArchived: true } }, true)}
-        onWrite={text => { void openEditor(undefined, { initialText: text }); }} />}
+        onWrite={text => { void openEditor(undefined, { initialText: text }); }} /></Suspense>}
       {!settingsOpen && !calendarOpen && !reviewOpen && <aside className="category-rail" aria-label="分类与视图">
         <header className="category-rail-header">
           <div className="category-rail-switch" role="group" aria-label="侧栏内容">
@@ -2022,9 +2084,11 @@ function WorkbenchContent() {
           </div>
           <nav ref={settingsTabs} className="island-settings-tabs" role="tablist" aria-orientation="vertical" aria-label="偏好设置分类"
             onKeyDown={event => {
-              if (!snapshot || event.altKey || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              const targetEl = event.target as HTMLElement;
+              if (!snapshot || event.altKey || !targetEl.closest('[role=tab]') ||
+                !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
               event.preventDefault();
-              const focused = (event.target as HTMLElement).closest<HTMLElement>('[role=tab]')?.dataset.orderId;
+              const focused = targetEl.closest<HTMLElement>('[data-order-id]')?.dataset.orderId;
               const current = settingsOrder.findIndex(section => section === (focused ?? islandSettingsSection));
               const last = settingsOrder.length - 1;
               const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? last
@@ -2037,13 +2101,14 @@ function WorkbenchContent() {
               const [title, icon] = settingsSections[section];
               const isSelected = islandSettingsSection === section;
               const hasSubnav = section === 'appearance' && isSelected && Boolean(snapshot);
-              return <div key={section} className="settings-nav-group" data-has-subnav={hasSubnav || undefined}>
+              return <div key={section} className="settings-nav-group" data-has-subnav={hasSubnav || undefined}
+                {...settingsOrderDrag.row(section)}>
                 <button type="button" id={`island-tab-${section}`}
                   role="tab" aria-selected={isSelected} aria-controls="island-settings-content"
                   aria-keyshortcuts={snapshot ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
                   title={snapshot ? '按住拖动，或按 Alt 加方向键调整顺序' : undefined}
                   disabled={!snapshot && section !== 'data'} tabIndex={isSelected ? 0 : -1}
-                  {...settingsOrderDrag.row(section)} {...settingsOrderDrag.handle(section)}
+                  {...settingsOrderDrag.handle(section)}
                   onClick={() => selectSettingsSection(section)}
                   onKeyDown={event => {
                     const step = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1
@@ -2066,11 +2131,37 @@ function WorkbenchContent() {
                   {section === 'appearance' && <OutlineIcon name="down" size={13} />}
                 </button>
                 {hasSubnav && <div className="settings-subnav" role="group" aria-label="外观对象">
-                  {appearancePages.map(page => <button key={page} type="button" data-object={page}
+                  {appearancePages.map((page, subIndex) => <button key={page} type="button" data-object={page}
                     aria-pressed={appearanceSurface === page}
+                    aria-keyshortcuts={snapshot ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+                    title={snapshot ? '按住拖动，或按 Alt 加方向键调整顺序' : undefined}
+                    {...appearanceOrderDrag.row(page)} {...appearanceOrderDrag.handle(page)}
                     onClick={() => {
                       setAppearanceSurface(page);
                       if (settingsScroller.current) settingsScroller.current.scrollTop = 0;
+                    }}
+                    onKeyDown={event => {
+                      const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+                      if (!step || !snapshot) return;
+                      if (event.altKey) {
+                        event.preventDefault();
+                        const target = appearancePages[subIndex + step];
+                        if (settingsWrites > 0 || !target) return;
+                        const btn = event.currentTarget;
+                        void moveAppearancePage(page, target, step > 0).then(() => {
+                          requestAnimationFrame(() => {
+                            if (btn.isConnected && (document.activeElement === btn || document.activeElement === document.body)) {
+                              btn.focus({ preventScroll: true });
+                              btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                            }
+                          });
+                        });
+                        return;
+                      }
+                      event.preventDefault();
+                      const nextPage = appearancePages[(subIndex + step + appearancePages.length) % appearancePages.length];
+                      setAppearanceSurface(nextPage);
+                      event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`button[data-object="${nextPage}"]`)?.focus({ preventScroll: true });
                     }}>
                     {appearanceNames[page]}
                   </button>)}
@@ -2079,8 +2170,9 @@ function WorkbenchContent() {
             })}
           </nav>
           <footer className="settings-sidebar-footer">
-            {islandSettingsSection === 'appearance' && snapshot ? <button type="button" className="text-button island-appearance-reset"
-              disabled={settingsSaving} onClick={() => { void resetAppearance(); }}>重置外观设置</button>
+            {islandSettingsSection === 'appearance' && appearanceSurface !== 'wallpaper' && appearanceSurface !== 'typography' && snapshot
+              ? <button type="button" className="text-button island-appearance-reset"
+                disabled={settingsSaving} onClick={() => { void resetAppearance(); }}>重置外观设置</button>
               : <span className="settings-sidebar-brand">悬笺 EdgeNote</span>}
             <small className="settings-sidebar-version">v{version}</small>
           </footer>
@@ -2171,6 +2263,15 @@ function WorkbenchContent() {
               </label>)}
             </div>
             {floatingDock && <p className="settings-floating-island-hint">按住悬笺球或纸笺面板标题旁的圆点即可拖动落点；滚轮可直接调节球径。</p>}
+            {settings && !floatingDock && <label className="settings-row settings-top-auto-hide">
+              <span className="settings-top-auto-hide-mark" aria-hidden="true"><Icon name="pin" size={16} /></span>
+              <span>收起时显示极简细边
+                <small id="edge-strip-hint">在停靠边缘只留 6 像素细条，保留位置锚点且几乎不遮挡标签栏与滚动条。</small>
+              </span>
+              <input type="checkbox" role="switch" aria-label="收起时显示极简细边" aria-describedby="edge-strip-hint"
+                checked={settings.edgeStrip ?? false}
+                onChange={event => updateSettings(event.target.checked ? { edgeStrip: true, topIslandAutoHide: false } : { edgeStrip: false })} />
+            </label>}
             {settings?.dock === 'top' && <label className="settings-row settings-top-auto-hide">
               <span className="settings-top-auto-hide-mark" aria-hidden="true"><Icon name="arrow" size={16} /></span>
               <span>收起时藏到顶边
@@ -2179,7 +2280,8 @@ function WorkbenchContent() {
                   : '鼠标在所选显示器顶部中央停留约 250 毫秒，先露出纸笺岛。'}</small>
               </span>
               <input type="checkbox" role="switch" aria-label="收起时藏到顶边" aria-describedby="top-island-auto-hide-hint"
-                checked={settings.topIslandAutoHide ?? false} onChange={event => updateSettings({ topIslandAutoHide: event.target.checked })} />
+                checked={settings.topIslandAutoHide ?? false}
+                onChange={event => updateSettings(event.target.checked ? { topIslandAutoHide: true, edgeStrip: false } : { topIslandAutoHide: false })} />
             </label>}
           </fieldset>
           <fieldset className="settings-expand-trigger settings-card">
@@ -2216,39 +2318,19 @@ function WorkbenchContent() {
                 onChange={event => updateSettings({ floatingIslandCrossMonitor: event.target.checked })} />
             </label>
             <label className="settings-row"><span>全屏时避让<small>观看视频或运行全屏应用时自动隐藏桌面入口</small></span><input type="checkbox" role="switch" aria-label="全屏时避让" checked={settings?.hideFullscreen ?? true} onChange={event => updateSettings({ hideFullscreen: event.target.checked })} /></label>
-          </div>
-          <section className="settings-card settings-panel-size-card" aria-labelledby="panel-size-preset-heading">
-            <div className="settings-card-head">
-              <h3 id="panel-size-preset-heading">纸笺面板尺寸与自由角缩放</h3>
+            <div className="settings-row">
+              <span>纸笺面板尺寸<small>当前 {settings?.islandPanelWidth ?? defaultPanelWidth(settings?.dock ?? 'top')} × {settings?.islandPanelHeight ?? islandPanelHeightRange.default} px，在外观设置中按预设或滑杆统一调整</small></span>
               <button type="button" className="plain-button" disabled={!settings}
-                onClick={() => updateSettings({ islandPanelWidth: defaultPanelWidth(settings?.dock ?? 'top'), islandPanelHeight: islandPanelHeightRange.default })}>
-                恢复默认尺寸
+                onClick={() => { setAppearanceSurface('quickPanel'); selectSettingsSection('appearance'); }}>
+                前往外观调整
               </button>
             </div>
-            {(() => {
-              const curW = settings?.islandPanelWidth ?? defaultPanelWidth(settings?.dock ?? 'top');
-              const curH = settings?.islandPanelHeight ?? islandPanelHeightRange.default;
-              const matched = panelSizePresets.find(preset => preset.width === curW && preset.height === curH)?.id ?? 'custom';
-              return <div className="settings-size-preset-grid" role="group" aria-label="纸笺面板尺寸预设">
-                {panelSizePresets.map(preset => <button key={preset.id} type="button" className="settings-size-preset"
-                  aria-pressed={matched === preset.id} disabled={!settings}
-                  onClick={() => updateSettings({ islandPanelWidth: preset.width, islandPanelHeight: preset.height })}>
-                  <strong>{preset.label}</strong>
-                  <small>{preset.width} × {preset.height}</small>
-                </button>)}
-                <div className="settings-size-preset" data-active={matched === 'custom' || undefined}>
-                  <strong>当前尺寸</strong>
-                  <small>{curW} × {curH}</small>
-                </div>
-              </div>;
-            })()}
-            <p className="settings-floating-island-hint">展开面板后可直接拖拽外侧自由角缩放按钮或外边缘细边实时缩放，聚焦缩放按钮也支持键盘方向键逐级微调（{islandPanelWidthRange.min}–{islandPanelWidthRange.max} × {islandPanelHeightRange.min}–{islandPanelHeightRange.max}）。</p>
-          </section>
+          </div>
         </section>}
         {islandSettingsSection === 'runtime' && <section className="settings-section settings-readable-page settings-runtime-page" aria-label="运行设置">
           <header className="settings-page-header">
             <h2>运行与系统</h2>
-            <p>管理开机自启、系统全局快捷键与应用退出</p>
+            <p>管理开机自启、录屏隐身、鼠标穿透、全局快捷键与应用退出</p>
           </header>
           <div className="settings-runtime-options">
             <div className="settings-row settings-runtime-option">
@@ -2260,18 +2342,61 @@ function WorkbenchContent() {
                 : <input type="checkbox" role="switch" aria-label="开机启动" aria-describedby="settings-autostart-hint" checked={autostart?.enabled ?? false}
                   disabled={!autostart || autostartSaving || !api.isDesktop} onChange={event => { void changeAutostart(event.target.checked); }} />}
             </div>
+            <label className="settings-row settings-runtime-option">
+              <span><strong><Icon name="pin" size={16} />录屏 / 投屏时隐身</strong>
+                <small id="settings-exclude-capture-hint" aria-live="polite">{settings?.excludeFromCapture && runtimeState?.excludeFromCaptureSupported === false
+                  ? '当前系统版本不支持隐身防入镜（需 Windows 10 2004 及以上）。'
+                  : '共享屏幕、会议投屏或录屏时自动隐藏悬笺全部窗口，保护私人纸笺与待办。'}</small></span>
+              <input type="checkbox" role="switch" aria-label="录屏或投屏时隐身" aria-describedby="settings-exclude-capture-hint"
+                disabled={!settings || !api.isDesktop} checked={settings?.excludeFromCapture ?? false}
+                onChange={event => updateSettings({ excludeFromCapture: event.target.checked })} />
+            </label>
+            <label className="settings-row settings-runtime-option">
+              <span><strong><Icon name="arrow" size={16} />鼠标穿透（只看不误点）</strong>
+                <small id="settings-click-through-hint">开启后点击会穿透桌面入口，防盯倒计时或待办时误触；按 Ctrl+Alt+P 或在托盘关闭，重启恢复。</small></span>
+              <input type="checkbox" role="switch" aria-label="鼠标穿透" aria-describedby="settings-click-through-hint"
+                disabled={!api.isDesktop} checked={runtimeState?.clickThrough ?? false}
+                onChange={event => {
+                  const next = event.target.checked;
+                  void api.setClickThrough(next)
+                    .then(enabled => setRuntimeState(prev => prev ? { ...prev, clickThrough: enabled } : prev))
+                    .catch(announce);
+                }} />
+            </label>
+            <label className="settings-row settings-runtime-option">
+              <span><strong><Icon name="pause" size={16} />暂停悬停展开（长关）</strong>
+                <small id="settings-hover-paused-hint">临时关闭贴边悬停自动展开，仅单击可打开面板；双击顶栏空白、右键胶囊或托盘可随时恢复。</small></span>
+              <input type="checkbox" role="switch" aria-label="暂停悬停展开" aria-describedby="settings-hover-paused-hint"
+                disabled={!api.isDesktop} checked={runtimeState?.hoverPaused ?? false}
+                onChange={event => {
+                  const next = event.target.checked;
+                  void api.setHoverPaused(next)
+                    .then(paused => setRuntimeState(prev => prev ? { ...prev, hoverPaused: paused } : prev))
+                    .catch(announce);
+                }} />
+            </label>
           </div>
           <section className="settings-runtime-shortcuts settings-card" aria-labelledby="runtime-shortcut-heading">
             <h2 id="runtime-shortcut-heading">快捷键</h2>
             <dl>
               <div><dt>快速记录</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>N</kbd></dd>
-                {api.isDesktop && <dd className="settings-shortcut-status" data-unavailable={shortcutStatus?.capture === false || undefined} aria-live="polite">
-                  {shortcutStatus?.capture === false ? '快速记录快捷键不可用，可从托盘打开。' : shortcutStatus ? '可用' : '正在检查'}
+                {api.isDesktop && <dd className="settings-shortcut-status" data-unavailable={runtimeState?.shortcutRegistered === false || undefined} aria-live="polite">
+                  {runtimeState?.shortcutRegistered === false ? '快速记录快捷键不可用，可从托盘打开。' : runtimeState ? '可用' : '正在检查'}
                 </dd>}
               </div>
               <div><dt>全局快速定位</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>F</kbd></dd>
-                {api.isDesktop && <dd className="settings-shortcut-status" data-unavailable={shortcutStatus?.find === false || undefined} aria-live="polite">
-                  {shortcutStatus?.find === false ? '定位快捷键不可用，可从托盘或纸笺中心打开。' : shortcutStatus ? '可用' : '正在检查'}
+                {api.isDesktop && <dd className="settings-shortcut-status" data-unavailable={runtimeState?.quickFindShortcutRegistered === false || undefined} aria-live="polite">
+                  {runtimeState?.quickFindShortcutRegistered === false ? '定位快捷键不可用，可从托盘或纸笺中心打开。' : runtimeState ? '可用' : '正在检查'}
+                </dd>}
+              </div>
+              <div><dt>展开 / 收起面板</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>I</kbd></dd>
+                {api.isDesktop && <dd className="settings-shortcut-status" data-unavailable={runtimeState?.toggleIslandShortcutRegistered === false || undefined} aria-live="polite">
+                  {runtimeState?.toggleIslandShortcutRegistered === false ? '快捷键已被占用，可从边缘或托盘展开。' : runtimeState ? '可用' : '正在检查'}
+                </dd>}
+              </div>
+              <div><dt>切换鼠标穿透</dt><dd><kbd>Ctrl</kbd><span aria-hidden="true">+</span><kbd>Alt</kbd><span aria-hidden="true">+</span><kbd>P</kbd></dd>
+                {api.isDesktop && <dd className="settings-shortcut-status" data-unavailable={runtimeState?.clickThroughShortcutRegistered === false || undefined} aria-live="polite">
+                  {runtimeState?.clickThroughShortcutRegistered === false ? '快捷键已被占用，可从托盘切换穿透。' : runtimeState ? '可用' : '正在检查'}
                 </dd>}
               </div>
               <div><dt>编辑选中纸笺的正文</dt><dd><kbd>F4</kbd></dd></div>
@@ -2318,12 +2443,12 @@ function WorkbenchContent() {
             </div>
             {snapshot && <FileReferenceRecovery key={snapshot.generation} snapshot={snapshot} onApply={dispatch} />}
           </LibrarySettings>
-          {snapshot && <SalesContentPack key={snapshot.generation} snapshot={snapshot}
+          {snapshot && <Suspense fallback={null}><LazySalesContentPack key={snapshot.generation} snapshot={snapshot}
             onApply={async operation => {
               const next = await dispatch(operation, snapshot.generation);
               if (next.saveError) throw new Error(next.saveError);
               return next;
-            }} />}
+            }} /></Suspense>}
         </div>}
         </div>
         </div>
@@ -2365,7 +2490,7 @@ function WorkbenchContent() {
             openListScope('all'); if (view === 'canvas') setView('canvas');
           }} />}
         </div>
-        {view === 'canvas' ? <Canvas generation={snapshot.generation} items={items} visible={visible.map(record => record.item)} workspace={snapshot.workspace}
+        {view === 'canvas' ? <Suspense fallback={null}><LazyCanvas generation={snapshot.generation} items={items} visible={visible.map(record => record.item)} workspace={snapshot.workspace}
           categories={categories} completedIds={visible.filter(record => record.occurrence?.done ?? record.item.done).map(record => record.item.id)}
           toolbarActions={<>
             <SavedViewFilterButton active={Boolean(criteria) || filter === 'done' || filter === 'overdue'} onClick={openViewFilters} />
@@ -2390,7 +2515,7 @@ function WorkbenchContent() {
             if (result.saveError) throw new Error(result.saveError);
           }}
           onGroups={(groups, nodes) => { void mutate({ type: 'setGroups', groups, nodes }, snapshot.generation); }}
-          onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /> :
+          onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /></Suspense> :
           <section ref={entryList} tabIndex={-1} className="entry-list" aria-label="纸笺列表" data-empty={!visible.length || undefined}>
             {emptyState}
             {list.map(record => {
@@ -2407,7 +2532,7 @@ function WorkbenchContent() {
               const summaryStart = summary ? item.text.indexOf(summary, firstBreak + 1) : 0;
               const firstMarkdownLine = item.bodyFormat === 'markdown' ? /^(?!```)(?=[^\n]*\S)([^\n]+)$/m.exec(summary) : null;
               const summaryLine = item.bodyFormat === 'markdown'
-                ? firstMarkdownLine?.[0].replace(/^\s*(?:#{1,6}\s+|[-*+>]\s+|\d+[.)]\s+)/, '') ?? '' : summary;
+                ? firstMarkdownLine?.[0].replace(/^\s*(?:#{1,6}\s+|(?:[-*+]\s+)?\[[ xX]\]\s+|[-*+>]\s+|\d+[.)]\s+)/, '') ?? '' : summary;
               const summaryOffset = firstMarkdownLine ? summaryStart + firstMarkdownLine.index + firstMarkdownLine[0].length - summaryLine.length : summaryStart;
               const category = item.archived ? '归档' : item.categoryId && (categoryNames.get(item.categoryId) ?? '未分类');
               const modified = new Date(item.updatedAt);
@@ -2678,8 +2803,8 @@ function WorkbenchContent() {
       <span role="status" data-error={Boolean(failure) || undefined} aria-live={failure ? 'off' : 'polite'} title={toast}>{toast}</span>
       {storageRecoveryActions}
     </footer>}
-    {info && <WorkbenchInfo page={info.page} trigger={info.trigger} onClose={() => setInfo(undefined)}
-      onOpenDataSettings={() => { setInfo(undefined); setIslandSettingsSection('data'); navigatePage('settings'); }} />}
+    {info && <Suspense fallback={null}><LazyWorkbenchInfo page={info.page} trigger={info.trigger} onClose={() => setInfo(undefined)}
+      onOpenDataSettings={() => { setInfo(undefined); setIslandSettingsSection('data'); navigatePage('settings'); }} /></Suspense>}
     {categoryForm && <CategoryDialog key={categoryForm.id} category={categoryForm} categories={categories} defaults={defaultCategories}
       nameLimit={categoryNameLimit} onClose={() => setCategoryForm(null)} onSave={saveCategory} />}
     {viewManager && snapshot?.generation === viewManager.generation && <SavedViewsManager
@@ -2731,6 +2856,17 @@ function WorkbenchContent() {
       aria-labelledby="workbench-reader-title" onCancel={event => { event.preventDefault(); closeReader(); }}>
       <PaperReader entry={readerItem} occurrence={readerOccurrence} titleId="workbench-reader-title" closeButtonRef={readerClose}
         categoryLabel={readerItem.categoryId ? categoryNames.get(readerItem.categoryId) : undefined}
+        allItems={items}
+        onOpenWikiLink={targetTitle => {
+          const hit = resolveWikiTarget(targetTitle, items, readerItem.id);
+          if (hit && snapshot) {
+            closeReader(false);
+            void showRequest({ reveal: { id: hit.id, generation: snapshot.generation, includeArchived: true } });
+          } else {
+            closeReader(false);
+            void openEditor(undefined, { initialText: `${targetTitle}\n` });
+          }
+        }}
         busy={readerCompletion.busy} feedback={readerCompletion.feedback} onClose={() => closeReader()}
          onEdit={!readerItem.archived ? () => { void openBodyEditor(readerItem, () => closeReader(false)); } : undefined}
         onAdjustSchedule={!readerItem.archived && (!readerItem.schedule || readerItem.schedule.repeat === 'none' || readerOccurrence)

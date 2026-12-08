@@ -1,7 +1,6 @@
 import type { BallShellAction, BallShellMotion } from './ball-shell';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
-import { PaperPanelResizeIcon } from './PanelResizeGrip';
 import {
   activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone,
   playIslandMotion, readWorkbenchThemeColors, surfaceMaterials, workbenchThemeColorSamples,
@@ -18,6 +17,7 @@ import { ballDeadlineScenario, ballDueFeedbackMs, ballScene, ballTimerLabel, res
 import type { BallDesign, BallDesignAction, BallScenario } from './ball-design';
 import type { Snapshot } from './types';
 import { floatingCapsuleDuration } from './floating-entry-motion';
+import { buildLiquidEdgePath, liquidEdgeMetrics } from './island-liquid';
 import PaperSelect from './PaperSelect';
 import PaletteGenerator, { paletteNameAvailable } from './PaletteGenerator';
 import NamedPaletteLibrary from './NamedPaletteLibrary';
@@ -38,13 +38,19 @@ type BallPreviewScene = typeof ballPreviewStates[number][0];
 export const appearanceNames = {
   theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', typography: '字体',
 } satisfies Record<AppearancePage, string>;
+const panelSizePresets = [
+  { id: 'compact', label: '紧凑', width: 380, height: 480 },
+  { id: 'standard', label: '标准', width: 460, height: 560 },
+  { id: 'wide', label: '宽屏', width: 560, height: 640 },
+] as const;
+
 const defaultAppearanceOrder = [...appearancePageIds];
 const themeColorFields = [['paper', '纸面颜色'], ['ink', '正文颜色'], ['button', '主按钮背景'], ['buttonText', '主按钮文字']] as const;
 const themeColorGroups = [
   { label: '表面与文字', fields: [['surface', '窗口与侧栏'], ['muted', '次要文字'], ['accent', '链接与次按钮文字'], ['border', '边框与分隔线']] },
   { label: '控件与状态', fields: [['control', '控件背景'], ['controlBorder', '控件边框'], ['hover', '悬停背景'], ['selected', '选中背景'],
     ['focus', '焦点描边'], ['checked', '开关开启与复选框'], ['checkedText', '勾选符号与开关圆点']] },
-  { label: '事项状态', fields: [['success', '完成'], ['warning', '临近截止'], ['danger', '逾期与错误']] },
+  { label: '事项与纸灵', fields: [['success', '完成'], ['warning', '临近截止'], ['danger', '逾期与错误'], ['spiritEye', '纸灵瞳色']] },
 ] as const satisfies readonly { label: string; fields: readonly (readonly [keyof IslandPalette, string])[] }[];
 const opacityTargets: readonly AppearanceSurface[] = ['ball', 'island', 'quickPanel', 'workbench'];
 const exampleTitle = '周五技术方案评审';
@@ -307,6 +313,11 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [panelWidth, setPanelWidth] = useState<number>(savedPanelWidth);
   const [ballSize, setBallSize] = useState<number>(savedBallSize);
   const preview = useRef<HTMLDivElement>(null);
+  const previewPointer = useRef({ x: 0, y: 0 });
+  const previewLiquidClipId = 'island-preview-liquid-' + useId().replace(/:/g, '');
+  const islandLiquidPreview = Boolean(settings.islandLiquidEdge);
+  const islandAppearance = getSurfaceAppearance(settings, 'island');
+  const islandNeedsTranslucentForBlur = Boolean(settings.realBackdropBlur && islandAppearance.material === 'paper' && islandAppearance.opacity >= 100);
   useLayoutEffect(() => {
     if (!ballPreviewOrigin) return;
     const section = preview.current?.closest<HTMLElement>('section');
@@ -362,6 +373,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   }, [surface, theme, themeColors]);
   const motion = settings.islandMotion ?? (settings.reducedMotion ? 'off' : 'system');
   const effectiveMotion = settings.reducedMotion || systemReduced ? 'off' : motion;
+  const ballMotionEnabled = !settings.reducedMotion && !systemReduced;
   const summary = settings.islandCompactContent === 'summary';
   const explicitCategory = categories.find(category => category.id === settings.islandCategoryId);
   const legacyCategoryId = settings.islandContent === 'tasks' ? defaultCategories?.task
@@ -415,14 +427,13 @@ export default function IslandAppearanceSettings({ settings, categories, default
     Boolean((!shellMotion && !ballDesign && !legacyBallAppearance && faceScene !== 'overdue') ||
       ballScene(effect?.design ?? ballDesign, effect ? effectScenario : faceScene)?.tracks?.length ||
       ((faceScene === 'idle' || ballPreviewNoToday) && legacyBallAppearance && legacyBallAppearance.motion !== 'none'));
-  const canPlayBall = canPlayBase || Boolean(ballShellScene(shellMotion, ballInteraction ?? faceScene));
+  const canPlayBall = canPlayBase || Boolean(ballShellScene(shellMotion, ballInteraction ?? faceScene)) || Boolean(settings.floatingBallSpirit);
   const previewBallSize = draftBase?.size ?? ballSize;
   const previewBallShapeBase = draftBase?.shape ?? ballShape;
   const ballPreviewActivity = faceScene === 'focus' ? 'focus' : ballPreviewPhase ? 'deadline' : undefined;
   const previewMotionHintId = useId();
   const playbackPaused = systemReduced ? '系统已开启减少动效，暂停播放。'
     : settings.reducedMotion ? '悬笺已开启减少动效，暂停播放。'
-    : motion === 'off' ? '纸笺岛的展开动效已关闭，暂停播放。'
     : ballMode !== 'compact' ? '切换到「收起」可预览球面动效和变形。' : '';
   const ballMotionHint = !canPlayBall ? '当前情景使用静态球面。' : '';
   const ballMorphHint = !(draftBase?.autoShape ?? settings.floatingIslandAutoShape) ? '临近截止时自动变形已关闭。'
@@ -553,18 +564,34 @@ export default function IslandAppearanceSettings({ settings, categories, default
 
   function renderBallPreview({ material, opacity }: typeof ballPreviewAppearance, label: string, subPreview = false) {
     return <div className="island-ball-frame island-preview-ball-frame"
-      data-island-motion-part data-shape={ballPreviewShape} data-motion-enabled={effectiveMotion !== 'off' || undefined}
+      data-island-motion-part data-shape={ballPreviewShape} data-motion-enabled={ballMotionEnabled || undefined}
       role="img" tabIndex={0}
       onPointerEnter={() => setStagePointer('hover')}
-      onPointerLeave={() => setStagePointer(undefined)}
+      onPointerMove={event => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          previewPointer.current.x = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
+          previewPointer.current.y = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
+        }
+      }}
+      onPointerLeave={() => {
+        previewPointer.current.x = 0;
+        previewPointer.current.y = 0;
+        setStagePointer(undefined);
+      }}
       onPointerDown={() => setStagePointer('pressed')}
       onPointerUp={() => setStagePointer('hover')}
-      onPointerCancel={() => setStagePointer(undefined)}
+      onPointerCancel={() => {
+        previewPointer.current.x = 0;
+        previewPointer.current.y = 0;
+        setStagePointer(undefined);
+      }}
       title={previewUpcoming ? `${previewUpcoming.label} · ${previewUpcoming.title}` : previewBallSubject}
       aria-label={ballPreviewNoToday ? `${label}，今日无待办，${emptySceneReadout}`
         : [label, previewBallSubject, previewBallLabel ?? '待办数量', previewBallValue].filter(Boolean).join('，')}>
       <span className={`${subPreview ? 'ball-subpreview-ball' : 'island-preview-ball'} island-ball-surface`}
         data-ball-style={draftBase?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={material}
+        data-spirit={settings.floatingBallSpirit ? 'true' : undefined}
         data-design-surface={ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
         data-activity={ballPreviewActivity} data-urgent={Boolean(ballPreviewPhase) || undefined} data-display={previewBallDisplay}>
         <FloatingBallFace diameter={previewBallSize} shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
@@ -573,7 +600,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
           appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} resolvedScene={resolvedScene}
           design={ballDesign} shellMotion={shellMotion} scenario={faceScene} playKey={effectiveBallPlayKey} surfaceOpacity={opacity}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
-          motionEnabled={effectiveMotion !== 'off'}
+          motionEnabled={ballMotionEnabled}
+          spirit={Boolean(settings.floatingBallSpirit)}
+          pointerRef={previewPointer}
           value={previewBallValue}
           progress={ballPreviewPhase === 'deadline' ? previewSeconds / 3600 : ballPreviewActivity === 'focus' ? previewSeconds / 1500 : undefined}
           display={previewBallDisplay}
@@ -583,12 +612,36 @@ export default function IslandAppearanceSettings({ settings, categories, default
     </div>;
   }
 
+  const previewLiquidGeom = dock !== 'float' && islandLiquidPreview ? (() => {
+    const m = liquidEdgeMetrics(dock, false, width, sideLength);
+    return {
+      ...m,
+      clipPath: buildLiquidEdgePath(dock, m.width, m.height, m.fillet, m.radius, { normalized: true }),
+      strokePath: buildLiquidEdgePath(dock, m.width, m.height, m.fillet, m.radius, { openFlushEdge: true }),
+    };
+  })() : null;
+
   const visualPreview = <div className="island-preview appearance-desktop-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={themeTone}
     data-category-placement={placement} data-dock={dock} data-state={mode} data-display={isBall ? previewBallDisplay : undefined}
     data-surface={previewMaterial} data-preview-object={previewTarget} data-surface-translucent={previewOpacity < 100 || undefined}
+    data-real-backdrop-preview={Boolean(settings.realBackdropBlur && (previewMaterial !== 'paper' || previewOpacity < 100)) || undefined}
     data-backdrop={backdrop} aria-hidden={isBall && mode === 'compact' ? undefined : true}>
     {mode === 'compact' && dock === 'float' ? renderBallPreview(ballPreviewAppearance, '悬笺球预览') :
-      mode === 'compact' ? <div className="island-preview-capsule" data-island-motion-part>
+      mode === 'compact' ? <div className="island-preview-capsule" data-island-motion-part
+        data-liquid-edge={previewLiquidGeom ? 'true' : undefined}
+        style={previewLiquidGeom ? { clipPath: `url(#${previewLiquidClipId})` } : undefined}>
+      {previewLiquidGeom && <>
+        <svg className="island-liquid-defs" width="0" height="0" aria-hidden="true">
+          <defs>
+            <clipPath id={previewLiquidClipId} clipPathUnits="objectBoundingBox">
+              <path d={previewLiquidGeom.clipPath} />
+            </clipPath>
+          </defs>
+        </svg>
+        <svg className="island-liquid-rim" viewBox={`0 0 ${previewLiquidGeom.width} ${previewLiquidGeom.height}`} preserveAspectRatio="none" aria-hidden="true">
+          <path d={previewLiquidGeom.strokePath} vectorEffect="non-scaling-stroke" />
+        </svg>
+      </>}
       <i />
       {dock !== 'top' ? <>
         <Icon name="down" size={12} />
@@ -634,7 +687,6 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </div>
       </div>
       {focusedPreview && mode === 'peek' && <footer className="island-preview-actions" data-island-motion-part><b>完成本次</b><span>推迟 15 分钟</span></footer>}
-      {mode === 'peek' && <span className="island-preview-resize" data-dock={dock} aria-hidden="true"><PaperPanelResizeIcon dock={dock} size={11} /></span>}
     </div>}
   </div>;
 
@@ -683,7 +735,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           {themeColorFields.map(themeColorControl)}
         </div>
         <details className="theme-color-details">
-          <summary><span>面板、控件与状态配色</span><small aria-hidden="true">14 项</small></summary>
+          <summary><span>面板、控件与状态配色</span><small aria-hidden="true">15 项</small></summary>
           {themeColorGroups.map(({ label, fields }) => <fieldset key={label} className="island-appearance-row">
             <legend>{label}</legend>
             <div className="island-theme-color-grid">{fields.map(themeColorControl)}</div>
@@ -724,6 +776,42 @@ export default function IslandAppearanceSettings({ settings, categories, default
             {categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
           </select>
         </label>}
+      </section>
+      <section className="island-appearance-options island-visual-enhancements" aria-label="轮廓与桌面透视">
+        <h2>轮廓与桌面透视</h2>
+        <div className="island-visual-enhancements-grid">
+          <label className="settings-row">
+            <span>贴边液态内凹耳翼
+              <small id="island-liquid-edge-hint">收起贴边时采用表面张力内凹倒角，两侧耳翼外侧透明区不拦截桌面点击。</small></span>
+            <input type="checkbox" role="switch" aria-label="贴边液态内凹耳翼" aria-describedby="island-liquid-edge-hint"
+              checked={settings.islandLiquidEdge ?? false}
+              onChange={event => {
+                setIslandMode('compact');
+                update({ islandLiquidEdge: event.target.checked });
+              }} />
+          </label>
+          <label className="settings-row">
+            <span>真实桌面毛玻璃
+              <small id="island-real-backdrop-hint">{islandNeedsTranslucentForBlur
+                ? '当前为 100% 不透明纸面，切换磨砂/亚克力或调低不透明度后生效。'
+                : '低频后台采样窗后桌面并实时柔焦，静止时自动降频降低 CPU 占用。'}</small></span>
+            <input type="checkbox" role="switch" aria-label="真实桌面毛玻璃" aria-describedby="island-real-backdrop-hint"
+              checked={settings.realBackdropBlur ?? false}
+              onChange={event => {
+                setIslandMode('compact');
+                update({ realBackdropBlur: event.target.checked });
+              }} />
+          </label>
+        </div>
+        {islandNeedsTranslucentForBlur && <div className="island-backdrop-quick-row">
+          <button type="button" className="plain-button" onClick={() => {
+            setIslandMode('compact');
+            update(current => ({
+              islandSurface: 'frosted',
+              surfaceOpacities: { ...current.surfaceOpacities, island: 82 },
+            }));
+          }}>一键切至磨砂玻璃 (82%)</button>
+        </div>}
       </section>
     </div>
     <div className="island-appearance-aside island-appearance-preview-row">
@@ -774,7 +862,37 @@ export default function IslandAppearanceSettings({ settings, categories, default
             value={placement} onChange={islandCategoryPlacement => { setQuickPanelMode('peek'); update({ islandCategoryPlacement }); }} />
         </section>
         <section className="island-appearance-options quick-panel-dimensions" aria-label="纸笺面板尺寸">
-          <h2>面板尺寸</h2>
+          <h2>
+            <span>面板尺寸</span>
+            <button type="button" className="plain-button"
+              disabled={panelWidth === panelDefault && panelHeight === islandPanelHeightRange.default}
+              onClick={() => {
+                setPanelWidth(panelDefault);
+                setPanelHeight(islandPanelHeightRange.default);
+                setQuickPanelMode('peek');
+                update({ islandPanelWidth: undefined, islandPanelHeight: islandPanelHeightRange.default });
+              }}>恢复默认尺寸</button>
+          </h2>
+          {(() => {
+            const matched = panelSizePresets.find(preset => preset.width === panelWidth && preset.height === panelHeight)?.id ?? 'custom';
+            return <div className="settings-size-preset-grid" role="group" aria-label="纸笺面板尺寸预设">
+              {panelSizePresets.map(preset => <button key={preset.id} type="button" className="settings-size-preset"
+                aria-pressed={matched === preset.id}
+                onClick={() => {
+                  setPanelWidth(preset.width);
+                  setPanelHeight(preset.height);
+                  setQuickPanelMode('peek');
+                  update({ islandPanelWidth: preset.width, islandPanelHeight: preset.height });
+                }}>
+                <strong>{preset.label}</strong>
+                <small>{preset.width} × {preset.height}</small>
+              </button>)}
+              <div className="settings-size-preset" data-active={matched === 'custom' || undefined}>
+                <strong>当前尺寸</strong>
+                <small>{panelWidth} × {panelHeight}</small>
+              </div>
+            </div>;
+          })()}
           <IslandSizeSetting id="island-panel-width" label="纸笺面板宽度" resetLabel="恢复纸笺面板默认宽度" visibleLabel="宽度"
             range={{ ...islandPanelWidthRange, default: panelDefault }} value={panelWidth}
             onPreview={value => { setPanelWidth(value); setQuickPanelMode('peek'); }}
@@ -783,6 +901,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
             visibleLabel="高度"
             onPreview={value => { setPanelHeight(value); setQuickPanelMode('peek'); }}
             onSave={islandPanelHeight => update({ islandPanelHeight })} />
+          <p className="settings-floating-island-hint">在此按预设或滑杆统一调整宽高（{islandPanelWidthRange.min}–{islandPanelWidthRange.max} × {islandPanelHeightRange.min}–{islandPanelHeightRange.max}），展开面板后也可直接拖动外侧细边微调。</p>
         </section>
       </div>
       <section className="island-appearance-options quick-panel-category-settings" aria-label="面板分类显示">
@@ -952,7 +1071,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         {ballStudioTab === 'basic' && <>
           <BallPresetSettings key={`${generation}-basic`} studioTab="basic" settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
             themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
-            backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={effectiveMotion !== 'off'}
+            backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={ballMotionEnabled}
             onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
             onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
             onRevealPreview={() => setBallMode('compact')}
@@ -974,9 +1093,19 @@ export default function IslandAppearanceSettings({ settings, categories, default
                 setBallPreviewState('noTasks');
                 if (floatingBallEmptyMode !== ballEmptyMode) update({ floatingBallEmptyMode });
               }} />
+            <label className="settings-row island-ball-spirit-toggle">
+              <span>灵动双眼（纸灵）
+                <small id="ball-spirit-hint">球面显示阻尼弹簧动态表情，随指针移动视线并响应专注、临近截止与完成状态。</small></span>
+              <input type="checkbox" role="switch" aria-describedby="ball-spirit-hint"
+                aria-label="灵动双眼（纸灵）" checked={settings.floatingBallSpirit ?? false}
+                onChange={event => {
+                  setBallMode('compact');
+                  update({ floatingBallSpirit: event.target.checked });
+                }} />
+            </label>
             <label className="settings-row island-ball-auto-shape">
               <span>临近截止时自动变形
-                <small id="ball-auto-shape-hint">{effectiveMotion === 'off' ? '关闭或减少动效时暂停自动变形。'
+                <small id="ball-auto-shape-hint">{!ballMotionEnabled ? '开启减少动效时暂停自动变形。'
                   : ballDisplay === 'count' ? '待办数量模式保持所选形态。'
                   : summary ? '仅显示概况时保持所选形态。'
                   : ballShape === 'capsule' ? '选用短胶囊时只提示临近截止。'
@@ -991,7 +1120,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </>}
         {ballStudioTab === 'shell' && <BallPresetSettings key={`${generation}-shell`} studioTab="shell" settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
           themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
-          backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={effectiveMotion !== 'off'}
+          backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={ballMotionEnabled}
           onPreviewMotion={handleStudioShellPreview}
           onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
           onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
@@ -999,7 +1128,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           onPreview={draft => { setLibraryPreview(draft); }} />}
         {ballStudioTab === 'effect' && <BallPresetSettings key={`${generation}-effect`} studioTab="effect" settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
           themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
-          backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={effectiveMotion !== 'off'}
+          backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={ballMotionEnabled}
           onPreviewEffect={handleStudioEffectPreview}
           onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
           onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
@@ -1007,7 +1136,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           onPreview={draft => { setLibraryPreview(draft); }} />}
         {ballStudioTab === 'custom' && <BallPresetSettings key={`${generation}-custom`} studioTab="custom" settings={settings} preview={ballDraft} appearanceResetKey={appearanceResetKey}
           themeStyle={islandThemeStyle(theme, themeColors, ballPreviewAppearance.opacity)} tone={themeTone}
-          backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={effectiveMotion !== 'off'}
+          backdrop={backdrop} onBackdrop={setBackdrop} motionEnabled={ballMotionEnabled}
           onOpenAiSettings={() => onOpenAiSettings('ball')} onChange={onChangeBallDesign}
           onBuiltinApplied={() => { setBallMode('compact'); setBallPreviewState('idle'); }}
           onRevealPreview={() => setBallMode('compact')}
@@ -1064,7 +1193,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           : surface === 'typography' ? '调节正文字体风格与全局界面字号比例'
           : surface === 'wallpaper' ? '为纸笺中心与面板设置柔和背景图片'
           : surface === 'island' ? '配置顶部与侧边纸笺岛的展示内容、宽度与展开动效'
-          : surface === 'quickPanel' ? '自定义快捷纸笺面板的分类栏布局与窗口材质'
+          : surface === 'quickPanel' ? '自定义快捷纸笺面板的尺寸、分类栏布局与窗口材质'
           : '配置纸笺中心主窗口材质与视觉通透度'}</p>
       </header>}
       {surface === 'theme' ? themeSettings

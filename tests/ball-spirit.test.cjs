@@ -1,0 +1,88 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+
+function loadTsModule(relativePath) {
+  const fullPath = path.join(__dirname, '..', relativePath);
+  const source = fs.readFileSync(fullPath, 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const mod = { exports: {} };
+  const fn = new Function('exports', 'require', 'module', outputText);
+  fn(mod.exports, require, mod);
+  return mod.exports;
+}
+
+const spirit = loadTsModule('src/ball-spirit.ts');
+
+test('pickNextHoverMood never repeats the previous mood', () => {
+  for (const prev of spirit.SPIRIT_HOVER_MOODS) {
+    for (const r of [0, 0.25, 0.5, 0.75, 0.999]) {
+      const next = spirit.pickNextHoverMood(prev, r);
+      assert.notEqual(next, prev);
+      assert.ok(spirit.SPIRIT_HOVER_MOODS.includes(next));
+    }
+  }
+});
+
+test('resolveSpiritMood maps all 9 BallScenario states and priority overrides', () => {
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'idle', drowsy: false, celebrating: false }), 'curious');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'empty', drowsy: true, celebrating: false }), 'sleepy');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'idle', interaction: 'hover', drowsy: true, celebrating: false, hoverMood: 'wink' }), 'wink');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'focus', drowsy: true, celebrating: false }), 'focus');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'deadline', drowsy: false, celebrating: false }), 'surprised');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'due', drowsy: false, celebrating: false }), 'surprised');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'overdue', drowsy: false, celebrating: false }), 'worried');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'upcoming', drowsy: true, celebrating: false }), 'curious');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'idle', interaction: 'pressed', drowsy: false, celebrating: false }), 'squish');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'overdue', interaction: 'pressed', drowsy: false, celebrating: true }), 'celebrate');
+});
+
+test('stepSpiritSpring converges smoothly to target pose without exploding on large dt', () => {
+  const initial = spirit.spiritTargetPose('curious');
+  const target = spirit.spiritTargetPose('surprised', { pointerX: 0.8, pointerY: -0.5 });
+  let state = spirit.createSpiritSpringState(initial);
+  let pose = initial;
+  for (let i = 0; i < 120; i += 1) {
+    const stepped = spirit.stepSpiritSpring(state, target, i === 0 ? 1.5 : 1 / 60, 'surprised');
+    state = stepped.state;
+    pose = stepped.pose;
+    assert.ok(Number.isFinite(pose.gazeX) && Number.isFinite(pose.openL));
+  }
+  assert.ok(Math.abs(pose.gazeX - target.gazeX) < 0.02);
+  assert.ok(Math.abs(pose.openL - target.openL) < 0.02);
+});
+
+test('blink closes both open eyes except winking right eye and happy arcs', () => {
+  const open = spirit.spiritTargetPose('curious', { blink: 0 });
+  const blinking = spirit.spiritTargetPose('curious', { blink: 1 });
+  assert.ok(blinking.openL < 0.2 && blinking.openR < 0.2);
+  assert.ok(open.openL > 0.9);
+  const happy = spirit.spiritTargetPose('happy', { blink: 1 });
+  assert.equal(happy.openL, 0.82);
+});
+
+test('sculpted eyelids and mouths differentiate focus, pout, worried, smug, sleepy, dizzy and love', () => {
+  const focus = spirit.spiritTargetPose('focus');
+  const pout = spirit.spiritTargetPose('pout');
+  const worried = spirit.spiritTargetPose('worried');
+  const sleepy = spirit.spiritTargetPose('sleepy');
+  const smug = spirit.spiritTargetPose('smug');
+  assert.ok(focus.lidTopL > 0.15 && focus.lidTiltL > 0.5, 'focus slants eyelids inward');
+  assert.ok(pout.lidTopL > 0.15 && pout.lidTiltL > 0.5, 'pout slants eyelids inward');
+  assert.ok(worried.lidTopL > 0.15 && worried.lidTiltL < -0.5, 'worried tilts eyelids outward');
+  assert.ok(sleepy.lidTopL > 0.45 && Math.abs(sleepy.lidTiltL) < 0.05, 'sleepy drops eyelids flat');
+  assert.notEqual(smug.lidTopL, smug.lidTopR, 'smug uses asymmetric eyelids');
+  assert.equal(spirit.spiritMouthForMood('focus'), 'flat');
+  assert.equal(spirit.spiritMouthForMood('pout'), 'flat');
+  assert.equal(spirit.spiritMouthForMood('worried'), 'frown');
+  assert.equal(spirit.spiritMouthForMood('happy'), 'cat');
+  assert.equal(spirit.spiritMouthForMood('celebrate'), 'grin');
+  assert.equal(spirit.spiritMouthForMood('surprised'), 'openO');
+  assert.equal(spirit.spiritMouthForMood('dizzy'), 'wavy');
+  assert.equal(spirit.spiritMouthForMood('smug'), 'smirk');
+  assert.equal(spirit.resolveSpiritMood({ scenario: 'idle', interaction: 'settled', drowsy: false, celebrating: false }), 'dizzy');
+});

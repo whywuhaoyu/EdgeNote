@@ -40,7 +40,7 @@ export default function SalesContentPack({ snapshot, onApply }: {
   const previewSurface = design?.base?.material ?? 'paper';
   const previewOpacity = design?.base?.opacity ?? 100;
   const urgent = phase === 'deadline';
-  const motionEnabled = !snapshot.data.settings.reducedMotion && snapshot.data.settings.islandMotion !== 'off';
+  const motionEnabled = !snapshot.data.settings.reducedMotion;
 
   function choose(item: ContentItem) {
     setSelectedId(item.id);

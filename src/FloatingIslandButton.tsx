@@ -1,17 +1,21 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { dragFloatingIsland, isDesktop } from './api';
 import { Icon } from './icons';
 import { useIslandWindowDrag } from './island-window-drag';
 import { resolveBallInteraction } from './ball-design';
 import BallDecoration from './BallDecoration';
+import BallSpiritFace from './BallSpiritFace';
 import { useBallShellMotion } from './useBallShellMotion';
 import BallShellArtwork from './BallShellArtwork';
 import type { BallShellMotion } from './ball-shell';
 import BallDesignVisual, { ballLayoutStyle } from './BallDesignVisual';
 import type { BallDeadlineScenario, BallDesign, BallScenario } from './ball-design';
+import type { BallTipCardPayload } from './ball-summary';
 import type { FloatingBallAppearance, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle, SurfaceMaterial } from './types';
+import './island.css';
+import './island-activity.css';
 
 type BallInteraction = 'hover' | 'pressed' | 'dragging' | 'settled';
 
@@ -36,7 +40,7 @@ type UpcomingReadout = { label: string; title: string; calendar?: { day: string;
 export function FloatingBallFace({ value, count, totalCount = count, kind, deadlinePhase, timerAvailable = false, progress = 0,
   subject, label, upcoming, display = 'smart',
   shape = 'circle', feedbackKey, celebrateKey, motionEnabled = true, appearance, standby, design, scenario, playKey,
-  resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter }: {
+  resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter, spirit = false, pointerRef }: {
   value: string | number;
   count: number;
   totalCount?: number;
@@ -62,6 +66,8 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   resolvedScene?: ReturnType<typeof resolveBallInteraction>;
   interaction?: BallInteraction;
   surfaceOpacity?: number;
+  spirit?: boolean;
+  pointerRef?: { current: { x: number; y: number } };
 }) {
   const face = useRef<HTMLSpanElement>(null);
   const sourceId = 'ball-skin-' + useId().replace(/:/g,'');
@@ -165,10 +171,18 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   return <>
     {split && [-1,1].map(side => <span aria-hidden="true" key={side} className="ball-split-piece" data-shell-piece={side}>
       <span className="ball-split-skin">
-        {Boolean(design?.layers.length) && <span className="ball-split-backdrop">
-          <svg className="ball-split-art"><use href={'#' + sourceId + '-design'} /></svg></span>}
-        {effect && <svg className="ball-split-art"><use href={'#' + sourceId + '-effect'} /></svg>}
-        {shellArtwork && <svg className="ball-split-shell-art" viewBox="0 0 100 100" preserveAspectRatio="none"><use href={'#' + sourceId + '-paint'} /></svg>}
+        {design && design.layers.length > 0 && <span className="ball-split-backdrop">
+          <BallDesignVisual defsPrefix={sourceId + '-design'} omitDefs design={design} scenario={visualScenario}
+            animate={motionEnabled && !effect} paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} />
+        </span>}
+        {effect && <span className="ball-split-effect-overlay" data-effect-id={effect.id}>
+          <BallDesignVisual defsPrefix={sourceId + '-effect'} omitDefs design={effect.design} scenario={effectScenario}
+            animate={motionEnabled} effectId={effect.id} tuning={design?.motionMix?.tuning} diameter={diameter}
+            paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
+        </span>}
+        {shellArtwork && <svg className="ball-split-shell-art" viewBox="0 0 100 100" preserveAspectRatio="none">
+          <g data-shell-split-paint="" mask={`url(#${sourceId}-shell-mask)`} />
+        </svg>}
         <svg className="island-ball-ring" data-plain-paper={plainPaper || undefined}
           viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
           {shape === 'circle' ? <circle cx="50" cy="50" r="48"/> : <path d={contour}/>}
@@ -177,15 +191,15 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
       </span>
     </span>)}
     {design && design.layers.length > 0 && <span className="ball-design-backdrop" aria-hidden="true">
-      <BallDesignVisual artworkId={split ? sourceId + '-design' : undefined} design={design} scenario={visualScenario} animate={motionEnabled && !effect}
+      <BallDesignVisual defsPrefix={split ? sourceId + '-design' : undefined} design={design} scenario={visualScenario} animate={motionEnabled && !effect}
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} />
     </span>}
     {effect && <span className="ball-effect-overlay" data-effect-id={effect.id} aria-hidden="true">
-      <BallDesignVisual artworkId={split ? sourceId + '-effect' : undefined} design={effect.design} scenario={effectScenario} animate={motionEnabled}
+      <BallDesignVisual defsPrefix={split ? sourceId + '-effect' : undefined} design={effect.design} scenario={effectScenario} animate={motionEnabled}
         effectId={effect.id} tuning={design?.motionMix?.tuning} diameter={diameter}
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
     </span>}
-    {shellArtwork && <BallShellArtwork paintId={split ? sourceId + '-paint' : undefined} />}
+    {shellArtwork && <BallShellArtwork maskId={split ? `${sourceId}-shell-mask` : undefined} />}
     {defaultFinish && !shellMotion && !(protectedReadout && ring > 0) && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
       data-animate={motionEnabled || undefined}
       data-paused={(interaction === 'dragging' || (pauseDecoration && visualScenario !== 'due')) || undefined}
@@ -240,19 +254,30 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
       {!capsule && showTitle && <strong className="island-ball-caption"><small>{label || '纸笺'}</small><b>{shownSubject}</b></strong>}
       {(content === 'count' || !upcoming && hasCount && display === 'count') && <small className="island-ball-count-label">待办</small>}
     </span>
+    {spirit && <BallSpiritFace shape={shape} scenario={visualScenario} interaction={interaction} celebrateKey={celebrateKey}
+      motionEnabled={motionEnabled} pointerRef={pointerRef}
+      urgent={Boolean(deadlinePhase)} focus={kind === 'focus'}
+      readout={kind === 'focus' ? String(shownValue)
+        : deadlinePhase === 'due' ? '到期'
+        : deadlinePhase === 'overdue' ? '逾期'
+        : deadlinePhase === 'deadline' ? String(shownValue)
+        : display === 'count' ? String(count > 99 ? '99+' : count)
+        : hasCount ? String(count > 99 ? '99+' : count) : undefined} />}
   </>;
 }
 
 type Interaction = { hovering: boolean; interacting: boolean };
 
-export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, upcoming, material, skin, display, generation, appearance,
-  design, shellMotion, scenario = 'idle', surfaceOpacity, diameter,
+export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, captionLabel, tipCard, upcoming, material, skin, display, generation, appearance,
+  design, shellMotion, scenario = 'idle', surfaceOpacity, diameter, spirit = false, backdropLayer,
   shape = 'circle', feedbackKey, celebrateKey, motionEnabled = true, onInteractionChange, onExpand, onQuickActions, onQuickCapture, onResize, onError }: {
   pendingTaskCount: number;
   totalCount: number;
   activity?: { kind: 'focus' | 'deadline'; title: string; label: string; compactValue: string; progress?: number; urgent?: boolean;
     phase?: BallDeadlineScenario; timerAvailable?: boolean };
   subject?: string;
+  captionLabel?: string;
+  tipCard?: BallTipCardPayload;
   upcoming?: UpcomingReadout;
   material: SurfaceMaterial;
   skin: FloatingIslandStyle;
@@ -268,6 +293,8 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   diameter?: number;
   scenario?: BallScenario;
   surfaceOpacity?: number;
+  spirit?: boolean;
+  backdropLayer?: ReactNode;
   onInteractionChange?: (state: Interaction) => void;
   onExpand: () => void;
   onQuickActions: () => void;
@@ -305,7 +332,10 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   const [pressed, setPressed] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [settled, setSettled] = useState(false);
-  const fullTitle = upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined;
+  const fullTitle = tipCard?.title ?? (upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined);
+  const tipCardKey = tipCard
+    ? `${tipCard.title}\0${tipCard.meta ?? ''}\0${tipCard.countText ?? ''}\0${tipCard.paper}\0${tipCard.ink}\0${tipCard.accent}\0${tipCard.dotColor ?? ''}`
+    : '';
   const [tipDismissed, setTipDismissed] = useState(false);
   const showTitleTip = isDesktop && Boolean(fullTitle) && !tipDismissed && !pressed && !dragging && (pointerHover || keyboardHover);
   useEffect(() => {
@@ -313,14 +343,14 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     let requested = false;
     const timer = window.setTimeout(() => {
       requested = true;
-      void invoke('set_ball_title_tip', { text: fullTitle }).catch(onError);
-    }, keyboardHover ? 0 : 400);
+      void invoke('set_ball_title_tip', { text: fullTitle, card: tipCard ?? null }).catch(onError);
+    }, keyboardHover ? 0 : 220);
     return () => {
       window.clearTimeout(timer);
-      if (requested) void invoke('set_ball_title_tip', { text: null }).catch(onError);
+      if (requested) void invoke('set_ball_title_tip', { text: null, card: null }).catch(onError);
     };
-    // A live timer can re-render the island each second; only a new title or interaction restarts the tooltip.
-  }, [fullTitle, keyboardHover, showTitleTip]);
+    // 仅在卡片展示内容或配色实际变化时刷新原生分层提示，避免每秒空刷。
+  }, [fullTitle, tipCardKey, keyboardHover, showTitleTip]);
   const interactionCallback = useRef(onInteractionChange);
   interactionCallback.current = onInteractionChange;
   const setInteraction = (field: keyof Interaction, value: boolean) => {
@@ -497,15 +527,18 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
       }
     }}>
     <span className="island-ball-surface" data-shape={shape} data-surface={material} data-ball-style={skin} data-display={display}
+      data-spirit={spirit ? 'true' : undefined}
+      data-real-backdrop={Boolean(backdropLayer) || undefined}
       data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}
       data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
+      {backdropLayer}
       <FloatingBallFace diameter={diameter} kind={shownActivity?.kind} deadlinePhase={shownActivity?.phase} count={pendingTaskCount} totalCount={totalCount} upcoming={upcoming}
         timerAvailable={shownActivity?.timerAvailable}
         value={shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
-        progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label}
+        progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label ?? captionLabel}
         shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} celebrateKey={celebrateKey} motionEnabled={motionEnabled}
         appearance={appearance} design={design} shellMotion={shellMotion} scenario={scenario} resolvedScene={resolvedScene} interaction={rimInteraction}
-        surfaceOpacity={surfaceOpacity} />
+        surfaceOpacity={surfaceOpacity} spirit={spirit} pointerRef={tilt} />
     </span>
   </button>;
 }

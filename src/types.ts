@@ -75,7 +75,7 @@ export type IslandPanelCategoryDirectory = typeof islandPanelCategoryDirectories
 export const islandPanelCategoryLimitRange = { min: 1, max: 99, default: 5 } as const;
 const corePaletteFields = ['paper', 'ink', 'button', 'buttonText'] as const;
 const paletteFields = [...corePaletteFields, 'surface', 'muted', 'accent', 'border', 'control', 'controlBorder', 'hover', 'selected',
-  'focus', 'checked', 'checkedText', 'success', 'warning', 'danger'] as const;
+  'focus', 'checked', 'checkedText', 'success', 'warning', 'danger', 'spiritEye'] as const;
 type PaletteField = typeof paletteFields[number];
 export type IslandPalette = Partial<Record<PaletteField, string>>;
 export type PaletteColors = IslandPalette & Record<typeof corePaletteFields[number], string>;
@@ -187,6 +187,11 @@ export interface Settings {
   floatingIslandShape?: FloatingIslandShape;
   floatingIslandAutoShape?: boolean;
   topIslandAutoHide?: boolean;
+  edgeStrip?: boolean;
+  excludeFromCapture?: boolean;
+  floatingBallSpirit?: boolean;
+  islandLiquidEdge?: boolean;
+  realBackdropBlur?: boolean;
   floatingIslandDisplay?: FloatingIslandDisplay;
   floatingBallEmptyMode?: FloatingBallEmptyMode;
   chineseFont?: typeof chineseFonts[number][0];
@@ -323,7 +328,7 @@ export interface EntryHistoryRecord {
 }
 export type QuickFindTarget = { kind: 'entry'; id: string; generation: number; includeArchived: boolean }
   | { kind: 'savedView'; id: string; generation: number }
-  | { kind: 'section'; section: 'today' | 'all' | 'calendar' };
+  | { kind: 'section'; section: 'today' | 'all' | 'calendar' | 'settings' };
 export interface WorkbenchEntryHandoff {
   generation: number;
   intent: 'edit' | 'schedule';
@@ -484,7 +489,7 @@ export function validateData(value: unknown): AppData {
     (data.settings.floatingBallAppearance !== undefined && !validBallAppearance(data.settings.floatingBallAppearance)) ||
     !validBallPresets(data.settings.floatingBallPresets) ||
     (data.settings.floatingIslandShape !== undefined && !floatingIslandShapes.some(([shape]) => shape === data.settings.floatingIslandShape)) ||
-    [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide].some(value => value !== undefined && typeof value !== 'boolean') ||
+    [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide, data.settings.edgeStrip, data.settings.excludeFromCapture, data.settings.floatingBallSpirit, data.settings.islandLiquidEdge, data.settings.realBackdropBlur].some(value => value !== undefined && typeof value !== 'boolean') ||
     (data.settings.floatingIslandDisplay !== undefined && !floatingIslandDisplays.some(([display]) => display === data.settings.floatingIslandDisplay)) ||
     (data.settings.floatingBallEmptyMode !== undefined && !floatingBallEmptyModes.some(([mode]) => mode === data.settings.floatingBallEmptyMode)) ||
     (data.settings.chineseFont !== undefined && !chineseFonts.some(([font]) => font === data.settings.chineseFont)) ||

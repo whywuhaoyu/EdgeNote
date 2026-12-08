@@ -94,6 +94,10 @@ export function AiComposer<T>({
     setError('');
   }, [hasDraft]);
 
+  useEffect(() => {
+    setError('');
+  }, [description]);
+
   function invalidatePrompt() {
     activeRequest.current = undefined;
     setBusy(undefined);
@@ -239,7 +243,7 @@ export function AiComposer<T>({
             {busy === 'suggest' ? (elapsed >= 2 ? `正在想描述 ${elapsed}s…` : '正在想描述…') : suggestion ? '换一条描述' : 'AI 帮我写描述'}
           </button>
         </div>
-        <textarea id={id} rows={4} ref={input} value={description} maxLength={descriptionLimit}
+        <textarea id={id} rows={5} ref={input} value={description} maxLength={descriptionLimit}
           aria-describedby={visibleSuggestion ? id + '-suggestion-hint' : undefined}
           placeholder={placeholder} readOnly={disabled} onKeyDown={handleDescriptionKey} onChange={event => {
             invalidatePrompt();

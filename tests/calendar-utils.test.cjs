@@ -148,15 +148,16 @@ const detached = { ...rolled, previousSchedules: [{ from: '2026-10-01', until: '
 equal(utils.occurrencesOn([detached], day('2026-10-08')).map(x => x.originalDate).sort(), ['2026-10-01','2026-10-02','2026-10-03','2026-10-04']);
 equal(utils.upcomingOccurrence(detached, '2026-10-08').date, '2026-10-08');
 
+const lunar = require('../src/lunar.ts');
 // 春节、除夕、清明日期另对照香港天文台 2026 年公历农历表：
 // https://www.hko.gov.hk/tc/gts/time/calendar/pdf/files/2026.pdf
-equal(utils.lunarLabel(day('2026-02-16')), '除夕');
-equal(utils.lunarLabel(day('2026-02-17')), '春节');
-equal(utils.lunarFull(day('2026-02-17')), '正月初一');
-equal(utils.lunarLabel(day('2026-04-04')), '十七');
-equal(utils.lunarLabel(day('2026-04-05')), '清明');
-equal(utils.lunarFull(day('2026-11-17')), '十月初九');
-const festivalWithTerm = utils.calendarLunarDay(day('2027-08-08'));
+equal(lunar.lunarLabel(day('2026-02-16')), '除夕');
+equal(lunar.lunarLabel(day('2026-02-17')), '春节');
+equal(lunar.lunarFull(day('2026-02-17')), '正月初一');
+equal(lunar.lunarLabel(day('2026-04-04')), '十七');
+equal(lunar.lunarLabel(day('2026-04-05')), '清明');
+equal(lunar.lunarFull(day('2026-11-17')), '十月初九');
+const festivalWithTerm = lunar.calendarLunarDay(day('2027-08-08'));
 equal(festivalWithTerm.solarTerm, '立秋');
 equal(festivalWithTerm.festivals.includes('七夕节'), true);
 equal(festivalWithTerm.lunarDate, '七月初七');

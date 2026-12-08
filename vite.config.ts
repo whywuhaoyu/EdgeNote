@@ -13,7 +13,7 @@ export default {
   build: {
     target: 'es2022',
     outDir: process.env.EDGENOTE_WEB_DIST ?? (localRoot ? localRoot + '/web-dist' : 'dist-web-release-0.3'),
-    emptyOutDir: false,
+    emptyOutDir: true,
     rollupOptions: { output: { entryFileNames: 'assets/edgenote.js', assetFileNames: 'assets/[name][extname]' } }
   }
 };

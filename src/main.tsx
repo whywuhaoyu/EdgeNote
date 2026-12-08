@@ -1,9 +1,5 @@
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
-import App from './App';
-import ReminderView from './ReminderView';
-import NoteWindow from './NoteWindow';
-import Workbench from './Workbench';
 import { AppConfirmation } from './AppConfirmation';
 import { isDesktop } from './api';
 import './styles.css';
@@ -28,8 +24,22 @@ async function start() {
       }
     } catch (reason) { migrationError = `未能迁移旧农历设置：${String(reason)}`; }
   }
-  const content = view === 'reminders' ? <ReminderView />
-    : view === 'workbench' ? <Workbench /> : view === 'note' ? <NoteWindow id={query.get('id') ?? ''} /> : <App />;
+
+  let content;
+  if (view === 'reminders') {
+    const { default: ReminderView } = await import('./ReminderView');
+    content = <ReminderView />;
+  } else if (view === 'workbench') {
+    const { default: Workbench } = await import('./Workbench');
+    content = <Workbench />;
+  } else if (view === 'note') {
+    const { default: NoteWindow } = await import('./NoteWindow');
+    content = <NoteWindow id={query.get('id') ?? ''} />;
+  } else {
+    const { default: App } = await import('./App');
+    content = <App />;
+  }
+
   root.render(<AppConfirmation>{content}</AppConfirmation>);
   if (migrationError) console.warn(migrationError);
 }

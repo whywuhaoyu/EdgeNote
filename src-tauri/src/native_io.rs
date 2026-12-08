@@ -13,7 +13,8 @@ use windows_sys::Win32::System::Com::{
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Shell::{
-    CommandLineToArgvW, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteW,
+    CommandLineToArgvW, SHBrowseForFolderW, SHGetPathFromIDListW, SHOpenFolderAndSelectItems,
+    SHParseDisplayName, ShellExecuteW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -271,6 +272,43 @@ pub fn open_library_directory(owner: HWND, path: &Path) -> Result<(), String> {
         return Err("无法在资源管理器中打开数据目录。".into());
     }
     Ok(())
+}
+
+pub fn choose_directory(owner: HWND, title: &str) -> Result<Option<PathBuf>, String> {
+    let apartment = unsafe {
+        CoInitializeEx(null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32)
+    };
+    let should_uninit = apartment >= 0;
+    let title_wide = wide(title);
+    let mut display = vec![0u16; 260];
+    let mut info = BROWSEINFOW {
+        hwndOwner: owner,
+        pidlRoot: null_mut(),
+        pszDisplayName: display.as_mut_ptr(),
+        lpszTitle: title_wide.as_ptr(),
+        ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+        lpfn: None,
+        lParam: 0,
+        iImage: 0,
+    };
+    let pidl = unsafe { SHBrowseForFolderW(&mut info) };
+    let result = if pidl.is_null() {
+        Ok(None)
+    } else {
+        let mut path_buf = vec![0u16; 32_768];
+        let ok = unsafe { SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr()) } != 0;
+        unsafe { CoTaskMemFree(pidl.cast()) };
+        if ok {
+            let end = path_buf.iter().position(|&c| c == 0).unwrap_or(path_buf.len());
+            Ok(Some(PathBuf::from(OsString::from_wide(&path_buf[..end]))))
+        } else {
+            Err("无法读取所选文件夹路径。".into())
+        }
+    };
+    if should_uninit {
+        unsafe { CoUninitialize() };
+    }
+    result
 }
 
 fn choose_path(

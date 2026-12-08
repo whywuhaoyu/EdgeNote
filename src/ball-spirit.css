@@ -1,0 +1,177 @@
+.ball-spirit-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  --spirit-eye-base: var(--palette-spirit-eye, var(--ball-readout, var(--island-ink)));
+  color: var(--spirit-eye-base);
+  --spirit-iris-top: var(--spirit-eye-base);
+  --spirit-iris-bottom: var(--spirit-eye-base);
+  --spirit-catchlight: var(--ball-paper, var(--island-paper));
+  --spirit-star-iris: var(--ball-paper, var(--island-paper));
+}
+
+.ball-spirit-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.ball-spirit-iris-stop-top {
+  stop-color: var(--spirit-iris-top);
+}
+
+.ball-spirit-iris-stop-bottom {
+  stop-color: var(--spirit-iris-bottom);
+}
+
+.ball-spirit-catchlight {
+  fill: var(--spirit-catchlight);
+  opacity: 0.94;
+}
+
+.ball-spirit-catchlight.secondary {
+  opacity: 0.72;
+}
+
+.ball-spirit-star-iris,
+.ball-spirit-heart-iris {
+  fill: var(--spirit-star-iris);
+}
+
+.ball-spirit-mouth {
+  opacity: 0.92;
+}
+
+.ball-spirit-sweat {
+  fill: color-mix(in srgb, var(--ball-accent, var(--island-brass)) 65%, #7ec8ff 35%);
+  opacity: 0.85;
+}
+
+/* 深色主题（支持独立 spiritEye 角色）及浅色微光深底球面：使用琉璃萤光虹膜 + 亮白高光 + 柔光晕，避免高光反色成黑洞。 */
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer {
+  --spirit-eye-base: var(--palette-spirit-eye, var(--ball-accent, var(--island-brass)));
+}
+
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-layer {
+  --spirit-eye-base: var(--ball-accent, var(--island-brass));
+}
+
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer,
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-layer {
+  color: color-mix(in srgb, var(--spirit-eye-base) 78%, #ffffff 22%);
+  --spirit-iris-top: color-mix(in srgb, var(--spirit-eye-base) 90%, #ffffff 10%);
+  --spirit-iris-bottom: color-mix(in srgb, var(--spirit-eye-base) 74%, var(--ball-paper, var(--island-paper)) 26%);
+  --spirit-catchlight: #ffffff;
+  --spirit-star-iris: #ffffff;
+}
+
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-eyes,
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-eyes {
+  filter: drop-shadow(0 0 2.8px color-mix(in srgb, var(--spirit-eye-base) 52%, transparent));
+}
+
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-catchlight,
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-catchlight {
+  opacity: 0.96;
+}
+
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-catchlight.secondary,
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-catchlight.secondary {
+  opacity: 0.78;
+}
+
+:is(.island, .island-preview)[data-tone=dark] .ball-spirit-readout:not([data-urgent]):not([data-focus]),
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-readout:not([data-urgent]):not([data-focus]) {
+  border-color: color-mix(in srgb, var(--spirit-eye-base) 30%, transparent);
+}
+
+.ball-spirit-blush {
+  fill: #e3797b;
+}
+
+.ball-spirit-sparkles,
+.ball-spirit-alert-glint {
+  fill: var(--ball-accent, var(--island-brass));
+}
+
+.ball-spirit-layer[data-urgent] .ball-spirit-alert-glint {
+  color: var(--island-danger);
+  fill: var(--island-danger);
+}
+
+.ball-spirit-layer[data-urgent] .ball-spirit-sweat {
+  fill: var(--island-danger);
+  opacity: 0.78;
+}
+
+.ball-spirit-zzz {
+  fill: var(--island-muted);
+  font: 700 11px/1 var(--stitch-mono);
+  opacity: 0.78;
+}
+
+.ball-spirit-readout {
+  position: absolute;
+  left: 50%;
+  bottom: 11%;
+  transform: translateX(-50%);
+  max-width: 72%;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ball-paper, var(--island-paper)) 84%, var(--island-tint));
+  border: 1px solid color-mix(in srgb, var(--ball-readout, var(--island-ink)) 16%, transparent);
+  color: var(--ball-readout, var(--island-ink));
+  font: 650 clamp(8px, 15cqw, 11px)/1.15 var(--island-mono, var(--stitch-mono));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ball-spirit-readout[data-urgent] {
+  color: var(--island-danger);
+  border-color: color-mix(in srgb, var(--island-danger) 36%, transparent);
+}
+
+.ball-spirit-readout[data-focus] {
+  color: var(--island-green);
+  border-color: color-mix(in srgb, var(--island-green) 36%, transparent);
+}
+
+.ball-spirit-layer[data-shape=capsule][data-has-readout] .ball-spirit-readout {
+  left: auto;
+  right: 10%;
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 44%;
+  padding: 2px 7px;
+  font-size: clamp(9px, 8.8cqw, 13px);
+}
+
+/* 纸灵模式激活时，隐藏常规中心文字与默认纸笺图标，保留外环进度与互动反馈。 */
+.island-ball-surface[data-spirit=true] .island-ball-face {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .ball-spirit-layer {
+    color: ButtonText;
+    --spirit-iris-top: ButtonText;
+    --spirit-iris-bottom: ButtonText;
+    --spirit-catchlight: Canvas;
+    --spirit-star-iris: Canvas;
+  }
+  .ball-spirit-eyes {
+    filter: none !important;
+  }
+  .ball-spirit-blush {
+    display: none;
+  }
+}

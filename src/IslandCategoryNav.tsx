@@ -3,6 +3,7 @@ import type { ComponentProps, KeyboardEvent } from 'react';
 import { Icon } from './icons';
 import { islandPanelCategoryLimitRange } from './types';
 import type { IslandCategoryPlacement, Settings } from './types';
+import './category-dialog.css';
 
 type FeedTab = { id: string | null; name: string };
 type CategoryIcon = ComponentProps<typeof Icon>['name'];

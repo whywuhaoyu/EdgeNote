@@ -240,7 +240,7 @@ module.exports = async function verifyAiStudio({ main, bench, invoke, state, wai
     assert.ok(oldTheme.applied, '四字段旧配色可继续保存');
     const color = { ...legacyColors, surface: '#FBF7EF', muted: '#4A5952', accent: '#35546D', border: '#A7B6BA',
       control: '#FFFEFA', controlBorder: '#526660', hover: '#E2EBE7', selected: '#D2E2DF', focus: '#54275F',
-      checked: '#492E67', checkedText: '#FFFFFF', success: '#245241', warning: '#714219', danger: '#7B3137' };
+      checked: '#492E67', checkedText: '#FFFFFF', success: '#245241', warning: '#714219', danger: '#7B3137', spiritEye: '#244A52' };
     const suggestions = [
       '以旧纸和松针为灵感，背景用暖白，侧栏和卡片稍浅，正文用深松墨，辅助文字用灰绿。主按钮用深绿和白字，次按钮及链接用稳重蓝绿。输入框、下拉与关闭的开关保留浅色底和清楚边线，开启、复选勾与滑杆进度沿用松绿。悬停略加浅绿，选中加深，焦点用清晰描边。完成、临期和逾期采用可区分的绿、赭、红，弱化大面积高饱和度。',
       '以雨后松林为灵感，窗口用柔和灰白，侧栏、卡片和弹窗提高一层明度。正文与标题是深松墨，次要文字是冷灰绿，主按钮深绿配浅字，链接和次按钮采用灰蓝。边线简洁，搜索、下拉和开关关闭态用浅底，开启、复选和滑杆使用紫灰作为区分。悬停和选中分两级浅绿，焦点描边加深，禁用态降饱和。完成、临期、逾期保留稳定的绿、琥珀和朱砂，兼顾文字对比。',

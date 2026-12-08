@@ -1210,7 +1210,8 @@ fn compile_comet_orbit(recipe: &Value, closes: bool, context: Option<&BallSurfac
     let radius = recipe["radius"].as_f64().unwrap_or(44.5).clamp(36.0, 47.0);
     let start_deg = recipe["startAngle"].as_f64().unwrap_or(-120.0).clamp(-360.0, 360.0);
     let tail_deg = recipe["span"].as_f64().unwrap_or(54.0).clamp(24.0, 96.0);
-    let ccw = recipe["direction"].as_str() == Some("ccw");
+    let width = recipe["width"].as_f64().unwrap_or(6.5).clamp(2.0, 10.0);
+    let ccw = recipe["direction"].as_str() == Some("ccw") || recipe["direction"].as_f64().is_some_and(|d| d < 0.0);
     let sweep = if closes {
         if ccw { -360.0 } else { 360.0 }
     } else {
@@ -1266,7 +1267,7 @@ fn compile_comet_orbit(recipe: &Value, closes: bool, context: Option<&BallSurfac
             "points": tail_points,
             "color": color,
             "highlight": highlight,
-            "width": 6.5,
+            "width": round2(width),
             "blend": glow_blend(context),
             "frames": build_orbit(&tail_points, 0.56)
         }),
@@ -1275,7 +1276,7 @@ fn compile_comet_orbit(recipe: &Value, closes: bool, context: Option<&BallSurfac
             "points": core_points,
             "color": color,
             "highlight": highlight,
-            "width": 2.4,
+            "width": round2((width * 0.37).clamp(1.6, 3.6)),
             "frames": build_orbit(&core_points, 0.96)
         }),
         json!({
@@ -1295,6 +1296,7 @@ fn compile_aurora_ribbon(recipe: &Value, closes: bool, context: Option<&BallSurf
     let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
     let secondary = pick_hex(recipe["secondaryColor"].as_str(), if is_dark_context(context) { "#8EA8FF" } else { "#5A7EA6" });
     let radius = recipe["radius"].as_f64().unwrap_or(43.5).clamp(36.0, 47.0);
+    let width = recipe["width"].as_f64().unwrap_or(7.2).clamp(3.0, 12.0);
     let start_deg = recipe["startAngle"].as_f64().unwrap_or(-145.0).clamp(-360.0, 360.0);
     let span = recipe["span"].as_f64().unwrap_or(112.0).clamp(60.0, 160.0);
     let sweep = recipe["sweep"].as_f64().unwrap_or(95.0).clamp(-180.0, 180.0);
@@ -1330,7 +1332,7 @@ fn compile_aurora_ribbon(recipe: &Value, closes: bool, context: Option<&BallSurf
             "points": pts_a,
             "color": color,
             "highlight": highlight,
-            "width": 7.2,
+            "width": round2(width),
             "blend": glow_blend(context),
             "frames": build_flow(&pts_a, 1.0, 0.0)
         }),
@@ -1339,7 +1341,7 @@ fn compile_aurora_ribbon(recipe: &Value, closes: bool, context: Option<&BallSurf
             "points": pts_b,
             "color": secondary,
             "highlight": highlight,
-            "width": 5.0,
+            "width": round2((width * 0.7).clamp(2.4, 9.0)),
             "blend": glow_blend(context),
             "frames": build_flow(&pts_b, -1.0, 0.14)
         }),
@@ -1352,8 +1354,9 @@ fn compile_ripple_wave(recipe: &Value, closes: bool, context: Option<&BallSurfac
     let color = pick_hex(recipe["color"].as_str(), &def_color);
     let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
     let width = recipe["width"].as_f64().unwrap_or(2.2).clamp(1.2, 5.0);
+    let radius = recipe["radius"].as_f64().unwrap_or(44.0).clamp(34.0, 46.5);
     // 12 点平滑闭合圆环（ribbon Catmull-Rom 曲线），中心严格在 (50,50)
-    let ring = sample_arc_points(50.0, 50.0, 44.0, -90.0, 360.0, 12);
+    let ring = sample_arc_points(50.0, 50.0, radius, -90.0, 360.0, 12);
     if !closes {
         return vec![json!({
             "kind": "ribbon",
@@ -1406,19 +1409,27 @@ fn compile_radar_sweep(recipe: &Value, closes: bool, context: Option<&BallSurfac
     let highlight = pick_hex(recipe["highlight"].as_str(), &def_hl);
     let start_deg = recipe["startAngle"].as_f64().unwrap_or(-90.0).clamp(-360.0, 360.0);
     let span = recipe["span"].as_f64().unwrap_or(52.0).clamp(25.0, 90.0);
-    let sweep = if closes { 360.0 } else { recipe["sweep"].as_f64().unwrap_or(150.0).clamp(-300.0, 300.0) };
-
-    let outer = sample_arc_points(50.0, 50.0, 46.5, start_deg - span, span, 5);
-    let mut inner = sample_arc_points(50.0, 50.0, 34.5, start_deg - span, span, 4);
+    let outer_r = recipe["radius"].as_f64().unwrap_or(46.5).clamp(38.0, 47.0);
+    let inner_r = (outer_r - 12.0).max(30.0);
+    let ccw = recipe["direction"].as_str() == Some("ccw") || recipe["direction"].as_f64().is_some_and(|d| d < 0.0);
+    let sweep = if closes {
+        if ccw { -360.0 } else { 360.0 }
+    } else {
+        let s = recipe["sweep"].as_f64().unwrap_or(150.0).clamp(-300.0, 300.0);
+        if ccw && s > 0.0 { -s } else { s }
+    };
+    let tail_start = if sweep < 0.0 { start_deg } else { start_deg - span };
+    let outer = sample_arc_points(50.0, 50.0, outer_r, tail_start, span, 5);
+    let mut inner = sample_arc_points(50.0, 50.0, inner_r, tail_start, span, 4);
     inner.reverse();
     let mut wedge = outer;
     wedge.extend(inner);
 
     let lead_rad = start_deg * PI / 180.0;
     let lead = vec![
-        [round2(50.0 + 34.0 * lead_rad.cos()), round2(50.0 + 34.0 * lead_rad.sin())],
-        [round2(50.0 + 40.5 * lead_rad.cos()), round2(50.0 + 40.5 * lead_rad.sin())],
-        [round2(50.0 + 46.8 * lead_rad.cos()), round2(50.0 + 46.8 * lead_rad.sin())],
+        [round2(50.0 + inner_r * lead_rad.cos()), round2(50.0 + inner_r * lead_rad.sin())],
+        [round2(50.0 + ((inner_r + outer_r) * 0.5) * lead_rad.cos()), round2(50.0 + ((inner_r + outer_r) * 0.5) * lead_rad.sin())],
+        [round2(50.0 + outer_r * lead_rad.cos()), round2(50.0 + outer_r * lead_rad.sin())],
     ];
     let build = |pts: &[[f64; 2]], peak: f64| -> Value {
         let steps = if closes { 10usize } else { 5usize };
@@ -1495,7 +1506,7 @@ fn compile_prism_shimmer(recipe: &Value, closes: bool, context: Option<&BallSurf
 }
 
 /// 果冻 Q 弹活力：三拍体积守恒弹性压扁与舒展过冲，小尺寸下也有饱满触感。
-fn compile_jelly_pop(recipe: &Value, closes: bool) -> (Value, Option<u32>) {
+fn compile_jelly_pop(recipe: &Value, state: &str, closes: bool) -> (Value, Option<u32>) {
     let k = recipe["intensity"].as_f64().unwrap_or(1.05).clamp(0.5, 1.3);
     let sx_wide = round2((1.0 + 0.075 * k).clamp(1.02, 1.08));
     let sy_flat = round2((1.0 - 0.18 * k).clamp(0.74, 0.92));
@@ -1503,6 +1514,17 @@ fn compile_jelly_pop(recipe: &Value, closes: bool) -> (Value, Option<u32>) {
     let sy_tall = round2((1.0 + 0.10 * k).clamp(1.03, 1.14));
     let lift_dn = round2((4.8 * k).clamp(2.0, 7.5));
     let lift_up = round2((-3.8 * k).clamp(-6.5, -1.5));
+    let turn = round2(recipe["turn"].as_f64().unwrap_or(0.0).clamp(-7.0, 7.0));
+    if !closes && state == "hover" {
+        return (
+            json!([
+                {"at": 0.0, "easing": "spring"},
+                {"at": 0.52, "lift": lift_up, "turn": turn, "scaleX": sx_tall, "scaleY": sy_tall, "easing": "snappy"},
+                {"at": 1.0, "lift": round2(lift_up * 0.82), "turn": turn, "scaleX": 0.99, "scaleY": 1.02}
+            ]),
+            None,
+        );
+    }
     if !closes {
         return (
             json!([
@@ -1608,7 +1630,7 @@ pub(crate) fn compile_shell_recipes(
                     layers.extend(compile_prism_shimmer(recipe, closes, context));
                 }
                 "jelly-pop" | "jelly" | "bounce-pop" => {
-                    let (frames, release_ms) = compile_jelly_pop(recipe, closes);
+                    let (frames, release_ms) = compile_jelly_pop(recipe, state, closes);
                     scene_obj.insert("frames".into(), frames);
                     if state == "pressed" && !scene_obj.contains_key("releaseMs") {
                         if let Some(ms) = release_ms {
@@ -1981,6 +2003,30 @@ mod tests {
             let parsed = ball_shell::parse(&bytes)
                 .unwrap_or_else(|err| panic!("{label} strict v3 parse failed: {err}"));
             assert!(!parsed.is_static());
+            let hover_lift = raw["states"]["hover"]["frames"][1]["lift"].as_f64().unwrap_or(0.0);
+            assert!(hover_lift < 0.0, "{label} hover jelly-pop should lift upward, got {hover_lift}");
+            let pressed_lift = raw["states"]["pressed"]["frames"][1]["lift"].as_f64().unwrap_or(0.0);
+            assert!(pressed_lift > 0.0, "{label} pressed jelly-pop should press downward, got {pressed_lift}");
         }
+
+        let mut ccw_raw = json!({
+            "format": "edgenote.ball-shell-motion",
+            "version": 3,
+            "name": "逆向轨光与雷达",
+            "states": {
+                "idle": {
+                    "durationMs": 3200,
+                    "recipes": [
+                        { "kind": "comet-orbit", "direction": -1, "width": 5.0 },
+                        { "kind": "radar-sweep", "direction": -1, "radius": 43.0 }
+                    ]
+                }
+            }
+        });
+        assert!(compile_shell_recipes(&mut ccw_raw, None).unwrap());
+        let layers = ccw_raw["states"]["idle"]["layers"].as_array().unwrap();
+        assert!(layers[0]["frames"].as_array().unwrap().last().unwrap()["turn"].as_f64().unwrap() < 0.0);
+        assert!(layers[3]["frames"].as_array().unwrap().last().unwrap()["turn"].as_f64().unwrap() < 0.0);
+        assert!(ball_shell::parse(&serde_json::to_vec(&ccw_raw).unwrap()).is_ok());
     }
 }

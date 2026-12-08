@@ -33,6 +33,74 @@
 .island-ball-frame:hover > .island-ball-surface[data-surface] {
   --material-paper: color-mix(in srgb, var(--ball-accent) 9%, var(--ball-paper));
 }
+/* 真实模糊桌面毛玻璃层：位于窗面最底层，上层叠主题玻璃着色，保证桌面透视与文字高对比度。 */
+.island-real-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.island-real-backdrop-img {
+  position: absolute;
+  inset: -14px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(13px) saturate(1.18);
+  transform: scale(1.06);
+}
+.island[data-surface=acrylic] .island-real-backdrop-img,
+.island-ball-surface[data-surface=acrylic] .island-real-backdrop-img {
+  filter: blur(18px) saturate(1.32);
+}
+.island[data-surface=clear] .island-real-backdrop-img,
+.island-ball-surface[data-surface=clear] .island-real-backdrop-img {
+  filter: blur(6px) saturate(1.08);
+}
+.island-real-backdrop-tint {
+  position: absolute;
+  inset: 0;
+  background: var(--real-backdrop-fill, var(--material-fill));
+}
+:is(.island, .island-ball-surface)[data-surface=frosted] .island-real-backdrop-tint {
+  --real-backdrop-alpha: min(var(--material-alpha, 100%), 72%);
+  background: linear-gradient(150deg,
+    color-mix(in srgb, color-mix(in srgb, var(--material-paper) 95%, white) var(--real-backdrop-alpha), transparent),
+    color-mix(in srgb, var(--material-paper) var(--real-backdrop-alpha), transparent) 72%);
+}
+:is(.island, .island-ball-surface)[data-surface=acrylic] .island-real-backdrop-tint {
+  --real-backdrop-alpha: min(var(--material-alpha, 100%), 64%);
+  background: radial-gradient(ellipse at 7% 2%,
+    color-mix(in srgb, color-mix(in srgb, var(--material-paper) 95%, white) var(--real-backdrop-alpha), transparent),
+    color-mix(in srgb, var(--material-paper) var(--real-backdrop-alpha), transparent) 54%,
+    color-mix(in srgb, color-mix(in srgb, var(--material-paper) 86%, var(--island-brass)) var(--real-backdrop-alpha), transparent));
+}
+:is(.island, .island-ball-surface)[data-surface=clear] .island-real-backdrop-tint {
+  --real-backdrop-alpha: min(var(--material-alpha, 100%), 48%);
+  background: color-mix(in srgb, color-mix(in srgb, var(--material-paper) 94%, #cde2f0) var(--real-backdrop-alpha), transparent);
+}
+:is(.island, .island-ball-surface)[data-surface=gradient] .island-real-backdrop-tint {
+  --real-backdrop-alpha: min(var(--material-alpha, 100%), 74%);
+  background: linear-gradient(120deg,
+    color-mix(in srgb, color-mix(in srgb, var(--material-paper) 86%, var(--island-brass)) var(--real-backdrop-alpha), transparent),
+    color-mix(in srgb, var(--material-paper) var(--real-backdrop-alpha), transparent) 44%,
+    color-mix(in srgb, color-mix(in srgb, var(--material-paper) 95%, white) var(--real-backdrop-alpha), transparent));
+}
+.island.compact .island-compact-surface[data-real-backdrop=true],
+.island-ball-surface[data-real-backdrop=true],
+.island[data-real-backdrop=true]:is(.peek, .capture) {
+  background: transparent;
+}
+.island-compact-surface[data-real-backdrop=true] > :not(.island-real-backdrop):not(.island-liquid-defs):not(.island-liquid-rim),
+.island-detail[data-real-backdrop=true] > :is(.island-feed-head, .island-feed-layout, .island-capture-layout, .island-feed-footer) {
+  position: relative;
+  z-index: 1;
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  .island-real-backdrop { display: none; }
+}
 /* 透出的是整张桌面。仅在文字、图标附近柔和遮底，避免底下的图标误作球面内容。 */
 :is(.island, .island-preview)[data-surface-translucent] .island-ball-face::after {
   content: ''; grid-area: auto; position: absolute; inset: -1% -17%; z-index: -1; pointer-events: none;

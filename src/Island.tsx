@@ -1,12 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import { categoryNameLengthRange, defaultPanelWidth, entryPriority, floatingIslandDisplays, floatingIslandShapes, floatingIslandSizeRange, islandPanelHeightRange, priorityLabels, priorityLevels } from './types';
+import { entryPriority, floatingIslandDisplays, floatingIslandShapes, floatingIslandSizeRange, islandPanelHeightRange, islandSideLengthRange, islandWidthRange, priorityLabels, categoryNameLengthRange, defaultPanelWidth } from './types';
 import type { CaptureReference, Draft, Entry, Schedule } from './types';
 import { ballDeadlineScenario, ballDueFeedbackMs, ballTimerLabel, sameBallDesign } from './ball-design';
-import type { BallDesignAction, BallScenario } from './ball-design';
+import type { BallDesignAction } from './ball-design';
+import { buildBallTipCard, resolveBallSummary } from './ball-summary';
+import { resolveDesktopFeed } from './desktop-feed';
+import type { DesktopFeedRow } from './desktop-feed';
+import { resolveNewEntryKind } from './entry-kind';
 import { dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, upcomingOccurrence } from './calendar-utils';
+import { cycleCompactGlance, formatCompactClock, formatCompactProgress, type CompactGlanceMode } from './island-glance';
+import { buildLiquidEdgePath, liquidEdgeMetrics } from './island-liquid';
 import type { Occurrence } from './calendar-utils';
 import { effectiveReminderAt, nextReminderAfter, occurrenceTime } from './reminder-display';
 import * as api from './api';
@@ -27,25 +33,28 @@ import { captureReferenceLabels } from './capture-references';
 import { FormattedTextarea, StyledText } from './TextFormatting';
 import { remapTextStyles } from './text-styles';
 import { OrderGrip, useOrderDrag } from './OrderControls';
-import { fillOrderSlots, moveInOrder, prioritizeOrder } from './order-model';
+import { fillOrderSlots, moveInOrder } from './order-model';
 import { DateField, TimeField } from './ScheduleFields';
 import AdvancedSchedule from './AdvancedSchedule';
 import FloatingIslandButton, { FloatingBallFace } from './FloatingIslandButton';
 import { activeBallShell } from './ball-shell';
 import { useFloatingEntryMotion } from './floating-entry-motion';
 import { useIslandWindowDrag } from './island-window-drag';
-import PanelResizeGrip, { paperPanelResizeGeometry } from './PanelResizeGrip';
+import { PanelResizeEdges } from './PanelResizeGrip';
 import type { NativeDragPointer } from './island-window-drag';
 import PaperSelect from './PaperSelect';
-import { PaperReader, usePaperReaderCompletion } from './PaperReader';
+import { usePaperReaderCompletion } from './paper-reader-state';
 import { WindowBackground } from './window-background';
+import { resolveWikiTarget } from './wiki-links';
 import './island.css';
 import './island-activity.css';
+
+const LazyPaperReader = lazy(() => import('./PaperReader').then(m => ({ default: m.PaperReader })));
 
 type IslandMode = 'compact' | 'peek' | 'capture' | 'floatMenu';
 const deadlineLabels = { overdue: '已逾期', soon: '即将到期', today: '今日' } as const;
 type DeadlineStatus = keyof typeof deadlineLabels;
-type FeedRow = { item: Entry; occurrence: Occurrence | null; deadline?: DeadlineStatus };
+type FeedRow = DesktopFeedRow;
 const draftId = 'island-capture';
 const emptyCaptureSchedule: Schedule = { date: '', time: null, repeat: 'none', remind: false };
 const tagSeparator = /[,，、;；\s]+/u;
@@ -90,13 +99,6 @@ function FeedGroup({ id, label, count, defaultOpen, query, renderRows }: {
   </section>;
 }
 
-function byDeadline(a: FeedRow, b: FeedRow) {
-  const deadline = (row: FeedRow) => row.occurrence ? `${row.occurrence.date}T${row.occurrence.time ?? '23:59'}` : '';
-  return deadline(b).localeCompare(deadline(a)) ||
-    priorityLevels.indexOf(entryPriority(b.item)) - priorityLevels.indexOf(entryPriority(a.item)) ||
-    b.item.updatedAt.localeCompare(a.item.updatedAt);
-}
-
 function hasCaptureContent(draft: Draft) {
   return Boolean(draft.text.trim() || draft.schedule || draft.tags?.length || draft.references?.length ||
     draft.checklist?.length || entryPriority(draft) !== 'normal');
@@ -108,18 +110,6 @@ function reminderTitleStyles(draft: Draft, title: string) {
   const suffix = draft.text.slice(start);
   const styles = remapTextStyles(draft.text, suffix, draft.textStyles, { start: 0, end: start });
   return remapTextStyles(suffix, title, styles, { start: title.length, end: suffix.length });
-}
-
-function deadlineStatus(occurrence: Occurrence | null, today: string, now: Date): DeadlineStatus | undefined {
-  if (!occurrence || occurrence.done) return;
-  if (occurrence.date < today) return 'overdue';
-  const at = occurrenceTime(occurrence);
-  if (at) {
-    const remaining = at.getTime() - now.getTime();
-    if (remaining < 0) return 'overdue';
-    if (remaining <= 2 * 60 * 60_000) return 'soon';
-  }
-  return occurrence.date === today ? 'today' : undefined;
 }
 
 function referenceName(reference: CaptureReference) {
@@ -180,7 +170,8 @@ function bodyPreviewPlacement(anchor: HTMLButtonElement, explicit: boolean) {
 }
 
 export default function Island() {
-  const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying, clearError } = useSnapshot(true);
+  // 桌面主入口（悬笺球/贴边胶囊）始终常驻可见，不能因短暂遮挡而暂停接收数据更新。
+  const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying, clearError } = useSnapshot(true, true, false);
   const [status, setStatus] = useState('');
   const [mode, setMode] = useState<IslandMode>(api.isDesktop ? 'compact' : 'peek');
   const [floatDesignPicker, setFloatDesignPicker] = useState(false);
@@ -295,13 +286,39 @@ export default function Island() {
   const previousDock = useRef(dock);
   const currentState = useRef(snapshot);
   currentState.current = snapshot;
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const hoverPausedRef = useRef(false);
+  hoverPausedRef.current = hoverPaused;
+  const [clickThrough, setClickThrough] = useState(false);
+  const [compactGlance, setCompactGlance] = useState<CompactGlanceMode>('auto');
+  const [backdropFrame, setBackdropFrame] = useState<api.BackdropFrame | null>(null);
+  const liquidClipId = 'island-liquid-clip-' + useId().replace(/:/g, '');
+  const edgeStrip = Boolean(dock !== 'float' && settings?.edgeStrip);
+  const liquidEdge = Boolean(dock !== 'float' && settings?.islandLiquidEdge);
+  const liquidGeometry = useMemo(() => {
+    if (!liquidEdge || dock === 'float') return null;
+    const metrics = liquidEdgeMetrics(
+      dock,
+      edgeStrip,
+      settings?.islandWidth ?? islandWidthRange.default,
+      settings?.islandSideLength ?? islandSideLengthRange.default,
+    );
+    return {
+      ...metrics,
+      clipPath: buildLiquidEdgePath(dock, metrics.width, metrics.height, metrics.fillet, metrics.radius, { normalized: true }),
+      strokePath: buildLiquidEdgePath(dock, metrics.width, metrics.height, metrics.fillet, metrics.radius, { openFlushEdge: true }),
+    };
+  }, [liquidEdge, dock, edgeStrip, settings?.islandWidth, settings?.islandSideLength]);
   useEffect(() => {
-    if (dock === 'top' && settings?.topIslandAutoHide) return;
+    if (dock === 'top' && settings?.topIslandAutoHide && !settings?.edgeStrip) return;
     if (!topEdge.current) return;
     clearTimeout(hover.current);
     cancelLeave();
     topEdge.current = undefined;
-  }, [dock, settings?.topIslandAutoHide]);
+  }, [dock, settings?.topIslandAutoHide, settings?.edgeStrip]);
+  useEffect(() => {
+    if (dock !== 'top' || edgeStrip) setCompactGlance('auto');
+  }, [dock, edgeStrip]);
   const { stage, flush } = useDraftPersistence(dispatch, draftId, snapshot?.generation);
   const sidePeek = mode === 'peek' && (dock === 'left' || dock === 'right');
   const summaryCompact = compactContent === 'summary';
@@ -311,6 +328,35 @@ export default function Island() {
   const { material, opacity } = getSurfaceAppearance(settings, surface);
   const paintMaterial = mode === 'floatMenu' ? 'paper' : material;
   const paintOpacity = mode === 'floatMenu' ? 100 : opacity;
+  const realBackdropEnabled = Boolean(
+    settings?.realBackdropBlur
+    && !settings.solidIslandFallback
+    && mode !== 'floatMenu'
+    && (paintMaterial !== 'paper' || paintOpacity < 100),
+  );
+  useEffect(() => {
+    if (!api.isDesktop || !realBackdropEnabled) {
+      setBackdropFrame(null);
+      return;
+    }
+    let alive = true;
+    void api.getBackdropFrame().then(frame => {
+      if (alive && frame) setBackdropFrame(frame);
+    }).catch(() => {});
+    const unlisten = api.onNative<api.BackdropFrame>('backdrop-frame', frame => {
+      if (alive && frame?.dataUrl) setBackdropFrame(frame);
+    });
+    return () => {
+      alive = false;
+      void unlisten.then(stop => stop()).catch(() => {});
+    };
+  }, [realBackdropEnabled]);
+  const realBackdropLayer = realBackdropEnabled && backdropFrame ? (
+    <span className="island-real-backdrop" data-backdrop-luminance={backdropFrame.luminance} aria-hidden="true">
+      <span className="island-real-backdrop-img" style={{ backgroundImage: `url(${backdropFrame.dataUrl})` }} />
+      <span className="island-real-backdrop-tint" />
+    </span>
+  ) : undefined;
   const references = draft.references ?? [];
   const categories = snapshot?.data.categories ?? [];
   const defaults = snapshot?.data.defaultCategories;
@@ -322,7 +368,8 @@ export default function Island() {
   const selectedCategoryIcon = selectedCategory ? categoryIcons.get(selectedCategory.id) ?? 'folder' : 'folder';
   const preferredCategory = content === 'notes' ? defaults?.note : content === 'tasks' ? defaults?.task :
     content === 'category' ? settings?.islandCategoryId : null;
-  const requestedCategory = feedCategory === undefined ? preferredCategory : feedCategory;
+  // 收起态（悬浮球 / 贴边胶囊）始终以持久化配置为准，避免面板里临时点过的空分类锁死悬浮球展示。
+  const requestedCategory = mode === 'compact' || feedCategory === undefined ? preferredCategory : feedCategory;
   const activeCategory = categories.find(category => category.id === requestedCategory)?.id ?? null;
   const feedTabs = [{ id: null, name: '全部' }, ...categories];
   const activeCategoryIndex = feedTabs.findIndex(tab => tab.id === activeCategory);
@@ -417,7 +464,10 @@ export default function Island() {
       if (next === 'floatMenu') {
         appliedFloatMenuLayout.current = nativeMode;
       }
-      if (next === 'compact') setPinned(false);
+      if (next === 'compact') {
+        setPinned(false);
+        setFeedCategory(undefined);
+      }
       if (next !== modeRef.current) setCategoryForm(null);
       if (next !== 'peek') {
         setGuideCapture(false);
@@ -496,13 +546,41 @@ export default function Island() {
       if (topEdge.current?.epoch === epoch && requestedMode.current === 'compact') switchRef.current('compact');
     }, islandSpeedTiming[appearance.current.collapseSpeed].collapseDelay);
   };
+  useEffect(() => {
+    if (!api.isDesktop) return;
+    let alive = true;
+    const syncRuntime = () => {
+      void api.runtimeStatus().then(status => {
+        if (!alive) return;
+        hoverPausedRef.current = status.hoverPaused;
+        setHoverPaused(status.hoverPaused);
+        setClickThrough(status.clickThrough);
+        if (status.hoverPaused) clearTimeout(hover.current);
+      }).catch(() => undefined);
+    };
+    const runtimeSub = api.onNative('runtime-status-changed', syncRuntime);
+    const toggleSub = api.onNative('toggle-island-requested', () => {
+      if (!alive || openingWindow.current) return;
+      if (requestedMode.current === 'compact') {
+        switchRef.current('peek', true);
+      } else if (!captureLocked && !composing.current) {
+        switchRef.current('compact');
+      }
+    });
+    void runtimeSub.then(syncRuntime, syncRuntime);
+    return () => {
+      alive = false;
+      void runtimeSub.then(stop => stop()).catch(() => undefined);
+      void toggleSub.then(stop => stop()).catch(() => undefined);
+    };
+  }, [captureLocked]);
   const topEdgeSnapshotReady = Boolean(snapshot);
   useEffect(() => {
     if (!api.isDesktop || !topEdgeSnapshotReady) return;
     let alive = true;
     const reveal = api.onNative<number>('top-island-revealed', epoch => {
       const settings = currentState.current?.data.settings;
-      if (!alive || !settings?.topIslandAutoHide || settings.dock !== 'top' || requestedMode.current !== 'compact') return;
+      if (!alive || !settings?.topIslandAutoHide || settings.edgeStrip || settings.dock !== 'top' || requestedMode.current !== 'compact') return;
       clearTimeout(hover.current);
       cancelLeave();
       topEdge.current = { epoch, waitingForMotion: true, pointerAck: 'idle' };
@@ -541,8 +619,8 @@ export default function Island() {
   }, [mode, floatMenuLayout]);
   useEffect(() => { setFeedCategory(undefined); }, [content, settings?.islandCategoryId, snapshot?.generation]);
   useEffect(() => {
-    if (status !== '已记下') return;
-    const timeout = setTimeout(() => setStatus(value => value === '已记下' ? '' : value), 1600);
+    if (status !== '已记下' && !status.startsWith('已暂停悬停展开') && status !== '已恢复悬停展开') return;
+    const timeout = setTimeout(() => setStatus(value => (value === status ? '' : value)), status === '已记下' ? 1600 : 2200);
     return () => clearTimeout(timeout);
   }, [status]);
 
@@ -886,12 +964,15 @@ export default function Island() {
     try {
       const flushed = await flushCapture();
       if (flushed?.saveError) throw new Error(flushed.saveError);
-      const isTaskCapture = current.kind === 'task'
-        || (Boolean(defaults?.task) && draftCategory === defaults?.task)
-        || Boolean(schedule && (schedule.remind || schedule.time || schedule.repeat !== 'none'));
+      const resolvedKind = resolveNewEntryKind({
+        currentKind: current.kind,
+        categoryId: draftCategory,
+        schedule,
+        defaultCategories: defaults,
+      });
       const result = await dispatch({ type: 'saveEntry', id: crypto.randomUUID(), expectedRevision: null,
-        kind: isTaskCapture ? 'task' : current.kind,
-        text: title, textStyles, bodyFormat: current.bodyFormat, categoryId: draftCategory, tags: current.tags, references: current.references,
+        kind: resolvedKind,
+        text: title, textStyles, bodyFormat: current.bodyFormat ?? 'markdown', categoryId: draftCategory, tags: current.tags, references: current.references,
         checklist: current.checklist, priority: entryPriority(current),
         schedule, draftId }, snapshot.generation);
       if (result.saveError) {
@@ -905,7 +986,7 @@ export default function Island() {
 
   const items = snapshot?.data.items;
   const activeItems = useMemo(() => (items ?? []).filter(item => !item.archived && !item.trashed), [items]);
-  const { todayRows, otherRows, doneRows, pendingTaskCount } = useMemo(() => {
+  const { todayRows, otherRows, doneRows } = useMemo(() => {
     const occasions = occurrencesOn(activeItems, parseDay(today)!);
     const todayRows: FeedRow[] = [];
     const otherRows: FeedRow[] = [];
@@ -920,13 +1001,7 @@ export default function Island() {
       const occurrence = current?.done ? upcomingOccurrence(item, today) ?? current : current;
       (occurrence?.done ?? item.done ? doneRows : otherRows).push({ item, occurrence });
     }
-    const pendingTaskIds = new Set([...todayRows, ...otherRows]
-      .filter(({ item }) => item.kind === 'task').map(({ item }) => item.id));
-    // 完成重复待办的本期后，后续期次仍属于同一件待办。
-    for (const { item } of doneRows) {
-      if (item.kind === 'task' && item.schedule && item.schedule.repeat !== 'none') pendingTaskIds.add(item.id);
-    }
-    return { todayRows, otherRows, doneRows, pendingTaskCount: pendingTaskIds.size };
+    return { todayRows, otherRows, doneRows };
   }, [activeItems, today]);
   const compactCategory = categories.find(category => category.id === activeCategory);
   const peekReminder = useMemo(() => mode === 'peek' && !captureInPanel
@@ -952,39 +1027,39 @@ export default function Island() {
   const unlistedCategory = activeCategory !== null && !categoryShortcuts.some(category => category.id === activeCategory)
     ? compactCategory : undefined;
   useEffect(() => { if (!useCategoryDirectory) setCategoryDirectoryOpen(false); }, [useCategoryDirectory]);
-  const inFeed = (row: FeedRow) => !activeCategory || row.item.categoryId === activeCategory;
   const savedOrder = snapshot?.workspace.islandOrder ?? [];
-  const pending = prioritizeOrder([...todayRows, ...otherRows].sort(byDeadline), savedOrder, row => row.item.id);
-  const visiblePending = pending.filter(inFeed)
-    .map(row => ({ ...row, deadline: deadlineStatus(row.occurrence, today, now) }));
-  const compactToday = visiblePending.filter(row => row.occurrence?.date === today);
-  const compactPending = content === 'today' ? compactToday : visiblePending;
-  const todayHasPending = compactToday.length > 0;
-  const floatEmptyDay = dock === 'float' && (mode === 'compact' || mode === 'floatMenu') && !todayHasPending;
-  const floatingFocusRow = floatEmptyDay && isFocused && subject && (!activeCategory || subject.categoryId === activeCategory)
+  const focusedFeedRow: FeedRow | undefined = isFocused && subject && (!activeCategory || subject.categoryId === activeCategory)
     ? { item: subject, occurrence: subjectOccurrence } : undefined;
-  const floatingOverdue = floatEmptyDay && compactPending.find(row => row.occurrence && row.occurrence.date < today);
-  const floatFallback = floatEmptyDay && !floatingFocusRow && !floatingOverdue;
-  const showUpcoming = dock === 'float' ? floatFallback && settings?.floatingBallEmptyMode !== 'idle'
-    : content === 'today' && !todayHasPending;
-  const compactUpcoming = useMemo(() => {
-    if (!showUpcoming) return null;
-    let closest: Occurrence | null = null;
-    for (const item of activeItems) {
-      if (activeCategory && item.categoryId !== activeCategory) continue;
-      const next = upcomingOccurrence(item, today, event => event.date > today);
-      if (next && (!closest || next.date < closest.date ||
-          (next.date === closest.date && (next.time ?? '') < (closest.time ?? '')))) closest = next;
-    }
-    return closest;
-  }, [showUpcoming, activeItems, activeCategory, today]);
-  const nextUnscheduledTask = floatFallback && showUpcoming && !compactUpcoming
-    ? visiblePending.find(row => row.item.kind === 'task' && !row.item.schedule && !row.occurrence) : undefined;
-  const compactRow = floatingFocusRow || floatingOverdue || (compactUpcoming ? { item: compactUpcoming.item, occurrence: compactUpcoming }
-    : floatFallback ? nextUnscheduledTask : compactPending[0]);
+  const desktopFeed = useMemo(() => resolveDesktopFeed({
+    todayRows,
+    otherRows,
+    doneRows,
+    activeCategory,
+    content,
+    savedOrder,
+    today,
+    now,
+    dock,
+    floatingBallEmptyMode: settings?.floatingBallEmptyMode,
+    focusedRow: focusedFeedRow,
+  }), [todayRows, otherRows, doneRows, activeCategory, content, savedOrder, today, now, dock, settings?.floatingBallEmptyMode, focusedFeedRow]);
+  const {
+    pending,
+    visiblePending,
+    feedGroups,
+    compactPending,
+    compactRow,
+    isUpcomingFallback,
+    compactCount,
+    todayCount,
+    floatIdleEmpty,
+  } = desktopFeed;
+  const compactToday = useMemo(() => visiblePending.filter(row => row.occurrence?.date === today), [visiblePending, today]);
+  const todayHasPending = compactToday.length > 0;
+  const compactUpcoming = isUpcomingFallback ? compactRow?.occurrence ?? null : null;
   const compactOccurrence = compactRow?.occurrence;
   const compactSubject = compactRow?.item;
-  const compactDueAt = compactOccurrence && (floatFallback || (!summaryCompact && !compactUpcoming)) ? occurrenceTime(compactOccurrence) : null;
+  const compactDueAt = compactOccurrence && !summaryCompact ? occurrenceTime(compactOccurrence) : null;
   const countdownAt = (mode === 'peek' ? peekReminder?.at : mode === 'compact' ? compactDueAt : null)?.getTime();
   useEffect(() => {
     if (countdownAt === undefined) return;
@@ -1018,13 +1093,12 @@ export default function Island() {
     if (!firstRowById.has(row.item.id)) firstRowById.set(row.item.id, row);
   }
   const visiblePendingIds = [...firstRowById.keys()];
-  const visiblePositions = new Map(visiblePendingIds.map((id, index) => [id, index]));
   const saveIslandOrder = async (ids: string[]) => {
     if (!snapshot || orderSaving) return;
     setOrderSaving(true);
     try {
       const result = await dispatch({ type: 'setIslandOrder', ids, expectedIds: savedOrder }, snapshot.generation);
-      if (!result.saveError) setStatus(ids.length ? '纸笺顺序已保存' : '已恢复截止倒序');
+      if (!result.saveError) setStatus(ids.length ? '纸笺顺序已保存' : '已恢复智能排序');
     } catch (reason) { report(reason); }
     finally { setOrderSaving(false); }
   };
@@ -1085,10 +1159,6 @@ export default function Island() {
   });
   useEffect(() => { eventDrag.end(); }, [activeCategory, captureInPanel, mode, snapshot?.generation, eventDrag.end]);
   const canDragOrder = api.isDesktop && !captureInPanel && feedSearch === null && visiblePendingIds.length > 1;
-  const feedGroups = [
-    { id: 'pending', label: '未完成', rows: visiblePending },
-    { id: 'completed', label: '已完成', rows: doneRows.filter(inFeed).sort(byDeadline) },
-  ];
   const peekSubject = subject && (!activeCategory || subject.categoryId === activeCategory) ? subject : undefined;
   const focusVisible = isFocused && Boolean(peekSubject);
   const feedCount = feedGroups.reduce((count, group) => count + group.rows.length, 0);
@@ -1166,25 +1236,61 @@ export default function Island() {
     : compactDateStatus ? { kind: 'deadline' as const, label: '截止', title: compactDateStatus, value: compactDateStatus,
       compactValue: upcomingDate ?? (compactOverdue ? '逾期' : '全天'), urgent: Boolean(compactOverdue) } : undefined;
   const glanceActivity: { kind: 'focus' | 'deadline'; label: string; title: string; value: string; compactValue: string; progress?: number; urgent?: boolean } | undefined =
-    floatingFocusRow ? focusGlance : deadlineGlance ?? focusGlance;
+    focusedFeedRow ? focusGlance : deadlineGlance ?? focusGlance;
   const glanceProgress = glanceActivity?.progress ?? 0;
   const capsuleLabel = [compactText, glanceActivity?.title].filter(Boolean).join('，');
   const compactDone = compactOccurrence?.done ?? compactSubject?.done ?? false;
   const canComplete = compactSubject && (compactOccurrence || !compactSubject.schedule || compactSubject.schedule.repeat === 'none');
   const floatingShape = settings?.floatingIslandShape ?? 'circle';
+  const effectiveFloatingShape = floatingPreview ? 'capsule' : floatingShape;
   const floatingDisplay = settings?.floatingIslandDisplay ?? 'smart';
   const deadlinePhase = glanceActivity?.kind === 'deadline'
     ? ballDeadlineScenario(compactDueAt?.getTime(), timerNow, Boolean(compactOverdue)) : undefined;
-  const floatingActivity = deadlinePhase === 'due' || deadlinePhase === 'overdue'
-    ? { kind: 'deadline' as const, label: deadlinePhase === 'due' ? '已到期' : '已逾期',
-      title: deadlinePhase === 'due' ? '已到期' : '已逾期', compactValue: deadlinePhase === 'due' ? '到期' : '逾期',
-      urgent: true, phase: deadlinePhase }
-    : floatFallback && !deadlinePhase ? undefined : glanceActivity && { ...glanceActivity, phase: deadlinePhase,
-      timerAvailable: glanceActivity.kind === 'focus' || Boolean(compactCountdown) };
-  const ballScenario: BallScenario = floatingDisplay === 'count' ? pendingTaskCount ? 'idle' : 'empty'
-    : glanceActivity?.kind === 'focus' ? 'focus' : deadlinePhase ?? (floatFallback
-      ? settings?.floatingBallEmptyMode !== 'idle' && compactSubject ? 'upcoming' : 'empty' : 'idle');
+  const ballSummary = resolveBallSummary({
+    display: floatingDisplay,
+    shape: effectiveFloatingShape,
+    pendingCount: compactCount,
+    hasSubject: Boolean(compactSubject),
+    isUpcomingFallback,
+    floatIdleEmpty,
+    focusGlance,
+    deadlineGlance,
+    deadlinePhase,
+    dueAtMs: compactDueAt?.getTime(),
+    nowMs: timerNow,
+    overdue: Boolean(compactOverdue),
+    hasCountdown: Boolean(compactCountdown),
+  });
+  const floatingActivity = ballSummary.activity;
+  const ballScenario = ballSummary.scenario;
   const tomorrow = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const compactBallCaptionLabel = (() => {
+    if (focusGlance) return focusStatus;
+    if (deadlinePhase === 'due') return '已到期';
+    if (compactOverdue) return '已逾期';
+    if (compactOccurrence) {
+      const dayText = compactOccurrence.date === today ? '今日'
+        : compactOccurrence.date === tomorrow ? '明天' : compactOccurrence.date.slice(5).replace('-', '/');
+      return `${dayText} ${compactOccurrence.time ?? '全天'}`;
+    }
+    return compactCategory?.name ?? (compactSubject ? '纸笺' : undefined);
+  })();
+  const compactScheduleMeta = (() => {
+    if (focusGlance) return `${focusStatus} · 剩余 ${focusRemaining}`;
+    if (deadlinePhase === 'due') return '已到期';
+    if (compactOverdue && compactOccurrence) {
+      const dayText = compactOccurrence.date === today ? '今日' : compactOccurrence.date.slice(5).replace('-', '/');
+      return `已逾期 · ${dayText}${compactOccurrence.time ? ` ${compactOccurrence.time}` : ''}`;
+    }
+    if (compactOccurrence) {
+      const dayText = compactOccurrence.date === today ? '今日'
+        : compactOccurrence.date === tomorrow ? '明天' : compactOccurrence.date.slice(5).replace('-', '/');
+      const clock = compactOccurrence.time ?? '全天';
+      if (compactCountdown) return `${dayText} ${clock} · 还有 ${compactCountdown.value}`;
+      return `${dayText} ${clock}`;
+    }
+    return compactCategory?.name ?? (compactSubject ? '未排期' : undefined);
+  })();
   const floatingUpcoming = floatingDisplay === 'smart' && ballScenario === 'upcoming' && compactSubject ? {
     title: summaryCompact ? '下一项' : islandTextTitle(compactSubject.text).text,
     label: compactUpcoming
@@ -1196,8 +1302,32 @@ export default function Island() {
   const floatingTitle = !snapshot && error
     ? '读取失败'
     : summaryCompact
-      ? (floatingDisplay === 'title' && floatFallback && compactSubject ? '下一项' : undefined)
+      ? (floatingDisplay === 'title' && isUpcomingFallback && compactSubject ? '下一项' : undefined)
       : compactSubject && compactText;
+  const floatingTipCard = useMemo(() => {
+    if (!snapshot && error) {
+      return buildBallTipCard({ title: '读取失败', meta: error, theme: islandTheme, palette: islandPalette, urgent: true });
+    }
+    const cardTitle = summaryCompact
+      ? summary
+      : compactSubject
+        ? islandTextTitle(compactSubject.text).text
+        : undefined;
+    if (!cardTitle) return undefined;
+    const countText = compactCount > 0
+      ? (content === 'today' ? `今日 ${compactCount} 项` : `未完成 ${compactCount} 项`)
+      : visiblePending.length > 0 ? `后续 ${visiblePending.length} 项` : undefined;
+    return buildBallTipCard({
+      title: cardTitle,
+      meta: summaryCompact ? undefined : compactScheduleMeta,
+      countText,
+      theme: islandTheme,
+      palette: islandPalette,
+      priority: compactSubject ? entryPriority(compactSubject) : undefined,
+      urgent: Boolean(compactOverdue || deadlinePhase === 'due' || deadlinePhase === 'deadline'),
+      focused: Boolean(focusGlance),
+    });
+  }, [snapshot, error, summaryCompact, summary, compactSubject, compactScheduleMeta, compactCount, content, visiblePending.length, islandTheme, islandPalette, compactOverdue, deadlinePhase, focusGlance]);
   const ballDesign = settings?.activeBallDesign?.design;
   const savedBallDesigns = settings?.ballDesigns ?? [];
   const applyFloatDesign = async (
@@ -1213,7 +1343,7 @@ export default function Island() {
       const updated = await dispatch(action, snapshot.generation);
       if (updated.saveError) throw new Error(updated.saveError);
       setCelebrateKey(value => value + 1);
-      if (motionEnabled) {
+      if (ballMotionEnabled) {
         await new Promise<void>(resolve => setTimeout(resolve, 140));
       }
       if (requestedMode.current === 'floatMenu') {
@@ -1232,11 +1362,11 @@ export default function Island() {
     }
   };
   const floatingCompact = mode === 'compact' && dock === 'float';
-  const floatingPendingCount = floatingCompact && (floatingDisplay === 'count' || !floatFallback)
-    ? pendingTaskCount : 0;
-  const motionEnabled = islandMotion !== 'off' && !systemReducedMotion;
+  const floatingPendingCount = floatingCompact ? compactCount : 0;
+  const reducedMotion = Boolean(settings?.reducedMotion) || systemReducedMotion;
+  const ballMotionEnabled = !reducedMotion;
   const floatingMotion = useFloatingEntryMotion({
-    generation: snapshot?.generation, enabled: dock === 'float', visible: floatingCompact, motion: motionEnabled,
+    generation: snapshot?.generation, enabled: dock === 'float', visible: floatingCompact, motion: ballMotionEnabled,
     autoShape: Boolean(settings?.floatingIslandAutoShape) && floatingShape !== 'capsule' && floatingDisplay !== 'count',
     baseShape: floatingShape,
     occurrenceKey: floatingCompact && compactSubject && compactOccurrence && !compactDone
@@ -1258,13 +1388,56 @@ export default function Island() {
     }).catch(report);
   }, [floatingCompact, floatingMotion.preview, snapshot?.generation]);
   const armCompactHover = () => {
-    if (requestedMode.current !== 'compact' || openingWindow.current || expandTrigger !== 'hover') return;
+    if (requestedMode.current !== 'compact' || openingWindow.current || expandTrigger !== 'hover' || hoverPausedRef.current) return;
     clearTimeout(hover.current);
     hover.current = setTimeout(() => {
-      if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWindow.current &&
+      if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWindow.current && !hoverPausedRef.current &&
           currentState.current?.data.settings.islandExpandTrigger !== 'click') switchRef.current('peek');
     }, expandDelay);
   };
+  const toggleHoverPaused = (next?: boolean, collapseIfEnabling = false) => {
+    const target = next ?? !hoverPausedRef.current;
+    hoverPausedRef.current = target;
+    setHoverPaused(target);
+    clearTimeout(hover.current);
+    if (api.isDesktop) {
+      void api.setHoverPaused(target).catch(report);
+    }
+    if (target && collapseIfEnabling && modeRef.current === 'peek' && !captureLocked && !composing.current) {
+      switchMode('compact');
+    }
+    setStatus(target ? '已暂停悬停展开（右键胶囊或托盘可恢复）' : '已恢复悬停展开');
+  };
+  const compactTodayDoneCount = useMemo(
+    () => doneRows.filter(row => row.occurrence?.date === today && (!activeCategory || row.item.categoryId === activeCategory)).length,
+    [doneRows, today, activeCategory],
+  );
+  const compactOverdueCount = useMemo(
+    () => visiblePending.filter(row => row.deadline === 'overdue').length,
+    [visiblePending],
+  );
+  const [clockLunar, setClockLunar] = useState<{ lunarDate: string; solarTerm?: string } | undefined>();
+  useEffect(() => {
+    if (dock !== 'top' || edgeStrip || compactGlance !== 'clock') return;
+    let alive = true;
+    void import('./lunar').then(({ calendarLunarDay }) => {
+      if (alive) setClockLunar(calendarLunarDay(now));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [dock, edgeStrip, compactGlance, today]);
+  const compactGlanceText = useMemo(() => {
+    if (dock !== 'top' || edgeStrip || compactGlance === 'auto') return null;
+    if (compactGlance === 'progress') {
+      return {
+        tag: '今日进度',
+        text: formatCompactProgress(compactTodayDoneCount, todayCount, compactOverdueCount, visiblePending.length),
+      };
+    }
+    return {
+      tag: '公农历',
+      text: formatCompactClock(now, clockLunar),
+    };
+  }, [dock, edgeStrip, compactGlance, compactTodayDoneCount, todayCount, compactOverdueCount, visiblePending.length, now, clockLunar]);
   const resizeBall = (steps: number) => {
     const generation = currentState.current?.generation;
     if (!api.isDesktop || generation === undefined || currentState.current?.data.settings.dock !== 'float' ||
@@ -1393,10 +1566,24 @@ export default function Island() {
       setToolsOpen(false);
       void mutate({ type: 'setSettings', settings: { ...settings, islandExpandTrigger: expandTrigger === 'click' ? 'hover' : 'click' } });
     }}><Icon name="pin" size={15} />{expandTrigger === 'click' ? '切换为悬停展开' : '切换为仅点击展开'}</button>}
+    {snapshot && settings && dock !== 'float' && expandTrigger === 'hover' && <button type="button" onClick={() => {
+      setToolsOpen(false);
+      toggleHoverPaused(undefined, true);
+    }}><Icon name={hoverPaused ? 'play' : 'pause'} size={15} />{hoverPaused ? '恢复悬停展开' : '暂停悬停展开（长关）'}</button>}
+    {snapshot && settings && dock !== 'float' && <button type="button" onClick={() => {
+      setToolsOpen(false);
+      const nextStrip = !settings.edgeStrip;
+      void mutate({ type: 'setSettings', settings: { ...settings, edgeStrip: nextStrip, ...(nextStrip ? { topIslandAutoHide: false } : {}) } });
+    }}><Icon name="arrow" size={15} />{settings.edgeStrip ? '恢复常规边缘胶囊' : '收起时显示极简细边'}</button>}
     {snapshot && settings && dock === 'top' && <button type="button" onClick={() => {
       setToolsOpen(false);
-      void mutate({ type: 'setSettings', settings: { ...settings, topIslandAutoHide: !settings.topIslandAutoHide } });
+      const nextHide = !settings.topIslandAutoHide;
+      void mutate({ type: 'setSettings', settings: { ...settings, topIslandAutoHide: nextHide, ...(nextHide ? { edgeStrip: false } : {}) } });
     }}><Icon name="arrow" size={15} />{settings.topIslandAutoHide ? '常驻显示顶部胶囊' : '收起时藏到顶边'}</button>}
+    {api.isDesktop && <button type="button" onClick={() => {
+      setToolsOpen(false);
+      void api.setClickThrough(!clickThrough).then(setClickThrough).catch(report);
+    }}><Icon name="pin" size={15} />{clickThrough ? '关闭鼠标穿透' : '开启鼠标穿透（只看不误点）'}</button>}
     {api.isDesktop && !captureInPanel && feedSearch === null && savedOrder.length > 0 && <button type="button" disabled={orderSaving}
       title="清除所有手动纸笺位置，按截止时间排序"
       onClick={event => {
@@ -1453,17 +1640,28 @@ export default function Island() {
     if (done !== (occurrence?.done ?? item.done)) return;
     void readerWrite.complete({ type: 'setDone', id: item.id, date: occurrence?.originalDate, done: !done }, latest.generation);
   };
-  const paperPreview = bodyPreview && previewItem ? <PaperReader entry={previewItem} occurrence={previewOccurrence}
+  const paperPreview = bodyPreview && previewItem ? <Suspense fallback={<div className="paper-reader-loading" style={{ padding: '14px', color: 'var(--muted)' }}>正在载入正文…</div>}><LazyPaperReader entry={previewItem} occurrence={previewOccurrence}
     categoryLabel={categories.find(category => category.id === previewItem.categoryId)?.name}
     titleId="island-paper-reader-title" closeButtonRef={previewCloseButton} onClose={dismissBodyPreview}
     readOnlyPreview={!previewTrigger} busy={readerWrite.busy} feedback={readerWrite.feedback}
+    allItems={activeItems}
+    onOpenWikiLink={targetTitle => {
+      const latest = currentState.current;
+      if (!latest) return;
+      const hit = resolveWikiTarget(targetTitle, latest.data.items, previewItem.id);
+      if (hit) {
+        void openWorkbench(hit.id, undefined, undefined, latest.generation);
+      } else {
+        setStatus(`未找到名为「${targetTitle}」的纸笺`);
+      }
+    }}
     onEdit={() => { void handoffToWindow(async () => {
       const generation = validateEntryHandoff(previewItem.id, bodyPreview.originalDate, bodyPreview.generation);
       await api.openNoteWindow(previewItem.id, generation);
     }); }}
     onAdjustSchedule={(previewOccurrence || !previewItem.schedule) ?
       () => openWorkbench(previewItem.id, bodyPreview.originalDate, 'schedule', bodyPreview.generation) : undefined}
-    onCompletion={previewItem.kind === 'task' && (previewOccurrence || !previewItem.schedule) ? completePreview : undefined} /> : null;
+    onCompletion={previewItem.kind === 'task' && (previewOccurrence || !previewItem.schedule) ? completePreview : undefined} /></Suspense> : null;
   const currentBody = peekSubject && <section className="island-feed-current" aria-label={focusVisible ? '专注计时' : '当前纸笺'}>
     <div className="island-overview" data-island-motion-part>
       <div className="island-current">
@@ -1495,11 +1693,19 @@ export default function Island() {
     <time dateTime={peekReminder.at.toISOString()}>{formatReminderTime(peekReminder.at)}</time>
     <strong>还有 {peekCountdown.value}</strong>
   </button>;
-  function renderFeedRow({ item, occurrence, deadline }: FeedRow, sortable: boolean, orderIndex?: number, afterId?: string) {
+  function renderFeedRow({ item, occurrence, deadline }: FeedRow, sortable: boolean, orderIndex?: number, afterId?: string, beforeId?: string) {
     const original = occurrence?.originalDate;
     const heading = islandTextTitle(item.text);
     const title = heading.text;
-    const excerpt = islandTextExcerpt(item.text, heading.bodyStart)[0];
+    const rawExcerpt = islandTextExcerpt(item.text, heading.bodyStart)[0];
+    const excerpt = rawExcerpt && item.bodyFormat === 'markdown'
+      ? (() => {
+          const line = item.text.slice(rawExcerpt.start, rawExcerpt.end);
+          const cleaned = line.replace(/^\s*(?:#{1,6}\s+|(?:[-*+]\s+)?\[[ xX]\]\s+|[-*+>]\s+|\d+[.)]\s+)/, '');
+          const shift = line.length - cleaned.length;
+          return cleaned.trim() ? { start: rawExcerpt.start + shift, end: rawExcerpt.end } : undefined;
+        })()
+      : rawExcerpt;
     const match = filteringFeed ? paperMatchExcerpt(item, title, paperQuery) : undefined;
     const actual = occurrence ? effectiveReminderAt(item, occurrence, snapshot?.reminders.receipts ?? []) : null;
     const reminderDate = actual ? dateKey(actual) : null;
@@ -1527,7 +1733,7 @@ export default function Island() {
         {heading.end ? <StyledText text={item.text} textStyles={item.textStyles} start={heading.start} end={heading.end} /> : title}
       </button>
       <div className="island-event-labels">
-        {orderIndex !== undefined && <OrderGrip id={item.id} name={title} before={visiblePendingIds[orderIndex - 1]}
+        {orderIndex !== undefined && <OrderGrip id={item.id} name={title} before={beforeId ?? visiblePendingIds[orderIndex - 1]}
           after={afterId} saving={orderSaving} drag={eventDrag} move={moveEvent} />}
         <button type="button" className="island-event-preview" title="查看正文" aria-label={`查看正文：${title}`}
           data-island-reader-target={rowKey} aria-haspopup="dialog"
@@ -1559,18 +1765,29 @@ export default function Island() {
   }
   const panelBackground = mode === 'peek' ? settings?.backgroundImage : undefined;
   const resizeEnabled = Boolean(api.isDesktop && mode === 'peek' && snapshot && !captureInPanel && !categoryForm && !categoryDirectoryOpen && !previewTrigger);
-  const resizeCorner = resizeEnabled && snapshot ? paperPanelResizeGeometry(dock, snapshot.workspace).corner : undefined;
-  const resizeGrip = resizeEnabled && snapshot &&
-    <PanelResizeGrip key={`${snapshot.generation}:${dock}`} dock={dock} generation={snapshot.generation} workspace={snapshot.workspace} revision={snapshot.revision}
-      preferred={[settings?.islandPanelWidth ?? defaultPanelWidth(dock), settings?.islandPanelHeight ?? islandPanelHeightRange.default]}
-      onSave={async ([width, height]) => (await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation)).revision}
-      onError={report} onActivity={active => {
-        resizingPanel.current = active;
-        if (active) { closeBodyPreview(); cancelLeave(); }
-        else if (islandSurface.current && !islandSurface.current.matches(':hover')) schedulePeekCollapse();
-      }} />;
-  return <main ref={islandSurface} data-island-motion-surface className={`island ${mode} dock-${dock}${sidePeek ? ' island-side-peek' : ''} ${islandMotion === 'off' ? 'motion-reduced' : ''}`}
+  const resizeProps = resizeEnabled && snapshot ? {
+    dock,
+    generation: snapshot.generation,
+    workspace: snapshot.workspace,
+    revision: snapshot.revision,
+    preferred: [settings?.islandPanelWidth ?? defaultPanelWidth(dock), settings?.islandPanelHeight ?? islandPanelHeightRange.default] as [number, number],
+    onSave: async ([width, height]: [number, number]) => (await dispatch({ type: 'resizePaperPanel', width, height }, snapshot.generation)).revision,
+    onError: report,
+    onActivity: (active: boolean) => {
+      resizingPanel.current = active;
+      if (active) { closeBodyPreview(); cancelLeave(); }
+      else if (islandSurface.current && !islandSurface.current.matches(':hover')) schedulePeekCollapse();
+    },
+  } : undefined;
+  const resizeEdges = resizeProps && <PanelResizeEdges key={`${snapshot!.generation}:${dock}:edges`} {...resizeProps} />;
+  const panelMotionReduced = reducedMotion || (islandMotion === 'off' && (dock !== 'float' || mode !== 'compact'));
+  return <main ref={islandSurface} data-island-motion-surface className={`island ${mode} dock-${dock}${sidePeek ? ' island-side-peek' : ''}${panelMotionReduced ? ' motion-reduced' : ''}`}
     data-drop-active={dropActive || undefined} data-capture-layout={mode === 'capture' ? captureLayout : undefined}
+    data-edge-strip={mode === 'compact' && edgeStrip ? 'true' : undefined}
+    data-liquid-edge={mode === 'compact' && liquidEdge ? 'true' : undefined}
+    data-real-backdrop={Boolean(realBackdropLayer) || undefined}
+    data-hover-paused={hoverPaused || undefined}
+    data-click-through={clickThrough || undefined}
     data-peek-layout={mode === 'peek' ? peekLayout : undefined} data-island-content={content}
     data-review-no-time={unresolvedTime || undefined}
     style={{ ...islandThemeStyle(islandTheme, islandPalette, paintOpacity), '--material-alpha': `${paintOpacity}%`,
@@ -1580,7 +1797,7 @@ export default function Island() {
     aria-label={mode === 'peek' ? '悬笺纸笺面板' : mode === 'capture' ? '悬笺快记' : dock === 'float' ? '悬笺球' : '悬笺纸笺岛'}
     data-testid="app" data-expanded={mode === 'peek' || mode === 'capture'} data-mode={mode}
     data-surface-target={mode === 'floatMenu' ? undefined : surface}
-    data-surface={paintMaterial} data-material={paintMaterial} data-material-reason="native-backdrop-disabled"
+    data-surface={paintMaterial} data-material={paintMaterial} data-material-reason={realBackdropLayer ? 'real-backdrop-blur' : 'native-backdrop-disabled'}
     onMouseEnter={() => {
       if (mode === 'peek') waitingForPanelPointer.current = false;
       cancelLeave();
@@ -1599,7 +1816,7 @@ export default function Island() {
     }}
     onMouseLeave={() => {
       clearTimeout(hover.current);
-      if (dock === 'top' && mode === 'compact' && settings?.topIslandAutoHide && topEdge.current) {
+      if (dock === 'top' && mode === 'compact' && settings?.topIslandAutoHide && !settings?.edgeStrip && topEdge.current) {
         scheduleTopEdgeCollapse(topEdge.current.epoch);
         return;
       }
@@ -1649,6 +1866,15 @@ export default function Island() {
     }}
     onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (mode === 'peek' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === 'k' &&
+          !captureInPanel && !categoryForm) {
+        const target = event.target as HTMLElement | null;
+        if (!target?.closest('input, textarea, .cm-editor')) {
+          event.preventDefault();
+          void api.openQuickFind();
+          return;
+        }
+      }
       if (mode === 'peek' && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key.toLowerCase() === 'f' &&
           !captureInPanel && !categoryDirectoryOpen && !categoryForm && !previewTrigger && feedCount > 0) {
         event.preventDefault();
@@ -1672,13 +1898,14 @@ export default function Island() {
         switchMode('compact');
       }
     }}>
-    {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount} totalCount={pendingTaskCount}
+    {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount} totalCount={visiblePending.length}
       upcoming={floatingUpcoming} activity={floatingActivity}
-      subject={floatingTitle}
+      subject={floatingTitle} captionLabel={summaryCompact ? undefined : compactBallCaptionLabel} tipCard={floatingTipCard}
       material={paintMaterial} surfaceOpacity={paintOpacity} skin={settings?.floatingIslandStyle ?? 'paper'}
+      spirit={Boolean(settings?.floatingBallSpirit)} backdropLayer={realBackdropLayer}
       display={floatingDisplay} onResize={resizeBall} diameter={settings?.floatingIslandSize ?? floatingIslandSizeRange.default}
       design={ballDesign} shellMotion={settings && activeBallShell(settings)} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
-      shape={floatingPreview ? 'capsule' : floatingShape} feedbackKey={floatingMotion.feedbackKey} celebrateKey={celebrateKey} motionEnabled={motionEnabled}
+      shape={effectiveFloatingShape} feedbackKey={floatingMotion.feedbackKey} celebrateKey={celebrateKey} motionEnabled={ballMotionEnabled}
       onInteractionChange={floatingMotion.onInteractionChange}
       onQuickActions={() => {
         if (requestedMode.current !== 'compact' || openingWindow.current) return;
@@ -1696,9 +1923,48 @@ export default function Island() {
       }}
       onExpand={() => {
         if (modeRef.current === 'compact' && requestedMode.current === 'compact' && !openingWindow.current) switchMode('peek', true);
-      }} /> : <div className="island-compact-surface">
+      }} /> : <div className="island-compact-surface"
+      data-edge-strip={edgeStrip ? 'true' : undefined}
+      data-liquid-edge={liquidEdge ? 'true' : undefined}
+      data-real-backdrop={Boolean(realBackdropLayer) || undefined}
+      style={liquidGeometry ? { clipPath: `url(#${liquidClipId})` } : undefined}
+      onContextMenu={event => {
+        if (expandTrigger !== 'hover') return;
+        event.preventDefault();
+        toggleHoverPaused();
+      }}
+      onWheel={event => {
+        if (dock !== 'top' || edgeStrip || Math.abs(event.deltaY) < 4) return;
+        event.preventDefault();
+        setCompactGlance(current => cycleCompactGlance(current, event.deltaY));
+      }}>
+      {liquidGeometry && <>
+        <svg className="island-liquid-defs" width="0" height="0" aria-hidden="true">
+          <defs>
+            <clipPath id={liquidClipId} clipPathUnits="objectBoundingBox">
+              <path d={liquidGeometry.clipPath} />
+            </clipPath>
+          </defs>
+        </svg>
+        <svg className="island-liquid-rim" viewBox={`0 0 ${liquidGeometry.width} ${liquidGeometry.height}`} preserveAspectRatio="none" aria-hidden="true">
+          <path d={liquidGeometry.strokePath} vectorEffect="non-scaling-stroke" />
+        </svg>
+      </>}
+      {realBackdropLayer}
+      {edgeStrip ? <button className="island-capsule island-edge-strip-button" type="button" data-testid="capsule" aria-expanded={false}
+        aria-label={`${capsuleLabel}${hoverPaused ? '（悬停展开已暂停）' : ''}，展开纸笺面板`}
+        title={hoverPaused ? `${capsuleLabel}（已暂停悬停展开，单击展开、右键恢复）` : `${capsuleLabel}（悬停或单击展开）`}
+        data-active={Boolean(glanceActivity || compactSubject) || undefined}
+        data-urgent={glanceActivity?.urgent || compactOverdue || undefined}
+        data-paused={hoverPaused || undefined}
+        onMouseEnter={() => { if (!topEdge.current?.waitingForMotion) armCompactHover(); }}
+        onMouseLeave={() => clearTimeout(hover.current)}
+        onClick={event => switchMode('peek', true, event.detail > 0)}>
+        <i className="island-edge-strip-bar" aria-hidden="true" />
+      </button> : <>
       <button className="island-capsule" type="button" data-testid="capsule" aria-expanded={false}
-        aria-label={`${capsuleLabel}，展开纸笺面板`}
+        aria-label={`${compactGlanceText ? `${compactGlanceText.tag}：${compactGlanceText.text}` : capsuleLabel}${hoverPaused ? '（悬停展开已暂停）' : ''}，展开纸笺面板`}
+        title={hoverPaused ? '悬停展开已暂停（单击展开，右键或托盘可恢复悬停）' : dock === 'top' ? '滚轮可切换待办 / 今日进度 / 公农历，右键可暂停悬停展开' : '右键可暂停悬停展开'}
         onMouseEnter={() => { if (!topEdge.current?.waitingForMotion) armCompactHover(); }}
         onMouseMove={event => {
           if (!topEdge.current?.waitingForMotion || event.clientY < 6) return;
@@ -1708,21 +1974,28 @@ export default function Island() {
         onMouseLeave={() => clearTimeout(hover.current)}
         onClick={event => switchMode('peek', true, event.detail > 0)}>
         {dock === 'top' ? <i className="island-capsule-indicator" aria-hidden="true" data-island-motion-part
+          data-paused={hoverPaused || undefined}
           data-active={Boolean(glanceActivity || compactSubject) || undefined} data-urgent={glanceActivity?.urgent || compactOverdue || undefined} />
           : <><span className="island-edge-arrow" data-direction={dock === 'left' ? 'right' : 'left'} aria-hidden="true" data-island-motion-part><StitchIcon name="down" size={15} /></span><i className="island-bookmark" aria-hidden="true" data-island-motion-part /></>}
         {dock === 'top' ? <span className="island-capsule-subject" data-island-motion-part>
-          <span className="island-capsule-text">{compactText}</span>
-          {compactCountdown && <time className="island-deadline-countdown" dateTime={compactDueAt?.toISOString()}
-            data-urgent={compactCountdown.urgent || undefined}>还有 {compactCountdown.value}</time>}
-          {compactDateStatus && <span className="island-capsule-deadline" data-overdue={compactOverdue || undefined}>{compactDateStatus}</span>}
-          {glanceActivity?.kind === 'focus' && <>
-            {!summaryCompact && <small className="island-capsule-state">{glanceActivity.label}</small>}
-            <span className="island-capsule-meta">{glanceActivity.value}</span>
+          {compactGlanceText ? <>
+            <small className="island-capsule-glance-tag">{compactGlanceText.tag}</small>
+            <span className="island-capsule-text">{compactGlanceText.text}</span>
+          </> : <>
+            <span className="island-capsule-text">{compactText}</span>
+            {compactCountdown && <time className="island-deadline-countdown" dateTime={compactDueAt?.toISOString()}
+              data-urgent={compactCountdown.urgent || undefined}>还有 {compactCountdown.value}</time>}
+            {compactDateStatus && <span className="island-capsule-deadline" data-overdue={compactOverdue || undefined}>{compactDateStatus}</span>}
+            {glanceActivity?.kind === 'focus' && <>
+              {!summaryCompact && <small className="island-capsule-state">{glanceActivity.label}</small>}
+              <span className="island-capsule-meta">{glanceActivity.value}</span>
+            </>}
+            {glanceActivity?.progress !== undefined && <span className="island-capsule-progress" aria-hidden="true"
+              data-urgent={glanceActivity.urgent || undefined}>
+              <i style={{ width: `${Math.round(glanceProgress * 100)}%` }} />
+            </span>}
           </>}
-          {glanceActivity?.progress !== undefined && <span className="island-capsule-progress" aria-hidden="true"
-            data-urgent={glanceActivity.urgent || undefined}>
-            <i style={{ width: `${Math.round(glanceProgress * 100)}%` }} />
-          </span>}
+          {hoverPaused && <small className="island-capsule-paused" aria-hidden="true">长关</small>}
           <span className="island-capsule-chevron" aria-hidden="true"><Icon name="down" size={13} /></span>
         </span> : <span className="island-side-readout" data-island-motion-part>
           <span className="island-capsule-text">{compactText}</span>
@@ -1730,11 +2003,12 @@ export default function Island() {
             data-urgent={glanceActivity.urgent || undefined}>{glanceActivity.compactValue}</small>}
         </span>}
       </button>
-      {dock === 'top' && !summaryCompact && compactSubject && canComplete && <button type="button" className="island-compact-done" data-island-motion-part
+      {dock === 'top' && !compactGlanceText && !summaryCompact && compactSubject && canComplete && <button type="button" className="island-compact-done" data-island-motion-part
         aria-label={compactDone ? '撤销本次完成' : '完成本次'} title={compactDone ? '撤销本次完成' : '完成本次'} aria-pressed={compactDone}
         onClick={() => { void toggleRowDone(compactSubject, compactOccurrence); }}>
         <Icon name="check" size={13} /><span>{compactDone ? '已完成' : '完成'}</span>
       </button>}
+      </>}
     </div> : mode === 'floatMenu' ? <div className="island-float-menu" role="menu"
       data-design-picker={floatDesignPicker || undefined}
       aria-label={floatDesignPicker ? '切换球面方案' : '悬笺球快捷操作'}
@@ -1783,6 +2057,28 @@ export default function Island() {
               </span>}
             </button>;
           })}
+          <div className="island-float-picker-group-label" aria-hidden="true">互动表情</div>
+          <button type="button" role="menuitemcheckbox" tabIndex={-1}
+            aria-checked={Boolean(settings?.floatingBallSpirit)}
+            aria-label="灵动双眼（纸灵）"
+            disabled={!snapshot || !settings || applyingFloatDesign}
+            onClick={async () => {
+              if (!snapshot || !settings) return;
+              const nextSpirit = !settings.floatingBallSpirit;
+              const updated = await dispatch({ type: 'setSettings', settings: { ...settings, floatingBallSpirit: nextSpirit } }, snapshot.generation);
+              if (updated.saveError) { report(updated.saveError); return; }
+              setSwitchedFloatDesignKey(nextSpirit ? 'spirit:on' : 'spirit:off');
+            }}>
+            <span className="island-float-menu-preview" data-shape={floatingShape} aria-hidden="true">
+              <span className="island-ball-surface" data-shape={floatingShape} data-surface={paintMaterial} data-ball-style={settings?.floatingIslandStyle ?? 'paper'} data-spirit="true">
+                <FloatingBallFace value="" count={0} shape={floatingShape} display="smart" motionEnabled={false} surfaceOpacity={paintOpacity} spirit />
+              </span>
+            </span>
+            <span className="island-float-menu-name">灵动双眼（纸灵）</span>
+            {settings?.floatingBallSpirit && <span className="island-float-menu-badge" data-applied={switchedFloatDesignKey === 'spirit:on' || undefined} aria-hidden="true">
+              <Icon name="check" size={12} />{switchedFloatDesignKey === 'spirit:on' ? '已开启' : '开启'}
+            </span>}
+          </button>
           {savedBallDesigns.length > 0 && <div className="island-float-picker-group-label" aria-hidden="true">内置形态</div>}
           {floatingIslandShapes.map(([shape, name]) => {
             const active = !ballDesign && !settings?.floatingBallAppearance && floatingShape === shape;
@@ -1853,11 +2149,18 @@ export default function Island() {
       </>}
       {!floatDesignPicker && showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
     </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}
-      data-resize-corner={resizeCorner}
+      data-real-backdrop={Boolean(realBackdropLayer) || undefined}
       data-background-image={Boolean(panelBackground?.opacity) || undefined}>
+      {realBackdropLayer}
       <WindowBackground image={panelBackground} />
       {mode === 'peek' &&
-        <header className="island-feed-head" data-island-motion-part>
+        <header className="island-feed-head" data-island-motion-part
+          title={dock !== 'float' && expandTrigger === 'hover' ? '双击顶栏空白处可切换暂停悬停展开（长关）' : undefined}
+          onDoubleClick={event => {
+            if (dock === 'float' || expandTrigger !== 'hover') return;
+            if ((event.target as HTMLElement).closest('button, input, select, textarea, a')) return;
+            toggleHoverPaused(undefined, true);
+          }}>
           {focusTools}
           <div className="island-feed-actions">
             <button className={captureInPanel ? 'island-capture-back' : 'icon-button small'} type="button"
@@ -2149,17 +2452,24 @@ export default function Island() {
               <button type="button" className="primary-button" disabled={retrying} onClick={() => { void retryLoad(); }}>{retrying ? '正在读取…' : '重新读取'}</button>
               <button type="button" className="plain-button" onClick={() => { void handoffToWindow(() => api.openWorkbenchSection('all')); }}>打开纸笺中心</button>
             </>}
-          </EmptyState> : <>{!filteringFeed && <>{currentBody}{reminderBody}</>}{displayGroups.map(({ id, label, rows }) =>
+          </EmptyState> : <>{!filteringFeed && <>{currentBody}{reminderBody}</>}{displayGroups.map(({ id, label, rows, sortable: groupSortable, defaultOpen }) =>
             <FeedGroup key={id} id={id} label={label} count={rows.length} query={feedSearch?.trim() ?? ''}
-              defaultOpen={id === 'pending' || !visiblePending.length || rows.length < 4}
+              defaultOpen={defaultOpen}
               renderRows={visible => {
                 const visibleRows = rows.slice(0, visible);
-                const sortable = id === 'pending' && canDragOrder;
+                const groupIds = [...new Set(rows.map(row => row.item.id))];
+                const sortable = groupSortable && canDragOrder && groupIds.length > 1;
+                const groupFirstRow = new Map<string, FeedRow>();
+                for (const row of rows) {
+                  if (!groupFirstRow.has(row.item.id)) groupFirstRow.set(row.item.id, row);
+                }
+                const groupPositions = new Map(groupIds.map((itemId, index) => [itemId, index]));
                 const visibleIds = sortable && new Set(visibleRows.map(row => row.item.id));
                 return visibleRows.map(row => {
-                  const orderIndex = sortable && firstRowById.get(row.item.id) === row ? visiblePositions.get(row.item.id) : undefined;
-                  const after = orderIndex !== undefined ? visiblePendingIds[orderIndex + 1] : undefined;
-                  return renderFeedRow(row, sortable, orderIndex, after && visibleIds && visibleIds.has(after) ? after : undefined);
+                  const groupIndex = sortable && groupFirstRow.get(row.item.id) === row ? groupPositions.get(row.item.id) : undefined;
+                  const beforeId = groupIndex !== undefined ? groupIds[groupIndex - 1] : undefined;
+                  const afterId = groupIndex !== undefined ? groupIds[groupIndex + 1] : undefined;
+                  return renderFeedRow(row, sortable, groupIndex, afterId && visibleIds && visibleIds.has(afterId) ? afterId : undefined, beforeId);
                 });
               }} />
           )}{filteringFeed && !displayGroups.some(group => group.rows.length) && <p className="island-feed-no-matches" role="status">没有找到纸笺</p>}</>}
@@ -2167,7 +2477,7 @@ export default function Island() {
       {mode === 'capture' && showFeedback && <p role={feedbackRole} title={snapshot?.saveError ?? undefined} className="island-message">{showFeedback}</p>}
       </div>
       </div>
-      {resizeGrip}
+      {resizeEdges}
       {mode === 'peek' && !captureInPanel && snapshot && showFeedback && !readerWrite.feedback?.onRetry && <footer className="island-feed-footer">
           <span className="island-message" role={feedbackRole} title={showFeedback}>{showFeedback}</span>
         </footer>}

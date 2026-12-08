@@ -76,8 +76,8 @@
   --focus-width: 1px;
   --field-focus-width: var(--focus-width);
   --latin-font: Inter, "Work Sans";
-  --chinese-sans: "Noto Sans SC", "Microsoft YaHei UI";
-  --chinese-serif: "Noto Serif SC", "SimSun";
+  --chinese-sans: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei";
+  --chinese-serif: "Noto Serif SC", "SimSun", "Microsoft YaHei UI";
   --stitch-sans: var(--latin-font), var(--chinese-sans), sans-serif;
   --stitch-mono: "JetBrains Mono", var(--chinese-sans), monospace;
   --stitch-serif: var(--latin-font), var(--chinese-serif), serif;
@@ -130,6 +130,32 @@ svg, .glyph { flex: none; vertical-align: middle; }
 }
 input, select, textarea { color: inherit; border: 1px solid var(--palette-control-border, #b2a99b); border-radius: 5px; background: var(--palette-control, #fdfaf3); }
 input, select { min-height: 32px; padding: 3px 6px; }
+/* 复合搜索框（图标 + 输入框 + 清除按钮）外框负责边框与聚焦环，内部 input 统一透明贴合，避免被全局 input 高度/底色撑破。 */
+:is(.workbench-search, .settings-search-box, .template-search, .saved-view-search, .wl-search, .wl-guide-search, .canvas-location-search, .island-directory-search) > input {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+}
+:is(.workbench-search, .settings-search-box, .template-search, .saved-view-search, .wl-search, .wl-guide-search, .canvas-location-search, .island-directory-search) > input:is(:focus, :focus-visible) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+}
+:is(.workbench-search, .settings-search-box, .template-search, .saved-view-search, .wl-search, .wl-guide-search, .canvas-location-search, .island-directory-search) > input::-webkit-search-cancel-button,
+:is(.workbench-search, .settings-search-box, .template-search, .saved-view-search, .wl-search, .wl-guide-search, .canvas-location-search, .island-directory-search) > input::-webkit-search-decoration {
+  appearance: none;
+  display: none;
+}
 :root {
   --paper-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4.5 6.75 3.5 2.5 3.5-2.5' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --paper-expand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8h7M8 4.5v7' fill='none' stroke='black' stroke-width='1.25' stroke-linecap='round'/%3E%3C/svg%3E");

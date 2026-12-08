@@ -111,6 +111,7 @@ const paletteVariables = {
   success: '--palette-success',
   warning: '--palette-warning',
   danger: '--palette-danger',
+  spiritEye: '--palette-spirit-eye',
 } as const;
 const paletteRoles = Object.keys(paletteVariables) as (keyof typeof paletteVariables)[];
 const backgroundRoles = ['surface', 'control', 'hover', 'selected'] as const;
@@ -162,7 +163,7 @@ function protectPalette(palette: PaletteColors, paperOpacity: number): PaletteCo
   for (const role of ['muted', 'accent', ...statusRoles] as const) {
     if (palette[role]) result[role] = onSurface(palette[role], 4.5);
   }
-  for (const role of ['controlBorder', 'focus', 'checked'] as const) {
+  for (const role of ['controlBorder', 'focus', 'checked', 'spiritEye'] as const) {
     if (palette[role]) result[role] = onSurface(palette[role], 3);
   }
   if (palette.checkedText) {
@@ -245,7 +246,7 @@ export const workbenchThemeColorSamples = {
   surface: '--surface', muted: '--muted', accent: '--accent', border: '--line',
   control: '--workbench-control', controlBorder: '--workbench-control-line', hover: '--workbench-hover',
   selected: '--soft', focus: '--workbench-focus', checked: '--workbench-checked', checkedText: '--workbench-on-green',
-  success: '--green', warning: '--priority-important', danger: '--error',
+  success: '--green', warning: '--priority-important', danger: '--error', spiritEye: '--workbench-spirit-eye',
 } satisfies Record<keyof IslandPalette, string>;
 
 export function readWorkbenchThemeColors(reference: HTMLElement): IslandPalette {

@@ -13,6 +13,8 @@ import { useEntryEditOwners } from './entry-edit-ownership';
 import { remapTextStyles, sameTextStyles } from './text-styles';
 import { useAppConfirmation } from './AppConfirmation';
 import { islandThemeStyle, islandThemeTone, windowTheme } from './island-appearance';
+import { computeMarkdownStats } from './markdown-editor-ops';
+import { entryTitleOf, resolveWikiTarget } from './wiki-links';
 import type { Draft } from './types';
 import './main-panel.css';
 import './note-edge.css';
@@ -301,6 +303,19 @@ export default function NoteWindow({ id }: { id: string }) {
     window.addEventListener('keydown', toggle);
     return () => window.removeEventListener('keydown', toggle);
   }, []);
+  const openWikiTarget = (targetTitle: string) => {
+    const latest = snapshotRef.current;
+    if (!latest) return;
+    const hit = resolveWikiTarget(targetTitle, latest.data.items, id);
+    if (hit) {
+      void api.openWorkbench(hit.id).catch(announce);
+    } else {
+      setNotice(`未找到名为「${targetTitle}」的纸笺。`);
+    }
+  };
+  const wikiTargets = (snapshot?.data.items ?? [])
+    .filter(item => !item.trashed && item.id !== id)
+    .map(item => ({ id: item.id, title: entryTitleOf(item) }));
   const entryTitle = title.trim() || '未命名纸笺';
   const savedTime = entry?.updatedAt ? new Date(entry.updatedAt) : null;
   const savedStatus = savedTime && Number.isFinite(savedTime.getTime()) ? `${noteTime.format(savedTime)} 已保存` : '已保存';
@@ -401,6 +416,8 @@ export default function NoteWindow({ id }: { id: string }) {
             : <h2 id="note-body-label" className="sr-only">正文</h2>}
           {editing ? <PaperBodyEditor key={snapshot?.generation} ref={bodyInput} className="note-text" id="note-body" aria-label="正文"
             text={text} textStyles={textStyles} bodyFormat={bodyFormat} disabled={busy || pendingCommit}
+            wikiTargets={wikiTargets}
+            onOpenWikiLink={openWikiTarget}
             onFocus={() => { lastTextField.current = 'body'; }}
             onEnableMarkdown={() => {
               if (composing.current) return;
@@ -422,7 +439,23 @@ export default function NoteWindow({ id }: { id: string }) {
                 });
               }} />}
             onEdit={(value, formatting) => change(value, undefined, rows, formatting)} />
-            : body.trim() ? <PaperBody text={text} textStyles={textStyles} bodyFormat={bodyFormat} className="note-body-reader" />
+            : body.trim() ? <PaperBody text={text} textStyles={textStyles} bodyFormat={bodyFormat} className="note-body-reader"
+              onOpenWikiLink={openWikiTarget}
+              onToggleTask={(!busy && !pendingCommit && !workbenchOwns && !conflict && !currentDraft && snapshot && entry) ? (nextText, nextStyles) => {
+                setBusy(true);
+                void dispatch({
+                  type: 'saveEntry',
+                  id,
+                  expectedRevision: entry.revision ?? 0,
+                  kind: entry.kind,
+                  text: nextText,
+                  textStyles: nextStyles,
+                  bodyFormat: entry.bodyFormat,
+                  categoryId: entry.categoryId,
+                  checklist: entry.checklist ?? [],
+                  schedule: entry.schedule ?? null,
+                }, snapshot.generation).catch(announce).finally(() => setBusy(false));
+              } : undefined} />
             : <button type="button" className="note-body-empty" disabled={busy || workbenchOwns}
               onClick={() => { void startEditing(); }}><Icon name="plus" size={17} />{editAction}</button>}
         </section>
@@ -436,7 +469,7 @@ export default function NoteWindow({ id }: { id: string }) {
       </div>
       <footer className="note-footer">
         <div className="note-footer-status">
-          <small className="note-count">{[...body].length} 字</small>
+          <small className="note-count">{bodyFormat === 'markdown' ? computeMarkdownStats(body).words : [...body].length} 字</small>
           <span className="note-save-status" data-notice={Boolean(failure || notice || pendingCommit)} role="status" title={failure || notice}>
             {failure || pendingCommit ? '待保存' : notice || (currentDraft ? draftStatus : editing ? '正在编辑' : savedStatus)}
           </span>

@@ -452,8 +452,8 @@ pub(super) fn wants_split(text: &str) -> bool {
             .iter().any(|w|clause.contains(w)) || clause.contains("错位") && (clause.contains("重组") || clause.contains("球面"))))
 }
 pub(super) fn wants_curved_highlight(text: &str) -> bool {
-    ["玻璃","金属","曲面","弧面"].iter().any(|w|text.contains(w)) &&
-        ["高光","反光","反射光"].iter().any(|w|text.contains(w))
+    ["玻璃","琉璃","金属","曲面","弧面"].iter().any(|w|text.contains(w)) &&
+        ["高光","反光","反射光","折光","掠光"].iter().any(|w|text.contains(w))
 }
 pub(super) fn wants_weighted_press(text: &str) -> bool {
     ["按压","按下","按住","轻按"].iter().any(|w|text.contains(w)) &&
@@ -570,19 +570,39 @@ pub(super) const SHELL_OBJECTS: &[(&str, &[&str])] = &[
     ("cutout",&["原创剪影","多边形剪影","自绘剪影"]),
 ];
 
+fn is_surface_light_metaphor(clause: &str) -> bool {
+    !["球外", "边饰", "外物", "挂件", "图标", "小物", "剪影"]
+        .iter()
+        .any(|w| clause.contains(w))
+        && [
+            "像", "如", "宛如", "仿佛", "般", "似的", "光弧", "光带", "光晕", "光束", "光尾",
+            "流光", "拖尾", "微光", "高光", "球面", "球缘", "边缘",
+        ]
+        .iter()
+        .any(|w| clause.contains(w))
+}
+
 pub(super) fn wants_legacy_ornament(text: &str) -> bool {
     text.split(['，', '。', '；', ',', ';', '\n']).any(|clause| {
-        !["不要","没有","无需","不含","不加","不用","避免","禁止","不再","不需要"].iter().any(|w|clause.contains(w)) &&
-        (SHELL_OBJECTS.iter().any(|(_, words)| words.iter().any(|w|clause.contains(w))) ||
-            ["球外","边饰","自绘剪影","外物"].iter().any(|w|clause.contains(w)))
+        if ["不要","没有","无需","不含","不加","不用","避免","禁止","不再","不需要"].iter().any(|w|clause.contains(w)) {
+            return false;
+        }
+        if ["球外","边饰","自绘剪影","外物"].iter().any(|w|clause.contains(w)) {
+            return true;
+        }
+        SHELL_OBJECTS.iter().any(|&(kind, words)| {
+            words.iter().any(|w| clause.contains(w))
+                && !((matches!(kind, "comet" | "spark") || (kind == "firefly" && !clause.contains("萤火虫")))
+                    && is_surface_light_metaphor(clause))
+        })
     })
 }
 
 pub(super) fn has_surface_action(text: &str) -> bool {
     wants_split(text) || wants_curved_highlight(text) || wants_weighted_press(text) ||
-    ["球面","边缘","球缘","轮廓","色面","切面","光带","笔带","细线","纹","晕","墨","折面","线条","亮带","弧","留白","色块","曲线","光泽","光痕"]
+    ["球面","边缘","球缘","轮廓","色面","切面","光带","笔带","细线","纹","晕","墨","折面","线条","亮带","弧","留白","色块","曲线","光泽","光痕","光环","涟漪","波纹","光束","流光","高光","光弧"]
         .iter().any(|word|text.contains(word)) &&
-    ["滑","扫","展开","张开","收","掠","扩","浮","退","浮现","散","显","消","隐","入","起伏","合","亮","露","移","画","描","转","流","开","压","推","慢慢","渐"]
+    ["滑","扫","展开","张开","收","掠","扩","浮","退","浮现","散","显","消","隐","入","起伏","合","亮","露","移","画","描","转","流","开","压","推","慢慢","渐","胀","绕","荡","漾","呼吸","回弹","定格","巡游","汇聚"]
         .iter().any(|word|text.contains(word))
 }
 
@@ -792,10 +812,10 @@ pub(super) fn keep_idle_direction(text:String,request:&str) -> String {
 
 pub(super) fn keep_requested_release(mut text:String, request:&str) -> Result<String,String> {
     let Some(scene)=release_return_scene(request) else {return Ok(text)};
+    if exclusive_shell_scene(request)!=Some(scene) {return Ok(text)}
     if release_return_scene(&text)==Some(scene) {return Ok(text)}
     let error=||super::suggestion_format_error(super::SuggestionTarget::Shell,"请保留用户写明的退出时机，移开或松手后才归位");
-    if exclusive_shell_scene(request)!=Some(scene) ||
-        ["自动回弹","自动回位","定时回","无需移开","提前回弹"].iter().any(|word|request.contains(word)) {return Err(error())}
+    if ["自动回弹","自动回位","定时回","无需移开","提前回弹"].iter().any(|word|request.contains(word)) {return Err(error())}
     // Remove only a conflicting timed return at the end of a single interaction.
     // Never supply an entry trajectory: its geometry and timing must be the model's.
     let return_word=["回弹","回到原","沿原路回","缓慢回位","恢复至原","自动归位","回归原"]
@@ -858,7 +878,7 @@ pub(super) fn surface_scenes(text: &str) -> Vec<&'static str> {
     for &(scene, words) in triggers {
         if text.split(['。','；','，',',',';','\n']).any(|clause| {
             words.iter().any(|w|clause.contains(w)) &&
-            !["保持静止","不播放","无动效","无动作","保持原样","不做任何动作"].iter().any(|w|clause.contains(w))
+            !["保持静止","不播放","无动效","无动作","保持原样","不做任何动作","专注阅读","不影响专注","中心空闲"].iter().any(|w|clause.contains(w))
         }) {scenes.push(scene)}
     }
     let first = text.split(['。','；',';','\n']).next().unwrap_or(text);

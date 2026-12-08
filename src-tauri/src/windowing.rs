@@ -5,9 +5,10 @@ use std::ptr::null_mut;
 use tauri::{Manager, Monitor, WebviewWindow};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CombineRgn, CreateEllipticRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetMonitorInfoW,
-    GetWindowRgn, MonitorFromPoint, MonitorFromWindow, PtInRegion, SetWindowRgn, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST, RGN_OR,
+    BeginPath, CloseFigure, CombineRgn, CreateCompatibleDC, CreateEllipticRgn, CreateRectRgn,
+    CreateRoundRectRgn, DeleteDC, DeleteObject, EndPath, GetMonitorInfoW, GetWindowRgn, LineTo,
+    MonitorFromPoint, MonitorFromWindow, MoveToEx, PathToRegion, PolyBezierTo, PtInRegion,
+    SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGN_OR,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows_sys::Win32::UI::Shell::{
@@ -17,9 +18,11 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetPhysicalCursorPos,
     GetWindowLongW, GetWindowRect, IsChild, IsWindowVisible, IsZoomed, SetForegroundWindow,
-    SetWindowLongW, SetWindowPos, ShowWindow, GA_ROOTOWNER, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, ShowWindow,
+    GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
-    SW_SHOWNOACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WS_CAPTION, WS_SYSMENU,
+    SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_NCACTIVATE, WM_NCDESTROY, WS_CAPTION,
+    WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_SYSMENU,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -70,6 +73,252 @@ pub fn configure_app_frame(window: &WebviewWindow) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+pub fn set_exclude_from_capture(window: &WebviewWindow, enabled: bool) -> Result<bool, String> {
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+    let affinity = if enabled { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    let ok = unsafe { SetWindowDisplayAffinity(hwnd, affinity) } != 0;
+    Ok(ok)
+}
+
+pub fn sync_window_ex_style(
+    window: &WebviewWindow,
+    click_through: bool,
+    backdrop_layered: bool,
+) -> Result<(), String> {
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
+    // 直接通过 Win32 维护 WS_EX_TRANSPARENT / WS_EX_LAYERED，避免 Tao 依据过期的 VISIBLE 缓存误隐藏主窗。
+    let need_layered = click_through || backdrop_layered;
+    unsafe {
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let mut next = ex_style;
+        if need_layered {
+            next |= WS_EX_LAYERED as i32;
+        } else {
+            next &= !(WS_EX_LAYERED as i32);
+        }
+        if click_through {
+            next |= WS_EX_TRANSPARENT as i32;
+        } else {
+            next &= !(WS_EX_TRANSPARENT as i32);
+        }
+        if next != ex_style {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, next);
+            if need_layered && (ex_style & WS_EX_LAYERED as i32) == 0 {
+                SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+            }
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct CompactEdgeGeometry {
+    pub width: f64,
+    pub height: f64,
+    pub radius: f64,
+    pub liquid_fillet: f64,
+}
+
+pub(crate) fn compact_edge_geometry(
+    dock: &str,
+    edge_strip: bool,
+    liquid_edge: bool,
+    island_width: u16,
+    island_side_length: u16,
+) -> CompactEdgeGeometry {
+    match (dock, edge_strip, liquid_edge) {
+        ("top", true, true) => CompactEdgeGeometry {
+            width: f64::from(island_width.min(240)) + 6.0,
+            height: 6.0,
+            radius: 3.0,
+            liquid_fillet: 3.0,
+        },
+        ("top", true, false) => CompactEdgeGeometry {
+            width: f64::from(island_width.min(240)),
+            height: 6.0,
+            radius: 3.0,
+            liquid_fillet: 0.0,
+        },
+        ("top", false, true) => CompactEdgeGeometry {
+            width: f64::from(island_width) + 24.0,
+            height: 42.0,
+            radius: 20.0,
+            liquid_fillet: 12.0,
+        },
+        ("top", false, false) => CompactEdgeGeometry {
+            width: f64::from(island_width),
+            height: 42.0,
+            radius: 20.0,
+            liquid_fillet: 0.0,
+        },
+        (_, true, true) => CompactEdgeGeometry {
+            width: 6.0,
+            height: f64::from(island_side_length) + 6.0,
+            radius: 3.0,
+            liquid_fillet: 3.0,
+        },
+        (_, true, false) => CompactEdgeGeometry {
+            width: 6.0,
+            height: f64::from(island_side_length),
+            radius: 3.0,
+            liquid_fillet: 0.0,
+        },
+        (_, false, true) => CompactEdgeGeometry {
+            width: 38.0,
+            height: f64::from(island_side_length) + 24.0,
+            radius: 10.0,
+            liquid_fillet: 12.0,
+        },
+        (_, false, false) => CompactEdgeGeometry {
+            width: 38.0,
+            height: f64::from(island_side_length),
+            radius: 4.0,
+            liquid_fillet: 0.0,
+        },
+    }
+}
+
+/// 通过 Win32 GDI 三次贝塞尔路径构造与前端 SVG 完全同构的贴边液态内凹耳翼区域。
+unsafe fn create_liquid_edge_region(dock: &str, w: i32, h: i32, fillet: i32, radius: i32) -> HRGN {
+    const KAPPA: f64 = 0.55228475;
+    let k = |v: i32| (f64::from(v) * KAPPA).round() as i32;
+    let dc = CreateCompatibleDC(null_mut());
+    if dc.is_null() {
+        return null_mut();
+    }
+    if BeginPath(dc) == 0 {
+        DeleteDC(dc);
+        return null_mut();
+    }
+    match dock {
+        "top" => {
+            let r = radius.clamp(1, (h / 2).max(1).min((w / 4).max(1)));
+            let f = fillet.clamp(1, (h - r).max(1).min(((w - 2 * r) / 2).max(1)));
+            let fk = k(f);
+            let rk = k(r);
+            MoveToEx(dc, 0, 0, null_mut());
+            LineTo(dc, w, 0);
+            let c1 = [
+                POINT { x: w - fk, y: 0 },
+                POINT { x: w - f, y: f - fk },
+                POINT { x: w - f, y: f },
+            ];
+            PolyBezierTo(dc, c1.as_ptr(), 3);
+            LineTo(dc, w - f, h - r);
+            let c2 = [
+                POINT { x: w - f, y: h - r + rk },
+                POINT { x: w - f - r + rk, y: h },
+                POINT { x: w - f - r, y: h },
+            ];
+            PolyBezierTo(dc, c2.as_ptr(), 3);
+            LineTo(dc, f + r, h);
+            let c3 = [
+                POINT { x: f + r - rk, y: h },
+                POINT { x: f, y: h - r + rk },
+                POINT { x: f, y: h - r },
+            ];
+            PolyBezierTo(dc, c3.as_ptr(), 3);
+            LineTo(dc, f, f);
+            let c4 = [
+                POINT { x: f, y: f - fk },
+                POINT { x: fk, y: 0 },
+                POINT { x: 0, y: 0 },
+            ];
+            PolyBezierTo(dc, c4.as_ptr(), 3);
+            CloseFigure(dc);
+        }
+        "left" => {
+            let r = radius.clamp(1, (w / 2).max(1).min((h / 4).max(1)));
+            let f = fillet.clamp(1, (w - r).max(1).min(((h - 2 * r) / 2).max(1)));
+            let fk = k(f);
+            let rk = k(r);
+            MoveToEx(dc, 0, 0, null_mut());
+            let c1 = [
+                POINT { x: 0, y: fk },
+                POINT { x: f - fk, y: f },
+                POINT { x: f, y: f },
+            ];
+            PolyBezierTo(dc, c1.as_ptr(), 3);
+            LineTo(dc, w - r, f);
+            let c2 = [
+                POINT { x: w - r + rk, y: f },
+                POINT { x: w, y: f + r - rk },
+                POINT { x: w, y: f + r },
+            ];
+            PolyBezierTo(dc, c2.as_ptr(), 3);
+            LineTo(dc, w, h - f - r);
+            let c3 = [
+                POINT { x: w, y: h - f - r + rk },
+                POINT { x: w - r + rk, y: h - f },
+                POINT { x: w - r, y: h - f },
+            ];
+            PolyBezierTo(dc, c3.as_ptr(), 3);
+            LineTo(dc, f, h - f);
+            let c4 = [
+                POINT { x: f - fk, y: h - f },
+                POINT { x: 0, y: h - fk },
+                POINT { x: 0, y: h },
+            ];
+            PolyBezierTo(dc, c4.as_ptr(), 3);
+            LineTo(dc, 0, 0);
+            CloseFigure(dc);
+        }
+        _ => {
+            // right: 水平镜像 left
+            let r = radius.clamp(1, (w / 2).max(1).min((h / 4).max(1)));
+            let f = fillet.clamp(1, (w - r).max(1).min(((h - 2 * r) / 2).max(1)));
+            let fk = k(f);
+            let rk = k(r);
+            MoveToEx(dc, w, 0, null_mut());
+            let c1 = [
+                POINT { x: w, y: fk },
+                POINT { x: w - f + fk, y: f },
+                POINT { x: w - f, y: f },
+            ];
+            PolyBezierTo(dc, c1.as_ptr(), 3);
+            LineTo(dc, r, f);
+            let c2 = [
+                POINT { x: r - rk, y: f },
+                POINT { x: 0, y: f + r - rk },
+                POINT { x: 0, y: f + r },
+            ];
+            PolyBezierTo(dc, c2.as_ptr(), 3);
+            LineTo(dc, 0, h - f - r);
+            let c3 = [
+                POINT { x: 0, y: h - f - r + rk },
+                POINT { x: r - rk, y: h - f },
+                POINT { x: r, y: h - f },
+            ];
+            PolyBezierTo(dc, c3.as_ptr(), 3);
+            LineTo(dc, w - f, h - f);
+            let c4 = [
+                POINT { x: w - f + fk, y: h - f },
+                POINT { x: w, y: h - fk },
+                POINT { x: w, y: h },
+            ];
+            PolyBezierTo(dc, c4.as_ptr(), 3);
+            LineTo(dc, w, 0);
+            CloseFigure(dc);
+        }
+    }
+    if EndPath(dc) == 0 {
+        DeleteDC(dc);
+        return null_mut();
+    }
+    let region = PathToRegion(dc);
+    DeleteDC(dc);
+    region
 }
 
 pub fn monitor_id(monitor: &Monitor) -> String {
@@ -496,7 +745,7 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
     }
     arrange(
         window, drag.mode, false, "float", [screen.as_deref(), None, None], 0, 0,
-        drag.panel_width, drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape,
+        drag.panel_width, drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape, false, false,
     )?;
     Ok((saved, screen))
 }
@@ -515,6 +764,8 @@ pub fn arrange(
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
     floating_shape: FloatingIslandShape,
+    edge_strip: bool,
+    liquid_edge: bool,
 ) -> Result<(), String> {
     let (monitors, primary_id) = connected_monitors(window)?;
     let monitor = placement_monitor(&monitors, primary_id.as_deref(), &selected)?.clone();
@@ -525,7 +776,7 @@ pub fn arrange(
     window.run_on_main_thread(move || {
         let _ = send.send(arrange_island_on_ui(
             &target, mode, activate, &dock, &monitor, island_width, island_side_length,
-            island_panel_width, island_panel_height, paper_panel_position, floating_position, floating_size, floating_shape,
+            island_panel_width, island_panel_height, paper_panel_position, floating_position, floating_size, floating_shape, edge_strip, liquid_edge,
         ));
     }).map_err(|error| error.to_string())?;
     receive.recv().map_err(|_| "纸笺岛窗口已关闭。".to_string())?
@@ -545,11 +796,14 @@ fn arrange_island_on_ui(
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
     floating_shape: FloatingIslandShape,
+    edge_strip: bool,
+    liquid_edge: bool,
 ) -> Result<(), String> {
     let scale = monitor.scale_factor();
     let area = monitor_work_area(monitor);
     let float_compact = mode == IslandMode::Compact && dock == "float";
     let floating_frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
+    let compact_edge = compact_edge_geometry(dock, edge_strip, liquid_edge, island_width, island_side_length);
     let (width, height) = match mode {
         IslandMode::Peek => (f64::from(island_panel_width), f64::from(island_panel_height)),
         IslandMode::FloatMenu => (216.0, 120.0),
@@ -557,9 +811,8 @@ fn arrange_island_on_ui(
         IslandMode::Capture | IslandMode::CaptureSchedule | IslandMode::CaptureReferences
         | IslandMode::CaptureReview | IslandMode::CaptureDetails => (576.0, 320.0),
         IslandMode::CapturePicker => (576.0, 440.0),
-        IslandMode::Compact if dock == "top" => (f64::from(island_width), 42.0),
         IslandMode::Compact if float_compact => (f64::from(floating_size), f64::from(floating_size)),
-        IslandMode::Compact => (38.0, f64::from(island_side_length)),
+        IslandMode::Compact => (compact_edge.width, compact_edge.height),
     };
     let (w, h) = if float_compact { (floating_frame.width, floating_frame.height) } else {
         (((width * scale).round() as i32).min(area.right - area.left).max(1),
@@ -577,9 +830,15 @@ fn arrange_island_on_ui(
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
     // DWM 的矩形背景不会遵循 GDI 圆角，窗口透明度只由 WebView 纸面绘制。
     let removed_frame_style = prepare_island_frame(hwnd)?;
+    let strip_flags = if mode == IslandMode::Compact && edge_strip && !float_compact {
+        // 极简细边仅 6px，绕过系统默认最小窗口尺寸（SM_CXMINTRACK/SM_CYMINTRACK）截断。
+        windows_sys::Win32::UI::WindowsAndMessaging::SWP_NOSENDCHANGING
+    } else {
+        0
+    };
     let place = |frame_flags| {
         // 折叠时缩小真实窗口，避免透明区域遮挡桌面上的其他应用。
-        if unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | frame_flags) } == 0 {
+        if unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | strip_flags | frame_flags) } == 0 {
             let error = std::io::Error::last_os_error();
             if frame_flags & SWP_FRAMECHANGED != 0 {
                 // 框架刷新失败时还原刚移除的位，让下一次重排继续完成刷新。
@@ -601,11 +860,11 @@ fn arrange_island_on_ui(
     }
     // 裁剪略宽于 CSS 曲线，保留 WebView 的抗锯齿边缘。
     let radius = match (mode, dock) {
-        (IslandMode::Compact, "top") => 20.0,
-        (IslandMode::Compact, _) => 4.0,
+        (IslandMode::Compact, _) => compact_edge.radius,
         (IslandMode::Peek, "left" | "right") => 6.0,
         _ => 10.0,
     };
+    let use_liquid = mode == IslandMode::Compact && !float_compact && compact_edge.liquid_fillet > 0.0;
     let diameter = if float_compact {
         match floating_shape {
             FloatingIslandShape::Rounded => (f64::from(h) * 0.56).round() as i32,
@@ -616,7 +875,11 @@ fn arrange_island_on_ui(
     }.clamp(1, w.min(h));
     unsafe {
         // GDI 的圆角矩形会少算右、下各一像素，补齐窗口直边。
-        let region = if float_compact && floating_shape == FloatingIslandShape::Circle {
+        let region = if use_liquid {
+            let fillet_px = (compact_edge.liquid_fillet * scale).round() as i32;
+            let radius_px = (compact_edge.radius * scale).round() as i32;
+            create_liquid_edge_region(dock, w, h, fillet_px, radius_px)
+        } else if float_compact && floating_shape == FloatingIslandShape::Circle {
             CreateEllipticRgn(0, 0, w + 1, h + 1)
         } else {
             CreateRoundRectRgn(0, 0, w + 1, h + 1, diameter, diameter)
@@ -624,13 +887,19 @@ fn arrange_island_on_ui(
         if region.is_null() {
             return Err("无法创建小岛窗口轮廓。".into());
         }
-        if matches!(dock, "left" | "right") {
+        if !use_liquid && matches!(dock, "left" | "right") {
             let (edge_left, edge_right) = if dock == "left" {
                 (0, w / 2)
             } else {
                 (w / 2, w)
             };
             let edge = CreateRectRgn(edge_left, 0, edge_right, h);
+            if !edge.is_null() {
+                CombineRgn(region, region, edge, RGN_OR);
+                DeleteObject(edge);
+            }
+        } else if !use_liquid && dock == "top" && mode == IslandMode::Compact && edge_strip {
+            let edge = CreateRectRgn(0, 0, w, (h / 2).max(1));
             if !edge.is_null() {
                 CombineRgn(region, region, edge, RGN_OR);
                 DeleteObject(edge);
@@ -850,6 +1119,67 @@ mod edge_tests {
         assert!(!zone.contains((-800, -161)));
         assert!(!zone.contains((-800, -152)));
         assert!(!zone.contains((0, -159)));
+    }
+
+    #[test]
+    fn compact_edge_geometry_shrinks_docked_strip_cleanly() {
+        let top_normal = compact_edge_geometry("top", false, false, 576, 112);
+        assert_eq!((top_normal.width, top_normal.height, top_normal.radius, top_normal.liquid_fillet), (576.0, 42.0, 20.0, 0.0));
+        let top_strip = compact_edge_geometry("top", true, false, 576, 112);
+        assert_eq!((top_strip.width, top_strip.height, top_strip.radius, top_strip.liquid_fillet), (240.0, 6.0, 3.0, 0.0));
+        let top_narrow = compact_edge_geometry("top", true, false, 180, 112);
+        assert_eq!((top_narrow.width, top_narrow.height, top_narrow.radius), (180.0, 6.0, 3.0));
+        let left_normal = compact_edge_geometry("left", false, false, 576, 140);
+        assert_eq!((left_normal.width, left_normal.height, left_normal.radius), (38.0, 140.0, 4.0));
+        let left_strip = compact_edge_geometry("left", true, false, 576, 140);
+        assert_eq!((left_strip.width, left_strip.height, left_strip.radius), (6.0, 140.0, 3.0));
+        let right_strip = compact_edge_geometry("right", true, false, 576, 96);
+        assert_eq!((right_strip.width, right_strip.height, right_strip.radius), (6.0, 96.0, 3.0));
+
+        // 液态内凹耳翼尺寸验证
+        let top_liquid = compact_edge_geometry("top", false, true, 576, 112);
+        assert_eq!((top_liquid.width, top_liquid.height, top_liquid.radius, top_liquid.liquid_fillet), (600.0, 42.0, 20.0, 12.0));
+        let left_liquid = compact_edge_geometry("left", false, true, 576, 112);
+        assert_eq!((left_liquid.width, left_liquid.height, left_liquid.radius, left_liquid.liquid_fillet), (38.0, 136.0, 10.0, 12.0));
+        let top_strip_liquid = compact_edge_geometry("top", true, true, 576, 112);
+        assert_eq!((top_strip_liquid.width, top_strip_liquid.height, top_strip_liquid.radius, top_strip_liquid.liquid_fillet), (246.0, 6.0, 3.0, 3.0));
+    }
+
+    #[test]
+    fn liquid_edge_gdi_region_carves_concave_corners_and_keeps_wings() {
+        unsafe {
+            // top: 600x42, fillet=12, radius=20 (圆心 (0,12) 半径 12，y=1 时弧线在 x≈4.8，因此 (6,1) 位于左耳翼实体内)
+            let top_rgn = create_liquid_edge_region("top", 600, 42, 12, 20);
+            assert!(!top_rgn.is_null());
+            assert_ne!(PtInRegion(top_rgn, 300, 21), 0, "top center must be inside");
+            assert_ne!(PtInRegion(top_rgn, 6, 1), 0, "top left wing body must be inside");
+            assert_ne!(PtInRegion(top_rgn, 593, 1), 0, "top right wing body must be inside");
+            assert_eq!(PtInRegion(top_rgn, 2, 6), 0, "top left concave arc outside must pass through");
+            assert_eq!(PtInRegion(top_rgn, 2, 38), 0, "top bottom-left concave cutout must pass through");
+            assert_eq!(PtInRegion(top_rgn, 597, 38), 0, "top bottom-right concave cutout must pass through");
+            assert_eq!(PtInRegion(top_rgn, 4, 14), 0, "top under left wing must pass through");
+            DeleteObject(top_rgn);
+
+            // left: 38x136, fillet=12, radius=10
+            let left_rgn = create_liquid_edge_region("left", 38, 136, 12, 10);
+            assert!(!left_rgn.is_null());
+            assert_ne!(PtInRegion(left_rgn, 18, 68), 0, "left center must be inside");
+            assert_ne!(PtInRegion(left_rgn, 1, 6), 0, "left top wing body must be inside");
+            assert_eq!(PtInRegion(left_rgn, 6, 2), 0, "left top concave arc outside must pass through");
+            assert_eq!(PtInRegion(left_rgn, 34, 2), 0, "left top-right concave cutout must pass through");
+            assert_eq!(PtInRegion(left_rgn, 34, 133), 0, "left bottom-right concave cutout must pass through");
+            DeleteObject(left_rgn);
+
+            // right: 38x136, fillet=12, radius=10 (水平镜像 left；圆心 (26,0) 半径 12，(36,8) 距圆心≈12.8 > 12)
+            let right_rgn = create_liquid_edge_region("right", 38, 136, 12, 10);
+            assert!(!right_rgn.is_null());
+            assert_ne!(PtInRegion(right_rgn, 18, 68), 0, "right center must be inside");
+            assert_ne!(PtInRegion(right_rgn, 36, 8), 0, "right top wing body must be inside");
+            assert_eq!(PtInRegion(right_rgn, 31, 2), 0, "right top concave arc outside must pass through");
+            assert_eq!(PtInRegion(right_rgn, 2, 2), 0, "right top-left concave cutout must pass through");
+            assert_eq!(PtInRegion(right_rgn, 2, 133), 0, "right bottom-left concave cutout must pass through");
+            DeleteObject(right_rgn);
+        }
     }
 }
 

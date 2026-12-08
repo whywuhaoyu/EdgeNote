@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Ref, RefObject } from 'react';
+import type { Ref } from 'react';
 import type { Occurrence } from './calendar-utils';
 import { dateKey } from './calendar-utils';
 import { isOverdueCalendarTask } from './calendar-display';
@@ -7,10 +6,12 @@ import { Icon } from './icons';
 import { islandTextTitle } from './island-text';
 import { PaperBody } from './PaperMarkdown';
 import { StyledText } from './TextFormatting';
-import type { Entry, Snapshot, V2Operation } from './types';
+import { collectBacklinks } from './wiki-links';
+import type { Entry } from './types';
+import { usePaperReaderCompletion, type PaperReaderFeedback } from './paper-reader-state';
 import './paper-reader.css';
 
-export type PaperReaderFeedback = { message: string; tone: 'status' | 'error'; onRetry?: () => void };
+export { usePaperReaderCompletion, type PaperReaderFeedback };
 
 type PaperReaderProps = {
   entry: Entry;
@@ -25,10 +26,12 @@ type PaperReaderProps = {
   readOnlyPreview?: boolean;
   closeButtonRef?: Ref<HTMLButtonElement>;
   titleId?: string;
+  allItems?: readonly Entry[];
+  onOpenWikiLink?: (targetTitle: string) => void;
 };
 
 export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit, onAdjustSchedule,
-  onCompletion, busy, feedback, readOnlyPreview, closeButtonRef, titleId }: PaperReaderProps) {
+  onCompletion, busy, feedback, readOnlyPreview, closeButtonRef, titleId, allItems, onOpenWikiLink }: PaperReaderProps) {
   const title = islandTextTitle(entry.text);
   const done = occurrence?.done ?? entry.done;
   const date = occurrence?.date ?? entry.schedule?.date;
@@ -43,6 +46,7 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
   const markdownBody = entry.bodyFormat === 'markdown';
   const hasActions = !readOnlyPreview && (onEdit || onAdjustSchedule || onCompletion);
   const blocked = busy || Boolean(feedback?.onRetry);
+  const backlinks = allItems ? collectBacklinks(entry.id, allItems) : [];
   return <section className="paper-reader" data-preview={readOnlyPreview || undefined} data-overdue={overdue || undefined} data-done={done || undefined}>
     <header className="paper-reader-header">
       <span className="paper-reader-mark" aria-hidden="true" />
@@ -67,9 +71,20 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
       tabIndex={hasReadOnlyField ? 0 : undefined} role={hasReadOnlyField ? (markdownBody ? 'region' : 'textbox') : undefined}
       aria-label={hasReadOnlyField ? '纸笺正文' : undefined} aria-readonly={(hasReadOnlyField && !markdownBody) || undefined}
       aria-multiline={(hasReadOnlyField && !markdownBody) || undefined}>
-      {hasBody ? markdownBody ? <PaperBody text={entry.text} textStyles={entry.textStyles} bodyFormat={entry.bodyFormat} /> :
+      {hasBody ? markdownBody ? <PaperBody text={entry.text} textStyles={entry.textStyles} bodyFormat={entry.bodyFormat} onOpenWikiLink={onOpenWikiLink} /> :
         <p><StyledText text={entry.text} textStyles={entry.textStyles} start={title.bodyStart} /></p> :
         <p className="paper-reader-empty">这张纸笺只有标题。</p>}
+      {backlinks.length > 0 && <section className="paper-backlinks" aria-label="反向链接">
+        <h3 className="paper-backlinks-heading"><Icon name="link" size={13} />反向链接（{backlinks.length}）</h3>
+        <ul className="paper-backlinks-list">
+          {backlinks.map(item => <li key={item.entry.id} className="paper-backlinks-item">
+            <button type="button" onClick={() => onOpenWikiLink?.(item.title)}>
+              <strong>{item.title}</strong>
+              <small>{item.snippet}</small>
+            </button>
+          </li>)}
+        </ul>
+      </section>}
     </div>
     {feedback && <div className="paper-reader-feedback" data-tone={feedback.tone} role={feedback.tone === 'error' ? 'alert' : 'status'}>
       <span>{feedback.message}</span>
@@ -88,55 +103,4 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
       </div>}
     </footer>}
   </section>;
-}
-
-type CompletionOperation = Extract<V2Operation, { type: 'setDone' | 'reminderAction' }>;
-type ReaderWrite = { key: string; state: 'busy' | 'saved' | 'failed' | 'retry'; message?: string; revision?: number };
-
-export function usePaperReaderCompletion({ dispatch, snapshotRef, targetKey }: {
-  dispatch: (operation: V2Operation, generation: number) => Promise<Snapshot>;
-  snapshotRef: RefObject<Snapshot | null>;
-  targetKey: string | null;
-}) {
-  const [write, setWrite] = useState<ReaderWrite>();
-  const pending = useRef<ReaderWrite>();
-  const save = (result: ReaderWrite) => { pending.current = result; setWrite(result); };
-  useEffect(() => {
-    if (!write || write.key === targetKey || write.state === 'retry' || write.state === 'busy' || pending.current !== write) return;
-    pending.current = undefined;
-    setWrite(undefined);
-  }, [targetKey, write]);
-  const perform = async (key: string, generation: number, operation: CompletionOperation | { type: 'retrySave' }, pendingRevision?: number) => {
-    const current = snapshotRef.current;
-    if (!current || current.generation !== generation || pending.current?.state === 'busy') return;
-    if (pendingRevision !== undefined && current.savedRevision >= pendingRevision) {
-      save({ key, state: 'saved' });
-      return;
-    }
-    save({ key, state: 'busy' });
-    try {
-      const result = await dispatch(operation, generation);
-      const revision = pendingRevision ?? result.revision;
-      if (result.savedRevision < revision) save({ key, state: 'retry', revision });
-      else save({ key, state: 'saved' });
-    } catch (reason) {
-      if (pendingRevision !== undefined) save({ key, state: 'retry', revision: pendingRevision });
-      else save({ key, state: 'failed', message: reason instanceof Error ? reason.message : String(reason) });
-    }
-  };
-  const complete = async (operation: CompletionOperation, generation: number) => {
-    if (!targetKey || (pending.current?.key === targetKey && pending.current.state === 'retry' &&
-        (pending.current.revision ?? 0) > (snapshotRef.current?.savedRevision ?? 0))) return;
-    await perform(targetKey, generation, operation);
-  };
-  const active = write?.key === targetKey ? write : undefined;
-  const generation = snapshotRef.current?.generation;
-  const retryNeeded = active?.state === 'retry' && (active.revision ?? 0) > (snapshotRef.current?.savedRevision ?? 0);
-  const feedback: PaperReaderFeedback | undefined = retryNeeded && generation !== undefined ? {
-    tone: 'error', message: '完成状态尚未写入资料库。',
-    onRetry: () => { void perform(active.key, generation, { type: 'retrySave' }, active.revision); },
-  } : active?.state === 'busy' ? { tone: 'status', message: '正在保存完成状态…' }
-    : active?.state === 'failed' ? { tone: 'error', message: active.message || '操作未完成，请再试一次。' }
-      : active?.state === 'saved' || active?.state === 'retry' ? { tone: 'status', message: '完成状态已保存' } : undefined;
-  return { busy: write?.state === 'busy', feedback, complete };
 }

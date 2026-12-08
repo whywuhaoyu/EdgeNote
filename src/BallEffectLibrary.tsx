@@ -194,10 +194,10 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
             {ballScenarios.map(scene => <option key={scene} value={scene}>{sceneNames[scene]}</option>)}</PaperSelect></label>
           <button type="button" className="plain-button" disabled={!motionEnabled} title={motionEnabled ? '重新播放当前状态' : '动效已关闭'}
             onClick={() => setReplay(value => value + 1)}><Icon name="repeat" size={13} /> 重播</button>
-          <div className="island-settings-segments" role="group" aria-label="动效预览背景">
+          {!studioMode && <div className="island-settings-segments" role="group" aria-label="动效预览背景">
             <button type="button" aria-pressed={backdrop === 'light'} onClick={() => onBackdrop('light')}>浅色</button>
             <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => onBackdrop('dark')}>深色</button>
-          </div>
+          </div>}
         </div>
         <div ref={applyControls} className="ball-effect-apply">
           <div className="ball-effect-target">

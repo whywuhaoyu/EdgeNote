@@ -1,4 +1,6 @@
+mod attachments;
 mod aux_windows;
+mod backdrop;
 mod ball_tip;
 mod ai_palette;
 mod ball_design;
@@ -6,11 +8,13 @@ mod ball_shell;
 mod auxiliary;
 mod calendar_window;
 mod edit_claims;
+mod markdown_export;
 mod native_io;
 mod quick_find;
 mod reminders;
 mod repository;
 mod sales_license;
+mod search_index;
 mod storage;
 mod trial_package;
 mod windowing;
@@ -20,15 +24,15 @@ use reminders::DueReminder;
 use repository::{BackupPreview, FloatingIslandPosition, HistoryRecord, LibraryInfo, LibraryPreview, Mutation, Operation, Repository, Snapshot};
 use serde::Serialize;
 use storage::{
-    FloatingIslandShape, DEFAULT_FLOATING_ISLAND_SIZE, DEFAULT_ISLAND_PANEL_HEIGHT,
-    DEFAULT_ISLAND_SIDE_LENGTH, DEFAULT_ISLAND_WIDTH,
+    FloatingIslandShape, Settings, SurfaceMaterial, DEFAULT_FLOATING_ISLAND_SIZE,
+    DEFAULT_ISLAND_PANEL_HEIGHT, DEFAULT_ISLAND_SIDE_LENGTH, DEFAULT_ISLAND_WIDTH,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, State};
 use windowing::{DragPointer, IslandMode};
@@ -55,6 +59,14 @@ struct WindowState {
     floating_auto_shape: bool,
     floating_shape_override: Option<FloatingIslandShape>,
     top_auto_hide: bool,
+    edge_strip: bool,
+    liquid_edge: bool,
+    exclude_from_capture: bool,
+    backdrop_island: bool,
+    backdrop_ball: bool,
+    backdrop_panel: bool,
+    click_through: bool,
+    hover_paused: bool,
     top_auto_hide_blocked: bool,
     top_edge_listener_ready: bool,
     top_edge_revealed: bool,
@@ -72,7 +84,7 @@ impl WindowState {
 
     fn waiting_for_top_edge(&self) -> bool {
         self.mode == IslandMode::Compact && self.dock == "top" && self.top_auto_hide
-            && !self.top_auto_hide_blocked && !self.top_edge_revealed
+            && !self.edge_strip && !self.top_auto_hide_blocked && !self.top_edge_revealed
     }
 
     fn watching_top_edge(&self) -> bool {
@@ -106,8 +118,33 @@ impl WindowState {
         } else { [self.monitor.as_deref(), None, None] }
     }
 
+    fn sync_backdrop_flags(&mut self, settings: &Settings) {
+        let enabled = settings.real_backdrop_blur && !settings.solid_island_fallback;
+        let island_opacity = settings.surface_opacities.island.unwrap_or(settings.island_compact_opacity);
+        let ball_surface = settings.floating_island_surface.unwrap_or(settings.island_surface);
+        let ball_opacity = settings.surface_opacities.ball.unwrap_or(settings.island_compact_opacity);
+        let panel_surface = settings.quick_panel_surface.unwrap_or(settings.island_surface);
+        let panel_opacity = settings.surface_opacities.quick_panel.unwrap_or(settings.island_panel_opacity);
+        self.backdrop_island = enabled && (settings.island_surface != SurfaceMaterial::Paper || island_opacity < 100);
+        self.backdrop_ball = enabled && (ball_surface != SurfaceMaterial::Paper || ball_opacity < 100);
+        self.backdrop_panel = enabled && (panel_surface != SurfaceMaterial::Paper || panel_opacity < 100);
+    }
+
+    fn backdrop_active(&self) -> bool {
+        if self.suppressed || self.waiting_for_top_edge() {
+            return false;
+        }
+        match self.mode {
+            IslandMode::Compact if self.dock == "float" => self.backdrop_ball,
+            IslandMode::Compact => self.backdrop_island,
+            IslandMode::FloatMenu | IslandMode::FloatMenuPicker => false,
+            _ => self.backdrop_panel,
+        }
+    }
+
     fn arrange(&self, window: &tauri::WebviewWindow, activate: bool) -> Result<(), String> {
         if self.suppressed || self.waiting_for_top_edge() {
+            let _ = windowing::sync_window_ex_style(window, false, false);
             return windowing::set_visible(window, false);
         }
         windowing::arrange(
@@ -124,22 +161,37 @@ impl WindowState {
             self.floating_position,
             self.floating_size,
             self.active_floating_shape(),
-        )
+            self.edge_strip,
+            self.liquid_edge,
+        )?;
+        let ignore_cursor = self.click_through && self.mode == IslandMode::Compact;
+        let _ = windowing::sync_window_ex_style(window, ignore_cursor, self.backdrop_active());
+        Ok(())
     }
+}
+
+struct TrayChecks {
+    click_through: CheckMenuItem<tauri::Wry>,
+    hover_paused: CheckMenuItem<tauri::Wry>,
+    exclude_from_capture: CheckMenuItem<tauri::Wry>,
 }
 
 struct Runtime {
     store: Repository,
+    search_index: search_index::SearchIndex,
     sales_license: sales_license::SalesLicense,
     directory: PathBuf,
     window: Mutex<WindowState>,
     window_changed: Condvar,
+    backdrop: backdrop::BackdropController,
     status: Mutex<RuntimeStatus>,
+    tray_checks: Mutex<Option<TrayChecks>>,
     window_creation: Mutex<()>,
     workbench_request: Mutex<Option<aux_windows::WorkbenchRequest>>,
     capture_requested: AtomicBool,
     quick_find_session: Mutex<Option<quick_find::Session>>,
     note_geometry: Mutex<BTreeMap<String, Instant>>,
+    hidden_aux_since: Mutex<BTreeMap<String, Instant>>,
     calendar_change: Mutex<()>,
     entry_edit_claims: Mutex<edit_claims::EntryEditClaims>,
     draft_editors: Mutex<BTreeSet<String>>,
@@ -188,13 +240,34 @@ fn ensure_not_restoring(runtime: &Runtime) -> Result<(), String> {
     }
 }
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RuntimeStatus {
     shortcut_registered: bool,
     quick_find_shortcut_registered: bool,
+    toggle_island_shortcut_registered: bool,
+    click_through_shortcut_registered: bool,
     reminder_error: Option<String>,
     top_island_auto_hide_blocked: bool,
+    click_through: bool,
+    hover_paused: bool,
+    exclude_from_capture_supported: bool,
+}
+
+impl Default for RuntimeStatus {
+    fn default() -> Self {
+        Self {
+            shortcut_registered: false,
+            quick_find_shortcut_registered: false,
+            toggle_island_shortcut_registered: false,
+            click_through_shortcut_registered: false,
+            reminder_error: None,
+            top_island_auto_hide_blocked: false,
+            click_through: false,
+            hover_paused: false,
+            exclude_from_capture_supported: true,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -226,6 +299,7 @@ async fn retry_load_snapshot(source: tauri::WebviewWindow, app: tauri::AppHandle
         ensure_not_restoring(&runtime)?;
         let (mut snapshot, recovered) = runtime.store.retry_load_snapshot()?;
         if recovered {
+            runtime.search_index.close();
             refresh_window_settings(&app, &snapshot, true);
             if let Err(message) = aux_windows::restore_notes(&app, true) {
                 emit_native_error(&app, message);
@@ -289,7 +363,37 @@ async fn apply_operation(
         &operation,
         Operation::SaveDraft { .. } | Operation::SetSettingsDraft { .. }
     );
+    let fts_single_id: Option<String> = match &operation {
+        Operation::SaveEntry { id, .. }
+        | Operation::SetDone { id, .. }
+        | Operation::SetArchived { id, .. }
+        | Operation::SetTrashed { id, .. }
+        | Operation::SetPriority { id, .. }
+        | Operation::SetChecklist { id, .. }
+        | Operation::RestoreEntryHistory { id, .. }
+        | Operation::SetPinned { id, .. } => Some(id.clone()),
+        _ => None,
+    };
+    let fts_sync_all = matches!(
+        &operation,
+        Operation::SaveCategory { .. } | Operation::DeleteCategory { .. }
+    );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
+    mutation.snapshot.clear_entry_history();
+    if mutation.applied && (fts_single_id.is_some() || fts_sync_all) {
+        let app_fts = app.clone();
+        let snap_fts = mutation.snapshot.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let runtime = app_fts.state::<Runtime>();
+            if let Ok(active_dir) = runtime.store.active_directory() {
+                if let Some(id) = fts_single_id.as_deref() {
+                    let _ = runtime.search_index.upsert_single_entry(&active_dir, &snap_fts, id);
+                } else if fts_sync_all {
+                    let _ = runtime.search_index.sync_snapshot(&active_dir, &snap_fts);
+                }
+            }
+        });
+    }
     if mutation.applied && apply_note_visibility {
         // 归档或恢复后，独立窗根据当前状态显示，窗口布局仍保留。
         let app = app.clone();
@@ -309,7 +413,6 @@ async fn apply_operation(
     } else {
         notify_changes(&app);
     }
-    mutation.snapshot.clear_entry_history();
     Ok(mutation)
 }
 
@@ -345,21 +448,25 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     let runtime = app.state::<Runtime>();
     let settings = &snapshot.data.settings;
     let main = app.get_webview_window("main");
-    let blocked = settings.dock == "top" && settings.top_island_auto_hide && main.as_ref()
+    let blocked = settings.dock == "top" && settings.top_island_auto_hide && !settings.edge_strip && main.as_ref()
         .is_some_and(|main| windowing::top_auto_hide_bar(main, settings.monitor.as_deref()));
     let Ok(mut window) = runtime.window.lock() else {
         return;
     };
     let size_changed = match window.mode {
-        IslandMode::Compact if settings.dock == "top" => window.island_width != settings.island_width,
-        IslandMode::Compact if settings.dock != "float" => window.island_side_length != settings.island_side_length,
+        IslandMode::Compact if settings.dock == "top" => window.island_width != settings.island_width || window.edge_strip != settings.edge_strip || window.liquid_edge != settings.island_liquid_edge,
+        IslandMode::Compact if settings.dock != "float" => window.island_side_length != settings.island_side_length || window.edge_strip != settings.edge_strip || window.liquid_edge != settings.island_liquid_edge,
         IslandMode::Peek => window.island_panel_height != settings.island_panel_height || window.island_panel_width != settings.island_panel_width,
         _ => false,
     };
     let edge_changed = window.dock != settings.dock || window.monitor != settings.monitor
         || window.island_width != settings.island_width
         || window.top_auto_hide != settings.top_island_auto_hide
+        || window.edge_strip != settings.edge_strip
+        || window.liquid_edge != settings.island_liquid_edge
         || window.top_auto_hide_blocked != blocked || reposition;
+    let exclude_changed = window.exclude_from_capture != settings.exclude_from_capture;
+    let previous_backdrop = window.backdrop_active();
     let shape_changed = window.floating_shape != settings.floating_island_shape
         || window.floating_auto_shape != settings.floating_island_auto_shape
         || window.dock != settings.dock;
@@ -402,19 +509,164 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     window.floating_shape = settings.floating_island_shape;
     window.floating_auto_shape = settings.floating_island_auto_shape;
     window.top_auto_hide = settings.top_island_auto_hide;
+    window.edge_strip = settings.edge_strip;
+    window.liquid_edge = settings.island_liquid_edge;
+    window.exclude_from_capture = settings.exclude_from_capture;
+    window.sync_backdrop_flags(settings);
+    let backdrop_changed = previous_backdrop != window.backdrop_active();
     window.top_auto_hide_blocked = blocked;
     window.hide_fullscreen = settings.hide_fullscreen;
     let current = window.clone();
     drop(window);
     update_top_edge_status(app, blocked);
+    if exclude_changed || reposition {
+        sync_capture_exclusion(app, settings.exclude_from_capture);
+    }
     runtime.window_changed.notify_one();
+    if let Some(window) = main.as_ref() {
+        if current.dock != "float" || current.suppressed || current.mode != IslandMode::Compact {
+            ball_tip::dismiss_for_window(window);
+        }
+    }
     if (changed || reposition) && !current.suppressed {
         if let Some(window) = main {
             if let Err(message) = current.arrange(&window, false) {
                 emit_native_error(app, message);
             }
         }
+    } else if backdrop_changed {
+        if let Some(window) = main {
+            let ignore_cursor = current.click_through && current.mode == IslandMode::Compact;
+            let _ = windowing::sync_window_ex_style(&window, ignore_cursor, current.backdrop_active());
+        }
     }
+    runtime.backdrop.set_active(current.backdrop_active(), changed || reposition || backdrop_changed);
+}
+
+pub(crate) fn apply_window_capture_exclusion(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    let runtime = app.state::<Runtime>();
+    let enabled = runtime.window.lock().is_ok_and(|state| state.exclude_from_capture);
+    if !enabled {
+        return;
+    }
+    if matches!(windowing::set_exclude_from_capture(window, true), Ok(false)) {
+        let changed = runtime.status.lock().is_ok_and(|mut status| {
+            let previous = status.exclude_from_capture_supported;
+            status.exclude_from_capture_supported = false;
+            previous
+        });
+        if changed {
+            let _ = app.emit("runtime-status-changed", ());
+        }
+    }
+}
+
+fn sync_capture_exclusion(app: &tauri::AppHandle, enabled: bool) {
+    let runtime = app.state::<Runtime>();
+    let mut supported = true;
+    for window in app.webview_windows().values() {
+        if matches!(windowing::set_exclude_from_capture(window, enabled), Ok(false)) && enabled {
+            supported = false;
+        }
+    }
+    if let Ok(checks) = runtime.tray_checks.lock() {
+        if let Some(items) = checks.as_ref() {
+            let _ = items.exclude_from_capture.set_checked(enabled);
+        }
+    }
+    let changed = runtime.status.lock().is_ok_and(|mut status| {
+        let previous = status.exclude_from_capture_supported;
+        status.exclude_from_capture_supported = supported;
+        previous != supported
+    });
+    if changed {
+        let _ = app.emit("runtime-status-changed", ());
+    }
+}
+
+fn apply_click_through(app: &tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    let runtime = app.state::<Runtime>();
+    let (mode, backdrop_active) = {
+        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        state.click_through = enabled;
+        (state.mode, state.backdrop_active())
+    };
+    if let Some(main) = app.get_webview_window("main") {
+        windowing::sync_window_ex_style(&main, enabled && mode == IslandMode::Compact, backdrop_active)?;
+    }
+    if let Ok(checks) = runtime.tray_checks.lock() {
+        if let Some(items) = checks.as_ref() {
+            let _ = items.click_through.set_checked(enabled);
+        }
+    }
+    let changed = runtime.status.lock().is_ok_and(|mut status| {
+        let previous = status.click_through;
+        status.click_through = enabled;
+        previous != enabled
+    });
+    if changed {
+        let _ = app.emit("runtime-status-changed", ());
+    }
+    Ok(enabled)
+}
+
+fn apply_hover_paused(app: &tauri::AppHandle, paused: bool) -> Result<bool, String> {
+    let runtime = app.state::<Runtime>();
+    {
+        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        state.hover_paused = paused;
+    }
+    if let Ok(checks) = runtime.tray_checks.lock() {
+        if let Some(items) = checks.as_ref() {
+            let _ = items.hover_paused.set_checked(paused);
+        }
+    }
+    let changed = runtime.status.lock().is_ok_and(|mut status| {
+        let previous = status.hover_paused;
+        status.hover_paused = paused;
+        previous != paused
+    });
+    if changed {
+        let _ = app.emit("runtime-status-changed", ());
+    }
+    Ok(paused)
+}
+
+#[tauri::command]
+fn set_click_through(enabled: bool, app: tauri::AppHandle) -> Result<bool, String> {
+    apply_click_through(&app, enabled)
+}
+
+#[tauri::command]
+fn set_hover_paused(paused: bool, app: tauri::AppHandle) -> Result<bool, String> {
+    apply_hover_paused(&app, paused)
+}
+
+#[tauri::command]
+fn get_backdrop_frame(runtime: State<'_, Runtime>) -> Option<backdrop::BackdropFrame> {
+    runtime.backdrop.latest_frame()
+}
+
+fn toggle_exclude_from_capture_setting(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let runtime = app.state::<Runtime>();
+        let Ok(snapshot) = runtime.store.load_snapshot() else { return };
+        let mut settings = snapshot.data.settings;
+        settings.exclude_from_capture = !settings.exclude_from_capture;
+        match runtime.store.apply(snapshot.generation, Operation::SetSettings { settings }) {
+            Ok(mutation) if mutation.applied => {
+                refresh_window_settings(&app, &mutation.snapshot, false);
+                notify_changes(&app);
+            }
+            Ok(mutation) => {
+                if let Some(message) = mutation.error {
+                    emit_native_error(&app, message);
+                }
+            }
+            Err(message) => emit_native_error(&app, message),
+        }
+    });
 }
 
 fn update_top_edge_status(app: &tauri::AppHandle, blocked: bool) {
@@ -545,6 +797,7 @@ async fn hide_reminders(app: tauri::AppHandle, only_if_empty: Option<bool>) -> R
         }
         if let Some(window) = app.get_webview_window("reminders") {
             windowing::set_visible(&window, false)?;
+            aux_windows::mark_aux_hidden(&app, "reminders");
         }
         Ok(())
     })
@@ -579,7 +832,9 @@ fn show_reminders(app: &tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?
     };
     windowing::configure_app_frame(&window)?;
+    apply_window_capture_exclusion(app, &window);
     windowing::set_visible(&window, true)?;
+    aux_windows::mark_aux_visible(app, "reminders");
     let _ = app.emit("reminders-changed", ());
     Ok(())
 }
@@ -635,16 +890,23 @@ fn set_island_mode(
     };
     runtime.window_changed.notify_one();
     if current.suppressed {
+        runtime.backdrop.set_active(false, false);
         return Ok(());
     }
     let window = app.get_webview_window("main").ok_or("主窗口不可用")?;
+    if current.mode != IslandMode::Compact || current.dock != "float" || current.suppressed {
+        ball_tip::dismiss_for_window(&window);
+    }
     if !changed {
+        runtime.backdrop.set_active(current.backdrop_active(), false);
         if activate && !current.waiting_for_top_edge() && !window.is_focused().map_err(|e| e.to_string())? {
             windowing::activate_window(&window)?;
         }
         return Ok(());
     }
-    current.arrange(&window, activate)
+    let result = current.arrange(&window, activate);
+    runtime.backdrop.set_active(current.backdrop_active(), true);
+    result
 }
 
 #[tauri::command]
@@ -768,6 +1030,9 @@ fn drag_desktop_surface(
     let runtime = app.state::<Runtime>();
     ensure_not_restoring(&runtime)?;
     // HWND 需要主线程响应。按下鼠标时主线程也可能正在关闭标题提示并等待窗口锁。
+    if native_pointer == Some(DragPointer::Start) || mode == IslandMode::Compact {
+        ball_tip::dismiss_for_window(source);
+    }
     let pointer_start = if native_pointer == Some(DragPointer::Start) {
         windowing::drag_cursor_start(source)
     } else {
@@ -802,6 +1067,7 @@ fn drag_desktop_surface(
         cursor_start,
     };
     let (position, monitor) = windowing::drag_floating_surface(source, &drag, dx, dy)?;
+    runtime.backdrop.notify_geometry_changed();
     if commit {
         let operation = if mode == IslandMode::Peek {
             Operation::SetPaperPanelPosition { position, dock: current.dock, monitor }
@@ -1011,6 +1277,80 @@ async fn open_library_directory(source: tauri::WebviewWindow, app: tauri::AppHan
 }
 
 #[tauri::command]
+async fn open_directory_path(
+    directory: String,
+    source: tauri::WebviewWindow,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = std::path::PathBuf::from(directory.trim());
+        if !path.is_dir() {
+            return Err("目标目录不存在或无法访问。".into());
+        }
+        let owner = source.hwnd().map_err(|error| error.to_string())?.0;
+        native_io::open_library_directory(owner, &path)
+    })
+    .await
+    .map_err(|_| "无法打开指定目录。".to_owned())?
+}
+
+#[tauri::command]
+async fn export_markdown_vault(
+    target_dir: Option<String>,
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<Option<markdown_export::MarkdownExportResult>, String> {
+    let from_quick_find = source.label() == quick_find::LABEL;
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        ensure_not_restoring(&runtime)?;
+        let destination = match target_dir {
+            Some(raw) if !raw.trim().is_empty() => std::path::PathBuf::from(raw.trim()),
+            _ => {
+                let owner = if from_quick_find {
+                    // 置顶的全局命令面板会遮挡系统目录选择器，先同步收起再弹出对话框。
+                    quick_find::close_for_dialog(&app);
+                    std::ptr::null_mut()
+                } else {
+                    source.hwnd().map_err(|error| error.to_string())?.0
+                };
+                let Some(chosen) = native_io::choose_directory(owner, "选择导出 Markdown 文件夹的位置")? else {
+                    return Ok(None);
+                };
+                chosen
+            }
+        };
+        let snapshot = runtime.store.load_snapshot()?;
+        let active_dir = runtime.store.active_directory()?;
+        let exported = markdown_export::export_snapshot_to_markdown(&snapshot, &active_dir, &destination)?;
+        if from_quick_find {
+            let _ = native_io::open_library_directory(std::ptr::null_mut(), std::path::Path::new(&exported.directory));
+        }
+        Ok(Some(exported))
+    })
+    .await
+    .map_err(|_| "导出 Markdown 文件夹失败。".to_owned())?
+}
+
+#[tauri::command]
+async fn search_entries_fts(
+    query: String,
+    include_archived: bool,
+    limit: Option<usize>,
+    app: tauri::AppHandle,
+) -> Result<Vec<search_index::FtsSearchHit>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let runtime = app.state::<Runtime>();
+        let snapshot = runtime.store.load_snapshot()?;
+        let active_dir = runtime.store.active_directory()?;
+        runtime
+            .search_index
+            .search(&active_dir, &snapshot, &query, include_archived, limit.unwrap_or(40))
+    })
+    .await
+    .map_err(|_| "全文检索暂时不可用。".to_owned())?
+}
+
+#[tauri::command]
 async fn preview_library(
     rollback: bool,
     source: tauri::WebviewWindow,
@@ -1095,6 +1435,7 @@ fn replace_data(
         .map_err(|_| "纸笺中心请求暂不可用")?;
     let (mut snapshot, entry_edits) = {
         let mut claims = runtime.entry_edit_claims.lock().map_err(|_| "编辑状态暂不可用")?;
+        runtime.search_index.close();
         let snapshot = change(&runtime)?;
         let entry_edits = claims.sync_generation(snapshot.generation).then(|| claims.snapshot());
         (snapshot, entry_edits)
@@ -1116,6 +1457,8 @@ fn replace_data(
     if let Some(window) = app.get_webview_window("reminders") {
         if let Err(message) = windowing::set_visible(&window, false) {
             emit_native_error(app, message);
+        } else {
+            aux_windows::mark_aux_hidden(app, "reminders");
         }
     }
     notify_changes(app);
@@ -1296,6 +1639,8 @@ fn exit_inner(app: &tauri::AppHandle) -> Result<(), String> {
     if snapshot.saved_revision < snapshot.revision || snapshot.save_error.is_some() {
         return Err("仍有内容未保存，请重试保存或使用救援导出。".into());
     }
+    runtime.search_index.close();
+    runtime.backdrop.shutdown();
     app.exit(0);
     Ok(())
 }
@@ -1311,6 +1656,15 @@ fn request_open(app: &tauri::AppHandle) {
     // 窗口就绪前也保留一次请求，尺寸和焦点由快记完成草稿检查后再更改。
     app.state::<Runtime>().capture_requested.store(true, Ordering::Relaxed);
     let _ = app.emit_to("main", "capture-requested", ());
+}
+
+fn request_toggle_island(app: &tauri::AppHandle) {
+    let runtime = app.state::<Runtime>();
+    if let Ok(mut state) = runtime.window.lock() {
+        state.manual_until = Instant::now() + Duration::from_secs(5);
+        state.suppressed = false;
+    }
+    let _ = app.emit_to("main", "toggle-island-requested", ());
 }
 
 #[tauri::command]
@@ -1385,6 +1739,8 @@ fn reveal_top_edge(window: &tauri::WebviewWindow, epoch: u32, zone: windowing::T
                 }
             }
             emit_native_error(app, message);
+        } else {
+            runtime.backdrop.set_active(current.backdrop_active(), true);
         }
         runtime.window_changed.notify_one();
     }) {
@@ -1413,7 +1769,7 @@ fn refresh_island_display(
     let Ok(previous) = runtime.window.lock().map(|state| state.clone()) else { return };
     let fullscreen = previous.hide_fullscreen && Instant::now() > previous.manual_until
         && windowing::fullscreen_on_placement(window, &previous.placement_monitors());
-    let blocked = previous.dock == "top" && previous.top_auto_hide
+    let blocked = previous.dock == "top" && previous.top_auto_hide && !previous.edge_strip
         && windowing::top_auto_hide_bar(window, previous.monitor.as_deref());
     let new_fingerprint = windowing::screen_fingerprint(window);
     let screens_changed = *fingerprint != new_fingerprint;
@@ -1421,7 +1777,8 @@ fn refresh_island_display(
         let Ok(mut state) = runtime.window.lock() else { return };
         if state.monitor != previous.monitor || state.dock != previous.dock
             || state.placement_monitors() != previous.placement_monitors()
-            || state.top_auto_hide != previous.top_auto_hide || state.hide_fullscreen != previous.hide_fullscreen
+            || state.top_auto_hide != previous.top_auto_hide || state.edge_strip != previous.edge_strip
+            || state.hide_fullscreen != previous.hide_fullscreen
         {
             return;
         }
@@ -1436,9 +1793,13 @@ fn refresh_island_display(
     };
     update_top_edge_status(app, blocked);
     if (changed || screens_changed) && (!current.suppressed || changed) {
+        if current.suppressed {
+            ball_tip::dismiss_for_window(window);
+        }
         if let Err(message) = current.arrange(window, false) {
             emit_native_error(app, message);
         }
+        runtime.backdrop.set_active(current.backdrop_active(), true);
     }
     if screens_changed {
         *fingerprint = new_fingerprint;
@@ -1552,12 +1913,18 @@ fn start_shortcut_thread(app: tauri::AppHandle) {
         use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
         const CAPTURE_HOTKEY: usize = 1;
         const QUICK_FIND_HOTKEY: usize = 2;
+        const TOGGLE_ISLAND_HOTKEY: usize = 3;
+        const CLICK_THROUGH_HOTKEY: usize = 4;
         let modifiers = MOD_ALT | MOD_CONTROL | MOD_NOREPEAT;
         let registered = RegisterHotKey(std::ptr::null_mut(), CAPTURE_HOTKEY as i32, modifiers, 0x4E) != 0;
         let quick_find_registered = RegisterHotKey(std::ptr::null_mut(), QUICK_FIND_HOTKEY as i32, modifiers, 0x46) != 0;
+        let toggle_island_registered = RegisterHotKey(std::ptr::null_mut(), TOGGLE_ISLAND_HOTKEY as i32, modifiers, 0x49) != 0;
+        let click_through_registered = RegisterHotKey(std::ptr::null_mut(), CLICK_THROUGH_HOTKEY as i32, modifiers, 0x50) != 0;
         if let Ok(mut status) = app.state::<Runtime>().status.lock() {
             status.shortcut_registered = registered;
             status.quick_find_shortcut_registered = quick_find_registered;
+            status.toggle_island_shortcut_registered = toggle_island_registered;
+            status.click_through_shortcut_registered = click_through_registered;
         }
         let _ = app.emit("runtime-status-changed", ());
         if !registered {
@@ -1566,7 +1933,7 @@ fn start_shortcut_thread(app: tauri::AppHandle) {
         if !quick_find_registered {
             emit_native_error(&app, "Ctrl+Alt+F 已被其他程序使用，可从托盘或纸笺中心打开全局快速定位。".into());
         }
-        if !registered && !quick_find_registered {
+        if !registered && !quick_find_registered && !toggle_island_registered && !click_through_registered {
             return;
         }
         let mut message: MSG = std::mem::zeroed();
@@ -1575,6 +1942,13 @@ fn start_shortcut_thread(app: tauri::AppHandle) {
                 match message.wParam {
                     CAPTURE_HOTKEY if registered => request_open(&app),
                     QUICK_FIND_HOTKEY if quick_find_registered => quick_find::request_open(&app),
+                    TOGGLE_ISLAND_HOTKEY if toggle_island_registered => request_toggle_island(&app),
+                    CLICK_THROUGH_HOTKEY if click_through_registered => {
+                        let next = !app.state::<Runtime>().window.lock().is_ok_and(|s| s.click_through);
+                        if let Err(err) = apply_click_through(&app, next) {
+                            emit_native_error(&app, err);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1584,6 +1958,12 @@ fn start_shortcut_thread(app: tauri::AppHandle) {
         }
         if quick_find_registered {
             UnregisterHotKey(std::ptr::null_mut(), QUICK_FIND_HOTKEY as i32);
+        }
+        if toggle_island_registered {
+            UnregisterHotKey(std::ptr::null_mut(), TOGGLE_ISLAND_HOTKEY as i32);
+        }
+        if click_through_registered {
+            UnregisterHotKey(std::ptr::null_mut(), CLICK_THROUGH_HOTKEY as i32);
         }
     }).is_err() {
         emit_native_error(&app, "无法启动全局快捷键，可从托盘打开快速记录和全局快速定位。".into());
@@ -1607,14 +1987,17 @@ pub fn run() {
         }))
         .manage(Runtime {
             store,
+            search_index: search_index::SearchIndex::default(),
             sales_license,
             directory,
             status: Mutex::new(RuntimeStatus::default()),
+            tray_checks: Mutex::new(None),
             window_creation: Mutex::new(()),
             workbench_request: Mutex::new(None),
             capture_requested: AtomicBool::new(false),
             quick_find_session: Mutex::new(None),
             note_geometry: Mutex::new(BTreeMap::new()),
+            hidden_aux_since: Mutex::new(BTreeMap::new()),
             calendar_change: Mutex::new(()),
             entry_edit_claims: Mutex::default(),
             draft_editors: Mutex::new(BTreeSet::new()),
@@ -1623,6 +2006,7 @@ pub fn run() {
             lifecycle: Mutex::new(()),
             restoring: Mutex::new(None),
             window_changed: Condvar::new(),
+            backdrop: backdrop::BackdropController::default(),
             window: Mutex::new(WindowState {
                 mode: IslandMode::Compact,
                 generation: None,
@@ -1644,6 +2028,14 @@ pub fn run() {
                 floating_auto_shape: false,
                 floating_shape_override: None,
                 top_auto_hide: false,
+                edge_strip: false,
+                liquid_edge: false,
+                exclude_from_capture: false,
+                backdrop_island: false,
+                backdrop_ball: false,
+                backdrop_panel: false,
+                click_through: false,
+                hover_paused: false,
                 top_auto_hide_blocked: false,
                 top_edge_listener_ready: false,
                 top_edge_revealed: false,
@@ -1684,6 +2076,9 @@ pub fn run() {
             edit_claims::get_entry_edit_owners,
             entry_history,
             set_island_mode,
+            set_click_through,
+            set_hover_paused,
+            get_backdrop_frame,
             take_capture_request,
             mark_top_edge_listener_ready,
             ack_top_island_pointer,
@@ -1696,12 +2091,17 @@ pub fn run() {
             open_entry_reference,
             find_missing_file_references,
             open_markdown_link,
+            attachments::save_markdown_image,
+            attachments::read_markdown_image,
             export_backup,
+            export_markdown_vault,
             export_trial_package,
             preview_backup,
             restore_backup,
             library_info,
             open_library_directory,
+            open_directory_path,
+            search_entries_fts,
             preview_library,
             switch_library,
             exit_app,
@@ -1783,6 +2183,7 @@ pub fn run() {
                 let runtime = app.state::<Runtime>();
                 if let Ok(mut window) = runtime.window.lock() {
                     let settings = snapshot.data.settings;
+                    window.sync_backdrop_flags(&settings);
                     window.dock = settings.dock;
                     window.monitor = settings.monitor;
                     window.floating_cross_monitor = settings.floating_island_cross_monitor;
@@ -1799,16 +2200,51 @@ pub fn run() {
                     window.floating_shape = settings.floating_island_shape;
                     window.floating_auto_shape = settings.floating_island_auto_shape;
                     window.top_auto_hide = settings.top_island_auto_hide;
+                    window.edge_strip = settings.edge_strip;
+                    window.liquid_edge = settings.island_liquid_edge;
+                    window.exclude_from_capture = settings.exclude_from_capture;
                     window.hide_fullscreen = settings.hide_fullscreen;
                 };
             }
+            let initial_exclude = app.state::<Runtime>().window.lock().is_ok_and(|w| w.exclude_from_capture);
             let open = MenuItem::with_id(app, "open", "快速记录", true, None::<&str>)?;
+            let toggle_panel = MenuItem::with_id(app, "toggle-panel", "展开 / 收起纸笺面板", true, None::<&str>)?;
+            let quick_find = MenuItem::with_id(app, "quick-find", "全局快速定位", true, None::<&str>)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
             let workbench = MenuItem::with_id(app, "workbench", "打开纸笺中心", true, None::<&str>)?;
-            let exit = MenuItem::with_id(app, "exit", "退出悬笺（停止提醒）", true, None::<&str>)?;
             let calendar = MenuItem::with_id(app, "calendar", "打开月历", true, None::<&str>)?;
             let reminder = MenuItem::with_id(app, "reminders", "待处理提醒", true, None::<&str>)?;
-            let quick_find = MenuItem::with_id(app, "quick-find", "全局快速定位", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quick_find, &workbench, &calendar, &reminder, &exit])?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let hover_paused_item = CheckMenuItem::with_id(app, "hover-paused", "暂停悬停展开（长关）", true, false, None::<&str>)?;
+            let click_through_item = CheckMenuItem::with_id(app, "click-through", "鼠标穿透（只看不误点）", true, false, None::<&str>)?;
+            let exclude_capture_item = CheckMenuItem::with_id(app, "exclude-capture", "录屏 / 投屏时隐身", true, initial_exclude, None::<&str>)?;
+            let sep3 = PredefinedMenuItem::separator(app)?;
+            let exit = MenuItem::with_id(app, "exit", "退出悬笺（停止提醒）", true, None::<&str>)?;
+            if let Ok(mut checks) = app.state::<Runtime>().tray_checks.lock() {
+                *checks = Some(TrayChecks {
+                    click_through: click_through_item.clone(),
+                    hover_paused: hover_paused_item.clone(),
+                    exclude_from_capture: exclude_capture_item.clone(),
+                });
+            }
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &open,
+                    &toggle_panel,
+                    &quick_find,
+                    &sep1,
+                    &workbench,
+                    &calendar,
+                    &reminder,
+                    &sep2,
+                    &hover_paused_item,
+                    &click_through_item,
+                    &exclude_capture_item,
+                    &sep3,
+                    &exit,
+                ],
+            )?;
             let app_icon = app.default_window_icon().cloned().ok_or("悬笺应用图标不可用")?;
             TrayIconBuilder::with_id("edgenote-tray")
                 .icon(app_icon)
@@ -1817,6 +2253,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => request_open(app),
+                    "toggle-panel" => request_toggle_island(app),
                     "quick-find" => quick_find::request_open(app),
                     "workbench" => aux_windows::request_workbench(app, None, None, None),
                     "calendar" => aux_windows::request_calendar_view(app),
@@ -1824,6 +2261,19 @@ pub fn run() {
                         let app = app.clone();
                         std::thread::spawn(move || { if let Err(message) = show_reminders(&app) { let _ = app.emit("native-error", serde_json::json!({"message":message})); } });
                     },
+                    "hover-paused" => {
+                        let next = !app.state::<Runtime>().window.lock().is_ok_and(|s| s.hover_paused);
+                        if let Err(message) = apply_hover_paused(app, next) {
+                            emit_native_error(app, message);
+                        }
+                    }
+                    "click-through" => {
+                        let next = !app.state::<Runtime>().window.lock().is_ok_and(|s| s.click_through);
+                        if let Err(message) = apply_click_through(app, next) {
+                            emit_native_error(app, message);
+                        }
+                    }
+                    "exclude-capture" => toggle_exclude_from_capture_setting(app),
                     "exit" => {
                         let app = app.clone();
                         std::thread::spawn(move || {
@@ -1853,12 +2303,15 @@ pub fn run() {
             let current = {
                 let app_state = app.state::<Runtime>();
                 let mut state = app_state.window.lock().map_err(|_| "窗口状态暂不可用")?;
-                state.top_auto_hide_blocked = state.dock == "top" && state.top_auto_hide
+                state.top_auto_hide_blocked = state.dock == "top" && state.top_auto_hide && !state.edge_strip
                     && windowing::top_auto_hide_bar(&window, state.monitor.as_deref());
                 state.clone()
             };
             update_top_edge_status(app.handle(), current.top_auto_hide_blocked);
+            sync_capture_exclusion(app.handle(), current.exclude_from_capture);
             current.arrange(&window, false).map_err(std::io::Error::other)?;
+            backdrop::start_worker(app.handle().clone());
+            app.state::<Runtime>().backdrop.set_active(current.backdrop_active(), true);
             if let Some(path) = &deployment_receipt {
                 trial_package::announce_ready(path)?;
             }
@@ -1915,6 +2368,7 @@ pub fn run() {
                     if let Err(message) = aux_windows::persist_note_geometry(&reminder_app, false) {
                         emit_native_error(&reminder_app, message);
                     }
+                    aux_windows::reclaim_idle_windows(&reminder_app);
                 }
             });
             let app_handle = app.handle().clone();
@@ -1946,7 +2400,15 @@ pub fn run() {
             }
             tauri::WindowEvent::Destroyed => {
                 let app = window.app_handle();
-                if let Some(owners) = edit_claims::release_window_edits(app, window.label()) {
+                let label = window.label();
+                let runtime = app.state::<Runtime>();
+                if let Ok(mut hidden) = runtime.hidden_aux_since.lock() {
+                    hidden.remove(label);
+                }
+                if let Ok(mut editors) = runtime.draft_editors.lock() {
+                    editors.remove(label);
+                }
+                if let Some(owners) = edit_claims::release_window_edits(app, label) {
                     edit_claims::emit_owners(app, owners);
                 }
             }

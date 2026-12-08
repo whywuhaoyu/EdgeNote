@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { generateThemePalette } from './ai-client';
 import { AiComposer } from './AiComposer';
+import BallSpiritFace from './BallSpiritFace';
 import { Icon } from './icons';
-import { islandThemeStyle, readablePalette } from './island-appearance';
+import { islandThemeStyle, islandThemeTone, readablePalette } from './island-appearance';
 import { paletteNameLimit } from './types';
 import type { NamedPalette, PaletteColors, PaletteEditorDraft } from './types';
 import { useSettingsDrafts } from './settings-drafts';
@@ -30,8 +31,9 @@ function availableThemeName(value: string, palettes: readonly NamedPalette[]): s
 }
 
 function ThemePalettePreview({ colors }: { colors: PaletteColors }) {
-  return <div className="theme-palette-preview" style={islandThemeStyle('custom', colors)} role="img"
-    aria-label="主题效果示意，包括侧栏、纸笺正文、按钮、输入框、下拉框、开关、复选框、滑杆和状态标签">
+  const tone = islandThemeTone('custom', colors);
+  return <div className="theme-palette-preview" data-tone={tone} style={islandThemeStyle('custom', colors)} role="img"
+    aria-label="主题效果示意，包括侧栏、纸笺正文、按钮、输入框、下拉框、开关、复选框、滑杆、状态标签和悬笺球纸灵">
     <aside aria-hidden="true">
       <strong>纸笺看板</strong>
       <span className="theme-sample-selected"><Icon name="note" size={14} />全部纸笺</span>
@@ -56,6 +58,9 @@ function ThemePalettePreview({ colors }: { colors: PaletteColors }) {
         <span className="theme-sample-toggle" data-on /><span className="theme-sample-toggle" />
         <span className="theme-sample-check"><Icon name="check" size={12} /></span><span className="theme-sample-check" />
         <span className="theme-sample-slider" />
+        <span className="theme-sample-spirit" title="悬笺球纸灵预览">
+          <BallSpiritFace shape="circle" scenario="idle" motionEnabled={false} />
+        </span>
       </div>
     </div>
   </div>;

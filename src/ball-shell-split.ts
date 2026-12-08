@@ -16,8 +16,9 @@ export function playShellSplit(surface: HTMLElement, split: BallShellSplit, shap
       const x = side * (nx * gap + tx * slide) / (2 * aspect);
       const y = side * (ny * gap + ty * slide) / 2;
       const fit = 1 - Math.max(Math.abs(x),Math.abs(y)) / 50;
+      const brightness = side > 0 ? 1 + fold / 750 : 1 - fold / 320;
       return {offset:at, transform:`translate(${x}%, ${y}%) scale(${fit}) rotate3d(${tx}, ${ty}, 0, ${side * fold}deg)`,
-        filter:`brightness(${1 + side * fold / 300})`};
+        filter:`brightness(${brightness})`};
     });
     return piece.animate(frames, {...timing,id:'edgenote-shell-piece-' + side});
   });

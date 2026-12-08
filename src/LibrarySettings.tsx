@@ -23,6 +23,8 @@ export default function LibrarySettings({ children, busy, onChanged }: {
   const [trialPath, setTrialPath] = useState('');
   const [trialFeedback, setTrialFeedback] = useState<{ error?: string; copied?: boolean }>({});
   const [exportingTrial, setExportingTrial] = useState(false);
+  const [mdExport, setMdExport] = useState<api.MarkdownExportResult | null>(null);
+  const [exportingMd, setExportingMd] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const unavailable = busy || working || !api.isDesktop;
 
@@ -69,6 +71,21 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     if (working) return;
     setIssue('');
     setPreview(undefined);
+  }
+
+  function exportMarkdownFolder() {
+    void run(async () => {
+      setExportingMd(true);
+      try {
+        const result = await api.exportMarkdownVault();
+        if (result) {
+          setMdExport(result);
+          setNotice(`已导出 ${result.exportedNotes} 篇 Markdown（${result.copiedAttachments} 个附件）。`);
+        }
+      } finally {
+        setExportingMd(false);
+      }
+    });
   }
 
   function exportTrialPackage() {
@@ -135,6 +152,21 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     <section className="library-section" aria-labelledby="library-backup-heading">
       <h2 id="library-backup-heading">备份与恢复</h2>
       {children}
+      <div className="library-row">
+        <span>导出 Markdown 文件夹<small>按分类导出标准 .md、YAML 属性、[[双链]] 与本地图片，可直接用 Obsidian 打开</small></span>
+        <button type="button" className="plain-button" disabled={unavailable} onClick={exportMarkdownFolder}>
+          <Icon name="folderOpen" size={15} />{exportingMd ? '正在导出…' : '导出 Markdown'}
+        </button>
+      </div>
+      {mdExport && <div className="library-trial-result">
+        <p className="library-feedback" role="status">
+          已导出 {mdExport.exportedNotes} 篇纸笺（{mdExport.categories} 个分组、{mdExport.copiedAttachments} 个附件）· <PathLines path={mdExport.directory} />
+        </p>
+        <button type="button" className="plain-button" disabled={unavailable}
+          onClick={() => { void run(() => api.openDirectoryPath(mdExport.directory)); }}>
+          <Icon name="folderOpen" size={14} />打开导出目录
+        </button>
+      </div>}
     </section>
     <section className="library-section" aria-labelledby="library-trial-heading">
       <h2 id="library-trial-heading">分享悬笺</h2>

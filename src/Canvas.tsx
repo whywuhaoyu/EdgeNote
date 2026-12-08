@@ -9,6 +9,7 @@ import type { CanvasGroup, CanvasLink, CanvasNode, CanvasViewport, Category, Ent
 import PaperSelect from './PaperSelect';
 import { arrangeCanvas, type CanvasArrangeMode } from './canvas-layout';
 import { CanvasLinkLayer, CanvasRelationEditor } from './CanvasRelations';
+import { computeWikiCanvasEdges } from './wiki-links';
 
 type Point = { x: number; y: number };
 const gridSize = 24;
@@ -111,7 +112,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const [arrangeMode, setArrangeMode] = useState<CanvasArrangeMode>('grid');
   const [arranging, setArranging] = useState(false);
   const [arrangeError, setArrangeError] = useState('');
-  const [relation, setRelation] = useState<{ key: string; editing?: CanvasLink }>();
+  const [relation, setRelation] = useState<{ key: string; editing?: CanvasLink; prefill?: [string, string] }>();
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [camera, setCamera] = useState(workspace.viewport);
@@ -128,8 +129,8 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   const viewportTimer = useRef<ReturnType<typeof setTimeout>>();
   const viewportSave = useRef(onViewport);
   viewportSave.current = onViewport;
-  const openRelation = (editing?: CanvasLink) => {
-    setRelation({ key: crypto.randomUUID(), editing }); setNavigatorOpen(false); setHelpOpen(false);
+  const openRelation = (editing?: CanvasLink, prefill?: [string, string]) => {
+    setRelation({ key: crypto.randomUUID(), editing, prefill }); setNavigatorOpen(false); setHelpOpen(false);
   };
   const saveNodes = (nodes: Record<string, CanvasNode>) => {
     void onNodes(nodes).catch(reason => setArrangeError(reason instanceof Error ? reason.message : String(reason)));
@@ -188,6 +189,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
   });
   const shown = new Set(visible.map(item => item.id));
   const links = (workspace.links ?? []).filter(link => shown.has(link.sourceId) && shown.has(link.targetId));
+  const wikiLinks = useMemo(() => computeWikiCanvasEdges(visible, links), [visible, links]);
   const completed = new Set(completedIds);
   const categoryNames = new Map(categories.map(category => [category.id, category.name]));
   const locatingAvailable = !box && gesture.current?.mode !== 'pan' && !Object.keys(moving).length;
@@ -493,7 +495,7 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
       {arrangeError && <p role="alert" className="canvas-operation-error">{arrangeError}</p>}
       <div className="canvas-flyouts">
       {relation && <CanvasRelationEditor key={relation.key} editing={relation.editing}
-        entries={visible} links={links} selected={activeSelection} onSave={onSaveLink} onDelete={onDeleteLink}
+        entries={visible} links={links} selected={relation.prefill ?? activeSelection} onSave={onSaveLink} onDelete={onDeleteLink}
         onEdit={openRelation} onClose={() => setRelation(current => current === relation ? undefined : current)} />}
       {navigatorOpen && <CanvasNavigator entries={visible} completed={completed} categories={categoryNames}
         onClose={() => { setNavigatorOpen(false); navigatorButton.current?.focus({ preventScroll: true }); }}
@@ -545,7 +547,8 @@ export default function Canvas({ items, visible, workspace, generation, snapGrid
             <strong title={group.name}>{group.name}</strong><span className="canvas-group-count">{groupTotals.get(id)} 张纸笺</span>
           </div>
         </div>)}
-        <CanvasLinkLayer links={links} nodes={drawn} onEdit={openRelation} />
+        <CanvasLinkLayer links={links} wikiLinks={wikiLinks} nodes={drawn} onEdit={openRelation}
+          onPromoteWikiLink={edge => openRelation(undefined, [edge.sourceId, edge.targetId])} />
         {visible.map(item => {
           const node = drawn[item.id];
           const [title, ...lines] = item.text.split('\n');

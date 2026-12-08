@@ -1,5 +1,4 @@
 import { years as calendarData } from './china-workdays.json';
-import { Solar } from 'lunar-javascript';
 import type { Entry, Schedule, WeekStart } from './types';
 
 export function dateKey(date: Date): string {
@@ -141,6 +140,8 @@ export function entriesOn(items: Entry[], date: Date): Entry[] {
   return Array.from(new Set(occurrencesOn(items, date).map(value => value.item)));
 }
 
+export const calendarCreateFormId = 'workbench-calendar-create';
+
 export interface Occurrence { item: Entry; originalDate: string; date: string; time: string | null; done: boolean }
 
 export function compareOccurrenceTime(a: Occurrence, b: Occurrence) {
@@ -250,29 +251,6 @@ export function monthDays(month: Date, weekStart: WeekStart = 'monday'): Date[] 
   const leadingDays = (start.getDay() - firstWeekday + 7) % 7;
   start.setDate(1 - (leadingDays || 7));
   return Array.from({ length: 42 }, (_, index) => localDay(start.getFullYear(), start.getMonth(), start.getDate() + index));
-}
-
-export function calendarLunarDay(date: Date) {
-  const solar = Solar.fromYmd(date.getFullYear(), date.getMonth() + 1, date.getDate());
-  const lunar = solar.getLunar();
-  const solarTerm = lunar.getJieQi();
-  const festivals = [...lunar.getFestivals(), ...solar.getFestivals().filter(name =>
-    name === '元旦节' || name === '劳动节' || name === '国庆节')];
-  const month = `${lunar.getMonthInChinese()}月`;
-  const day = lunar.getDayInChinese();
-  return {
-    lunarDate: `${month}${day}`, ganZhi: lunar.getDayInGanZhi(), solarTerm, festivals,
-    label: solarTerm || festivals[0] || (lunar.getDay() === 1 ? month : day),
-    phenology: solarTerm ? lunar.getWuHou() : '',
-  };
-}
-
-export function lunarLabel(date: Date): string {
-  return calendarLunarDay(date).label;
-}
-
-export function lunarFull(date: Date): string {
-  return calendarLunarDay(date).lunarDate;
 }
 
 export const categoryColors = ['#547a9a', '#8a8b64', '#9b7d91', '#7b9690', '#ad8a62', '#808caa'];

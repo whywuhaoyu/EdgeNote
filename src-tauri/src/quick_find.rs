@@ -13,8 +13,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 pub const LABEL: &str = "quick-find";
-const WIDTH: f64 = 576.0;
-const HEIGHT: f64 = 340.0;
+const WIDTH: f64 = 592.0;
+const HEIGHT: f64 = 404.0;
 static NEXT_REQUEST: AtomicU32 = AtomicU32::new(1);
 
 #[derive(Clone, Copy)]
@@ -70,6 +70,7 @@ pub enum QuickFindSection {
     Today,
     All,
     Calendar,
+    Settings,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +117,7 @@ fn workbench_request(
                 QuickFindSection::Today => WorkbenchSection::Today,
                 QuickFindSection::All => WorkbenchSection::All,
                 QuickFindSection::Calendar => WorkbenchSection::Calendar,
+                QuickFindSection::Settings => WorkbenchSection::Settings,
             },
             None,
         ),
@@ -232,6 +234,7 @@ fn open(app: &AppHandle, from_toolbar: bool) -> Result<(), String> {
             .build()
             .map_err(|error| error.to_string())?;
             windowing::configure_app_frame(&window)?;
+            crate::apply_window_capture_exclusion(app, &window);
             window
         }
     };
@@ -290,6 +293,17 @@ pub fn request_close(app: &AppHandle) {
             crate::emit_native_error(&app, message);
         }
     });
+}
+
+/// 打开原生目录选择器前同步收起置顶的快速定位窗，避免遮挡系统对话框。
+pub(crate) fn close_for_dialog(app: &AppHandle) {
+    let runtime = app.state::<Runtime>();
+    if let Ok(mut session) = runtime.quick_find_session.lock() {
+        if let Some(window) = app.get_webview_window(LABEL) {
+            let _ = hide(&window, None);
+        }
+        *session = None;
+    };
 }
 
 #[tauri::command]

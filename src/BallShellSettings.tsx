@@ -228,7 +228,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   function refineProposal() {
     if (!proposal || !mounted.current) return;
     const seed = summarizeShellForRefine(proposal);
-    setDraft('shell', old => ({ ...old, composer: { ...old?.composer, description: seed, suggestion: undefined } }));
+    setDraft('shell', old => ({ ...old, composer: { ...old?.composer, description: seed, authoredDirection: seed, suggestion: undefined } }));
     setShowAi(true);
     setNotice({ text: '已带入当前动效基调，请在下方补充微调要求后重新生成。' });
   }
@@ -397,8 +397,8 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
           {SHELL_QUICK_PROMPTS.map(item => (
             <button key={item.label} type="button" className="ball-shell-quick-chip" disabled={Boolean(busy)}
               onClick={() => {
-                setDraft('shell', old => ({ ...old, composer: { ...old?.composer, description: item.prompt, suggestion: undefined } }));
-                setNotice({ text: `已填入「${item.label}」多态描述，可直接点「生成预览」或按喜好改写。` });
+                setDraft('shell', old => ({ ...old, composer: { ...old?.composer, description: item.prompt, authoredDirection: item.prompt, suggestion: undefined } }));
+                setNotice({ text: `已填入「${item.label}」详细多态描述，可直接点「生成预览」或点「AI 帮我写描述」继续延展。` });
               }}>
               {item.label}
             </button>
@@ -410,6 +410,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         placeholder="写下你想看到的变化，或点上方灵感标签一键填充。"
         generate={request => generateBallShell({ ...request, ballContext: currentBallContext() })} onGenerated={candidate => preview(candidate, true)} onOpenServices={onOpenAiSettings}
         onPromptInvalidated={() => {
+          setNotice(undefined);
           if (draft?.fromAi) {
             setDraft('shell', old => old && {...old, candidate: undefined, fromAi: undefined});
             if (selected === 'proposal') choose(settings.activeBallShell ?? '');
@@ -422,14 +423,38 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
 }
 
 const SHELL_QUICK_PROMPTS: ReadonlyArray<{ label: string; prompt: string }> = [
-  { label: '星轨流光', prompt: '日常时一道青玉拖尾光弧沿球缘匀速绕行巡游，悬停轻抬并沿球缘勾亮一圈细光，按下果断沉压并在松手短促回弹。' },
-  { label: '双色极光', prompt: '日常时球面相对两侧泛起青绿与琥珀金双色柔光极光带错拍流动，悬停轻浮提亮，按下柔润压扁并弹性回位。' },
-  { label: '水波涟漪', prompt: '日常时两圈清透细亮水波纹由内向外错拍扩散消隐，悬停泛起单圈细光微浮，按下轻快下沉回弹。' },
-  { label: '琉璃掠光', prompt: '日常时两条斜向琉璃反光切面错拍掠过球缘并配呼应细弧，悬停高光定格微抬，按下有分量地压扁回位。' },
-  { label: '雷达扫光', prompt: '日常时一道柔和青蓝扇形光束带着领航亮弧沿球缘匀速扫过，悬停定格提亮，按下利落沉弹。' },
-  { label: '果冻弹跳', prompt: '日常时球身轻盈呼吸微浮，悬停活泼上抬并伴细光勾边，按下像果冻般明显压扁且松手带过冲回弹。' },
-  { label: '斜切合拢', prompt: '日常时球面沿斜向缓缓错开一线细缝后精准合拢，悬停轻轻错开定格，按下利落压实回弹。' },
-  { label: '呼吸光环', prompt: '日常时球缘外圈细光环随呼吸柔和微胀收放，底部承托一抹柔边光晕，悬停提亮，按下轻沉回弹。' },
+  {
+    label: '星轨流光',
+    prompt: '日常循环约 3.4 秒一轮，一道青玉冷光配冰白亮芯的拖尾光弧紧贴球缘外圈匀速顺时针绕行一圈，尾迹柔和渐隐且首尾自然衔接，所有光效留在外圈不侵占中心图标、纸灵与右上角数字。悬停时整球轻快上浮并沿球缘一笔画勾亮一段细光弧定格，移开后平稳回位。按下时球身干脆向下轻沉微收，松手后短促弹性回弹站稳，浅色宣纸与深色磨砂球面均清透分明。',
+  },
+  {
+    label: '双色极光',
+    prompt: '日常循环约 3.8 秒一轮，球面相对两侧外圈泛起青绿与琥珀金两道双色柔光极光带，错拍沿球缘弧度轻盈流动并交替明暗吐纳，中段留出柔和呼吸感后再无缝接回起点，中心读数区始终保持纯净留白。悬停时球身微微上浮，外圈收亮一圈柔光环保持定格，移开后柔和恢复。按下时球身柔润下沉蓄力，松手带轻微过冲弹性回位，浅深主题下色彩过渡自然不刺眼。',
+  },
+  {
+    label: '水波涟漪',
+    prompt: '日常循环约 3.2 秒一轮，两圈清透湖蓝配浅银高光的细亮水波涟漪从球面内环依次错拍向外扩散，掠过球缘时由亮转柔并渐隐消散，末拍留短暂停顿再开启下一轮，细环避开中心文字与右上角徽标。悬停时外圈泛起单圈清晰细亮波纹并伴球身轻浮定格，移开后顺滑褪去回位。按下时球身利落下沉微收，松手轻快弹回原位，小尺寸桌面球上层次干脆耐看。',
+  },
+  {
+    label: '琉璃掠光',
+    prompt: '日常循环约 3.2 秒一轮，两条斜向琉璃曲面高光切面与呼应细弧贴着球缘曲率错拍掠过，采用冷青配冰白亮边，掠至高点时光泽收细渐隐并在尾段留白停顿，绝不遮挡中心读数与纸灵表情。悬停时球身轻抬微亮，斜向曲面高光定格在球缘一侧形成晶莹反光感，移开后柔和退回。按下时球身沉稳下压并横向略展，松手干脆回弹归位，浅深底色下都具通透玻璃质感。',
+  },
+  {
+    label: '雷达扫光',
+    prompt: '日常循环约 3.0 秒一轮，一道柔和青蓝扇形光束带着锋利领航亮弧沿球缘外圈顺时针匀速扫过一整圈，光束明暗层次克制且完全贴边展开，保留中心区域清晰可读。悬停时球身微微抬升，扫光放缓并在球缘亮弧处定格提亮，移开后平稳回到巡扫节奏。按下时球身短促收紧下沉并给出明确按键反馈，松手后利落弹回站稳，在深色磨砂球与浅色宣纸球上同样辨识度出众。',
+  },
+  {
+    label: '果冻弹跳',
+    prompt: '日常循环约 2.8 秒一轮，整颗球身像轻盈果冻般做柔和的体积守恒弹性起伏，伴随球缘外圈一抹暖玉柔光呼吸呼应，起落间有舒缓停顿、绝不晃花中心文字。悬停时整球活泼上抬并纵向轻舒，边缘勾起细亮光环保持浮起姿态，移开后轻巧落回。按下时整球带着真实重量感明显向下压扁并横向舒展，松手瞬间短促 Q 弹并带一拍轻柔过冲回稳，手感饱满治愈。',
+  },
+  {
+    label: '斜切合拢',
+    prompt: '日常循环约 3.4 秒一轮，真实球面沿对角线斜切缓缓错开一线精致细缝并轻微错位，在缝口停顿半拍透出微弱冷光层次后精准合拢复原，末段留静置呼吸间隙，中心读数保持单层连贯清晰。悬停时球面沿斜向轻巧错开半步定格展示结构感，移开后沿原路顺滑合拢。按下时球身干脆压实下沉并在松手后利落回弹，兼具精密机械秩序感与柔和克制的桌面陪伴气质。',
+  },
+  {
+    label: '呼吸光环',
+    prompt: '日常循环约 3.6 秒一轮，球缘外圈一道青玉细光环随呼吸节奏柔和微胀再轻缓收放，底部贴边承托一抹温润柔边光晕与之错拍呼应，明暗交替舒缓克制且完全避开中心图标、纸灵与右上角数字。悬停时整球轻浮微抬，外圈细光环提亮至清晰定格态，移开后慢慢回落收敛。按下时球身轻沉微收并给予清晰按压触感，松手后平稳弹性回位，浅色宣纸与深色磨砂主题下皆温柔耐看。',
+  },
 ];
 
 const sceneNames: Record<BallScenario,string> = {idle:'日常', empty:'空闲', upcoming:'下一件', hover:'悬停', pressed:'按下',

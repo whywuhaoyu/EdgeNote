@@ -1007,6 +1007,11 @@ impl Repository {
         Ok(outcome)
     }
 
+    pub fn active_directory(&self) -> Result<PathBuf, String> {
+        let state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
+        Ok(state.library.active_directory(&self.directory).to_path_buf())
+    }
+
     pub fn due(&self) -> Result<Vec<DueReminder>, String> {
         let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
         self.load(&mut state)?;
@@ -2117,9 +2122,10 @@ fn change(
             let opacity_changed = settings.surface_opacities.ball.replace(100) != Some(100);
             let display_changed = settings.floating_island_display.take().is_some();
             let empty_mode_changed = std::mem::take(&mut settings.floating_ball_empty_mode) != Default::default();
+            let spirit_changed = std::mem::replace(&mut settings.floating_ball_spirit, false);
             settings.floating_island_size = DEFAULT_FLOATING_ISLAND_SIZE;
             settings.floating_island_auto_shape = false;
-            return Ok(appearance_changed || size_changed || auto_shape_changed || material_changed || opacity_changed || display_changed || empty_mode_changed);
+            return Ok(appearance_changed || size_changed || auto_shape_changed || material_changed || opacity_changed || display_changed || empty_mode_changed || spirit_changed);
         }
         Operation::DeleteBallDesign { id } => {
             return ball_design::delete_from_library(&mut snapshot.data.settings, &id);

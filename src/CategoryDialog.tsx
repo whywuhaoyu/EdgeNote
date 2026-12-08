@@ -4,6 +4,7 @@ import { previewCategoryIcon, resolveCategoryIcons } from './category-icons';
 import { validateCategoryName } from './category-name';
 import { Icon, StitchIcon } from './icons';
 import type { Category, DefaultCategories } from './types';
+import './category-dialog.css';
 
 export default function CategoryDialog({ category, categories, defaults, nameLimit, onClose, onSave }: {
   category: Category & { trigger: HTMLButtonElement };

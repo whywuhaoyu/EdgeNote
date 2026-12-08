@@ -12,7 +12,8 @@ import { useDraftPersistence } from './draft-persistence';
 import { entryPriority, priorityLabels, priorityLevels, templateTextLimit, type CalendarPreferences as Preferences, type Draft, type Entry, type EntryTemplate, type PriorityLevel, type Snapshot } from './types';
 import type { useSnapshot } from './state';
 import { effectiveReminderAt } from './reminder-display';
-import { calendarLunarDay, calendarWorkStatus, categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
+import { calendarCreateFormId, calendarWorkStatus, categoryColor, dateKey, effectiveDay, hasWorkCalendar, occurrenceFor, occurrencesOn, monthDays, parseDay, scheduleForOccurrence, type Occurrence } from './calendar-utils';
+import { calendarLunarDay } from './lunar';
 import { calendarDayPreview, isOverdueCalendarTask, orderCalendarAgenda } from './calendar-display';
 import { matchesPaperQuery, parsePaperQuery } from './quick-find-search';
 import './calendar.css';
@@ -41,7 +42,7 @@ function MonthArrow({ next = false }: { next?: boolean }) {
   </svg>;
 }
 
-export const calendarCreateFormId = 'workbench-calendar-create';
+export { calendarCreateFormId };
 
 interface InlineCalendar {
   active: boolean;
@@ -421,7 +422,7 @@ export function CalendarView({ model, inline }: {
       const draftCategoryId = data?.categories.find(value => value.id === current.categoryId)?.id;
       const categoryId = (restoringLegacyDraft ? draftCategoryId : selectedCategory?.id ?? draftCategoryId) ??
         data?.defaultCategories?.[kind] ?? null;
-      const result = await dispatch({ type: 'saveEntry', id: attempt.id, expectedRevision: null, kind, text, textStyles, bodyFormat, tags,
+      const result = await dispatch({ type: 'saveEntry', id: attempt.id, expectedRevision: null, kind, text, textStyles, bodyFormat: bodyFormat ?? 'markdown', tags,
         checklist, priority: entryPriority(current), categoryId, draftId,
         schedule: { date: current.schedule?.date ?? selectedKey, time: null, remind: false, repeat: 'none' } }, expectedGeneration);
       if (generation.current !== attempt.generation) return;

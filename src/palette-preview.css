@@ -145,6 +145,20 @@
   border-radius: 999px;
   background: linear-gradient(to right, var(--palette-checked) 60%, var(--palette-control-border) 60%);
 }
+.theme-sample-spirit {
+  position: relative;
+  flex: none;
+  margin-inline-start: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--palette-border, var(--settings-line));
+  background: var(--island-paper);
+  --ball-paper: var(--island-paper);
+  --ball-readout: var(--island-ink);
+  --ball-accent: var(--island-brass);
+  overflow: hidden;
+}
 
 .theme-color-details {
   margin-block-start: 5px;

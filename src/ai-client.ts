@@ -33,7 +33,7 @@ export const getAiProviders = () => invoke<AiProvider[]>('get_ai_providers');
 export const saveAiCredential = (provider: string, apiKey: string) => invoke<boolean>('save_ai_credential', { provider, apiKey });
 export const removeAiCredential = (provider: string) => invoke<boolean>('remove_ai_credential', { provider });
 export const testAiConnection = (request: { provider: string; model: string; apiKey?: string }) =>
-  invoke<string>('test_ai_connection', { request });
+  invoke<string>('test_ai_connection', request);
 export function generateWithVariation<T>(command: string, request: AiRequest & { paperKind?: 'note' | 'template' }) {
   return invoke<T>(command, { request: { ...request, variation: crypto.randomUUID() } });
 }

@@ -30,8 +30,49 @@ export async function onNative<T = unknown>(event: string, callback: (payload: T
   return isDesktop ? listen<T>(event, event => callback(event.payload)) : () => undefined;
 }
 
-export async function runtimeStatus(): Promise<{ shortcutRegistered: boolean; quickFindShortcutRegistered: boolean; reminderError: string | null; topIslandAutoHideBlocked: boolean }> {
-  return isDesktop ? invoke('get_runtime_status') : { shortcutRegistered: true, quickFindShortcutRegistered: true, reminderError: null, topIslandAutoHideBlocked: false };
+export interface RuntimeStatus {
+  shortcutRegistered: boolean;
+  quickFindShortcutRegistered: boolean;
+  toggleIslandShortcutRegistered: boolean;
+  clickThroughShortcutRegistered: boolean;
+  reminderError: string | null;
+  topIslandAutoHideBlocked: boolean;
+  clickThrough: boolean;
+  hoverPaused: boolean;
+  excludeFromCaptureSupported: boolean;
+}
+
+export async function runtimeStatus(): Promise<RuntimeStatus> {
+  return isDesktop ? invoke<RuntimeStatus>('get_runtime_status') : {
+    shortcutRegistered: true,
+    quickFindShortcutRegistered: true,
+    toggleIslandShortcutRegistered: true,
+    clickThroughShortcutRegistered: true,
+    reminderError: null,
+    topIslandAutoHideBlocked: false,
+    clickThrough: false,
+    hoverPaused: false,
+    excludeFromCaptureSupported: true,
+  };
+}
+
+export async function setClickThrough(enabled: boolean): Promise<boolean> {
+  return isDesktop ? invoke<boolean>('set_click_through', { enabled }) : enabled;
+}
+
+export async function setHoverPaused(paused: boolean): Promise<boolean> {
+  return isDesktop ? invoke<boolean>('set_hover_paused', { paused }) : paused;
+}
+
+export interface BackdropFrame {
+  dataUrl: string;
+  luminance: number;
+  width: number;
+  height: number;
+}
+
+export async function getBackdropFrame(): Promise<BackdropFrame | null> {
+  return isDesktop ? invoke<BackdropFrame | null>('get_backdrop_frame') : null;
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {
@@ -154,4 +195,58 @@ export function previewLibrary(rollback: boolean): Promise<LibraryPreview | null
 export function switchLibrary(token: number): Promise<Mutation> { return invoke('switch_library', { token }); }
 export function getEntryHistory(entryId: string, generation: number): Promise<EntryHistoryRecord[]> {
   return invoke('entry_history', { entryId, generation });
+}
+
+const markdownImageCache = new Map<string, Promise<string>>();
+
+export function saveMarkdownImage(dataBase64: string): Promise<string> {
+  if (!isDesktop) return Promise.resolve(dataBase64);
+  return invoke<string>('save_markdown_image', { dataBase64 });
+}
+
+export function readMarkdownImage(asset: string): Promise<string> {
+  if (!asset.startsWith('edgenote-asset://')) return Promise.resolve(asset);
+  const cached = markdownImageCache.get(asset);
+  if (cached) return cached;
+  const req = isDesktop
+    ? invoke<string>('read_markdown_image', { asset }).catch(err => {
+        markdownImageCache.delete(asset);
+        throw err;
+      })
+    : Promise.reject(new Error('仅桌面端支持本地附件'));
+  markdownImageCache.set(asset, req);
+  return req;
+}
+
+export interface MarkdownExportResult {
+  directory: string;
+  exportedNotes: number;
+  copiedAttachments: number;
+  categories: number;
+}
+
+export function exportMarkdownVault(targetDir?: string): Promise<MarkdownExportResult | null> {
+  if (!isDesktop) return Promise.reject(new Error('请在 Windows 应用中导出 Markdown 目录。'));
+  return invoke<MarkdownExportResult | null>('export_markdown_vault', { targetDir: targetDir ?? null });
+}
+
+export function openDirectoryPath(directory: string): Promise<void> {
+  if (!isDesktop) return Promise.reject(new Error('请在 Windows 应用中打开目录。'));
+  return invoke('open_directory_path', { directory });
+}
+
+export interface FtsSearchHit {
+  id: string;
+  title: string;
+  snippet: string;
+  category: string;
+  kind: 'task' | 'note';
+  archived: boolean;
+  updatedAt: number;
+  score: number;
+}
+
+export function searchEntriesFts(query: string, includeArchived: boolean, limit = 40): Promise<FtsSearchHit[]> {
+  if (!isDesktop) return Promise.resolve([]);
+  return invoke<FtsSearchHit[]>('search_entries_fts', { query, includeArchived, limit });
 }

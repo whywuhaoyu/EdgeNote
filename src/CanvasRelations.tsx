@@ -3,15 +3,40 @@ import type { CanvasLink, CanvasNode, Entry } from './types';
 import { Icon } from './icons';
 import PaperSelect from './PaperSelect';
 import { canvasLinkPath } from './canvas-layout';
+import type { WikiCanvasEdge } from './wiki-links';
 
-export function CanvasLinkLayer({ links, nodes, onEdit }: {
-  links: CanvasLink[]; nodes: Record<string, CanvasNode>; onEdit: (link: CanvasLink) => void;
+export function CanvasLinkLayer({ links, wikiLinks = [], nodes, onEdit, onPromoteWikiLink }: {
+  links: CanvasLink[];
+  wikiLinks?: readonly WikiCanvasEdge[];
+  nodes: Record<string, CanvasNode>;
+  onEdit: (link: CanvasLink) => void;
+  onPromoteWikiLink?: (edge: WikiCanvasEdge) => void;
 }) {
   const marker = useId().replaceAll(':', '');
+  const wikiMarker = `${marker}-wiki`;
   return <svg className="canvas-links" aria-label="纸笺关系连线">
-    <defs><marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-      <path d="M 0 0 L 8 4 L 0 8" fill="none" stroke="currentColor" strokeWidth="1.5" />
-    </marker></defs>
+    <defs>
+      <marker id={marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+        <path d="M 0 0 L 8 4 L 0 8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </marker>
+      <marker id={wikiMarker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+        <path d="M 0 0 L 8 4 L 0 8" fill="none" stroke="currentColor" strokeWidth="1.4" opacity="0.72" />
+      </marker>
+    </defs>
+    {wikiLinks.map(edge => {
+      const curve = canvasLinkPath(nodes[edge.sourceId], nodes[edge.targetId]);
+      return <g key={edge.id} className="canvas-link canvas-link-wiki" role="button" tabIndex={0}
+        aria-label="双链自动关联，点击可转为命名关系" data-wiki-link-id={edge.id}
+        onPointerDown={event => event.stopPropagation()}
+        onClick={() => onPromoteWikiLink?.(edge)}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPromoteWikiLink?.(edge); }
+        }}>
+        <path className="canvas-link-hit" d={curve.path} />
+        <path className="canvas-link-line canvas-link-wiki-line" d={curve.path} markerEnd={`url(#${wikiMarker})`} />
+        <text x={curve.x} y={curve.y - 10} textAnchor="middle">{edge.label}</text>
+      </g>;
+    })}
     {links.map(link => {
       const curve = canvasLinkPath(nodes[link.sourceId], nodes[link.targetId]);
       const label = [...link.label];

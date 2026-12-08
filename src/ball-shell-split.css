@@ -39,7 +39,7 @@
   --split-top: 0%; --split-bottom: 100%;
 }
 .island-ball-surface[data-shape=capsule][data-shell-split] > .ball-split-piece { --split-top: 25%; --split-bottom: 75%; }
-[data-shell-split=diagonal] > [data-shell-piece="1"] { clip-path: polygon(var(--split-top) 0,100% 0,100% 100%,var(--split-bottom) 100%); }
+[data-shell-split=diagonal] > [data-shell-piece="1"] { clip-path: polygon(calc(var(--split-top) - 0.5px) 0,100% 0,100% 100%,calc(var(--split-bottom) - 0.5px) 100%); }
 [data-shell-split=diagonal] > [data-shell-piece="-1"] { clip-path: polygon(0 0,var(--split-top) 0,var(--split-bottom) 100%,0 100%); }
 [data-shell-split=horizontal] > [data-shell-piece="1"] { clip-path: inset(0 0 50%); }
 [data-shell-split=horizontal] > [data-shell-piece="-1"] { clip-path: inset(50% 0 0); }
@@ -57,6 +57,7 @@
   background: var(--material-fill); opacity: var(--material-alpha,100%);
 }
 [data-design-surface=artwork] :is(.ball-split-skin,.ball-split-backdrop) { background: transparent; border-color: transparent; box-shadow: none; }
+.ball-split-effect-overlay { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
 .ball-split-art { position: absolute; inset: 2px; width: calc(100% - 4px); height: calc(100% - 4px); }
 .ball-split-shell-art { position: absolute; inset: 0; width: 100%; height: 100%; }
 .island-ball-surface[data-ball-style=paper] .ball-split-skin > .island-ball-ring[data-plain-paper] { opacity: 0; }

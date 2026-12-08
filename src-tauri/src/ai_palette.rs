@@ -413,9 +413,9 @@ pub(crate) async fn test_ai_connection(
         .map_err(|_| "无法初始化模型连接。")?;
     let mut request = provider.request_body(model, "只回复一个好字", "好", CompletionFormat::PlainText);
     if request.get("max_completion_tokens").is_some() {
-        request["max_completion_tokens"] = json!(8);
+        request["max_completion_tokens"] = json!(64);
     } else {
-        request["max_tokens"] = json!(8);
+        request["max_tokens"] = json!(16);
     }
     let bytes = exchange(&client, provider.endpoint(), &key, &request, "模型服务返回格式异常。").await?;
     let response: Value = serde_json::from_slice(&bytes).map_err(|_| "模型服务返回格式异常。")?;
@@ -670,7 +670,8 @@ fn strip_suggestion_heading(text: &str) -> &str {
     let labels = [
         "以下是本轮主题描述", "以下是本轮配色描述", "以下是配色描述", "以下是主题描述",
         "以下是本轮悬笺球描述", "以下是球面描述", "悬笺球方案描述", "悬笺球描述", "球面描述",
-        "以下是球体动效描述", "球体动效描述", "主题配色描述", "主题描述", "配色描述", "描述", "Description", "description",
+        "以下是本轮球体动效描述", "以下是球体动效描述", "以下为球体动效描述", "悬笺球动效描述",
+        "球体动效方案", "球体动效描述", "动效描述", "主题配色描述", "主题描述", "配色描述", "描述", "Description", "description",
     ];
     labels.into_iter().find_map(|label| {
         let rest = heading.strip_prefix(label)?.trim_start_matches(' ').trim_start_matches("**");
@@ -769,7 +770,14 @@ fn suggestion_text(bytes: &[u8], target: SuggestionTarget) -> Result<String, Str
     }
     let mut description = if matches!(target, SuggestionTarget::Shell) {
         text.lines().map(str::trim).filter(|s| !s.is_empty())
-            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .map(|line| {
+                let cleaned = line
+                    .trim_start_matches(['-', '•', '·', '*'])
+                    .trim_start()
+                    .replace("**", "");
+                cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+            })
+            .filter(|line| !line.is_empty())
             .collect::<Vec<_>>().join("\n")
     } else {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -819,10 +827,6 @@ fn parse_directed_suggestion(bytes: &[u8], previous: &str, recent: &[RecentSugge
     let rules = target.rules();
     let description = suggestion_text(bytes, target)?;
     let description = if matches!(target,SuggestionTarget::Shell) {
-        if brief.is_some() && direction.trim().is_empty() &&
-            (description.chars().count() > 160 || description.split(['。','！','？']).filter(|s|!s.trim().is_empty()).count() > 2) {
-            return Err(suggestion_format_error(target, "请用一两句话描述可见动作，保留主体、变化和收尾"));
-        }
         if brief.is_some() && !variety::wants_legacy_ornament(direction) && variety::wants_legacy_ornament(&description) {
             return Err(suggestion_format_error(target, "这条建议回到了球外图标，请重新构思球面动作"));
         }
@@ -911,7 +915,7 @@ async fn exchange(
         .into());
     }
     let mut body = Vec::new();
-    let limit = if format_error == BALL_DESIGN_FORMAT_ERROR {
+    let limit = if matches!(format_error, BALL_DESIGN_FORMAT_ERROR | SHELL_FORMAT_ERROR) {
         DESIGN_RESPONSE_LIMIT
     } else {
         RESPONSE_LIMIT
@@ -980,16 +984,17 @@ fn generation_description(text: &str, max_chars: usize) -> Result<&str, String> 
 
 const PALETTE_PROMPT: &str = r##"为中文 Windows 纸笺应用设计一套完整主题，统一纸笺中心、纸笺面板、纸笺岛、悬笺球、独立纸笺、月历和对话框。用户的明暗、色相、材质意象和强调色偏好优先。适合日常长时间阅读，层次明确，色彩克制。
 
-按下列 18 个角色给出协调色值，所有角色都必须填写：
+按下列 19 个角色给出协调色值，所有角色都必须填写：
 - paper 用于纸笺卡片、编辑与阅读纸面；surface 用于窗口背景、标题栏、侧栏、面板、菜单和弹窗，与纸面有轻微层次。ink 用于标题、正文和主要图标；muted 用于日期、说明、占位、次要图标及禁用项。次要信息可轻一点，别让文字灰到读不清。
 - button、buttonText 是主按钮底和字；accent 是链接、次按钮文字、活跃图标与导航强调，和主按钮协调，但在纸面和较浅选中底上可独立读清。
 - border 是卡片、弹窗和分栏的细边界；control、controlBorder 分别是搜索框、输入框、下拉框、复选框、开关未开启状态、滑杆轨道及次按钮的常态底与操作边界。区分装饰线与必须辨认的控件轮廓。
 - hover 是导航、菜单与控件的悬停底；selected 是选中行、激活标签和按下态的底；focus 是键盘焦点环；checked、checkedText 分别是开启开关、已勾选框、滑杆已填段的强调底和开关滑块或勾选符号。常态、悬停、选中、焦点、禁用和开启要有清楚层级，避免靠颜色单独传达状态。
 - success 用于完成与成功；warning 用于到期与提醒；danger 用于逾期、错误与危险操作。状态基色要彼此有辨识度且融入主题；标签浅底由应用从这些颜色推导。
+- spiritEye 是悬笺球「灵动双眼（纸灵）」的瞳色：浅色主题下采用沉稳深墨或克制深彩（搭配亮白高光）；深色主题下采用温润透亮的主题点缀色以呈现琉璃萤光质感（同样搭配亮白高光），避免刺眼纯白或过暗发灰，与纸面保持至少 3:1 清晰反差。
 
-自查两类对比。标题、正文、次要文字及链接对各自背景至少 4.5:1；按钮文字与主按钮、勾选标记与开启底也至少 4.5:1。操作边界、焦点和关键图标对相邻背景至少 3:1。浅色主题保留深墨阅读区，深色主题保留浅字阅读区。避免高饱和底色占满窗口，保持背景、边框和控件之间的微妙区分。
+自查两类对比。标题、正文、次要文字及链接对各自背景至少 4.5:1；按钮文字与主按钮、勾选标记与开启底也至少 4.5:1。操作边界、焦点、关键图标与纸灵瞳色对相邻背景至少 3:1。浅色主题保留深墨阅读区，深色主题保留浅字阅读区。避免高饱和底色占满窗口，保持背景、边框和控件之间的微妙区分。
 
-从灵感与主色中取一个 2–12 个字、好辨认的中文主题名。名称单行，避免通用的「自动生成」「主题一」以及十六进制色号。只返回一个 JSON 对象，顶层 name 为主题名字符串，colors 为只含上述 18 个键的对象。每个色值严格使用 #RRGGBB。不要附带说明、CSS 或额外字段。"##;
+从灵感与主色中取一个 2–12 个字、好辨认的中文主题名。名称单行，避免通用的「自动生成」「主题一」以及十六进制色号。只返回一个 JSON 对象，顶层 name 为主题名字符串，colors 为只含上述 19 个键的对象。每个色值严格使用 #RRGGBB。不要附带说明、CSS 或额外字段。"##;
 
 struct PaletteBrief {
     id: &'static str,
@@ -1050,7 +1055,7 @@ fn palette_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &st
 
 const PALETTE_SUGGESTION_PROMPT: &str = r#"为悬笺写一段可直接用于 AI 配色的中文主题描述，约 150–220 字，最多 350 字。认真采用本轮指定的灵感、材质和配色方向，让人看完能想象出实际界面。用户明确要求的浅色/深色和必须使用的颜色优先，如果与本轮方向冲突，就保留用户的约束，从背景材质、辅助色、冷暖、饱和度或控件层次里换至少两项。近期建议只用来比较，不照搬原句或主辅搭配。可从材质、光线、一个典型控件或色块关系切入，避免每次同一句式开头。
 
-描述中都要有具体颜色和层次：主窗口、侧栏、卡片、菜单和弹窗的表面，以及标题、正文、弱文字和占位；主按钮底色和字色，次按钮、链接与图标；边框、分隔线，搜索框、下拉、复选、开关、滑杆的默认与开启态；悬停、选中、键盘焦点、禁用，以及完成、临期、逾期和错误；最后说明如何保证文字与关键控件的对比，以及高饱和色只用在哪里。可以把相关内容写在同一句，保留自然语气，不照抄清单。
+描述中都要有具体颜色和层次：主窗口、侧栏、卡片、菜单和弹窗的表面，以及标题、正文、弱文字和占位；主按钮底色和字色，次按钮、链接与图标；边框、分隔线，搜索框、下拉、复选、开关、滑杆的默认与开启态；悬停、选中、键盘焦点、禁用，以及完成、临期、逾期、错误和悬笺球纸灵瞳色；最后说明如何保证文字与关键控件的对比，以及高饱和色只用在哪里。可以把相关内容写在同一句，保留自然语气，不照抄清单。
 
 只输出一段可直接使用的中文描述。用正常标点写成完整句子，不加标题、代码块、JSON、注解或问候语。"#;
 const BALL_BRIEFS: &[PaletteBrief] = &[
@@ -1080,13 +1085,14 @@ const SHELL_BRIEFS: &[PaletteBrief] = &[
     PaletteBrief { id: "shell-depth", concept: "先用细轮廓线勾亮球缘，再用柔边光晕从侧下承托呼应" },
     PaletteBrief { id: "shell-rhythm", concept: "用快慢反差和呼吸停顿让小尺寸球面一眼看得出层次感" },
 ];
-const SHELL_SUGGESTION_PROMPT: &str = r#"为 48–96 像素的桌面悬笺球即兴设计一款一眼就能看出质感、顺滑且不遮挡中心图标文字的球体动效。用两三句自然的中文直接写用户会看到什么，不要写参数清单、JSON、项目符号或解释。
-构思要点：
-- 如果用户未限定只做单一触发，尽量设计一套连贯的“日常循环 + 悬停回应 + 按下手感”组合，避免只做干巴巴的微弱晃动或单调位移；若用户只点名某一种触发，就严格只写那一种。
-- 优先使用清晰、高级、小尺寸下辨识度高的球面光效与物理反馈：沿球缘巡游的拖尾光弧、两侧错拍流动的双色极光光带、由内向外错拍散开的细圈涟漪、带领航亮弧的柔和雷达扫光、错拍掠过的琉璃反光切面、有重量感的果冻压扁回弹、真实球面双片错位翻折合拢，或柔光晕染与细边描线呼应。
-- 写清主要光效出现在球面的哪一带、颜色冷暖、运动方向与停顿留白；所有光效避开中心图标与右上角徽标读数区，在浅色宣纸球和深色磨砂球上都要清楚耐看。
-- 每次构思在主视觉机制、色彩气质和节拍上与近期建议拉开明显差距；不要重复换色套壳。无需默认球外小物或吉祥物。
-保留用户点名的动作和场景。若用户明确要求球外小物，沿用其指定外形与轨道；仅此情况可写外物。循环末态自然接回开头，悬停或按下可保持末姿并随移开或松手回位。"#;
+const SHELL_SUGGESTION_PROMPT: &str = r#"为 48–96 像素的桌面悬笺球写一段可直接用于 AI 生成球体动效的详细中文描述，约 160–280 字（最多 600 字，可用一至三段自然中文完整句子），不要输出参数清单、JSON、代码块、项目符号、Markdown 粗体或额外解释。
+
+构思与细节要点：
+1. 多态连贯编排：如果用户未限定只做单一触发场景，请完整写出「日常循环 + 悬停回应 + 按下手感」三段衔接自然的体验，让桌面常驻、指针靠近和点击按压浑然一体；若用户明确只点名某一种触发（如“仅待机”“只在悬停时”），则严格只写该场景。
+2. 画面主体与分层层次：优先采用在小尺寸下依然一眼可辨、丝滑高级的球面光效与物理反馈，例如沿球缘巡游的拖尾光弧、球面两侧错拍流动的双色极光光带、由内向外错拍扩散的双圈细水波涟漪、带领航亮弧的柔和雷达扫光、错拍掠过球缘的琉璃反光切面、有分量感的果冻压扁与弹性回弹、真实球面双片斜切/横切错位后合拢，或外圈呼吸细光环配贴边柔晕。
+3. 写清具体视觉与节奏：交代主光效或形变出现在球面的哪一带（如外圈、上缘、下缘、对角两侧）、冷暖色彩与高光层次、运动方向、大致节拍时长（约 2.5–4.5 秒一轮）与停顿留白；写清悬停时的入场变化与定格状态（以及移开后的回位方式），写清按下时的下沉压感与松手后的短促回弹收尾。
+4. 可读性与浅深主题适配：明确说明所有光效贴着球缘或外圈流动，避开中心图标、纸灵双眼与右上角徽标读数区，在浅色宣纸球和深色磨砂球上都层次分明、不刺眼。
+5. 创意拉开差距：每次构思在主视觉机制、色彩气质与节奏感上与近期建议拉开明显差距，不重复换色套壳。无需默认球外小物或吉祥物；仅当用户明确要求球外小物时，才沿用其指定外形与轨道。循环末态自然接回开头，避免生硬跳变。"#;
 
 fn ball_suggestion_input(direction: &str, brief: &PaletteBrief, previous: &str, recent: &[RecentSuggestion]) -> String {
     let goal = "桌面悬笺球的静态材质、轮廓与各状态读数";
@@ -1225,11 +1231,11 @@ fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str,
         SuggestionTarget::Shell => {
             let idea = if variety::main_gesture(direction).is_some() || variety::exclusive_shell_scene(direction).is_some()
                 || ["球外","剪影","边饰","外物"].iter().any(|word|direction.contains(word)) {
-                "沿用用户已选的主体、动作和触发场景，把时序和峰值具体化。用户只描述球体运动时，不另外添加外物"
+                "沿用用户已选的主体、动作和触发场景，把画面位置、光影配色、时序节奏与收尾反馈写得具体生动。用户只描述球体运动时，不另外添加外物"
             } else {brief.concept};
             let mut input=format!("设计目标：整颗悬笺球的运动与交互反馈。\n用户条件：{direction}\n本轮运动构思：{idea}。\n近期已见动作：{}。变化只放在用户留白的部分。",variety::shell_history(previous,recent));
             if direction.trim().is_empty() {
-                input.push_str("\n自由发挥以日常待机自动播放为主，直接描述桌面平时就能看到的画面。近期已有的主体及动作关系均应避开，选择全新的构图，只写待机动作。");
+                input.push_str("\n自由发挥请设计一套完整的“日常循环 + 悬停回应 + 按下手感”多态球体动效：以日常待机自动播放为主视觉，并写清悬停反馈与按下回弹手感，交代球缘位置、色彩冷暖、周期节奏与留白停顿，避开中心读数区。近期已有的主体及动作关系均应避开，选择全新的构图。");
             }
             let mut plans = Vec::new();
             for text in std::iter::once(previous).chain(recent.iter().map(|r|r.description.as_str())) {
@@ -1239,7 +1245,7 @@ fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str,
             if !plans.is_empty() {
                 input.push_str(&format!("\n最近的构图（仅作避重参考）：{}", plans.iter().map(|p|p.chars().take(90).collect::<String>()).collect::<Vec<_>>().join("；")));
             }
-            if let Some(scene)=variety::release_return_scene(direction) {
+            if let Some(scene)=variety::release_return_scene(direction).filter(|&s| variety::exclusive_shell_scene(direction) == Some(s)) {
                 input.push_str(if scene=="hover" {"\n请分两段写：「指针仍在球上」写有时间和幅度的入场动作，并停在目标位置；「指针离开」才沿已走过的路径复位，停留再久也不提前回弹。"}
                     else {"\n请分两段写按住时到达并保持的姿势、松手后复位。"});
             }
@@ -2050,7 +2056,7 @@ mod tests {
         assert!(!variety::similar_shell_descriptions("一道窄光从左到右滑过，中央留白始终清晰。",earlier,""));
         let previous = [RecentSuggestion{description:open.into(),direction_id:None}];
         let (brief,_,input)=suggestion_prompt(SuggestionTarget::Shell,"","free",open,&previous);
-        assert!(input.contains("留白开合") && input.contains("只写待机动作"));
+        assert!(input.contains("留白开合") && input.contains("自由发挥"));
         assert_eq!(parse_directed_suggestion(&response(again),open,&previous,SuggestionTarget::Shell,Some(brief),"").unwrap_err(),PALETTE_SUGGESTION_REPEAT);
         assert_eq!(variety::surface_scenes(open),["hover"]);
         let text = "三道暖橙笔带从球面右侧同时向外舒展，再渐淡收尾。按下时笔带向外推得更缓，松开即徐徐收回。";
@@ -3059,7 +3065,7 @@ mod tests {
             "surface": "#e0e9ed", "muted": "#426176", "accent": "#2c5670", "border": "#aabcd0",
             "control": "#f8fafc", "controlBorder": "#63798e", "hover": "#d4e4ec",
             "selected": "#cadee8", "focus": "#285f80", "checked": "#326c65", "checkedText": "#f6fcfa",
-            "success": "#235d45", "warning": "#805117", "danger": "#923b4a"
+            "success": "#235d45", "warning": "#805117", "danger": "#923b4a", "spiritEye": "#1b495e"
         }})
     }
 
@@ -3614,5 +3620,79 @@ mod tests {
         assert_eq!(out["states"]["idle"]["split"]["axis"], "horizontal");
         assert_eq!(out["states"]["idle"]["layers"].as_array().unwrap().len(), 2);
         assert_eq!(out["states"]["idle"]["layers"][1]["points"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn detailed_multi_state_shell_suggestions_with_markdown_and_light_metaphors_pass_cleanly() {
+        let rich_free = "动效描述：\n- **日常循环**：约 3.6 秒一轮，球缘外圈一道青玉细光环像彗星拖尾般柔和流转，底部承托一抹温润柔边光晕错拍呼应，明暗交替舒缓克制并完全避开中心图标、纸灵与右上角数字。\n- **悬停回应**：指针移入时整球轻浮微抬，外圈细光环提亮至清晰定格态，移开后平稳回落收敛。\n- **按下手感**：按住时球身轻沉微收并给出清晰按压触感，松手后短促弹性回位，浅色宣纸与深色磨砂主题下皆温柔耐看。";
+        assert!(rich_free.chars().count() > 160);
+        let parsed = parse_directed_suggestion(
+            &response(rich_free),
+            "",
+            &[],
+            SuggestionTarget::Shell,
+            Some(&SHELL_BRIEFS[0]),
+            "",
+        )
+        .expect("detailed multi-state free-mode shell suggestion must not be rejected as >160 chars or >2 sentences");
+        assert!(!parsed.description.contains("**") && !parsed.description.starts_with("- "));
+        assert_eq!(variety::surface_scenes(&parsed.description), ["idle", "hover", "pressed"]);
+
+        // Directed multi-state refinement (e.g. from 一键灵感) should not trigger single-scene release-return errors.
+        let quick_seed = "日常循环约 3.6 秒一轮，球缘外圈一道青玉细光环随呼吸节奏柔和微胀再轻缓收放。悬停时整球轻浮微抬，外圈提亮定格，移开后慢慢回落。按下时球身轻沉微收，松手后平稳弹性回位。";
+        let varied = "日常约 3.4 秒一轮，冰蓝与琥珀金双色细光环沿球缘外圈柔和呼吸微胀，底部浮起柔边微光错拍呼应，中心留白清晰。悬停时外圈细环点亮定格，离开后顺滑淡出。按下时整球利落下沉蓄力，松手后轻快回弹。";
+        let refined = parse_directed_suggestion(
+            &response(varied),
+            "",
+            &[],
+            SuggestionTarget::Shell,
+            Some(&SHELL_BRIEFS[1]),
+            quick_seed,
+        )
+        .expect("multi-state refinement must pass without false release-return errors");
+        assert_eq!(refined.description, varied);
+
+        // Explicit legacy outer-orbit icons are still guarded when not requested.
+        let legacy_leak = "日常循环时一只纸飞机沿球外顺时针绕行一圈，整颗球保持静止。";
+        assert!(
+            parse_directed_suggestion(
+                &response(legacy_leak),
+                "",
+                &[],
+                SuggestionTarget::Shell,
+                Some(&SHELL_BRIEFS[0]),
+                "",
+            )
+            .unwrap_err()
+            .contains("球外图标")
+        );
+
+        // Verify all 8 detailed quick prompts stay on v3 multi-state flow and survive suggestion parsing.
+        let quick_prompts = [
+            "日常循环约 3.4 秒一轮，一道青玉冷光配冰白亮芯的拖尾光弧紧贴球缘外圈匀速顺时针绕行一圈，尾迹柔和渐隐且首尾自然衔接，所有光效留在外圈不侵占中心图标、纸灵与右上角数字。悬停时整球轻快上浮并沿球缘一笔画勾亮一段细光弧定格，移开后平稳回位。按下时球身干脆向下轻沉微收，松手后短促弹性回弹站稳，浅色宣纸与深色磨砂球面均清透分明。",
+            "日常循环约 3.8 秒一轮，球面相对两侧外圈泛起青绿与琥珀金两道双色柔光极光带，错拍沿球缘弧度轻盈流动并交替明暗吐纳，中段留出柔和呼吸感后再无缝接回起点，中心读数区始终保持纯净留白。悬停时球身微微上浮，外圈收亮一圈柔光环保持定格，移开后柔和恢复。按下时球身柔润下沉蓄力，松手带轻微过冲弹性回位，浅深主题下色彩过渡自然不刺眼。",
+            "日常循环约 3.2 秒一轮，两圈清透湖蓝配浅银高光的细亮水波涟漪从球面内环依次错拍向外扩散，掠过球缘时由亮转柔并渐隐消散，末拍留短暂停顿再开启下一轮，细环避开中心文字与右上角徽标。悬停时外圈泛起单圈清晰细亮波纹并伴球身轻浮定格，移开后顺滑褪去回位。按下时球身利落下沉微收，松手轻快弹回原位，小尺寸桌面球上层次干脆耐看。",
+            "日常循环约 3.2 秒一轮，两条斜向琉璃曲面高光切面与呼应细弧贴着球缘曲率错拍掠过，采用冷青配冰白亮边，掠至高点时光泽收细渐隐并在尾段留白停顿，绝不遮挡中心读数与纸灵表情。悬停时球身轻抬微亮，斜向曲面高光定格在球缘一侧形成晶莹反光感，移开后柔和退回。按下时球身沉稳下压并横向略展，松手干脆回弹归位，浅深底色下都具通透玻璃质感。",
+            "日常循环约 3.0 秒一轮，一道柔和青蓝扇形光束带着锋利领航亮弧沿球缘外圈顺时针匀速扫过一整圈，光束明暗层次克制且完全贴边展开，保留中心区域清晰可读。悬停时球身微微抬升，扫光放缓并在球缘亮弧处定格提亮，移开后平稳回到巡扫节奏。按下时球身短促收紧下沉并给出明确按键反馈，松手后利落弹回站稳，在深色磨砂球与浅色宣纸球上同样辨识度出众。",
+            "日常循环约 2.8 秒一轮，整颗球身像轻盈果冻般做柔和的体积守恒弹性起伏，伴随球缘外圈一抹暖玉柔光呼吸呼应，起落间有舒缓停顿、绝不晃花中心文字。悬停时整球活泼上抬并纵向轻舒，边缘勾起细亮光环保持浮起姿态，移开后轻巧落回。按下时整球带着真实重量感明显向下压扁并横向舒展，松手瞬间短促 Q 弹并带一拍轻柔过冲回稳，手感饱满治愈。",
+            "日常循环约 3.4 秒一轮，真实球面沿对角线斜切缓缓错开一线精致细缝并轻微错位，在缝口停顿半拍透出微弱冷光层次后精准合拢复原，末段留静置呼吸间隙，中心读数保持单层连贯清晰。悬停时球面沿斜向轻巧错开半步定格展示结构感，移开后沿原路顺滑合拢。按下时球身干脆压实下沉并在松手后利落回弹，兼具精密机械秩序感与柔和克制的桌面陪伴气质。",
+            "日常循环约 3.6 秒一轮，球缘外圈一道青玉细光环随呼吸节奏柔和微胀再轻缓收放，底部贴边承托一抹温润柔边光晕与之错拍呼应，明暗交替舒缓克制且完全避开中心图标、纸灵与右上角数字。悬停时整球轻浮微抬，外圈细光环提亮至清晰定格态，移开后慢慢回落收敛。按下时球身轻沉微收并给予清晰按压触感，松手后平稳弹性回位，浅色宣纸与深色磨砂主题下皆温柔耐看。",
+        ];
+        for prompt in quick_prompts {
+            assert!(!variety::wants_legacy_ornament(prompt), "unexpected legacy flag: {prompt}");
+            assert!(variety::has_surface_action(prompt), "missing surface action: {prompt}");
+            assert_eq!(variety::surface_scenes(prompt), ["idle", "hover", "pressed"], "scene mismatch: {prompt}");
+            assert_eq!(shell_model_prompt(prompt), SHELL_PROMPT);
+            let parsed = parse_directed_suggestion(
+                &response(prompt),
+                "",
+                &[],
+                SuggestionTarget::Shell,
+                Some(&SHELL_BRIEFS[0]),
+                prompt,
+            )
+            .unwrap_or_else(|err| panic!("quick prompt failed suggestion parser: {err} :: {prompt}"));
+            assert_eq!(parsed.description, prompt);
+        }
     }
 }

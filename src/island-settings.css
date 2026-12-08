@@ -64,13 +64,13 @@
 .island-settings-tabs button[aria-keyshortcuts]:is(:hover, [data-order-dragging]) .settings-tab-label {
   translate: 0 -2px; background: var(--settings-selection);
 }
-.island-settings-tabs button[data-order-dragging] { opacity: .75; }
-.island-settings-tabs button[data-sort-drop]:not([aria-selected=true])::after { content: none; }
-.island-settings-tabs button[data-sort-drop]::before {
+.island-settings-tabs button[role=tab][data-order-dragging] { opacity: .75; }
+.island-settings-tabs button[role=tab][data-sort-drop]:not([aria-selected=true])::after { content: none; }
+.island-settings-tabs button[role=tab][data-sort-drop]::before {
   position: absolute; inset-block: 7px; inset-inline-start: -3px; width: 2px;
   border-radius: 2px; background: var(--settings-primary); pointer-events: none; content: '';
 }
-.island-settings-tabs button[data-sort-drop=after]::before { inset-inline: auto -3px; }
+.island-settings-tabs button[role=tab][data-sort-drop=after]::before { inset-inline: auto -3px; }
 .island-settings-tabs button:hover { color: var(--settings-ink); }
 .island-settings-tabs button[aria-selected=true] { color: var(--settings-ink); font-weight: 600; }
 .island-settings-tabs button[aria-selected=true]::after {
@@ -207,9 +207,16 @@
 .workbench[data-settings-section] .settings-row > span { font: var(--workbench-label-font); }
 .workbench[data-settings-section] .settings-row > span > small { font: var(--workbench-hint-font); }
 .workbench[data-settings-section] .settings-row > :is(select, button) { border-radius: 4px; font-family: var(--stitch-sans); }
-.workbench[data-settings-section] .settings-row:is(.settings-top-auto-hide, .island-ball-auto-shape) {
+.workbench[data-settings-section] .settings-row:is(.settings-top-auto-hide) {
   padding: 7px 10px; border: 1px solid var(--settings-line); border-radius: 6px; background: var(--settings-paper);
   cursor: pointer;
+}
+.workbench[data-settings-section] .island-ball-controls > .settings-row {
+  padding: 8px 0;
+  cursor: pointer;
+}
+.workbench[data-settings-section] .island-ball-controls > .settings-row.island-ball-auto-shape {
+  border-bottom: 0;
 }
 .settings-top-auto-hide { margin-top: 9px; }
 .settings-top-auto-hide-mark {
@@ -419,6 +426,15 @@
 }
 .quick-panel-category-list input { flex: none; margin: 3px 0 0; accent-color: var(--settings-primary); }
 .quick-panel-category-list label:hover { background: var(--settings-table); }
+.quick-panel-dimensions > h2 {
+  align-items: center;
+}
+.quick-panel-dimensions .settings-size-preset-grid {
+  margin: 2px 0 4px;
+}
+.quick-panel-dimensions .settings-floating-island-hint {
+  margin: 2px 0 0;
+}
 .quick-panel-dimensions .island-width-setting {
   grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px;
 }
@@ -593,23 +609,6 @@
   width: min(88%, 540px); top: 50%; left: 50%; right: auto;
   transform: translate(-50%, -50%); border-radius: 6px;
 }
-.island-preview-resize {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  display: grid;
-  place-items: center;
-  width: 15px;
-  height: 15px;
-  border-radius: 3px;
-  color: var(--island-muted);
-  opacity: 0.72;
-  pointer-events: none;
-}
-.island-preview-resize[data-dock=right] {
-  right: auto;
-  left: 3px;
-}
 .quick-panel-appearance .island-preview[data-state=peek] > .island-preview-expanded {
   width: auto; height: min(var(--preview-panel-height), calc(92cqw / var(--preview-panel-ratio)));
   aspect-ratio: var(--preview-panel-ratio);
@@ -733,6 +732,41 @@
 .island-preview[data-dock=right] .island-preview-capsule .glyph { transform: rotate(90deg); }
 .island-preview:not([data-dock=top]) .island-preview-capsule > i { position: absolute; width: 1px; height: 32%; inset-inline-end: 1px; background: var(--island-brass); }
 .island-preview[data-dock=left] .island-preview-capsule > i { inset-inline: 1px auto; }
+.island-preview-capsule[data-liquid-edge=true] {
+  border-radius: 0 !important;
+  box-shadow: none;
+  border-color: transparent;
+}
+.island-preview[data-dock=top] .island-preview-capsule[data-liquid-edge=true] {
+  top: 0;
+  padding-inline: 5%;
+}
+.island-preview:not([data-dock=top]) .island-preview-capsule[data-liquid-edge=true] {
+  padding-block: 8px;
+}
+.island-visual-enhancements {
+  grid-column: 1 / -1;
+}
+.island-visual-enhancements-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; align-items: start;
+}
+@media (max-width: 720px) {
+  .island-visual-enhancements-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.island-visual-enhancements .settings-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-block: 4px;
+}
+.island-visual-enhancements .settings-row > span {
+  display: grid; gap: 2px; min-width: 0;
+  color: var(--settings-ink); font: var(--workbench-label-font);
+}
+.island-visual-enhancements .settings-row > span > small {
+  color: var(--settings-muted); font: var(--workbench-hint-font);
+}
+.island-backdrop-quick-row {
+  display: flex; justify-content: flex-start; margin-top: 2px;
+}
 .island-preview-expanded {
   display: flex; flex-direction: column; width: 52%; height: var(--preview-panel-height, 70%);
   font: 500 clamp(0.7rem, calc(2.35cqw * var(--ui-font-scale, 1)), 1.1rem)/1.35 var(--stitch-sans);
@@ -1053,7 +1087,19 @@
   overflow-y: auto;
   overflow-x: hidden;
 }
-.settings-nav-group { display: grid; gap: 2px; }
+.settings-nav-group { position: relative; display: grid; gap: 2px; --order-accent: var(--settings-primary); }
+.settings-sidebar .settings-nav-group[data-order-dragging] { opacity: .62; }
+.settings-sidebar .settings-nav-group[data-order-dragging] > button[role=tab] {
+  background: color-mix(in srgb, var(--settings-selection) 75%, transparent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--settings-ink) 12%, transparent);
+}
+.settings-sidebar .settings-nav-group[data-sort-drop]::after {
+  inset: -2px 6px auto;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--settings-primary);
+}
+.settings-sidebar .settings-nav-group[data-sort-drop=after]::after { inset: auto 6px -2px; }
 .settings-sidebar .island-settings-tabs button[role=tab] {
   position: relative;
   width: 100%;
@@ -1118,16 +1164,25 @@
   color: var(--settings-primary);
 }
 .settings-sidebar .island-settings-tabs button[role=tab][aria-selected=false] > .glyph { transform: rotate(-90deg); }
+.settings-sidebar .island-settings-tabs .settings-nav-group {
+  --order-accent: var(--settings-primary);
+  user-select: none;
+}
+.settings-sidebar .island-settings-tabs .settings-nav-group[data-order-dragging] > button[role=tab] {
+  opacity: .68;
+  background: color-mix(in srgb, var(--settings-selection) 75%, transparent);
+}
+.settings-sidebar .island-settings-tabs .settings-nav-group[data-sort-drop]::after {
+  inset: -2px 6px auto;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--settings-primary);
+}
+.settings-sidebar .island-settings-tabs .settings-nav-group[data-sort-drop=after]::after { inset: auto 6px -2px; }
 .settings-sidebar .island-settings-tabs button[aria-keyshortcuts]:is(:hover, [data-order-dragging]) .settings-tab-label {
   translate: none;
   background: transparent;
 }
-.settings-sidebar .island-settings-tabs button[data-sort-drop]::before {
-  inset: -2px 6px auto;
-  width: auto;
-  height: 2px;
-}
-.settings-sidebar .island-settings-tabs button[data-sort-drop=after]::before { inset: auto 6px -2px; }
 
 .settings-subnav {
   position: relative;
@@ -1158,7 +1213,21 @@
   text-align: start;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
+  --order-accent: var(--settings-primary);
 }
+.settings-subnav button[aria-keyshortcuts] { cursor: grab; touch-action: pan-y; user-select: none; }
+.settings-subnav button[aria-keyshortcuts]:active { cursor: grabbing; }
+.settings-subnav button[data-order-dragging] {
+  opacity: .62;
+  background: color-mix(in srgb, var(--settings-selection) 72%, transparent);
+}
+.settings-subnav button[data-sort-drop]::after {
+  inset: -2px 6px auto;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--settings-primary);
+}
+.settings-subnav button[data-sort-drop=after]::after { inset: auto 6px -2px; }
 .settings-subnav button:hover:not([aria-pressed=true]) {
   background: color-mix(in srgb, var(--settings-selection) 48%, transparent);
   color: var(--settings-ink);
@@ -1406,6 +1475,13 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
   border-radius: 10px;
   background: var(--sample-fill, var(--settings-paper));
 }
+.ball-studio-main .island-ball-controls > .appearance-material-card {
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--settings-line);
+  border-radius: 0;
+  background: transparent;
+}
 .ball-studio-main .ball-effect-browser { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .ball-studio-main .ball-preset-builtins-only .ball-preset-builtins {
   display: grid;
@@ -1547,6 +1623,9 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
   }
+  .workbench[data-settings-section] .settings-general-page > section {
+    align-content: start;
+  }
   .workbench[data-settings-section] .settings-general-page > :is(.settings-page-header, .settings-window-opacity) {
     grid-column: 1 / -1;
   }
@@ -1570,11 +1649,17 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
     grid-column: 1 / -1;
   }
   .workbench[data-settings-section] .settings-runtime-page {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
   }
-  .workbench[data-settings-section] .settings-runtime-page > :is(.settings-page-header, .settings-runtime-shortcuts) {
-    grid-column: 1 / -1;
+  .workbench[data-settings-section] .settings-runtime-page .settings-runtime-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .workbench[data-settings-section] .settings-runtime-page .settings-runtime-options > .settings-runtime-option {
+    height: 100%;
+    align-items: center;
   }
   .workbench[data-settings-section=runtime] .settings-row.settings-runtime-exit {
     min-height: 72px;

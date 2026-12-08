@@ -173,21 +173,40 @@
 .template-option-description > * { overflow: hidden; text-overflow: ellipsis; }
 .template-option-description > small { color: var(--template-muted); font-size: 1.1rem; }
 .template-editor {
-  display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0;
-  padding: 22px clamp(18px, 2.8vw, 36px);
+  display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0;
+  padding: 20px clamp(18px, 2.8vw, 36px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.template-editor label, .template-editor-body { display: grid; gap: 5px; min-width: 0; }
+.template-editor > :not(.template-editor-body) { flex: none; }
+.template-editor label { display: grid; gap: 5px; min-width: 0; }
 .template-editor-body {
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  min-height: clamp(220px, 34vh, 520px);
+  gap: 6px;
+  min-width: 0;
+  min-height: 240px;
+}
+.template-editor-body > label {
+  flex: none;
+  display: block;
+  margin: 0;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--template-ink);
+}
+.template-editor-body > :is(.paper-markdown-editor, .cm-md-editor) {
+  flex: 1 1 auto;
+  min-height: 210px;
 }
 .template-editor-body > .paper-markdown-editor {
-  flex: 1;
   display: flex;
   flex-direction: column;
-  min-height: 0;
+}
+.template-editor-body > .cm-md-editor .cm-md-workspace {
+  max-height: none;
+  min-height: 170px;
 }
 .template-editor-body > .paper-markdown-editor > :is(textarea:not([hidden]), .paper-markdown-editor-preview) {
   flex: 1;

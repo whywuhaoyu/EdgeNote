@@ -6,15 +6,23 @@ export default function BallReadoutMask({ svg, id, feather = false }: { svg: Ref
   const holes = useRef<SVGGElement>(null);
   useLayoutEffect(() => {
     const picture = svg.current ?? holes.current?.ownerSVGElement;
-    const face = picture?.closest('.island-ball-surface')?.querySelector('.island-ball-face');
+    const surface = picture?.closest('.island-ball-surface');
+    const face = surface?.querySelector('.island-ball-face');
     const group = holes.current;
-    if (!picture || !face || !group) return;
+    if (!picture || !surface || !face || !group) return;
     let signature = '';
     let rafId = 0;
     let disposed = false;
     function update() {
       rafId = 0;
-      if (disposed || !picture || !face || !group) return;
+      if (disposed || !picture || !surface || !face || !group) return;
+      if (surface.getAttribute('data-spirit') === 'true') {
+        if (signature !== '[]') {
+          signature = '[]';
+          group.replaceChildren();
+        }
+        return;
+      }
       const box = picture.getBoundingClientRect();
       if (!box.width || !box.height) return;
       const matrix = picture.getScreenCTM();
@@ -84,6 +92,7 @@ export default function BallReadoutMask({ svg, id, feather = false }: { svg: Ref
     resize.observe(picture);
     const changes = new MutationObserver(scheduleUpdate);
     changes.observe(face, { subtree: true, attributes: true, characterData: true, childList: true });
+    changes.observe(surface, { attributes: true, attributeFilter: ['data-spirit'] });
     changes.observe(picture, { attributes: true, attributeFilter: ['viewBox'] });
     changes.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-font-en', 'data-font-zh'] });
     document.fonts.addEventListener('loadingdone', scheduleUpdate);

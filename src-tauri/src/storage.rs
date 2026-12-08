@@ -350,7 +350,7 @@ pub enum IslandPanelCategoryDirectory {
     Hide,
 }
 
-pub(crate) const THEME_COLOR_COUNT: usize = 18;
+pub(crate) const THEME_COLOR_COUNT: usize = 19;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -391,6 +391,8 @@ pub struct IslandPalette {
     warning: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     danger: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spirit_eye: Option<String>,
 }
 
 impl IslandPalette {
@@ -399,7 +401,7 @@ impl IslandPalette {
             &self.paper, &self.ink, &self.button, &self.button_text,
             &self.surface, &self.muted, &self.accent, &self.border, &self.control,
             &self.control_border, &self.hover, &self.selected, &self.focus, &self.checked,
-            &self.checked_text, &self.success, &self.warning, &self.danger,
+            &self.checked_text, &self.success, &self.warning, &self.danger, &self.spirit_eye,
         ]
     }
 }
@@ -666,6 +668,16 @@ pub struct Settings {
     pub floating_island_auto_shape: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub top_island_auto_hide: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub edge_strip: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exclude_from_capture: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub floating_ball_spirit: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub island_liquid_edge: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub real_backdrop_blur: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floating_island_display: Option<FloatingIslandDisplay>,
     #[serde(default, skip_serializing_if = "FloatingBallEmptyMode::is_next")]
@@ -1053,6 +1065,11 @@ impl Default for AppData {
                 floating_island_shape: FloatingIslandShape::Circle,
                 floating_island_auto_shape: false,
                 top_island_auto_hide: false,
+                edge_strip: false,
+                exclude_from_capture: false,
+                floating_ball_spirit: false,
+                island_liquid_edge: false,
+                real_backdrop_blur: false,
                 floating_island_display: None,
                 floating_ball_empty_mode: FloatingBallEmptyMode::Next,
                 chinese_font: None,
@@ -1504,7 +1521,13 @@ mod tests {
         assert_eq!(data.settings.floating_ball_empty_mode, FloatingBallEmptyMode::Next);
         assert!(!data.settings.floating_island_auto_shape);
         assert!(!data.settings.top_island_auto_hide);
+        assert!(!data.settings.edge_strip);
+        assert!(!data.settings.exclude_from_capture);
+        assert!(!data.settings.floating_ball_spirit);
+        assert!(!data.settings.island_liquid_edge);
+        assert!(!data.settings.real_backdrop_blur);
         for key in ["floatingIslandShape", "floatingIslandAutoShape", "topIslandAutoHide",
+            "edgeStrip", "excludeFromCapture", "floatingBallSpirit", "islandLiquidEdge", "realBackdropBlur",
             "floatingBallAppearance", "floatingBallPresets", "floatingBallEmptyMode"] {
             assert!(saved["settings"].get(key).is_none(), "{key}");
         }
@@ -1524,16 +1547,31 @@ mod tests {
         data.settings.floating_ball_empty_mode = FloatingBallEmptyMode::Idle;
         data.settings.floating_island_auto_shape = true;
         data.settings.top_island_auto_hide = true;
+        data.settings.edge_strip = true;
+        data.settings.exclude_from_capture = true;
+        data.settings.floating_ball_spirit = true;
+        data.settings.island_liquid_edge = true;
+        data.settings.real_backdrop_blur = true;
         let saved = serde_json::to_value(&data).unwrap();
         assert_eq!(saved["settings"]["floatingIslandShape"], "rounded");
         assert_eq!(saved["settings"]["floatingBallEmptyMode"], "idle");
         assert_eq!(saved["settings"]["floatingIslandAutoShape"], true);
         assert_eq!(saved["settings"]["topIslandAutoHide"], true);
+        assert_eq!(saved["settings"]["edgeStrip"], true);
+        assert_eq!(saved["settings"]["excludeFromCapture"], true);
+        assert_eq!(saved["settings"]["floatingBallSpirit"], true);
+        assert_eq!(saved["settings"]["islandLiquidEdge"], true);
+        assert_eq!(saved["settings"]["realBackdropBlur"], true);
         let restored: AppData = serde_json::from_value(saved).unwrap();
         assert_eq!(restored.settings.floating_island_shape, FloatingIslandShape::Rounded);
         assert_eq!(restored.settings.floating_ball_empty_mode, FloatingBallEmptyMode::Idle);
         assert!(restored.settings.floating_island_auto_shape);
         assert!(restored.settings.top_island_auto_hide);
+        assert!(restored.settings.edge_strip);
+        assert!(restored.settings.exclude_from_capture);
+        assert!(restored.settings.floating_ball_spirit);
+        assert!(restored.settings.island_liquid_edge);
+        assert!(restored.settings.real_backdrop_blur);
     }
 
     #[test]
@@ -1661,7 +1699,7 @@ mod tests {
                 "surface": "#E0E9ED", "muted": "#426176", "accent": "#2C5670", "border": "#AABCD0",
                 "control": "#F8FAFC", "controlBorder": "#63798E", "hover": "#D4E4EC",
                 "selected": "#CADEE8", "focus": "#285F80", "checked": "#326C65", "checkedText": "#F6FCFA",
-                "success": "#235D45", "warning": "#805117", "danger": "#923B4A"
+                "success": "#235D45", "warning": "#805117", "danger": "#923B4A", "spiritEye": "#1B495E"
             }
         });
         saved["settings"]["islandTheme"] = serde_json::json!("custom");
