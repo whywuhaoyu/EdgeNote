@@ -37,7 +37,7 @@ const legacyDraftId = 'calendar-window';
 type QuickSave = { id: string; generation: number; category: string; query: string };
 
 function MonthArrow({ next = false }: { next?: boolean }) {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  return <svg className="glyph" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={next ? 'm10 5 7 7-7 7' : 'm14 5-7 7 7 7'} />
   </svg>;
 }
@@ -331,7 +331,12 @@ export function CalendarView({ model, inline }: {
     try {
       const saved = await mutate({ type: 'setOccurrence', id: current.item.id, date: current.originalDate,
         expectedOccurrenceRevision: event.item.occurrenceRevisions?.[event.originalDate] ?? 0,
-        override: { date: targetDate, time: targetTime, skipped: action === 'skip' } }, snapshot.generation);
+        override: {
+          date: targetDate,
+          time: targetTime,
+          skipped: action === 'skip',
+          remind: targetTime ? current.item.overrides?.[current.originalDate]?.remind ?? undefined : undefined,
+        } }, snapshot.generation);
       if (saved && current.date !== targetDate) {
         setSelected(value => dateKey(value) === current.date ? date : value);
         if (!monthItems.has(targetDate)) setMonth(value => value === month ? new Date(date.getFullYear(), date.getMonth(), 1, 12) : value);

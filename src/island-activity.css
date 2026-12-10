@@ -9,18 +9,18 @@
 .island-side-timer[data-urgent] { color: var(--island-due-soon); }
 
 .island-reminder-preview {
-  display: flex; align-items: center; flex: none; gap: 6px; min-width: 0; min-height: 31px;
-  padding: 4px 8px; border: 1px solid var(--island-line); border-radius: 5px;
+  display: flex; align-items: center; flex: none; gap: 6px; min-width: 0; min-height: 32px;
+  padding: 4px 10px; border: 1px solid var(--island-line); border-radius: 6px;
   color: var(--island-ink); background: var(--island-field-paper); text-align: left;
 }
 .island-reminder-preview:hover { border-color: var(--island-brass); background: var(--island-hover, var(--island-tint)); }
 .island-reminder-preview:focus-visible { outline-offset: -2px; outline-color: var(--island-brass); }
 .island-reminder-preview > .glyph { color: var(--island-brass); }
-.island-reminder-preview > small { color: var(--island-muted); font: 500 1.1rem/1.6rem var(--island-body); white-space: nowrap; }
-.island-reminder-preview-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-.island-reminder-preview > time { flex: none; color: var(--island-muted); font: 400 1.1rem/1.6rem var(--island-mono); white-space: nowrap; }
+.island-reminder-preview > small { color: var(--island-muted); font: 500 1.1rem/1.8rem var(--island-body); white-space: nowrap; }
+.island-reminder-preview-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 1.3rem/1.8rem var(--island-body); }
+.island-reminder-preview > time { flex: none; color: var(--island-muted); font: 500 1.1rem/1.8rem var(--island-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .island-reminder-preview > strong {
-  flex: none; padding: 1px 4px; border-radius: 3px; color: var(--island-brass); background: var(--island-tint);
+  flex: none; padding: 1px 6px; border-radius: 4px; color: var(--island-brass); background: var(--island-tint);
   font: 600 1.1rem/1.6rem var(--island-mono); white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 @container panel-feed (max-width: 40rem) {

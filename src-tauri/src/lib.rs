@@ -17,6 +17,7 @@ mod sales_license;
 mod search_index;
 mod storage;
 mod trial_package;
+mod weather;
 mod windowing;
 
 use calendar_window::{CalendarPreferences, WeekStart};
@@ -686,7 +687,7 @@ fn notify_changes(app: &tauri::AppHandle) {
     let _ = app.emit("reminders-changed", ());
 }
 
-fn editor_is_foreground(app: &tauri::AppHandle, mode: IslandMode) -> bool {
+pub(crate) fn editor_is_foreground(app: &tauri::AppHandle, mode: IslandMode) -> bool {
     let Some(owner) = windowing::foreground_owner() else {
         return false;
     };
@@ -715,6 +716,11 @@ fn emit_native_error(app: &tauri::AppHandle, message: String) {
 #[tauri::command]
 async fn load_state(runtime: State<'_, Runtime>) -> Result<storage::AppData, String> {
     Ok(runtime.store.load_snapshot()?.data)
+}
+
+#[tauri::command]
+fn get_system_idle_ms() -> u64 {
+    windowing::system_idle_ms()
 }
 
 #[tauri::command]
@@ -2111,6 +2117,8 @@ pub fn run() {
             get_due_reminders,
             hide_reminders,
             get_runtime_status,
+            get_system_idle_ms,
+            weather::get_spirit_weather,
             get_autostart,
             set_autostart,
             focus_control,

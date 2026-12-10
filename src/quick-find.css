@@ -42,18 +42,18 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  min-height: 39px;
-  padding: 4px 12px 4px 14px;
+  min-height: 40px;
+  padding: 4px 14px;
   border-bottom: 1px solid var(--find-divider);
 }
 
 .quick-find-header h1 {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   margin: 0;
   font-size: 1.3rem;
-  font-weight: 580;
+  font-weight: 600;
 }
 
 .quick-find-header h1 .glyph { color: var(--find-accent); }
@@ -72,7 +72,8 @@
   flex: 1;
   width: 0;
   min-width: 0;
-  min-height: max(35px, 2.65em);
+  height: 32px;
+  min-height: 32px;
   padding: 4px 10px;
   border: 1px solid var(--palette-control-border, var(--find-edge));
   border-radius: 6px;
@@ -92,7 +93,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 28px;
+  min-height: 32px;
   padding: 0 9px;
   border: 1px solid var(--find-edge);
   border-radius: 6px;
@@ -119,7 +120,7 @@
   background: var(--find-field);
   color: var(--find-accent);
   font-size: 1.05rem;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -135,7 +136,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: 32px;
   font-size: 1.2rem;
   white-space: nowrap;
   cursor: pointer;
@@ -192,6 +193,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .quick-find-row {
@@ -240,7 +242,7 @@
 
 .quick-find-list[data-results] .quick-find-row:not([aria-selected=true]) .quick-find-row-icon { color: var(--find-muted); }
 .quick-find-row-content { display: grid; flex: 1; min-width: 0; gap: 3px; }
-.quick-find-row-title { font-weight: 540; }
+.quick-find-row-title { font-weight: 500; }
 .quick-find-row-detail { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--find-muted); font-size: 1.1rem; }
 .quick-find-row-updated {
   flex: none;
@@ -260,7 +262,7 @@
   text-overflow: ellipsis;
 }
 
-.quick-find-row mark { background: transparent; color: var(--find-accent); font-weight: 730; }
+.quick-find-row mark { background: transparent; color: var(--find-accent); font-weight: 700; }
 .quick-find-row-meta {
   flex: none;
   max-width: 38%;
@@ -278,7 +280,7 @@
   text-align: center;
 }
 
-.quick-find-empty p { margin: 0; font-size: 1.4rem; font-weight: 540; }
+.quick-find-empty p { margin: 0; font-size: 1.4rem; font-weight: 500; }
 .quick-find-empty small { color: var(--find-muted); }
 .quick-find-issue {
   flex: none;
@@ -302,6 +304,7 @@
   border-top: 1px solid var(--find-divider);
   color: var(--find-muted);
   font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .quick-find-keys { display: flex; gap: 10px; margin-inline-start: auto; }

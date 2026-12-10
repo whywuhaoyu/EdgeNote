@@ -65,6 +65,7 @@
   font-size: calc(10px * var(--ui-font-scale, 1));
   font-synthesis: none;
   --paper: #f8f5eb;
+  --ink: #252a25;
   --surface: #f0ebdf;
   --accent: #765424;
   --accent-strong: #674722;
@@ -104,13 +105,15 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 }
 /* WebView2 在非 auto 的 scrollbar-width/color 下会跳过自绘滑块。单行输入仍可隐藏滚动条。 */
 @media (forced-colors: none) {
-  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
   ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
   ::-webkit-scrollbar-thumb {
-    min-width: 22px; min-height: 22px; border: 2px solid transparent; border-radius: 999px;
-    background: color-mix(in srgb, var(--island-muted, var(--muted)) 74%, var(--island-paper, var(--paper))) padding-box;
+    min-width: 24px; min-height: 24px; border: 1.5px solid transparent; border-radius: 999px;
+    background: color-mix(in srgb, var(--island-muted, var(--muted)) 46%, transparent) padding-box;
   }
-  ::-webkit-scrollbar-thumb:hover { background-color: var(--island-muted, var(--muted)); }
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--island-muted, var(--muted)) 72%, transparent) padding-box;
+  }
   ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 }
 :is(input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=reset]), select, textarea):focus-visible {

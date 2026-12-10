@@ -7,10 +7,11 @@ import { useIslandWindowDrag } from './island-window-drag';
 import { resolveBallInteraction } from './ball-design';
 import BallDecoration from './BallDecoration';
 import BallSpiritFace from './BallSpiritFace';
+import { evaluateSpiritCompatibility, type SpiritMood } from './ball-spirit';
 import { useBallShellMotion } from './useBallShellMotion';
 import BallShellArtwork from './BallShellArtwork';
 import type { BallShellMotion } from './ball-shell';
-import BallDesignVisual, { ballLayoutStyle } from './BallDesignVisual';
+import BallDesignVisual, { ballLayoutStyle, isBallCenterDark } from './BallDesignVisual';
 import type { BallDeadlineScenario, BallDesign, BallScenario } from './ball-design';
 import type { BallTipCardPayload } from './ball-summary';
 import type { FloatingBallAppearance, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle, SurfaceMaterial } from './types';
@@ -37,10 +38,13 @@ export function useBallDevicePixel() {
 
 type UpcomingReadout = { label: string; title: string; calendar?: { day: string; time: string } };
 
+let lastPlayedRingCelebrateAt = 0;
+
 export function FloatingBallFace({ value, count, totalCount = count, kind, deadlinePhase, timerAvailable = false, progress = 0,
   subject, label, upcoming, display = 'smart',
-  shape = 'circle', feedbackKey, celebrateKey, motionEnabled = true, appearance, standby, design, scenario, playKey,
-  resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter, spirit = false, pointerRef }: {
+  shape = 'circle', feedbackKey, celebrateKey, celebrateAt = 0, motionEnabled = true, appearance, standby, design, scenario, playKey,
+  resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter, spirit = false, pointerRef,
+  externalDrowsy, moodOverride }: {
   value: string | number;
   count: number;
   totalCount?: number;
@@ -55,6 +59,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   shape?: FloatingIslandShape;
   feedbackKey?: string | number;
   celebrateKey?: number;
+  celebrateAt?: number;
   motionEnabled?: boolean;
   appearance?: FloatingBallAppearance;
   standby?: boolean;
@@ -68,6 +73,8 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   surfaceOpacity?: number;
   spirit?: boolean;
   pointerRef?: { current: { x: number; y: number } };
+  externalDrowsy?: boolean;
+  moodOverride?: SpiritMood;
 }) {
   const face = useRef<HTMLSpanElement>(null);
   const sourceId = 'ball-skin-' + useId().replace(/:/g,'');
@@ -92,9 +99,11 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   }, [feedbackKey, motionEnabled]);
   useEffect(() => {
     const current = celebrateKey ?? 0;
-    const changed = current > 0 && current !== previousCelebrate.current;
+    const keyChanged = current > 0 && current !== previousCelebrate.current;
     previousCelebrate.current = current;
-    if (!changed || !motionEnabled || !celebrate.current) return;
+    const resumed = celebrateAt > lastPlayedRingCelebrateAt && Date.now() - celebrateAt <= 4_500;
+    if ((!keyChanged && !resumed) || !motionEnabled || !celebrate.current) return;
+    if (celebrateAt > lastPlayedRingCelebrateAt) lastPlayedRingCelebrateAt = celebrateAt;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     if (reduced.matches) return;
     const animation = celebrate.current.animate([
@@ -105,7 +114,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     const stop = () => { if (reduced.matches) animation.cancel(); };
     reduced.addEventListener('change', stop);
     return () => { animation.cancel(); reduced.removeEventListener('change', stop); };
-  }, [celebrateKey, motionEnabled]);
+  }, [celebrateKey, celebrateAt, motionEnabled]);
 
   const capsule = shape === 'capsule';
   const width = capsule ? 200 : 100;
@@ -119,16 +128,23 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     V${left} A${radius} ${radius} 0 0 1 ${left} 2 Z`;
   const requested = scenario ?? kind ?? 'idle';
   const previewPointer = requested === 'hover' || requested === 'pressed' ? requested : undefined;
-  const { scenario: visualScenario, effectScenario, effect, pauseDecoration } =
+  const { scenario: visualScenario, effectScenario, effect: rawEffect, pauseDecoration } =
     resolvedScene ?? resolveBallInteraction(design, previewPointer ? 'idle' : requested, previewPointer);
+  const spiritCompat = useMemo(
+    () => evaluateSpiritCompatibility({ spirit, design, shellMotion, appearance, effectDesign: rawEffect?.design }),
+    [spirit, design, shellMotion, appearance, rawEffect?.design],
+  );
+  const effectiveDesign = spiritCompat.suspendDesignLayers ? undefined : design;
+  const effectiveShellMotion = spiritCompat.suspendShellMotion ? undefined : shellMotion;
+  const effect = spiritCompat.suspendLegacyEffect ? undefined : rawEffect;
   const protectedReadout = kind === 'focus' || kind === 'deadline' && (timerAvailable || Boolean(deadlinePhase));
   const pointer = interaction ?? previewPointer;
   const pointerScene = pointer === 'hover' || pointer === 'pressed' ? pointer : undefined;
-  const restingShell = pointerScene === 'hover' && shellMotion && shellMotion.version >= 2 && !shellMotion.states.hover;
+  const restingShell = pointerScene === 'hover' && effectiveShellMotion && effectiveShellMotion.version >= 2 && !effectiveShellMotion.states.hover;
   const shellScene = kind === 'focus' ? 'focus' : protectedReadout ? deadlinePhase ?? visualScenario
     : restingShell ? (previewPointer ? 'idle' : requested) : pointerScene ?? visualScenario;
-  useBallShellMotion(face, shellMotion, shellScene, shape, motionEnabled, playKey, pointer === 'dragging');
-  const presentation = design?.states?.[visualScenario];
+  useBallShellMotion(face, effectiveShellMotion, shellScene, shape, motionEnabled, playKey, pointer === 'dragging', spiritCompat.dampShellSquish);
+  const presentation = effectiveDesign?.states?.[visualScenario];
   const requestedContent = display === 'count' ? 'auto' : presentation?.content ?? 'auto';
   const content = requestedContent === 'title' && !subject && !upcoming ||
     requestedContent === 'timer' && !timerAvailable ||
@@ -140,44 +156,48 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   const showCountBadge = content === 'auto' && hasCount && !upcoming && !capsule && !kind && display !== 'count';
   const empty = content === 'auto' && !upcoming && !hasCount && !showTitle && !kind;
   const ring = display === 'count' || (content !== 'auto' && content !== 'timer') ? 0 : Math.max(0, Math.min(1, progress)) * 100;
-  const styledReadout = Boolean(design?.layout || design?.layers.length || design?.base?.showSurface === false);
+  const styledReadout = Boolean(effectiveDesign?.layout || effectiveDesign?.layers.length || effectiveDesign?.base?.showSurface === false);
   const designTitleTimer = styledReadout && content === 'auto' && Boolean(kind) && showTitle;
   const shownValue = content === 'count' ? totalCount > 99 ? '99+' : totalCount : content === 'status' ? label : value;
   const showValue = content === 'count' || content === 'timer' || content === 'status' ||
     content === 'auto' && !upcoming && (hasCount || kind) && (!capsuleReadout || kind);
   const valueLength = String(shownValue).length;
-  const layoutStyle = useMemo(() => styledReadout ? ballLayoutStyle(design, visualScenario, shape, surfaceOpacity) : undefined,
-    [design, styledReadout, visualScenario, shape, surfaceOpacity]);
+  const layoutStyle = useMemo(() => styledReadout ? ballLayoutStyle(effectiveDesign, visualScenario, shape, surfaceOpacity) : undefined,
+    [effectiveDesign, styledReadout, visualScenario, shape, surfaceOpacity]);
+  const spiritSurfaceDark = useMemo(
+    () => spirit ? isBallCenterDark(effectiveDesign, visualScenario, shape, surfaceOpacity) : undefined,
+    [spirit, effectiveDesign, visualScenario, shape, surfaceOpacity],
+  );
   const animateDecoration = motionEnabled && !pauseDecoration && interaction !== 'dragging';
-  const defaultFinish = !design && !appearance;
-  const plainPaper = defaultFinish || (design?.motionMix && !design.layers.length && !design.layout &&
-    !design.states && !design.legacyAppearance && design.base?.showSurface !== false);
+  const defaultFinish = !effectiveDesign && !appearance;
+  const plainPaper = defaultFinish || (effectiveDesign?.motionMix && !effectiveDesign.layers.length && !effectiveDesign.layout &&
+    !effectiveDesign.states && !effectiveDesign.legacyAppearance && effectiveDesign.base?.showSurface !== false);
   const hasInteractionArt = (interaction === 'pressed' || interaction === 'hover') &&
-    (design?.states?.[interaction] || effect?.design.states?.[interaction]);
-  const showInteractionRim = (!shellMotion || ((interaction === 'hover' || interaction === 'pressed') && !shellMotion.states[interaction])) && !protectedReadout && interaction && !hasInteractionArt && design?.base?.showSurface !== false;
-  const progressStyle = design?.layout?.progress;
+    (effectiveDesign?.states?.[interaction] || effect?.design.states?.[interaction]);
+  const showInteractionRim = (!effectiveShellMotion || ((interaction === 'hover' || interaction === 'pressed') && !effectiveShellMotion.states[interaction])) && !protectedReadout && interaction && !hasInteractionArt && effectiveDesign?.base?.showSurface !== false;
+  const progressStyle = effectiveDesign?.layout?.progress;
   const progressPaint = progressStyle && { stroke: progressStyle.color, strokeWidth: progressStyle.width };
   const customIcon = presentation?.icon && presentation.icon !== 'auto' ? presentation.icon : undefined;
   const defaultIcon = kind === 'focus' ? 'hourglass' : deadlinePhase === 'due' ? 'alarm' :
     deadlinePhase === 'overdue' ? 'alert' : kind === 'deadline' ? 'clock' : 'note';
   const showIcon = customIcon ? customIcon !== 'none' && (display !== 'count' || empty)
-    : (content === 'icon' || content === 'auto' && !upcoming && !capsuleReadout) && design?.layout?.icon?.visible !== false;
+    : (content === 'icon' || content === 'auto' && !upcoming && !capsuleReadout) && effectiveDesign?.layout?.icon?.visible !== false;
   const icon = customIcon && customIcon !== 'none' ? customIcon : defaultIcon;
-  const split = shellMotion?.version === 3 && Object.values(shellMotion.states).some(track => track.split);
-  const shellArtwork = shellMotion?.version === 3 && Object.values(shellMotion.states).some(track => track.layers?.length);
-  const ornament = <BallDecoration key={playKey} appearance={design ? design.legacyAppearance : appearance}
+  const split = effectiveShellMotion?.version === 3 && Object.values(effectiveShellMotion.states).some(track => track.split);
+  const shellArtwork = effectiveShellMotion?.version === 3 && Object.values(effectiveShellMotion.states).some(track => track.layers?.length);
+  const ornament = spiritCompat.suspendLegacyOrnament ? null : <BallDecoration key={playKey} appearance={effectiveDesign ? effectiveDesign.legacyAppearance : appearance}
     animate={(standby ?? (visualScenario === 'idle' || visualScenario === 'empty' || visualScenario === 'upcoming' ||
       visualScenario === 'due' || visualScenario === 'overdue')) && animateDecoration && !effect} />;
   return <>
     {split && [-1,1].map(side => <span aria-hidden="true" key={side} className="ball-split-piece" data-shell-piece={side}>
       <span className="ball-split-skin">
-        {design && design.layers.length > 0 && <span className="ball-split-backdrop">
-          <BallDesignVisual defsPrefix={sourceId + '-design'} omitDefs design={design} scenario={visualScenario}
+        {effectiveDesign && effectiveDesign.layers.length > 0 && <span className="ball-split-backdrop">
+          <BallDesignVisual defsPrefix={sourceId + '-design'} omitDefs design={effectiveDesign} scenario={visualScenario}
             animate={motionEnabled && !effect} paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} />
         </span>}
         {effect && <span className="ball-split-effect-overlay" data-effect-id={effect.id}>
           <BallDesignVisual defsPrefix={sourceId + '-effect'} omitDefs design={effect.design} scenario={effectScenario}
-            animate={motionEnabled} effectId={effect.id} tuning={design?.motionMix?.tuning} diameter={diameter}
+            animate={motionEnabled} effectId={effect.id} tuning={effectiveDesign?.motionMix?.tuning} diameter={diameter}
             paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
         </span>}
         {shellArtwork && <svg className="ball-split-shell-art" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -190,21 +210,21 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
         {ornament}
       </span>
     </span>)}
-    {design && design.layers.length > 0 && <span className="ball-design-backdrop" aria-hidden="true">
-      <BallDesignVisual defsPrefix={split ? sourceId + '-design' : undefined} design={design} scenario={visualScenario} animate={motionEnabled && !effect}
+    {effectiveDesign && effectiveDesign.layers.length > 0 && <span className="ball-design-backdrop" aria-hidden="true">
+      <BallDesignVisual defsPrefix={split ? sourceId + '-design' : undefined} design={effectiveDesign} scenario={visualScenario} animate={motionEnabled && !effect}
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} />
     </span>}
     {effect && <span className="ball-effect-overlay" data-effect-id={effect.id} aria-hidden="true">
       <BallDesignVisual defsPrefix={split ? sourceId + '-effect' : undefined} design={effect.design} scenario={effectScenario} animate={motionEnabled}
-        effectId={effect.id} tuning={design?.motionMix?.tuning} diameter={diameter}
+        effectId={effect.id} tuning={effectiveDesign?.motionMix?.tuning} diameter={diameter}
         paused={pauseDecoration || interaction === 'dragging'} playKey={playKey} overlay />
     </span>}
     {shellArtwork && <BallShellArtwork maskId={split ? `${sourceId}-shell-mask` : undefined} />}
-    {defaultFinish && !shellMotion && !(protectedReadout && ring > 0) && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
+    {defaultFinish && !effectiveShellMotion && !(protectedReadout && ring > 0) && <span key={`glaze-${playKey ?? 0}`} className="ball-glaze-rim" data-scene={visualScenario}
       data-animate={motionEnabled || undefined}
       data-paused={(interaction === 'dragging' || (pauseDecoration && visualScenario !== 'due')) || undefined}
       aria-hidden="true" />}
-    {design?.base?.showSurface !== false && <span className="ball-surface-specular" aria-hidden="true" />}
+    {effectiveDesign?.base?.showSurface !== false && <span className="ball-surface-specular" aria-hidden="true" />}
     <svg className="island-ball-ring" data-plain-paper={plainPaper || undefined} data-progress={ring > 0 || undefined}
       viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" aria-hidden="true">
       {shape === 'circle' ? <>
@@ -228,7 +248,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
       </>}
     </svg>
     {ornament}
-    {!protectedReadout && !shellMotion && !interaction && <span ref={pulse} className="island-ball-feedback" aria-hidden="true" />}
+    {!protectedReadout && !effectiveShellMotion && !interaction && <span ref={pulse} className="island-ball-feedback" aria-hidden="true" />}
     <span ref={celebrate} className="island-ball-celebrate" aria-hidden="true" />
     {showInteractionRim && <svg key={`interaction-${playKey ?? 0}`} className="ball-interaction-rim" data-state={interaction}
       data-animate={motionEnabled || undefined} viewBox={`0 0 ${width} 100`} preserveAspectRatio="none"
@@ -255,7 +275,8 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
       {(content === 'count' || !upcoming && hasCount && display === 'count') && <small className="island-ball-count-label">待办</small>}
     </span>
     {spirit && <BallSpiritFace shape={shape} scenario={visualScenario} interaction={interaction} celebrateKey={celebrateKey}
-      motionEnabled={motionEnabled} pointerRef={pointerRef}
+      celebrateAt={celebrateAt} motionEnabled={motionEnabled} pointerRef={pointerRef}
+      surfaceDark={spiritSurfaceDark} style={layoutStyle} externalDrowsy={externalDrowsy} moodOverride={moodOverride}
       urgent={Boolean(deadlinePhase)} focus={kind === 'focus'}
       readout={kind === 'focus' ? String(shownValue)
         : deadlinePhase === 'due' ? '到期'
@@ -268,9 +289,9 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
 
 type Interaction = { hovering: boolean; interacting: boolean };
 
-export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, captionLabel, tipCard, upcoming, material, skin, display, generation, appearance,
+export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, captionLabel, tipCard, proactiveTipCard, upcoming, material, skin, display, generation, appearance,
   design, shellMotion, scenario = 'idle', surfaceOpacity, diameter, spirit = false, backdropLayer,
-  shape = 'circle', feedbackKey, celebrateKey, motionEnabled = true, onInteractionChange, onExpand, onQuickActions, onQuickCapture, onResize, onError }: {
+  shape = 'circle', feedbackKey, celebrateKey, celebrateAt, externalDrowsy, moodOverride, motionEnabled = true, onInteractionChange, onSpiritPet, onExpand, onQuickActions, onQuickCapture, onResize, onError }: {
   pendingTaskCount: number;
   totalCount: number;
   activity?: { kind: 'focus' | 'deadline'; title: string; label: string; compactValue: string; progress?: number; urgent?: boolean;
@@ -278,6 +299,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   subject?: string;
   captionLabel?: string;
   tipCard?: BallTipCardPayload;
+  proactiveTipCard?: BallTipCardPayload;
   upcoming?: UpcomingReadout;
   material: SurfaceMaterial;
   skin: FloatingIslandStyle;
@@ -286,6 +308,9 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   shape?: FloatingIslandShape;
   feedbackKey?: string | number;
   celebrateKey?: number;
+  celebrateAt?: number;
+  externalDrowsy?: boolean;
+  moodOverride?: SpiritMood;
   motionEnabled?: boolean;
   appearance?: FloatingBallAppearance;
   design?: BallDesign;
@@ -296,6 +321,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   spirit?: boolean;
   backdropLayer?: ReactNode;
   onInteractionChange?: (state: Interaction) => void;
+  onSpiritPet?: () => void;
   onExpand: () => void;
   onQuickActions: () => void;
   onQuickCapture?: () => void;
@@ -332,25 +358,30 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   const [pressed, setPressed] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [settled, setSettled] = useState(false);
-  const fullTitle = tipCard?.title ?? (upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined);
-  const tipCardKey = tipCard
-    ? `${tipCard.title}\0${tipCard.meta ?? ''}\0${tipCard.countText ?? ''}\0${tipCard.paper}\0${tipCard.ink}\0${tipCard.accent}\0${tipCard.dotColor ?? ''}`
+  const activeTipCard = proactiveTipCard ?? tipCard;
+  const fullTitle = activeTipCard?.title ?? (upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined);
+  const tipCardKey = activeTipCard
+    ? `${activeTipCard.speech ? '1' : '0'}\0${activeTipCard.title}\0${activeTipCard.meta ?? ''}\0${activeTipCard.countText ?? ''}\0${activeTipCard.paper}\0${activeTipCard.ink}\0${activeTipCard.accent}\0${activeTipCard.dotColor ?? ''}`
     : '';
   const [tipDismissed, setTipDismissed] = useState(false);
-  const showTitleTip = isDesktop && Boolean(fullTitle) && !tipDismissed && !pressed && !dragging && (pointerHover || keyboardHover);
+  const showProactiveTip = isDesktop && Boolean(proactiveTipCard) && !pressed && !dragging;
+  const showHoverTip = isDesktop && !showProactiveTip && Boolean(fullTitle) && !tipDismissed && !pressed && !dragging && (pointerHover || keyboardHover);
+  const showTitleTip = showProactiveTip || showHoverTip;
+  const petState = useRef({ lastX: 0, dir: 0, flips: 0, startedAt: 0, cooldownUntil: 0 });
   useEffect(() => {
     if (!showTitleTip) return;
     let requested = false;
+    const delay = showProactiveTip || keyboardHover ? 0 : 220;
     const timer = window.setTimeout(() => {
       requested = true;
-      void invoke('set_ball_title_tip', { text: fullTitle, card: tipCard ?? null }).catch(onError);
-    }, keyboardHover ? 0 : 220);
+      void invoke('set_ball_title_tip', { text: fullTitle, card: activeTipCard ?? null }).catch(onError);
+    }, delay);
     return () => {
       window.clearTimeout(timer);
       if (requested) void invoke('set_ball_title_tip', { text: null, card: null }).catch(onError);
     };
     // 仅在卡片展示内容或配色实际变化时刷新原生分层提示，避免每秒空刷。
-  }, [fullTitle, tipCardKey, keyboardHover, showTitleTip]);
+  }, [fullTitle, tipCardKey, keyboardHover, showProactiveTip, showTitleTip]);
   const interactionCallback = useRef(onInteractionChange);
   interactionCallback.current = onInteractionChange;
   const setInteraction = (field: keyof Interaction, value: boolean) => {
@@ -430,6 +461,12 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     };
   }, []);
 
+  const spiritCompat = useMemo(
+    () => evaluateSpiritCompatibility({ spirit, design, shellMotion, appearance, effectDesign: resolvedScene.effect?.design }),
+    [spirit, design, shellMotion, appearance, resolvedScene.effect?.design],
+  );
+  const surfaceArtwork = !spiritCompat.suspendDesignLayers && design?.base?.showSurface === false;
+
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     style={{ '--ball-device-pixel': devicePixel } as CSSProperties}
     data-shape={shape} data-motion-enabled={motionEnabled || undefined}
@@ -495,6 +532,32 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
           const nx = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
           const ny = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
           scheduleTilt(nx, ny);
+          // 纸灵摸头轻互动：在球面左右来回轻抚 3 次即可触发撒娇回应，不延迟单击展开。
+          if (spirit && onSpiritPet) {
+            const p = petState.current;
+            const nowMs = performance.now();
+            if (nowMs >= p.cooldownUntil) {
+              const dx = event.clientX - p.lastX;
+              if (Math.abs(dx) >= 5) {
+                const dir = dx > 0 ? 1 : -1;
+                if (nowMs - p.startedAt > 1_150) {
+                  p.flips = 0;
+                  p.startedAt = nowMs;
+                  p.dir = dir;
+                } else if (p.dir !== 0 && dir !== p.dir) {
+                  p.flips += 1;
+                  p.dir = dir;
+                  if (p.flips >= 3) {
+                    p.flips = 0;
+                    p.dir = 0;
+                    p.cooldownUntil = nowMs + 5_000;
+                    onSpiritPet();
+                  }
+                }
+                p.lastX = event.clientX;
+              }
+            }
+          }
         }
       }
     }}
@@ -529,16 +592,16 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     <span className="island-ball-surface" data-shape={shape} data-surface={material} data-ball-style={skin} data-display={display}
       data-spirit={spirit ? 'true' : undefined}
       data-real-backdrop={Boolean(backdropLayer) || undefined}
-      data-design-surface={design?.base?.showSurface === false ? 'artwork' : undefined}
+      data-design-surface={surfaceArtwork ? 'artwork' : undefined}
       data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
       {backdropLayer}
       <FloatingBallFace diameter={diameter} kind={shownActivity?.kind} deadlinePhase={shownActivity?.phase} count={pendingTaskCount} totalCount={totalCount} upcoming={upcoming}
         timerAvailable={shownActivity?.timerAvailable}
         value={shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label ?? captionLabel}
-        shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} celebrateKey={celebrateKey} motionEnabled={motionEnabled}
+        shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} celebrateKey={celebrateKey} celebrateAt={celebrateAt} motionEnabled={motionEnabled}
         appearance={appearance} design={design} shellMotion={shellMotion} scenario={scenario} resolvedScene={resolvedScene} interaction={rimInteraction}
-        surfaceOpacity={surfaceOpacity} spirit={spirit} pointerRef={tilt} />
+        surfaceOpacity={surfaceOpacity} spirit={spirit} pointerRef={tilt} externalDrowsy={externalDrowsy} moodOverride={moodOverride} />
     </span>
   </button>;
 }

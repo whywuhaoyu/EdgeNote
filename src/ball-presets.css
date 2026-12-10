@@ -60,7 +60,7 @@
 .ball-effect-choices [data-effect-choice="lantern-firefly"] { --motif-width: 22px; --motif-left: 44%; --motif-top: 56%; --motif-paper: #345754; }
 .ball-effect-choices [data-effect-choice="celadon-koi"] { --motif-width: 19px; --motif-paper: #CBD6C0; }
 .ball-effect-choices [data-effect-choice="ginkgo-breeze"] { --motif-width: 20px; --motif-paper: #EBDBC5; }
-.ball-effect-swatch { background: var(--motif-paper); }
+.ball-effect-swatch { background: var(--motif-paper, var(--settings-paper)); }
 .ball-effect-swatch > img {
   position: absolute; display: block; width: var(--motif-width, 17px); height: auto; max-width: none;
   left: var(--motif-left, 50%); top: var(--motif-top, 50%); transform: translate(-50%, -50%);

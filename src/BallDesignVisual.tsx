@@ -453,6 +453,14 @@ function safeCopyWidth(design: BallDesign, scenario: BallScenario, shape: Floati
   return Math.min(56, limit);
 }
 
+export function isBallCenterDark(design: BallDesign | undefined, scenario: BallScenario, shape: FloatingIslandShape,
+  surfaceOpacity: number): boolean | undefined {
+  if (!design || !design.layers.length) return undefined;
+  const { pigment, hasCustomCenter } = paintedCenter(design, scenario, shape, surfaceOpacity);
+  if (!hasCustomCenter) return undefined;
+  return luminance(pigment) < 0.32;
+}
+
 export function ballLayoutStyle(design: BallDesign | undefined, scenario: BallScenario, shape: FloatingIslandShape,
   surfaceOpacity: number): CSSProperties | undefined {
   if (!design) return undefined;

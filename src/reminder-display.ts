@@ -28,12 +28,17 @@ export function occurrenceTime(occurrence: Pick<Occurrence, 'date' | 'time'>): D
   return null;
 }
 
-function scheduledReminderAt(item: Entry, occurrence: Occurrence): Date | null {
-  if (item.archived || item.trashed || occurrence.done || !occurrence.time) return null;
+export function scheduledReminderEnabled(item: Entry, occurrence: Occurrence): boolean {
+  if (item.archived || item.trashed || !occurrence.time) return false;
   const rule = scheduleForOccurrence(item, occurrence.originalDate);
-  const exception: (OccurrenceOverride & { originalRemind?: boolean | null }) | undefined = item.overrides?.[occurrence.originalDate];
-  const enabled = rule?.remind ?? (exception ? exception.originalRemind ?? item.schedule?.remind : false);
-  return enabled ? occurrenceTime(occurrence) : null;
+  const exception = item.overrides?.[occurrence.originalDate];
+  if (exception?.skipped) return false;
+  return Boolean(exception?.remind ?? rule?.remind ?? (exception ? exception.originalRemind ?? item.schedule?.remind : false));
+}
+
+function scheduledReminderAt(item: Entry, occurrence: Occurrence): Date | null {
+  if (occurrence.done || !scheduledReminderEnabled(item, occurrence)) return null;
+  return occurrenceTime(occurrence);
 }
 
 function receiptTime(scheduled: Date | null, receipt?: ReminderReceipt): Date | null {
@@ -66,11 +71,15 @@ export function nextReminderAfter(items: Entry[], receipts: ReminderReceipt[], n
   for (const item of items) {
     if (item.archived || item.trashed) continue;
     const ledger = byItem.get(item.id);
-    // 推迟的原期可能在昨天，也可能晚于下一正常期，单独参与全局比较。
+    // 推迟的原期与单期覆盖提醒单独参与全局比较（避免系列未开提醒但单期开启时漏算）。
     for (const receipt of ledger?.values() ?? []) {
       if (receipt.snoozeUntil == null) continue;
       const event = occurrenceFor(item, receipt.occurrenceDate);
       if (event) consider(item, event.originalDate, receiptTime(scheduledReminderAt(item, event), receipt));
+    }
+    for (const originalDate of Object.keys(item.overrides ?? {})) {
+      const event = occurrenceFor(item, originalDate);
+      if (event) consider(item, event.originalDate, receiptTime(scheduledReminderAt(item, event), ledger?.get(event.originalDate)));
     }
     const event = upcomingOccurrence(item, today, value => {
       const scheduled = scheduledReminderAt(item, value);

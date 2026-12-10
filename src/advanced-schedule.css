@@ -19,7 +19,7 @@
 .schedule-switch-copy { display: grid; min-width: 0; gap: 1px; line-height: 1.4; }
 .schedule-switch-copy > span { font-weight: 600; }
 .schedule-switch-copy > small, .rule-detail small { color: var(--muted); font-size: 1.1rem; }
-.schedule-switch-control { position: relative; display: grid; flex: none; width: 34px; height: 20px; }
+.schedule-switch-control { position: relative; display: grid; flex: none; width: 36px; height: 20px; }
 .schedule-switch .schedule-switch-control > input {
   position: absolute;
   z-index: 1;
@@ -40,16 +40,16 @@
 }
 .schedule-switch-control > span::before {
   position: absolute;
-  inset-block-start: 3px;
-  inset-inline-start: 3px;
-  width: 12px;
-  height: 12px;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--muted);
   content: '';
 }
 .schedule-switch-control input:checked + span { border-color: var(--palette-checked, var(--island-button, var(--accent))); background: var(--palette-checked, var(--island-button, var(--accent))); }
-.schedule-switch-control input:checked + span::before { inset-inline-start: calc(100% - 15px); background: var(--palette-checked-text, var(--island-on-accent, white)); }
+.schedule-switch-control input:checked + span::before { inset-inline-start: calc(100% - 16px); background: var(--palette-checked-text, var(--island-on-accent, white)); }
 .schedule-switch-control input:focus-visible + span { outline: var(--focus-width) solid var(--palette-focus, var(--accent)); outline-offset: 2px; }
 .schedule-switch[data-disabled] .schedule-switch-control { opacity: .7; }
 .rule-frequencies, .rule-week-days { display: grid; gap: 4px; }

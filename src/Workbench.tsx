@@ -7,6 +7,7 @@ import * as api from './api';
 import { OrderGrip, useOrderDrag } from './OrderControls';
 import { moveInOrder, prioritizeOrder } from './order-model';
 import { calendarCreateFormId, dateKey, displayOccurrence, nextOccurrenceAfterCompletion, occurrenceFor, occurrencesOn, parseDay, scheduleForOccurrence, upcomingOccurrence, type Occurrence } from './calendar-utils';
+import { scheduledReminderEnabled } from './reminder-display';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
 import CategoryDialog from './CategoryDialog';
@@ -526,20 +527,29 @@ function WorkbenchContent() {
     const rule = item && original ? scheduleForOccurrence(item, original) : null;
     const instance = item && original ? occurrenceFor(item, original) : null;
     const override = original ? item?.overrides?.[original] : undefined;
+    const time = (override ? override.time : rule?.time) ?? '';
+    const baseRemind = override?.remind ?? rule?.remind ?? override?.originalRemind ?? item?.schedule?.remind ?? false;
     return {
       scope: original && (override || rule && rule.repeat !== 'none') ? 'occurrence' : 'series',
       date: override?.date ?? instance?.date ?? original ?? today,
-      time: (override ? override.time : rule?.time) ?? '',
+      time,
+      remind: Boolean(time && baseRemind),
       effectiveFrom: original && original > today ? original : today,
       baseRevision: original ? item?.occurrenceRevisions?.[original] ?? 0 : 0
     };
   };
   const occurrenceEdit = draft?.occurrenceEdit ?? initialOccurrence(editing, draft?.occurrenceDate ?? null);
-  const { scope, date: exceptionDate, time: exceptionTime, effectiveFrom } = occurrenceEdit;
+  const { scope, date: exceptionDate, time: exceptionTime, remind: exceptionRemind, effectiveFrom } = occurrenceEdit;
   const occurrenceConflict = Boolean(editing && draft?.occurrenceDate &&
     (editing.occurrenceRevisions?.[draft.occurrenceDate] ?? 0) !== occurrenceEdit.baseRevision);
   const adjustOccurrence = (patch: Partial<OccurrenceEdit>) => {
-    if (draft) fillDraft({ ...draft, occurrenceEdit: { ...occurrenceEdit, ...patch } });
+    if (!draft) return;
+    const next = { ...occurrenceEdit, ...patch };
+    if (patch.time !== undefined) {
+      if (!patch.time) next.remind = false;
+      else if (!occurrenceEdit.time && patch.remind === undefined) next.remind = true;
+    }
+    fillDraft({ ...draft, occurrenceEdit: next });
   };
 
   const draftIsDirty = (active: Draft) => {
@@ -548,7 +558,8 @@ function WorkbenchContent() {
     if (!saved) return Boolean(active.editingId) || hasDraftContent(active);
     const rule = active.occurrenceEdit, originalRule = saved.occurrenceEdit;
     return !sameEditorContent(active, saved) || Boolean(rule && (rule.date !== originalRule?.date ||
-      rule.time !== originalRule?.time || rule.effectiveFrom !== originalRule?.effectiveFrom));
+      rule.time !== originalRule?.time || Boolean(rule.remind) !== Boolean(originalRule?.remind) ||
+      rule.effectiveFrom !== originalRule?.effectiveFrom));
   };
 
   const openEditor = async (item?: Entry, options: { date?: string | null; occurrenceDate?: string | null;
@@ -1131,9 +1142,11 @@ function WorkbenchContent() {
   const updateSchedule = (patch: Partial<Schedule>) => {
     const active = draftRef.current;
     if (!active) return;
+    const hadTime = Boolean(active.schedule?.time);
     const next = { date: patch.repeat && patch.repeat !== 'none' ? today : '', time: null, repeat: 'none' as Repeat,
       remind: false, ...active.schedule, ...patch };
     if (!next.time) next.remind = false;
+    else if (!hadTime && patch.time && patch.remind === undefined) next.remind = true;
     const nextSchedule = next.date ? next : null;
     const nextKind = active.editingId ? active.kind : resolveNewEntryKind({
       currentKind: active.kind,
@@ -1214,7 +1227,12 @@ function WorkbenchContent() {
     try {
       await flush();
       const next = await dispatch({ type: 'setOccurrence', id: editing.id, date: originalDate, expectedOccurrenceRevision: occurrenceEdit.baseRevision,
-        override: action === 'reset' ? null : { date: exceptionDate || originalDate, time: exceptionTime || null, skipped: action === 'skip' } }, generation);
+        override: action === 'reset' ? null : {
+          date: exceptionDate || originalDate,
+          time: exceptionTime || null,
+          skipped: action === 'skip',
+          remind: action === 'skip' || !exceptionTime ? undefined : Boolean(exceptionRemind),
+        } }, generation);
       pendingOccurrenceFinish.current = finish;
       setEditorSavePending(true);
       if (!next.saveError) await finish(next);
@@ -2594,19 +2612,26 @@ function WorkbenchContent() {
                     {done && <Icon name="check" size={12} />}
                   </button>}
                   <div className="entry-topline-content">
-                    {featured && metadata}
                     <button className="entry-open" disabled={item.trashed} title={title} aria-current={beingEdited || undefined}
                       aria-describedby={beingEdited ? 'workbench-entry-editing' : undefined} onClick={() => openEditor(item, { occurrenceDate: occurrence?.originalDate })}>
                       <strong><StyledText text={item.text} textStyles={item.textStyles} end={title.length} /></strong></button>
+                    {featured && metadata}
                   </div>
                   <div className="entry-tools">
                     {done ? <>
                       <span className="entry-completed-status">已完成</span>
                       {canComplete && <button type="button" className="entry-undo" aria-label={`撤销此项完成：${title}`} onClick={setCompletion}>撤销</button>}
-                    </> : deadline ? <time className="entry-due entry-deadline" data-today={deadline.date === today || undefined}
-                      title={item.kind === 'task' ? '截止时间' : '日期'} dateTime={`${deadline.date}${deadline.time ? `T${deadline.time}` : ''}`}>
-                        {deadline.date === today ? '今日' : deadline.date}{deadline.time ? ` ${deadline.time}` : ''}
-                    </time> : <span className="entry-no-deadline">无截止期</span>}
+                    </> : deadline ? (() => {
+                      const reminded = Boolean(deadline.time && (occurrence ? scheduledReminderEnabled(item, occurrence) : item.schedule?.remind));
+                      const tip = !deadline.time ? (item.kind === 'task' ? '截止日期（全天）' : '日期')
+                        : reminded ? '已开启到点弹窗提醒' : '仅设截止时间，未开启弹窗提醒';
+                      return <time className="entry-due entry-deadline" data-today={deadline.date === today || undefined}
+                        data-remind={deadline.time ? (reminded ? 'on' : 'off') : undefined}
+                        title={tip} dateTime={`${deadline.date}${deadline.time ? `T${deadline.time}` : ''}`}>
+                          {deadline.time && <OutlineIcon name={reminded ? 'bell' : 'bellOff'} size={12} />}
+                          {deadline.date === today ? '今日' : deadline.date}{deadline.time ? ` ${deadline.time}` : ''}
+                      </time>;
+                    })() : <span className="entry-no-deadline">无截止期</span>}
                     {item.pinned && !item.archived && !item.trashed && <span className="entry-pin-mark" aria-label="已置顶" title="已置顶"><Icon name="pin" size={15} /></span>}
                     {!item.trashed && <button type="button" className="entry-reader-trigger" aria-haspopup="dialog"
                       aria-label={`查看正文：${title}`} title="查看正文" onClick={event => setReaderTarget({
@@ -2722,10 +2747,21 @@ function WorkbenchContent() {
                   disabled={date <= now} onClick={() => adjustOccurrence({ scope: 'occurrence', date: value, time })}><span>{label}</span><time>{time}</time></button>;
               })}</div>
             </div>
-            {scope === 'occurrence' && <div className="rule-date-pair">
-              <div className="schedule-editor-field"><span>本次截止日期</span><DateField label="日期" value={exceptionDate} allowClear={false} onChange={date => adjustOccurrence({ date })} /></div>
-              <div className="schedule-editor-field"><span>本次截止时间</span><TimeField label="时间" value={exceptionTime} onChange={time => adjustOccurrence({ time })} /></div>
-            </div>}
+            {scope === 'occurrence' && <>
+              <div className="rule-date-pair">
+                <div className="schedule-editor-field"><span>本次截止日期</span><DateField label="日期" value={exceptionDate} allowClear={false} onChange={date => adjustOccurrence({ date })} /></div>
+                <div className="schedule-editor-field"><span>本次截止时间</span><TimeField label="时间" value={exceptionTime} onChange={time => adjustOccurrence({ time })} /></div>
+              </div>
+              <div className="schedule-editor-series-alert">
+                <ScheduleSwitch label="本次截止时提醒" checked={Boolean(exceptionTime && exceptionRemind)}
+                  disabled={busy || !exceptionTime} onChange={remind => adjustOccurrence({ remind })}
+                  description={exceptionTime
+                    ? (originalSchedule?.remind
+                      ? '仅对本次生效，关闭后本次不弹窗；其余期次沿用系列设置。'
+                      : '仅对本次生效（当前重复系列未开提醒；若需每次都弹，请切换到「修改整个重复系列」）。')
+                    : '全天纸笺。设置具体时间后可为本次开启弹窗提醒。'} />
+              </div>
+            </>}
             {scope === 'occurrence' && modalRule && <AdvancedSchedule schedule={modalRule} onChange={updateSchedule} readOnly />}
             {scope === 'series' && <>
               <div className="rule-date-pair">

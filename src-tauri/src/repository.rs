@@ -2176,6 +2176,10 @@ fn change(
                     parse_date(&exception.date)?;
                     if let Some(time) = &exception.time {
                         parse_time(time)?;
+                    } else if exception.remind == Some(true) {
+                        return Err("请先设置本次截止时间，再开启提醒。".into());
+                    } else {
+                        exception.remind = None;
                     }
                     exception.original_remind = rule_for_date(item, original)
                         .map(|rule| rule.remind)
@@ -3241,7 +3245,7 @@ mod tests {
         assert!(change(&mut snapshot, Operation::SetOccurrence {
             id: "repeat".into(), date: original.clone(), expected_occurrence_revision: None,
             override_value: Some(OccurrenceOverride {
-                date: moved_to, time: Some("00:00".into()), skipped: false, original_remind: None,
+                date: moved_to, time: Some("00:00".into()), skipped: false, remind: None, original_remind: None,
             }),
         }, completed).unwrap());
         snapshot.reminders.tick(&snapshot.data, completed);
@@ -4036,7 +4040,7 @@ mod tests {
         assert!(snapshot.reminders.due(&snapshot.data).is_empty());
         let shifted = OccurrenceOverride {
             date: second_date.clone(), time: Some("11:00".into()), skipped: false,
-            original_remind: None,
+            remind: None, original_remind: None,
         };
         assert!(change(&mut snapshot, Operation::SetOccurrence {
             id: "repeat".into(), date: second_date.clone(), override_value: Some(shifted),

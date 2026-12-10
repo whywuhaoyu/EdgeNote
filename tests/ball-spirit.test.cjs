@@ -101,3 +101,45 @@ test('curious eyes remain symmetric across idle, upcoming, glance and pointer tr
   }
   assert.equal(cases[1].tilt, 0, 'upcoming resting face should stay horizontally level');
 });
+
+test('eyebrows express focus, worried, surprised, and asymmetric smug states', () => {
+  const focus = spirit.spiritTargetPose('focus');
+  const surprised = spirit.spiritTargetPose('surprised');
+  const smug = spirit.spiritTargetPose('smug');
+  assert.ok(focus.browL < -0.3 && focus.browR < -0.3);
+  assert.ok(surprised.browL > 0.6 && surprised.browR > 0.6);
+  assert.ok(smug.browL < 0 && smug.browR > 0.4);
+});
+
+test('evaluateSpiritCompatibility enforces 3-tier mutual exclusion and graceful degradation', () => {
+  const splitMotion = {
+    format: 'edgenote.ball-shell-motion', version: 3, name: '错位重组',
+    states: { idle: { durationMs: 2400, frames: [{ at: 0 }, { at: 1 }], split: { axis: 'diagonal', gap: 8 } } },
+  };
+  const splitCompat = spirit.evaluateSpiritCompatibility({ spirit: true, shellMotion: splitMotion });
+  assert.equal(splitCompat.suspendShellMotion, true);
+  assert.ok(splitCompat.notices.length > 0);
+
+  const bounceMotion = {
+    format: 'edgenote.ball-shell-motion', version: 3, name: '软着陆',
+    states: {
+      idle: { durationMs: 2400, frames: [{ at: 0, lift: 0 }, { at: 0.5, lift: -7, scaleY: 0.8 }, { at: 1, lift: 0 }] },
+      pressed: { durationMs: 180, frames: [{ at: 0 }, { at: 0.5, scaleY: 0.81 }, { at: 1 }] },
+    },
+  };
+  const bounceCompat = spirit.evaluateSpiritCompatibility({ spirit: true, shellMotion: bounceMotion });
+  assert.equal(bounceCompat.suspendShellMotion, false);
+  assert.equal(bounceCompat.dampShellSquish, true);
+
+  const imageDesign = {
+    format: 'edgenote.ball-design', version: 2, name: '插画',
+    layers: [{ id: 'art', geometry: { kind: 'image', x: 0, y: 0, width: 100, height: 100, png: 'data:image/png;base64,' } }],
+  };
+  const imageCompat = spirit.evaluateSpiritCompatibility({ spirit: true, design: imageDesign });
+  assert.equal(imageCompat.suspendDesignLayers, true);
+
+  const offCompat = spirit.evaluateSpiritCompatibility({ spirit: false, shellMotion: splitMotion, design: imageDesign });
+  assert.equal(offCompat.suspendShellMotion, false);
+  assert.equal(offCompat.suspendDesignLayers, false);
+  assert.equal(offCompat.useSpiritMask, false);
+});

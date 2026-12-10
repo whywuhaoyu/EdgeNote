@@ -122,7 +122,7 @@
 }
 :is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent]
   :is(.island-feed-head, .island-preview-expanded header) {
-  background: color-mix(in srgb, var(--island-paper) 92%, transparent);
+  background: color-mix(in srgb, var(--island-paper) 68%, var(--island-panel-highlight));
 }
 :is(.island.peek, .island-preview[data-state=peek])[data-surface-translucent]
   :is(.island-feed-head .island-focus-status small, .island-feed-link, .island-feed-add-category, .island-event input:not(:checked)) {

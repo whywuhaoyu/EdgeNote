@@ -1,7 +1,7 @@
 use crate::{windowing::IslandMode, Runtime};
 use serde::Deserialize;
 use std::{cell::RefCell, mem::size_of, ptr::null_mut, sync::OnceLock};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 use windows_sys::Win32::{
     Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
     Graphics::Gdi::{
@@ -43,6 +43,9 @@ pub(crate) struct BallTipCard {
     pub pill_bg: String,
     #[serde(default)]
     pub dot_color: Option<String>,
+    /// 启用纸灵主动对话气泡模式（在朝向球体一侧绘制抗锯齿气泡尾标）。
+    #[serde(default)]
+    pub speech: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,10 +126,35 @@ fn blend_over_premul(dst: &mut [u8], sr: f32, sg: f32, sb: f32, sa: f32) {
     dst[3] = clamp_u8(out_a * 255.0);
 }
 
+fn sd_speech_bubble(
+    px: f32,
+    py: f32,
+    card_cx: f32,
+    card_cy: f32,
+    card_hw: f32,
+    card_hh: f32,
+    card_r: f32,
+    tail: Option<(f32, f32, f32)>,
+) -> f32 {
+    let d_box = sd_rounded_box(px - card_cx, py - card_cy, card_hw, card_hh, card_r);
+    let Some((tail_cx, tail_cy, tail_half)) = tail else {
+        return d_box;
+    };
+    let dx = px - tail_cx;
+    let dy = py - tail_cy;
+    let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
+    let rx = (dx + dy) * inv_sqrt2;
+    let ry = (-dx + dy) * inv_sqrt2;
+    let d_tail = sd_rounded_box(rx, ry, tail_half, tail_half, tail_half * 0.28);
+    d_box.min(d_tail)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CardPlacement {
     window_x: i32,
     window_y: i32,
+    placed_below: bool,
+    card_screen_x: i32,
 }
 
 fn place_card_window(
@@ -145,17 +173,22 @@ fn place_card_window(
 
     let below_y = ball.bottom + gap;
     let above_y = ball.top - gap - card_h;
-    let card_y = if below_y + card_h <= work.bottom - margin {
-        below_y
+    let (card_y, placed_below) = if below_y + card_h <= work.bottom - margin {
+        (below_y, true)
     } else if above_y >= work.top + margin {
-        above_y
+        (above_y, false)
     } else {
-        below_y.clamp(work.top + margin, (work.bottom - margin - card_h).max(work.top + margin))
+        (
+            below_y.clamp(work.top + margin, (work.bottom - margin - card_h).max(work.top + margin)),
+            true,
+        )
     };
 
     CardPlacement {
         window_x: card_x - shadow_pad,
         window_y: card_y - shadow_pad,
+        placed_below,
+        card_screen_x: card_x,
     }
 }
 
@@ -406,6 +439,30 @@ impl BallTip {
         let card_hh = card_h as f32 * 0.5;
         let card_r = 10.5 * s;
 
+        let placement = place_card_window(
+            ball,
+            monitor.rcWork,
+            card_w,
+            card_h,
+            shadow_pad,
+            (if card.speech { 10.0 } else { 8.0 } * s).round() as i32,
+            (6.0 * s).round() as i32,
+        );
+        let tail_geom = if card.speech {
+            let ball_cx = (ball.left + ball.right) as f32 * 0.5;
+            let tail_half = 4.6 * s;
+            let tail_x = (ball_cx - placement.card_screen_x as f32 + card_x as f32)
+                .clamp(card_x as f32 + card_r + 7.0 * s, (card_x + card_w) as f32 - card_r - 7.0 * s);
+            let tail_y = if placement.placed_below {
+                card_y as f32 + 0.5 * s
+            } else {
+                (card_y + card_h) as f32 - 0.5 * s
+            };
+            Some((tail_x, tail_y, tail_half))
+        } else {
+            None
+        };
+
         let dot_cx = (card_x + pad_x) as f32 + dot_d as f32 * 0.5;
         let dot_cy = (card_y + pad_y) as f32 + single_title_h as f32 * 0.52;
         let dot_r = dot_d as f32 * 0.5;
@@ -433,24 +490,32 @@ impl BallTip {
                 let idx = ((py * canvas_w + px) * 4) as usize;
                 let dst = &mut pixels[idx..idx + 4];
 
-                let d = sd_rounded_box(fx - card_cx, fy - card_cy, card_hw, card_hh, card_r);
+                let d = sd_speech_bubble(fx, fy, card_cx, card_cy, card_hw, card_hh, card_r, tail_geom);
 
                 // Soft layered shadow outside card
                 if d > -0.8 {
-                    let d_amb = sd_rounded_box(
-                        fx - card_cx,
-                        fy - (card_cy + 3.5 * s),
+                    let tail_amb = tail_geom.map(|(tx, ty, th)| (tx, ty + 3.5 * s, (th - 0.5 * s).max(1.0)));
+                    let tail_con = tail_geom.map(|(tx, ty, th)| (tx, ty + 1.2 * s, th));
+                    let d_amb = sd_speech_bubble(
+                        fx,
+                        fy,
+                        card_cx,
+                        card_cy + 3.5 * s,
                         card_hw - 0.5 * s,
                         card_hh - 0.5 * s,
                         card_r,
+                        tail_amb,
                     )
                     .max(0.0);
-                    let d_con = sd_rounded_box(
-                        fx - card_cx,
-                        fy - (card_cy + 1.2 * s),
+                    let d_con = sd_speech_bubble(
+                        fx,
+                        fy,
+                        card_cx,
+                        card_cy + 1.2 * s,
                         card_hw,
                         card_hh,
                         card_r,
+                        tail_con,
                     )
                     .max(0.0);
                     let a_amb =
@@ -595,15 +660,6 @@ impl BallTip {
         }
 
         ensure_tip_class_registered();
-        let placement = place_card_window(
-            ball,
-            monitor.rcWork,
-            card_w,
-            card_h,
-            shadow_pad,
-            (8.0 * s).round() as i32,
-            (6.0 * s).round() as i32,
-        );
 
         let window = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
@@ -710,22 +766,30 @@ pub(crate) fn set_ball_title_tip(
             accent: "#765424".into(),
             pill_bg: "#EFE9DB".into(),
             dot_color: None,
+            speech: false,
         }),
     };
 
     // 关闭提示必须随按下立即生效。窗口正在切换时跳过这一次悬停提示，避免阻塞消息循环。
-    let (active_float, exclude_from_capture) = runtime
+    let (active_float, exclude_from_capture, mode, monitor) = runtime
         .window
         .try_lock()
         .map(|state| {
             (
                 state.mode == IslandMode::Compact && state.dock == "float" && !state.suppressed,
                 state.exclude_from_capture,
+                state.mode,
+                state.monitor.clone(),
             )
         })
-        .unwrap_or((false, false));
+        .unwrap_or((false, false, IslandMode::Compact, None));
 
-    let payload = if active_float {
+    // 纸灵主动气泡遵守免打扰边界：全屏视频/游戏或正在编辑纸笺时不弹出。
+    let speech_blocked = resolved_card.as_ref().is_some_and(|card| card.speech)
+        && (crate::editor_is_foreground(source.app_handle(), mode)
+            || crate::windowing::fullscreen_on_selected(&source, monitor.as_deref()));
+
+    let payload = if active_float && !speech_blocked {
         if let Some(card) = resolved_card {
             let owner = source.hwnd().map_err(|e| e.to_string())?.0 as usize;
             let scale = source.scale_factor().map_err(|e| e.to_string())?;
@@ -798,5 +862,15 @@ mod tests {
         assert_eq!(placed.window_x, 1660);
         // Card visible rect should flip above ball (970 - 8 - 64 = 898) -> window_y = 884
         assert_eq!(placed.window_y, 884);
+        assert!(!placed.placed_below);
+        assert_eq!(placed.card_screen_x, 1674);
+    }
+
+    #[test]
+    fn speech_bubble_sdf_extends_tail_outside_box_edge() {
+        let box_only = sd_speech_bubble(100.0, 20.0, 100.0, 50.0, 80.0, 26.0, 10.0, None);
+        let with_tail = sd_speech_bubble(100.0, 20.0, 100.0, 50.0, 80.0, 26.0, 10.0, Some((100.0, 24.0, 5.0)));
+        assert!(box_only > 0.0, "point outside box top edge should be positive without tail");
+        assert!(with_tail < 0.0, "speech tail should enclose the point facing the ball");
     }
 }

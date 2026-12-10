@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { BallScenario } from './ball-design';
 import type { FloatingIslandShape } from './types';
 import {
@@ -26,12 +26,25 @@ export interface BallSpiritFaceProps {
   scenario: BallScenario;
   interaction?: SpiritInteraction;
   celebrateKey?: number;
+  /** 庆祝事件触发时间戳（用于跨卸载/挂载恢复，例如面板勾选完成后回到球面） */
+  celebrateAt?: number;
   motionEnabled: boolean;
   pointerRef?: { current: { x: number; y: number } };
   readout?: string;
   urgent?: boolean;
   focus?: boolean;
+  /** 自定义球面中心是否为深底（true 启用萤光瞳+白高光，false 强制清晰墨瞳） */
+  surfaceDark?: boolean;
+  /** 透传自球面配色计算出的 --design-readout-ink 等变量 */
+  style?: CSSProperties;
+  /** 外部真实系统空闲检测覆盖（undefined 时沿用本地 60s 犯困计时） */
+  externalDrowsy?: boolean;
+  /** 主动提醒/轻互动时的临时情绪覆盖 */
+  moodOverride?: SpiritMood;
 }
+
+const SPIRIT_CELEBRATE_RESUME_WINDOW_MS = 4_500;
+let lastPlayedSpiritCelebrateAt = 0;
 
 function prefersReducedMotion(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -222,6 +235,48 @@ function EyeShape({
   );
 }
 
+function SpiritBrow({
+  cx,
+  cy,
+  brow,
+  lidTilt,
+  gazeX,
+  gazeY,
+  mood,
+  isRight,
+}: {
+  cx: number;
+  cy: number;
+  brow: number;
+  lidTilt: number;
+  gazeX: number;
+  gazeY: number;
+  mood: SpiritMood;
+  isRight: boolean;
+}) {
+  if (mood === 'squish' || mood === 'dizzy') return null;
+  // 眉毛仅在有明显情绪信号或微抬时呈现，避免静止默认态过于繁杂。
+  if (Math.abs(brow) < 0.12 && Math.abs(lidTilt) < 0.25) return null;
+  const x = cx + gazeX * 3.8;
+  const baseY = cy - 14.2 - brow * 3.1 + gazeY * 2.2;
+  const dir = isRight ? -1 : 1; // +1 指向内眼角方向
+  const slant = lidTilt * 2.6;
+  const innerY = baseY + slant;
+  const outerY = baseY - slant * 0.65;
+  const midY = (innerY + outerY) / 2 - Math.max(0, brow) * 1.6;
+  const span = 5.4;
+  return (
+    <path
+      className="ball-spirit-brow"
+      d={`M ${(x - dir * span).toFixed(2)} ${outerY.toFixed(2)} Q ${x.toFixed(2)} ${midY.toFixed(2)} ${(x + dir * span).toFixed(2)} ${innerY.toFixed(2)}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+    />
+  );
+}
+
 function SpiritMouth({
   cx,
   cy,
@@ -345,15 +400,21 @@ export default function BallSpiritFace({
   scenario,
   interaction,
   celebrateKey = 0,
+  celebrateAt = 0,
   motionEnabled,
   pointerRef,
   readout,
   urgent,
   focus,
+  surfaceDark,
+  style,
+  externalDrowsy,
+  moodOverride,
 }: BallSpiritFaceProps) {
+  const layerRef = useRef<HTMLSpanElement>(null);
   const [hoverMood, setHoverMood] = useState<SpiritHoverMood>('happy');
   const [idleMood, setIdleMood] = useState<SpiritMood | undefined>(undefined);
-  const [drowsy, setDrowsy] = useState(false);
+  const [localDrowsy, setLocalDrowsy] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
   const [dizzyAfterDrag, setDizzyAfterDrag] = useState(false);
   const prevHoverRef = useRef(false);
@@ -361,6 +422,16 @@ export default function BallSpiritFace({
   const lastIdleMoodRef = useRef<SpiritMood | undefined>(undefined);
   const dizzyTimerRef = useRef<number>();
   const celebrateTimerRef = useRef<number>();
+  const wakeRef = useRef<() => void>(() => {});
+
+  const startCelebrate = () => {
+    setCelebrating(true);
+    window.clearTimeout(celebrateTimerRef.current);
+    celebrateTimerRef.current = window.setTimeout(() => {
+      celebrateTimerRef.current = undefined;
+      setCelebrating(false);
+    }, SPIRIT_CELEBRATE_MS);
+  };
 
   useEffect(() => {
     if (interaction === 'settled') {
@@ -389,13 +460,17 @@ export default function BallSpiritFace({
     if (celebrateKey === prevCelebrateRef.current) return;
     prevCelebrateRef.current = celebrateKey;
     if (!celebrateKey) return;
-    setCelebrating(true);
-    window.clearTimeout(celebrateTimerRef.current);
-    celebrateTimerRef.current = window.setTimeout(() => {
-      celebrateTimerRef.current = undefined;
-      setCelebrating(false);
-    }, SPIRIT_CELEBRATE_MS);
-  }, [celebrateKey]);
+    if (celebrateAt > lastPlayedSpiritCelebrateAt) lastPlayedSpiritCelebrateAt = celebrateAt;
+    startCelebrate();
+  }, [celebrateKey, celebrateAt]);
+
+  // 面板勾选完成或专注结束时球面处于卸载态；回到球面重新挂载时若仍在 4.5s 窗口内，立即补播庆祝表情。
+  useEffect(() => {
+    if (!celebrateAt || celebrateAt <= lastPlayedSpiritCelebrateAt) return;
+    if (Date.now() - celebrateAt > SPIRIT_CELEBRATE_RESUME_WINDOW_MS) return;
+    lastPlayedSpiritCelebrateAt = celebrateAt;
+    startCelebrate();
+  }, [celebrateAt]);
 
   useEffect(() => () => {
     window.clearTimeout(dizzyTimerRef.current);
@@ -404,14 +479,15 @@ export default function BallSpiritFace({
 
   const drowsyEligible = isSpiritDrowsyEligible(scenario, interaction);
   useEffect(() => {
-    setDrowsy(false);
-    if (!drowsyEligible || !motionEnabled) return;
-    const timer = window.setTimeout(() => setDrowsy(true), SPIRIT_DROWSY_DELAY_MS);
+    setLocalDrowsy(false);
+    if (externalDrowsy !== undefined || !drowsyEligible || !motionEnabled) return;
+    const timer = window.setTimeout(() => setLocalDrowsy(true), SPIRIT_DROWSY_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [drowsyEligible, motionEnabled, celebrateKey]);
+  }, [externalDrowsy, drowsyEligible, motionEnabled, celebrateKey]);
+  const drowsy = externalDrowsy !== undefined ? Boolean(externalDrowsy && drowsyEligible) : localDrowsy;
 
   // 日常静置时偶发短暂微表情（开心/眨眼/小倔强/傲娇/害羞），让纸灵自然鲜活但不喧宾夺主。
-  const idleMicroEligible = scenario === 'idle' && !interaction && !drowsy && !celebrating && motionEnabled && !prefersReducedMotion();
+  const idleMicroEligible = scenario === 'idle' && !interaction && !drowsy && !celebrating && !moodOverride && motionEnabled && !prefersReducedMotion();
   useEffect(() => {
     if (!idleMicroEligible) {
       setIdleMood(undefined);
@@ -438,10 +514,15 @@ export default function BallSpiritFace({
     };
   }, [idleMicroEligible]);
 
-  const effectiveInteraction = interaction ?? (dizzyAfterDrag ? 'settled' : undefined);
+  // 拖动落位后的 950ms 晕眩不被被动 hover 瞬间打断；主动按下/继续拖动则立即接管。
+  const effectiveInteraction = interaction === 'pressed' || interaction === 'dragging'
+    ? interaction
+    : dizzyAfterDrag ? 'settled' : interaction;
   const mood = useMemo(
-    () => resolveSpiritMood({ scenario, interaction: effectiveInteraction, drowsy, celebrating, hoverMood, idleMood }),
-    [scenario, effectiveInteraction, drowsy, celebrating, hoverMood, idleMood],
+    () => (celebrating || effectiveInteraction === 'pressed' || effectiveInteraction === 'dragging' || effectiveInteraction === 'settled')
+      ? resolveSpiritMood({ scenario, interaction: effectiveInteraction, drowsy, celebrating, hoverMood, idleMood })
+      : moodOverride ?? resolveSpiritMood({ scenario, interaction: effectiveInteraction, drowsy, celebrating, hoverMood, idleMood }),
+    [scenario, effectiveInteraction, drowsy, celebrating, hoverMood, idleMood, moodOverride],
   );
 
   const animate = motionEnabled && !prefersReducedMotion();
@@ -455,13 +536,20 @@ export default function BallSpiritFace({
   scenarioRef.current = scenario;
 
   useEffect(() => {
+    wakeRef.current();
+  }, [mood, scenario, celebrateKey]);
+
+  useEffect(() => {
     if (!animate) {
+      wakeRef.current = () => {};
       springRef.current = createSpiritSpringState(staticPose);
       setPose(staticPose);
       return;
     }
 
+    let disposed = false;
     let rafId = 0;
+    let wakeTimer = 0;
     let lastTime = performance.now();
     let glanceX = 0;
     let glanceY = 0;
@@ -469,7 +557,28 @@ export default function BallSpiritFace({
     let blinkUntil = 0;
     let nextBlinkAt = lastTime + 2_600 + Math.random() * 3_200;
 
+    const scheduleWakeTimer = (now: number) => {
+      window.clearTimeout(wakeTimer);
+      const nextEventAt = Math.min(nextBlinkAt, nextGlanceAt);
+      const delay = Math.max(16, Math.ceil(nextEventAt - now));
+      wakeTimer = window.setTimeout(() => {
+        wakeTimer = 0;
+        wake();
+      }, delay);
+    };
+
+    const wake = () => {
+      if (disposed || rafId || document.hidden) return;
+      window.clearTimeout(wakeTimer);
+      wakeTimer = 0;
+      lastTime = performance.now();
+      rafId = window.requestAnimationFrame(tick);
+    };
+    wakeRef.current = wake;
+
     const tick = (now: number) => {
+      rafId = 0;
+      if (disposed || document.hidden) return;
       const dt = (now - lastTime) / 1000;
       lastTime = now;
       const currentMood = moodRef.current;
@@ -498,9 +607,11 @@ export default function BallSpiritFace({
       }
 
       const pointer = pointerRef?.current;
+      const px = pointer?.x ?? 0;
+      const py = pointer?.y ?? 0;
       const target = spiritTargetPose(currentMood, {
-        pointerX: pointer?.x ?? 0,
-        pointerY: pointer?.y ?? 0,
+        pointerX: px,
+        pointerY: py,
         glanceX,
         glanceY,
         blink,
@@ -510,11 +621,42 @@ export default function BallSpiritFace({
       const stepped = stepSpiritSpring(springRef.current, target, dt, currentMood);
       springRef.current = stepped.state;
       setPose(stepped.pose);
-      rafId = window.requestAnimationFrame(tick);
+
+      // 弹簧收敛且当前不在眨眼或指针持续移动时自动休眠，按需在下一次眨眼/张望或交互时唤醒。
+      const pointerActive = Math.abs(px) > 0.02 || Math.abs(py) > 0.02;
+      if (!stepped.settled || now < blinkUntil || pointerActive) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        scheduleWakeTimer(now);
+      }
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    const host = layerRef.current?.closest<HTMLElement>('.island-ball-frame');
+    const onPointerWake = () => wake();
+    const onVisibility = () => {
+      if (!document.hidden) wake();
+      else {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+        window.clearTimeout(wakeTimer);
+        wakeTimer = 0;
+      }
+    };
+    host?.addEventListener('pointermove', onPointerWake, { passive: true });
+    host?.addEventListener('pointerenter', onPointerWake, { passive: true });
+    host?.addEventListener('pointerleave', onPointerWake, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    wake();
+    return () => {
+      disposed = true;
+      wakeRef.current = () => {};
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(wakeTimer);
+      host?.removeEventListener('pointermove', onPointerWake);
+      host?.removeEventListener('pointerenter', onPointerWake);
+      host?.removeEventListener('pointerleave', onPointerWake);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [animate, pointerRef]);
 
   const uid = useId().replace(/:/g, '');
@@ -541,12 +683,15 @@ export default function BallSpiritFace({
 
   return (
     <span
+      ref={layerRef}
       className="ball-spirit-layer"
       data-spirit-mood={mood}
       data-shape={shape}
       data-urgent={urgent || undefined}
       data-focus={focus || undefined}
       data-has-readout={hasReadout || undefined}
+      data-surface-dark={surfaceDark === undefined ? undefined : surfaceDark ? 'true' : 'false'}
+      style={style}
       aria-hidden="true"
     >
       <svg
@@ -581,6 +726,8 @@ export default function BallSpiritFace({
           )}
 
           <g className="ball-spirit-eyes">
+            <SpiritBrow cx={leftEyeX} cy={centerY} brow={pose.browL} lidTilt={pose.lidTiltL} gazeX={pose.gazeX} gazeY={pose.gazeY} mood={mood} isRight={false} />
+            <SpiritBrow cx={rightEyeX} cy={centerY} brow={pose.browR} lidTilt={pose.lidTiltR} gazeX={pose.gazeX} gazeY={pose.gazeY} mood={mood} isRight={true} />
             <EyeShape
               cx={leftEyeX}
               cy={centerY}

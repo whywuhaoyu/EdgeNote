@@ -1,4 +1,109 @@
-import type { BallScenario } from './ball-design';
+import type { BallDesign, BallScenario } from './ball-design';
+import type { BallShellMotion } from './ball-shell';
+import type { FloatingBallAppearance } from './types';
+
+export interface SpiritCompatibility {
+  /** 是否暂停分片/球外挂件壳动效（与纸灵结构冲突） */
+  suspendShellMotion: boolean;
+  /** 是否柔化整球剧烈形变（避免按压双压扁及打盹弹跳违和） */
+  dampShellSquish: boolean;
+  /** 是否暂停自定义居中插画/无底壳/旧版 v1 全覆层球面 */
+  suspendDesignLayers: boolean;
+  /** 是否暂停旧版 v1 叠加球内动效 */
+  suspendLegacyEffect: boolean;
+  /** 是否暂停旧版待机装饰环 */
+  suspendLegacyOrnament: boolean;
+  /** 是否启用纸灵专属椭圆脸部避让遮罩 */
+  useSpiritMask: boolean;
+  /** 设置页展示的冲突避让说明（无冲突时为空数组） */
+  notices: string[];
+}
+
+export function evaluateSpiritCompatibility(input: {
+  spirit: boolean;
+  design?: BallDesign;
+  shellMotion?: BallShellMotion;
+  appearance?: FloatingBallAppearance;
+  effectDesign?: BallDesign;
+}): SpiritCompatibility {
+  const { spirit, design, shellMotion, appearance, effectDesign } = input;
+  if (!spirit) {
+    return {
+      suspendShellMotion: false,
+      dampShellSquish: false,
+      suspendDesignLayers: false,
+      suspendLegacyEffect: false,
+      suspendLegacyOrnament: false,
+      useSpiritMask: false,
+      notices: [],
+    };
+  }
+  const notices: string[] = [];
+  let suspendShellMotion = false;
+  let dampShellSquish = false;
+  let suspendDesignLayers = false;
+  let suspendLegacyEffect = false;
+  let suspendLegacyOrnament = false;
+
+  if (shellMotion) {
+    const tracks = Object.values(shellMotion.states);
+    const hasSplit = shellMotion.version === 3 && tracks.some(track => Boolean(track?.split));
+    const hasOrnaments = shellMotion.version === 2 && tracks.some(track => Boolean(track?.ornaments?.length));
+    if (hasSplit) {
+      suspendShellMotion = true;
+      notices.push('当前分片切割壳动效会裂开球面，纸灵模式下已自动避让');
+    } else if (hasOrnaments) {
+      suspendShellMotion = true;
+      notices.push('当前球外挂件壳动效会缩窄球面，纸灵模式下已自动避让');
+    } else {
+      const heavyPressed = Boolean(shellMotion.states.pressed?.frames.some(
+        frame => (frame.scaleY ?? 1) <= 0.88 || (frame.scaleX ?? 1) >= 1.08,
+      ));
+      const heavyIdle = Boolean(shellMotion.states.idle?.frames.some(
+        frame => Math.abs(frame.lift ?? 0) >= 5 || (frame.scaleY ?? 1) <= 0.88,
+      ));
+      if (heavyPressed || heavyIdle) {
+        dampShellSquish = true;
+      }
+    }
+  }
+
+  if (design) {
+    const surfaceless = design.base?.showSurface === false;
+    const hasImage = design.layers.some(layer => layer.geometry.kind === 'image');
+    const legacyFullCover = design.version === 1 && design.layers.length > 0 && !design.motionMix;
+    if (surfaceless) {
+      suspendDesignLayers = true;
+      notices.push('无底壳自定义球面与纸灵冲突，已自动恢复基础球面');
+    } else if (hasImage) {
+      suspendDesignLayers = true;
+      notices.push('居中插画/贴图球面与纸灵五官重叠，已自动避让');
+    } else if (legacyFullCover) {
+      suspendDesignLayers = true;
+      notices.push('旧版全覆面动效会遮挡纸灵双眼，已自动避让');
+    }
+  }
+
+  if (effectDesign && effectDesign.version === 1) {
+    suspendLegacyEffect = true;
+    notices.push('旧版全覆盖球内动效会穿脸遮挡，已自动避让');
+  }
+
+  const effectiveOrnament = design ? design.legacyAppearance?.ornament : appearance?.ornament;
+  if (effectiveOrnament && effectiveOrnament !== 'plain') {
+    suspendLegacyOrnament = true;
+  }
+
+  return {
+    suspendShellMotion,
+    dampShellSquish,
+    suspendDesignLayers,
+    suspendLegacyEffect,
+    suspendLegacyOrnament,
+    useSpiritMask: true,
+    notices,
+  };
+}
 
 export type SpiritHoverMood = 'happy' | 'wink' | 'star' | 'shy' | 'pout' | 'smug' | 'love' | 'curious';
 
@@ -203,6 +308,8 @@ export function spiritTargetPose(
       base.openR = 0.82;
       base.widthL = 1.1;
       base.widthR = 1.1;
+      base.browL = 0.45;
+      base.browR = 0.45;
       base.squishX = 1.04;
       base.squishY = 0.96;
       base.blush = 0.68;
@@ -213,6 +320,8 @@ export function spiritTargetPose(
       base.openR = 1.06;
       base.widthL = 1.12;
       base.widthR = 1.12;
+      base.browL = 0.42;
+      base.browR = 0.42;
       base.lidBottom = 0.16;
       base.squishX = 1.05;
       base.squishY = 0.96;
@@ -224,6 +333,8 @@ export function spiritTargetPose(
       base.openL = 1.04;
       base.openR = 0.16;
       base.widthR = 1.12;
+      base.browL = 0.35;
+      base.browR = -0.15;
       base.lidBottom = 0.1;
       base.tilt = 4.5 + px * 2.5;
       base.blush = 0.45;
@@ -233,6 +344,8 @@ export function spiritTargetPose(
       base.openR = 1.16;
       base.widthL = 1.1;
       base.widthR = 1.1;
+      base.browL = 0.6;
+      base.browR = 0.6;
       base.sparkle = 1;
       base.blush = 0.5;
       break;
@@ -241,6 +354,8 @@ export function spiritTargetPose(
       base.gazeY = hasPointer ? clamp(py * 0.45 + 0.25, -1, 1) : 0.3;
       base.openL = 0.84;
       base.openR = 0.84;
+      base.browL = 0.22;
+      base.browR = 0.22;
       base.lidTopL = 0.14;
       base.lidTopR = 0.14;
       base.lidBottom = 0.18;
@@ -255,6 +370,8 @@ export function spiritTargetPose(
       base.openR = 1.04;
       base.widthL = 1.08;
       base.widthR = 1.08;
+      base.browL = -0.58;
+      base.browR = -0.58;
       base.lidTopL = 0.26;
       base.lidTopR = 0.26;
       base.lidTiltL = 0.95;
@@ -272,6 +389,8 @@ export function spiritTargetPose(
       base.openR = 0.96;
       base.widthL = 1.08;
       base.widthR = 1.08;
+      base.browL = -0.32;
+      base.browR = 0.62;
       base.lidTopL = 0.36;
       base.lidTopR = 0.22;
       base.lidTiltL = 0.2;
@@ -284,6 +403,8 @@ export function spiritTargetPose(
       base.openR = 0.54;
       base.widthL = 1.16;
       base.widthR = 1.16;
+      base.browL = -0.4;
+      base.browR = -0.4;
       base.squishX = 1.15;
       base.squishY = 0.82;
       base.tilt = px >= 0 ? -5.5 : 5.5;
@@ -296,6 +417,8 @@ export function spiritTargetPose(
       base.openR = 1;
       base.widthL = 1.06;
       base.widthR = 1.06;
+      base.browL = 0.2;
+      base.browR = -0.25;
       base.squishX = 1.06;
       base.squishY = 0.94;
       base.tilt = -7;
@@ -308,6 +431,8 @@ export function spiritTargetPose(
       base.openR = 1.0;
       base.widthL = 1.08;
       base.widthR = 1.08;
+      base.browL = -0.5;
+      base.browR = -0.5;
       base.lidTopL = 0.24;
       base.lidTopR = 0.24;
       base.lidTiltL = 0.82;
@@ -321,6 +446,8 @@ export function spiritTargetPose(
       base.openR = 1.22;
       base.widthL = 1.12;
       base.widthR = 1.12;
+      base.browL = 0.85;
+      base.browR = 0.85;
       base.squishX = 0.95;
       base.squishY = 1.08;
       base.sparkle = 0.55;
@@ -330,6 +457,8 @@ export function spiritTargetPose(
       base.gazeY = 0.14;
       base.openL = 1.06;
       base.openR = 1.06;
+      base.browL = 0.45;
+      base.browR = 0.45;
       base.lidTopL = 0.26;
       base.lidTopR = 0.26;
       base.lidTiltL = -0.88;
@@ -343,6 +472,8 @@ export function spiritTargetPose(
       base.openR = 0.92;
       base.widthL = 1.08;
       base.widthR = 1.08;
+      base.browL = -0.25;
+      base.browR = -0.25;
       base.lidTopL = 0.56;
       base.lidTopR = 0.56;
       base.squishX = 1.03;
@@ -356,6 +487,8 @@ export function spiritTargetPose(
       base.openR = 1.08;
       base.widthL = 1.12;
       base.widthR = 1.12;
+      base.browL = 0.65;
+      base.browR = 0.65;
       base.squishX = 1.06;
       base.squishY = 1.04;
       base.blush = 0.88;
@@ -368,10 +501,14 @@ export function spiritTargetPose(
         base.gazeY = -0.18;
         base.openL = 1.02;
         base.openR = 1.02;
+        base.browL = 0.16;
+        base.browR = 0.16;
         base.tilt = 0;
       } else if (hasPointer) {
         base.openL = 1.02;
         base.openR = 1.02;
+        base.browL = 0.18;
+        base.browR = 0.18;
       }
       break;
   }

@@ -10,7 +10,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     MonitorFromPoint, MonitorFromWindow, MoveToEx, PathToRegion, PolyBezierTo, PtInRegion,
     SetWindowRgn, HRGN, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGN_OR,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetFocus, GetLastInputInfo, SetFocus, LASTINPUTINFO,
+};
 use windows_sys::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass, SHAppBarMessage, APPBARDATA,
     ABE_TOP, ABM_GETAUTOHIDEBAREX,
@@ -47,6 +49,25 @@ pub fn awake_ticks() -> u64 {
         windows_sys::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime(&mut value);
     }
     value
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetTickCount() -> u32;
+}
+
+/// 返回用户距离最近一次全局键鼠输入的毫秒数，用于纸灵真实犯困与唤醒判断。
+pub fn system_idle_ms() -> u64 {
+    unsafe {
+        let mut info = LASTINPUTINFO {
+            cbSize: size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        if GetLastInputInfo(&mut info) == 0 {
+            return 0;
+        }
+        u64::from(GetTickCount().wrapping_sub(info.dwTime))
+    }
 }
 
 pub fn configure_app_frame(window: &WebviewWindow) -> Result<(), String> {

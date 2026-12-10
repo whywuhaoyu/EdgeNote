@@ -4,7 +4,7 @@ const ts = require('typescript');
 require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText, file);
-const { effectiveReminderAt, nextReminderAfter } = require('../src/reminder-display.ts');
+const { effectiveReminderAt, nextReminderAfter, scheduledReminderEnabled } = require('../src/reminder-display.ts');
 const { occurrenceFor, occurrencesOn } = require('../src/calendar-utils.ts');
 const local = (date, time) => new Date(`${date}T${time}:00`);
 const today = '2026-11-18';
@@ -40,6 +40,20 @@ assert.deepEqual(open([{ ...doubled, completedDates: [today] }]).map(value => va
 assert.equal(reminder([doubled], [], '09:01').originalDate, yesterday);
 assert.equal(reminder(undated, [], '08:00'), undefined);
 assert.equal(reminder([{ ...task, schedule: { ...task.schedule, remind: false } }], [], '08:00'), undefined);
+// 单期覆盖可独立开启或关闭提醒（系列关闭但单期开启，或系列开启但单期关闭）。
+const singleEnabled = {
+  ...task,
+  schedule: { ...task.schedule, remind: false },
+  overrides: { [today]: { date: today, time: '11:15', skipped: false, remind: true } },
+};
+assert.equal(scheduledReminderEnabled(singleEnabled, occurrenceFor(singleEnabled, today)), true);
+assert.equal(+reminder([singleEnabled], [], '11:00').at, +local(today, '11:15'));
+const singleMuted = {
+  ...task,
+  overrides: { [today]: { date: today, time: '11:15', skipped: false, remind: false } },
+};
+assert.equal(scheduledReminderEnabled(singleMuted, occurrenceFor(singleMuted, today)), false);
+assert.equal(reminder([singleMuted], [], '08:00').originalDate, '2026-11-19');
 assert.equal(reminder([task], [{ ...todayReceipt, status: 'dismissed' }], '08:00').originalDate, '2026-11-19');
 
 // 未来的单次已完成时，较早且仍在生效的重复期照常显示。

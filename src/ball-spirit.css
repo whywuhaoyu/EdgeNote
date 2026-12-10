@@ -6,12 +6,34 @@
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  --spirit-eye-base: var(--palette-spirit-eye, var(--ball-readout, var(--island-ink)));
+  isolation: isolate;
+  --spirit-eye-base: var(--palette-spirit-eye, var(--design-readout-ink, var(--ball-readout, var(--island-ink))));
   color: var(--spirit-eye-base);
   --spirit-iris-top: var(--spirit-eye-base);
   --spirit-iris-bottom: var(--spirit-eye-base);
   --spirit-catchlight: var(--ball-paper, var(--island-paper));
   --spirit-star-iris: var(--ball-paper, var(--island-paper));
+}
+
+/* 半透明/磨砂/亚克力球面下，为纸灵补一层柔和纸色护底（替代被隐藏的 .island-ball-face::after）。 */
+.island-ball-surface[data-spirit=true]:is([data-surface=clear], [data-surface=frosted], [data-surface=acrylic]) .ball-spirit-layer::before {
+  content: '';
+  position: absolute;
+  inset: 12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ball-paper, var(--island-paper)) 64%, transparent) 0%,
+    color-mix(in srgb, var(--ball-paper, var(--island-paper)) 32%, transparent) 58%, transparent 88%);
+  pointer-events: none;
+}
+
+.island-ball-surface[data-spirit=true][data-shape=capsule]:is([data-surface=clear], [data-surface=frosted], [data-surface=acrylic]) .ball-spirit-layer::before {
+  inset: 10% 8%;
+  border-radius: 999px;
+}
+
+.ball-spirit-brow {
+  opacity: 0.78;
 }
 
 .ball-spirit-svg {
@@ -52,17 +74,22 @@
   opacity: 0.85;
 }
 
-/* 深色主题（支持独立 spiritEye 角色）及浅色微光深底球面：使用琉璃萤光虹膜 + 亮白高光 + 柔光晕，避免高光反色成黑洞。 */
+/* 深色主题（支持独立 spiritEye 角色）、浅色微光深底球面，以及深色自定义球面底图：使用琉璃萤光虹膜 + 亮白高光 + 柔光晕。 */
 :is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer {
-  --spirit-eye-base: var(--palette-spirit-eye, var(--ball-accent, var(--island-brass)));
+  --spirit-eye-base: var(--palette-spirit-eye, var(--design-readout-ink, var(--ball-accent, var(--island-brass))));
 }
 
 :is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-layer {
   --spirit-eye-base: var(--ball-accent, var(--island-brass));
 }
 
-:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer,
-:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-layer {
+.ball-spirit-layer[data-surface-dark=true] {
+  --spirit-eye-base: var(--design-readout-ink, var(--ball-accent, var(--island-brass)));
+}
+
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer:not([data-surface-dark=false]),
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-layer,
+.ball-spirit-layer[data-surface-dark=true] {
   color: color-mix(in srgb, var(--spirit-eye-base) 78%, #ffffff 22%);
   --spirit-iris-top: color-mix(in srgb, var(--spirit-eye-base) 90%, #ffffff 10%);
   --spirit-iris-bottom: color-mix(in srgb, var(--spirit-eye-base) 74%, var(--ball-paper, var(--island-paper)) 26%);
@@ -70,19 +97,32 @@
   --spirit-star-iris: #ffffff;
 }
 
-:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-eyes,
-:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-eyes {
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer:not([data-surface-dark=false]) .ball-spirit-eyes,
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-eyes,
+.ball-spirit-layer[data-surface-dark=true] .ball-spirit-eyes {
   filter: drop-shadow(0 0 2.8px color-mix(in srgb, var(--spirit-eye-base) 52%, transparent));
 }
 
-:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-catchlight,
-:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-catchlight {
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer:not([data-surface-dark=false]) .ball-spirit-catchlight,
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-catchlight,
+.ball-spirit-layer[data-surface-dark=true] .ball-spirit-catchlight {
   opacity: 0.96;
 }
 
-:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-catchlight.secondary,
-:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-catchlight.secondary {
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer:not([data-surface-dark=false]) .ball-spirit-catchlight.secondary,
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-catchlight.secondary,
+.ball-spirit-layer[data-surface-dark=true] .ball-spirit-catchlight.secondary {
   opacity: 0.78;
+}
+
+/* 深色主题却选了浅白底自定义球面时，切回清晰墨瞳防止白底白眼。 */
+:is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer[data-surface-dark=false] {
+  --spirit-eye-base: var(--design-readout-ink, #1c1b18);
+  color: var(--spirit-eye-base);
+  --spirit-iris-top: var(--spirit-eye-base);
+  --spirit-iris-bottom: var(--spirit-eye-base);
+  --spirit-catchlight: #ffffff;
+  --spirit-star-iris: #ffffff;
 }
 
 :is(.island, .island-preview)[data-tone=dark] .ball-spirit-readout:not([data-urgent]):not([data-focus]),

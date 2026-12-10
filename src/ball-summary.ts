@@ -27,6 +27,7 @@ export interface BallTipCardPayload {
   accent: string;
   pillBg: string;
   dotColor?: string;
+  speech?: boolean;
 }
 
 export interface BallSummaryInput {
@@ -194,6 +195,7 @@ export function buildBallTipCard({
   priority,
   urgent,
   focused,
+  speech,
 }: {
   title: string;
   meta?: string;
@@ -203,6 +205,7 @@ export function buildBallTipCard({
   priority?: PriorityLevel;
   urgent?: boolean;
   focused?: boolean;
+  speech?: boolean;
 }): BallTipCardPayload {
   const base = islandThemes[theme] ?? islandThemes.warm;
   const paper = palette?.paper ?? base.paper;
@@ -231,5 +234,6 @@ export function buildBallTipCard({
     accent,
     pillBg,
     dotColor,
+    speech: speech || undefined,
   };
 }

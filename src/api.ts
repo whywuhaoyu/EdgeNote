@@ -75,6 +75,45 @@ export async function getBackdropFrame(): Promise<BackdropFrame | null> {
   return isDesktop ? invoke<BackdropFrame | null>('get_backdrop_frame') : null;
 }
 
+export interface WeatherSnapshot {
+  city: string;
+  resolvedName: string;
+  temperature: number;
+  apparentTemperature: number;
+  tempMin: number;
+  tempMax: number;
+  precipitationProbability: number;
+  weatherCode: number;
+  condition: string;
+  kind: 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog' | 'thunder' | string;
+  advice?: string | null;
+  fetchedAt: number;
+}
+
+export async function getSystemIdleMs(): Promise<number> {
+  return isDesktop ? invoke<number>('get_system_idle_ms') : 0;
+}
+
+export async function getSpiritWeather(city: string, force = false): Promise<WeatherSnapshot> {
+  if (!isDesktop) {
+    return {
+      city,
+      resolvedName: city,
+      temperature: 18,
+      apparentTemperature: 17,
+      tempMin: 12,
+      tempMax: 22,
+      precipitationProbability: 10,
+      weatherCode: 1,
+      condition: '大部晴朗',
+      kind: 'clear',
+      advice: null,
+      fetchedAt: Math.floor(Date.now() / 1000),
+    };
+  }
+  return invoke<WeatherSnapshot>('get_spirit_weather', { city, force });
+}
+
 export async function loadSnapshot(): Promise<Snapshot> {
   if (isDesktop) return invoke('load_snapshot');
   return {

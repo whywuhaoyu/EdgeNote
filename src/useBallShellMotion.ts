@@ -15,16 +15,21 @@ export function ballShellScene(motion: BallShellMotion | undefined, scene: BallS
   return motion?.states[scene] ?? (loops(scene) ? motion?.states.idle : undefined);
 }
 
-function shellKeyframe(frame: BallShellFrame, version: BallShellMotion['version'], shape: FloatingIslandShape): Keyframe {
+function shellKeyframe(frame: BallShellFrame, version: BallShellMotion['version'], shape: FloatingIslandShape, damp = false): Keyframe {
   const aspect = shape === 'capsule' ? 2 : 1;
-  const scale = frame.scale ?? 1, lift = frame.lift ?? 0, turn = frame.turn ?? 0;
+  const rawScale = frame.scale ?? 1, rawLift = frame.lift ?? 0, rawTurn = frame.turn ?? 0;
+  const scale = damp ? 1 + (rawScale - 1) * 0.45 : rawScale;
+  const lift = damp ? rawLift * 0.45 : rawLift;
+  const turn = damp ? rawTurn * 0.5 : rawTurn;
   if (version === 1) {
     const turnSpace = shape === 'circle' ? 0 : aspect * Math.abs(Math.sin(turn * Math.PI / 180));
     const bounded = Math.min(scale, (1 - 2 * Math.abs(lift) / 100) / (1 + turnSpace));
     return {offset:frame.at, transform:`translateY(${lift}%) rotate(${turn}deg) scale(${bounded})`};
   }
-  const shift = frame.shift ?? 0;
-  const x = scale * (frame.scaleX ?? 1), y = scale * (frame.scaleY ?? 1);
+  const shift = damp ? (frame.shift ?? 0) * 0.45 : (frame.shift ?? 0);
+  const rawSX = frame.scaleX ?? 1, rawSY = frame.scaleY ?? 1;
+  const x = scale * (damp ? 1 + (rawSX - 1) * 0.45 : rawSX);
+  const y = scale * (damp ? 1 + (rawSY - 1) * 0.45 : rawSY);
   const sine = Math.abs(Math.sin(turn * Math.PI / 180)), cosine = Math.cos(turn * Math.PI / 180);
   // 按实际轮廓预留横纵位移与转角。胶囊的横移单位也取短边球径。
   const width = shape === 'circle' ? Math.hypot(x*cosine, y*sine) : aspect*x*cosine + y*sine;
@@ -46,7 +51,7 @@ interface ShellPlayback {
 
 // 只变换球面。整个挂载期间最多持有一个动画，包括沿悬停轨迹返回的过程。
 export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, motion: BallShellMotion | undefined,
-  scene: BallScenario, shape: FloatingIslandShape, enabled: boolean, playKey?: number, dragging = false) {
+  scene: BallScenario, shape: FloatingIslandShape, enabled: boolean, playKey?: number, dragging = false, spiritDamp = false) {
   // IPC 保存可能返回同一插件的新对象，计时更新和保存均应保留播放进度。
   const signature = useMemo(() => JSON.stringify(motion), [motion]);
   const stable = useRef({signature, motion});
@@ -74,7 +79,7 @@ export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, moti
     if (!surface || !enabled || !plugin || dragging) { stop(); return; }
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const forced = matchMedia('(forced-colors: active)');
-    const track = ballShellScene(plugin, scene);
+    const track = spiritDamp && scene === 'pressed' ? undefined : ballShellScene(plugin, scene);
 
     function synchronize() {
       if (reduced.matches || forced.matches) { stop(); return; }
@@ -115,7 +120,7 @@ export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, moti
       } else {
         stop();
         if (!track || !surface || !plugin) return;
-        const frames = track.frames.map(frame => shellKeyframe(frame, plugin.version, shape));
+        const frames = track.frames.map(frame => shellKeyframe(frame, plugin.version, shape, spiritDamp));
         const timing: KeyframeAnimationOptions = {duration:track.durationMs, iterations:loops(scene) ? Infinity : 1,
           easing:'linear', fill:'both'};
         const animation = surface.animate(frames, {...timing, id:'edgenote-ball-shell'});
@@ -143,5 +148,5 @@ export function useBallShellMotion(face: RefObject<HTMLSpanElement | null>, moti
       forced.removeEventListener('change', synchronize);
       document.removeEventListener('visibilitychange', synchronize);
     };
-  }, [face, plugin, scene, shape, enabled, playKey, dragging]);
+  }, [face, plugin, scene, shape, enabled, playKey, dragging, spiritDamp]);
 }

@@ -8,6 +8,8 @@ import {
 import { appearancePageIds, defaultPanelWidth, floatingBallEmptyModes, floatingIslandDisplays, floatingIslandSizeRange, islandPanelCategoryLimitRange, islandPanelHeightRange, islandPanelWidthRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, NamedPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
+import { evaluateSpiritCompatibility } from './ball-spirit';
+import { getSpiritWeather, type WeatherSnapshot } from './api';
 import { activeBallShell } from './ball-shell';
 import { ballShellScene } from './useBallShellMotion';
 import BallPresetSettings from './BallPresetSettings';
@@ -226,6 +228,31 @@ export default function IslandAppearanceSettings({ settings, categories, default
     onSurfaceChange?.(page);
   };
   const [ballStudioTab, setBallStudioTab] = useState<'basic' | 'shell' | 'effect' | 'custom'>('basic');
+  const [weatherInput, setWeatherInput] = useState(settings.spiritWeatherCity ?? '');
+  const [weatherTesting, setWeatherTesting] = useState(false);
+  const [weatherFeedback, setWeatherFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    setWeatherInput(settings.spiritWeatherCity ?? '');
+  }, [settings.spiritWeatherCity]);
+  const saveWeatherCity = () => {
+    const trimmed = weatherInput.trim();
+    if (!trimmed) {
+      update({ spiritWeatherCity: null });
+      setWeatherFeedback({ ok: true, text: '已关闭天气提醒，保持完全离线。' });
+      return;
+    }
+    setWeatherTesting(true);
+    setWeatherFeedback(null);
+    void getSpiritWeather(trimmed, true).then((snap: WeatherSnapshot) => {
+      update({ spiritWeatherCity: trimmed });
+      setWeatherFeedback({
+        ok: true,
+        text: `${snap.resolvedName}：${snap.condition} ${Math.round(snap.temperature)}°C（${Math.round(snap.tempMin)}°~${Math.round(snap.tempMax)}°）${snap.advice ? ` · ${snap.advice}` : ''}`,
+      });
+    }).catch(reason => {
+      setWeatherFeedback({ ok: false, text: String(reason) });
+    }).finally(() => setWeatherTesting(false));
+  };
   const [studioShellPreview, setStudioShellPreview] = useState<{ motion?: BallShellMotion; playKey: number }>();
   const [studioEffectPreview, setStudioEffectPreview] = useState<{ design?: BallDesign; playKey: number }>();
   const [stagePointer, setStagePointer] = useState<'hover' | 'pressed'>();
@@ -592,7 +619,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
       <span className={`${subPreview ? 'ball-subpreview-ball' : 'island-preview-ball'} island-ball-surface`}
         data-ball-style={draftBase?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={material}
         data-spirit={settings.floatingBallSpirit ? 'true' : undefined}
-        data-design-surface={ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
+        data-design-surface={!(settings.floatingBallSpirit && evaluateSpiritCompatibility({
+          spirit: true, design: ballDesign, shellMotion, appearance: legacyBallAppearance, effectDesign: resolvedScene.effect?.design,
+        }).suspendDesignLayers) && ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
         data-activity={ballPreviewActivity} data-urgent={Boolean(ballPreviewPhase) || undefined} data-display={previewBallDisplay}>
         <FloatingBallFace diameter={previewBallSize} shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
           count={previewBallCount} totalCount={previewBallTotal}
@@ -1093,16 +1122,80 @@ export default function IslandAppearanceSettings({ settings, categories, default
                 setBallPreviewState('noTasks');
                 if (floatingBallEmptyMode !== ballEmptyMode) update({ floatingBallEmptyMode });
               }} />
-            <label className="settings-row island-ball-spirit-toggle">
-              <span>灵动双眼（纸灵）
-                <small id="ball-spirit-hint">球面显示阻尼弹簧动态表情，随指针移动视线并响应专注、临近截止与完成状态。</small></span>
-              <input type="checkbox" role="switch" aria-describedby="ball-spirit-hint"
-                aria-label="灵动双眼（纸灵）" checked={settings.floatingBallSpirit ?? false}
-                onChange={event => {
-                  setBallMode('compact');
-                  update({ floatingBallSpirit: event.target.checked });
-                }} />
-            </label>
+            {(() => {
+              const spiritEnabled = settings.floatingBallSpirit ?? false;
+              const compat = evaluateSpiritCompatibility({
+                spirit: spiritEnabled,
+                design: ballDesign,
+                shellMotion,
+                appearance: legacyBallAppearance,
+                effectDesign: resolvedScene.effect?.design,
+              });
+              return <>
+                <label className="settings-row island-ball-spirit-toggle">
+                  <span>灵动双眼（纸灵）
+                    <small id="ball-spirit-hint">球面显示阻尼弹簧动态表情，随指针移动视线并响应专注、临近截止与完成状态。</small></span>
+                  <input type="checkbox" role="switch" aria-describedby="ball-spirit-hint"
+                    aria-label="灵动双眼（纸灵）" checked={spiritEnabled}
+                    onChange={event => {
+                      setBallMode('compact');
+                      update({ floatingBallSpirit: event.target.checked });
+                    }} />
+                </label>
+                {spiritEnabled && compat.notices.length > 0 && (
+                  <p className="island-setting-hint" role="status">
+                    已自动避让冲突项：{compat.notices.join('；')}（关闭纸灵后自动恢复原效果）。
+                  </p>
+                )}
+                {spiritEnabled && (
+                  <div className="spirit-companion-settings">
+                    <label className="settings-row">
+                      <span>主动提醒气泡与节气问候
+                        <small id="ball-spirit-proactive-hint">临期/逾期提醒、专注达成、完成待办与节气调休主动冒泡；全屏或编辑时自动静默。</small></span>
+                      <input type="checkbox" role="switch" aria-describedby="ball-spirit-proactive-hint"
+                        aria-label="主动提醒气泡与节气问候" checked={!settings.spiritProactiveMuted}
+                        onChange={event => update({ spiritProactiveMuted: !event.target.checked })} />
+                    </label>
+                    <div className="settings-row">
+                      <span>专注倒计时时长
+                        <small>用于悬笺球与面板快捷专注计时（默认 25 分钟）。</small></span>
+                      <div className="island-settings-segments" role="group" aria-label="专注倒计时时长">
+                        {[15, 25, 45].map(minutes => (
+                          <button key={minutes} type="button"
+                            aria-pressed={(settings.focusDurationMinutes ?? 25) === minutes}
+                            onClick={() => update({ focusDurationMinutes: minutes })}>
+                            {minutes} 分钟
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="settings-row spirit-weather-row">
+                      <span>天气主动提醒（可选联网）
+                        <small>填写城市名后每 45 分钟静默查询 Open-Meteo 免费公开天气，留空保持完全离线。</small></span>
+                      <div className="spirit-weather-controls">
+                        <input type="text" aria-label="天气城市" placeholder="如：北京、上海（留空关闭）"
+                          maxLength={40} value={weatherInput}
+                          onChange={event => setWeatherInput(event.target.value)}
+                          onKeyDown={event => {
+                            if (event.key !== 'Enter') return;
+                            event.preventDefault();
+                            saveWeatherCity();
+                          }} />
+                        <button type="button" className="plain-button" disabled={weatherTesting} onClick={saveWeatherCity}>
+                          {weatherTesting ? '查询中…' : weatherInput.trim() ? '保存并查询' : '关闭'}
+                        </button>
+                      </div>
+                    </div>
+                    {weatherFeedback && (
+                      <p className="island-setting-hint" role={weatherFeedback.ok ? 'status' : 'alert'}
+                        data-error={!weatherFeedback.ok || undefined}>
+                        {weatherFeedback.text}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </>;
+            })()}
             <label className="settings-row island-ball-auto-shape">
               <span>临近截止时自动变形
                 <small id="ball-auto-shape-hint">{!ballMotionEnabled ? '开启减少动效时暂停自动变形。'

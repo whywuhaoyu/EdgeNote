@@ -27,11 +27,17 @@ export interface Schedule {
 
 export interface Category { id: string; name: string }
 export interface DefaultCategories { note: string; task: string }
-export interface OccurrenceOverride { date: string; time: string | null; skipped: boolean }
+export interface OccurrenceOverride {
+  date: string;
+  time: string | null;
+  skipped: boolean;
+  remind?: boolean | null;
+  originalRemind?: boolean | null;
+}
 export interface SeriesSchedule { schedule: Schedule; from: string; until: string }
 
 export interface ChecklistItem { id: string; text: string; done: boolean }
-export interface OccurrenceEdit { scope: 'occurrence' | 'series'; date: string; time: string; effectiveFrom: string; baseRevision: number }
+export interface OccurrenceEdit { scope: 'occurrence' | 'series'; date: string; time: string; remind?: boolean; effectiveFrom: string; baseRevision: number }
 export interface ReminderReceipt { key: string; itemId: string; occurrence: string; occurrenceDate: string; status: string; snoozeUntil?: number | null }
 export interface CaptureReference { kind: 'url' | 'file'; target: string }
 export interface Entry {
@@ -190,6 +196,9 @@ export interface Settings {
   edgeStrip?: boolean;
   excludeFromCapture?: boolean;
   floatingBallSpirit?: boolean;
+  spiritProactiveMuted?: boolean;
+  spiritWeatherCity?: string | null;
+  focusDurationMinutes?: number;
   islandLiquidEdge?: boolean;
   realBackdropBlur?: boolean;
   floatingIslandDisplay?: FloatingIslandDisplay;
@@ -489,7 +498,9 @@ export function validateData(value: unknown): AppData {
     (data.settings.floatingBallAppearance !== undefined && !validBallAppearance(data.settings.floatingBallAppearance)) ||
     !validBallPresets(data.settings.floatingBallPresets) ||
     (data.settings.floatingIslandShape !== undefined && !floatingIslandShapes.some(([shape]) => shape === data.settings.floatingIslandShape)) ||
-    [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide, data.settings.edgeStrip, data.settings.excludeFromCapture, data.settings.floatingBallSpirit, data.settings.islandLiquidEdge, data.settings.realBackdropBlur].some(value => value !== undefined && typeof value !== 'boolean') ||
+    [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide, data.settings.edgeStrip, data.settings.excludeFromCapture, data.settings.floatingBallSpirit, data.settings.spiritProactiveMuted, data.settings.islandLiquidEdge, data.settings.realBackdropBlur].some(value => value !== undefined && typeof value !== 'boolean') ||
+    (data.settings.spiritWeatherCity !== undefined && data.settings.spiritWeatherCity !== null && (typeof data.settings.spiritWeatherCity !== 'string' || data.settings.spiritWeatherCity.trim().length === 0 || [...data.settings.spiritWeatherCity.trim()].length > 40)) ||
+    (data.settings.focusDurationMinutes !== undefined && (!Number.isInteger(data.settings.focusDurationMinutes) || data.settings.focusDurationMinutes < 5 || data.settings.focusDurationMinutes > 120)) ||
     (data.settings.floatingIslandDisplay !== undefined && !floatingIslandDisplays.some(([display]) => display === data.settings.floatingIslandDisplay)) ||
     (data.settings.floatingBallEmptyMode !== undefined && !floatingBallEmptyModes.some(([mode]) => mode === data.settings.floatingBallEmptyMode)) ||
     (data.settings.chineseFont !== undefined && !chineseFonts.some(([font]) => font === data.settings.chineseFont)) ||

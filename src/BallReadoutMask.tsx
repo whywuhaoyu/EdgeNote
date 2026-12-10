@@ -17,10 +17,60 @@ export default function BallReadoutMask({ svg, id, feather = false }: { svg: Ref
       rafId = 0;
       if (disposed || !picture || !surface || !face || !group) return;
       if (surface.getAttribute('data-spirit') === 'true') {
-        if (signature !== '[]') {
-          signature = '[]';
-          group.replaceChildren();
+        const box = picture.getBoundingClientRect();
+        if (!box.width || !box.height) return;
+        const matrix = picture.getScreenCTM();
+        if (!matrix) return;
+        const local = matrix.inverse();
+        const spiritLayer = surface.querySelector<HTMLElement>('.ball-spirit-layer');
+        const isCapsule = spiritLayer?.getAttribute('data-shape') === 'capsule';
+        const hasReadout = spiritLayer?.hasAttribute('data-has-readout') ?? false;
+        const surfaceRect = surface.getBoundingClientRect();
+        const mapRect = (left: number, right: number, top: number, bottom: number) => {
+          const corners = [
+            new DOMPoint(left, top), new DOMPoint(right, top),
+            new DOMPoint(left, bottom), new DOMPoint(right, bottom),
+          ].map(point => point.matrixTransform(local));
+          const x = Math.min(...corners.map(point => point.x));
+          const y = Math.min(...corners.map(point => point.y));
+          return { x, y, width: Math.max(...corners.map(point => point.x)) - x, height: Math.max(...corners.map(point => point.y)) - y };
+        };
+        // 按纸灵眼部与嘴部的安全包络生成柔和椭圆避让区，防止花瓣、波纹、墨团穿脸。
+        const faceCx = isCapsule ? (hasReadout ? 0.29 : 0.5) : 0.5;
+        const faceCy = isCapsule ? 0.47 : hasReadout ? 0.41 : 0.47;
+        const faceRx = isCapsule ? 0.22 : 0.34;
+        const faceRy = isCapsule ? 0.32 : 0.26;
+        const faceBox = mapRect(
+          surfaceRect.left + (faceCx - faceRx) * surfaceRect.width,
+          surfaceRect.left + (faceCx + faceRx) * surfaceRect.width,
+          surfaceRect.top + (faceCy - faceRy) * surfaceRect.height,
+          surfaceRect.top + (faceCy + faceRy) * surfaceRect.height,
+        );
+        const readoutEl = spiritLayer?.querySelector<HTMLElement>('.ball-spirit-readout');
+        const readoutRect = readoutEl?.getBoundingClientRect();
+        const readoutBox = readoutRect && readoutRect.width > 0 && readoutRect.height > 0
+          ? mapRect(readoutRect.left - 2, readoutRect.right + 2, readoutRect.top - 2, readoutRect.bottom + 2)
+          : null;
+        const spiritSig = `spirit:${faceBox.x.toFixed(1)},${faceBox.y.toFixed(1)},${faceBox.width.toFixed(1)},${faceBox.height.toFixed(1)}:${readoutBox ? `${readoutBox.x.toFixed(1)},${readoutBox.y.toFixed(1)},${readoutBox.width.toFixed(1)},${readoutBox.height.toFixed(1)}` : ''}`;
+        if (spiritSig === signature) return;
+        signature = spiritSig;
+        const nodes: SVGElement[] = [];
+        const ellipse = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+        ellipse.setAttribute('cx', String(faceBox.x + faceBox.width / 2));
+        ellipse.setAttribute('cy', String(faceBox.y + faceBox.height / 2));
+        ellipse.setAttribute('rx', String(faceBox.width / 2));
+        ellipse.setAttribute('ry', String(faceBox.height / 2));
+        nodes.push(ellipse);
+        if (readoutBox) {
+          const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          rect.setAttribute('x', String(readoutBox.x));
+          rect.setAttribute('y', String(readoutBox.y));
+          rect.setAttribute('width', String(readoutBox.width));
+          rect.setAttribute('height', String(readoutBox.height));
+          rect.setAttribute('rx', String(readoutBox.height / 2));
+          nodes.push(rect);
         }
+        group.replaceChildren(...nodes);
         return;
       }
       const box = picture.getBoundingClientRect();
@@ -92,7 +142,8 @@ export default function BallReadoutMask({ svg, id, feather = false }: { svg: Ref
     resize.observe(picture);
     const changes = new MutationObserver(scheduleUpdate);
     changes.observe(face, { subtree: true, attributes: true, characterData: true, childList: true });
-    changes.observe(surface, { attributes: true, attributeFilter: ['data-spirit'] });
+    changes.observe(surface, { attributes: true, attributeFilter: ['data-spirit', 'data-shape'] });
+    changes.observe(surface, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-has-readout', 'data-shape'] });
     changes.observe(picture, { attributes: true, attributeFilter: ['viewBox'] });
     changes.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'data-font-en', 'data-font-zh'] });
     document.fonts.addEventListener('loadingdone', scheduleUpdate);

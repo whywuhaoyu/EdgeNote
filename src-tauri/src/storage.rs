@@ -259,6 +259,8 @@ pub struct OccurrenceOverride {
     pub time: Option<String>,
     pub skipped: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_remind: Option<bool>,
 }
 
@@ -675,6 +677,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "is_false")]
     pub floating_ball_spirit: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub spirit_proactive_muted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_weather_city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_duration_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub island_liquid_edge: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub real_backdrop_blur: bool,
@@ -893,6 +901,8 @@ pub struct OccurrenceEdit {
     pub scope: String,
     pub date: String,
     pub time: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind: Option<bool>,
     pub effective_from: String,
     pub base_revision: u64,
 }
@@ -1068,6 +1078,9 @@ impl Default for AppData {
                 edge_strip: false,
                 exclude_from_capture: false,
                 floating_ball_spirit: false,
+                spirit_proactive_muted: false,
+                spirit_weather_city: None,
+                focus_duration_minutes: None,
                 island_liquid_edge: false,
                 real_backdrop_blur: false,
                 floating_island_display: None,
@@ -1246,6 +1259,17 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     if !(90..=120).contains(&data.settings.ui_font_scale) || data.settings.ui_font_scale % 5 != 0 {
         return Err("界面字号应为 90% 至 120%，每档相差 5%。".into());
     }
+    if let Some(city) = &data.settings.spirit_weather_city {
+        let trimmed = city.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 40 || city.chars().any(char::is_control) {
+            return Err("天气城市名称应为 1 至 40 字。".into());
+        }
+    }
+    if let Some(minutes) = data.settings.focus_duration_minutes {
+        if !(5..=120).contains(&minutes) {
+            return Err("专注时长应为 5 至 120 分钟。".into());
+        }
+    }
     let mut palette_ids = HashSet::new();
     let mut palette_names = HashSet::new();
     for palette in &data.settings.named_palettes {
@@ -1406,6 +1430,8 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
             parse_date(&occurrence.date)?;
             if let Some(time) = &occurrence.time {
                 parse_time(time)?;
+            } else if occurrence.remind == Some(true) {
+                return Err("设置单期提醒前，请先选择具体时间。".into());
             }
         }
         if item.id.trim().is_empty() || !ids.insert(item.id.as_str()) {

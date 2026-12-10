@@ -7,25 +7,25 @@
   max-height: calc(100% - 24px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 8px;
   background: var(--schedule-paper);
   color: var(--ink);
   box-shadow: 0 2px 8px #30271a18;
 }
 .schedule-editor-dialog::backdrop { background: #62574429; }
 .schedule-editor-dialog .workbench-editor { position: static; width: 100%; max-height: calc(100dvh - 26px); padding: 0; border: 0; background: transparent; box-shadow: none; }
-.schedule-editor-dialog .workbench-editor > header { flex: none; min-height: 42px; padding: 5px 15px; background: var(--schedule-chrome); border-bottom: 1px solid var(--schedule-rule); }
+.schedule-editor-dialog .workbench-editor > header { flex: none; min-height: 42px; padding: 5px 16px; background: var(--schedule-chrome); border-bottom: 1px solid var(--schedule-rule); }
 .schedule-editor-dialog .workbench-editor > header h2, .editor-repeat-context small, .editor-scope-label { display: flex; align-items: center; gap: 6px; }
 .schedule-editor-dialog .workbench-editor > header h2 { flex-wrap: wrap; font: 700 1.6rem/1.3 var(--schedule-heading); }
 .schedule-bookmark { display: inline-block; width: 6px; height: 14px; flex: none; background: var(--accent); }
-.editor-stamp { padding: 1px 5px; border: 1px solid var(--schedule-rule); background: var(--schedule-paper); font: 400 1rem/1.45 "Microsoft YaHei UI", sans-serif; color: var(--muted); }
-.schedule-editor-dialog .rule-dialog-content { padding: 12px 15px; gap: 10px; overflow: auto; }
+.editor-stamp { padding: 1px 6px; border: 1px solid var(--schedule-rule); border-radius: 4px; background: var(--schedule-paper); font: 400 1rem/1.45 var(--stitch-sans); color: var(--muted); }
+.schedule-editor-dialog .rule-dialog-content { padding: 12px 16px; gap: 10px; overflow: auto; scrollbar-gutter: stable; }
 .rule-dialog-content > * { flex: none; }
 .editor-repeat-context, .rule-presets-panel { display: grid; gap: 5px; }
 .editor-repeat-context > section { display: grid; min-width: 0; gap: 4px; margin-bottom: 5px; padding: 7px 10px; border: 1px solid var(--schedule-rule); }
 .editor-repeat-context small, .editor-presets time { color: var(--muted); font-size: 1.1rem; }
 .editor-subject { font-size: 1.4rem; overflow-wrap: anywhere; }
-.editor-scope-label { font-size: 1.2rem; font-weight: 650; }
+.editor-scope-label { font-size: 1.2rem; font-weight: 600; }
 .rule-presets-panel { padding-top: 8px; border-top: 1px solid var(--schedule-rule); }
 .rule-presets-panel .glyph { color: var(--accent); }
 .schedule-editor-dialog .editor-scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
@@ -46,7 +46,7 @@
 .editor-scope em { width: 100%; padding-top: 4px; border-top: 1px solid var(--schedule-rule); color: var(--muted); font-size: 1rem; line-height: 1.4; font-style: normal; }
 .editor-scope [aria-pressed=true] em { color: var(--accent-strong); }
 .editor-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-.editor-presets button { display: grid; align-content: center; gap: 2px; justify-items: start; min-height: 40px; padding: 3px 6px; border: 1px solid var(--schedule-rule); border-radius: 1px; white-space: normal; text-align: left; font-size: 1.2rem; }
+.editor-presets button { display: grid; align-content: center; gap: 2px; justify-items: start; min-height: 40px; padding: 3px 6px; border: 1px solid var(--schedule-rule); border-radius: 4px; white-space: normal; text-align: left; font-size: 1.2rem; }
 .editor-presets button[aria-pressed=true] { border-color: var(--accent); color: var(--accent-strong); background: var(--schedule-chrome); }
 @media (forced-colors: active) {
   .schedule-editor-dialog .editor-scope button[aria-pressed=true] { border-color: Highlight; }
@@ -62,14 +62,14 @@
 .workbench-entry-schedule > .schedule-switch { border-top: 1px solid var(--line); padding-top: 4px; }
 .rule-entry-fields > summary, .rule-more-actions > summary { cursor: pointer; font-size: 1.2rem; color: var(--accent); padding: 5px; }
 .rule-entry-fields > summary { width: fit-content; margin-inline-start: auto; }
-.rule-entry-fields[open] { padding: 6px; margin-left: 8px; border: 1px solid var(--schedule-rule); border-radius: 2px; }
-.rule-dialog-actions { flex: none; min-height: 45px; background: var(--schedule-chrome); padding: 6px 15px; margin: 0; border-top: 1px solid var(--schedule-rule); }
+.rule-entry-fields[open] { padding: 8px; margin-left: 0; border: 1px solid var(--schedule-rule); border-radius: 4px; }
+.rule-dialog-actions { flex: none; min-height: 45px; background: var(--schedule-chrome); padding: 6px 16px; margin: 0; border-top: 1px solid var(--schedule-rule); }
 .rule-actions-spacer { flex: 1; }
-.rule-dialog-actions button { min-height: 31px; border-radius: 1px; }
+.rule-dialog-actions button { min-height: 31px; border-radius: 4px; }
 .rule-dialog-actions > .plain-button { border: 1px solid var(--schedule-rule); }
 .rule-dialog-content [role=alert] { padding: 6px 9px; border-inline-start: 2px solid var(--error); background: color-mix(in srgb, var(--error) 8%, var(--paper)); }
 .rule-more-actions { position: relative; }
-.rule-more-actions > div { position: absolute; left: 0; bottom: 100%; display: grid; width: max-content; padding: 4px; border-radius: 2px; border: 1px solid var(--schedule-rule); background: var(--schedule-paper); }
+.rule-more-actions > div { position: absolute; left: 0; bottom: 100%; display: grid; width: max-content; padding: 4px; border-radius: 4px; border: 1px solid var(--schedule-rule); background: var(--schedule-paper); }
 .rule-more-actions button { padding: 4px 9px; font-size: 1.2rem; }
-.editor-modal-feedback { margin: 0; padding: 4px 13px; color: var(--muted); font-size: 1.2rem; }
+.editor-modal-feedback { margin: 0; padding: 4px 16px; color: var(--muted); font-size: 1.2rem; }
 @media (max-width: 450px) { .editor-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

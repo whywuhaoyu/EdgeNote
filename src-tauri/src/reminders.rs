@@ -330,8 +330,9 @@ fn due_at(item: &Item, original: NaiveDate) -> Option<DateTime<Local>> {
         if exception.skipped {
             return None;
         }
-        let reminders_enabled = schedule
-            .map(|rule| rule.remind)
+        let reminders_enabled = exception
+            .remind
+            .or_else(|| schedule.map(|rule| rule.remind))
             .or(exception.original_remind)
             .or_else(|| current.map(|rule| rule.remind))
             .unwrap_or(false);
@@ -592,7 +593,7 @@ mod tests {
             *updated = previous.clone();
             if one_occurrence {
                 updated.overrides.insert(original.into(), crate::storage::OccurrenceOverride {
-                    date: original.into(), time: Some("15:00".into()), skipped: false, original_remind: Some(true),
+                    date: original.into(), time: Some("15:00".into()), skipped: false, remind: None, original_remind: Some(true),
                 });
             } else {
                 updated.schedule.as_mut().unwrap().time = Some("15:00".into());
@@ -683,5 +684,40 @@ mod tests {
         assert_eq!(ledger.receipts[0].status, "dismissed");
         assert_eq!(ledger.tick(&data, first + Duration::days(1)), (true, true));
         assert_eq!(ledger.receipts[1].occurrence_date, "2026-11-18");
+    }
+
+    #[test]
+    fn single_occurrence_override_can_enable_or_mute_reminder_independently() {
+        let mut data = AppData::default();
+        let mut silent_series = schedule("2026-12-03", "weekly");
+        silent_series.remind = false;
+        silent_series.time = Some("11:00".into());
+        let mut item: Item = serde_json::from_value(serde_json::json!({
+            "id": "weekly-report", "kind": "task", "text": "周报", "done": false, "archived": false,
+            "createdAt": "2026-12-03T00:00:00Z", "updatedAt": "2026-12-03T00:00:00Z",
+            "schedule": silent_series
+        })).unwrap();
+        item.overrides.insert("2026-12-10".into(), crate::storage::OccurrenceOverride {
+            date: "2026-12-10".into(), time: Some("11:15".into()), skipped: false,
+            remind: Some(true), original_remind: Some(false),
+        });
+        data.items.push(item);
+
+        let mut ledger = ReminderLedger::default();
+        let at_11_15 = Local.from_local_datetime(&now("2026-12-10 11:15")).earliest().unwrap();
+        assert_eq!(ledger.tick(&data, at_11_15), (true, true));
+        assert_eq!(ledger.due(&data).len(), 1);
+        assert_eq!(ledger.due(&data)[0].occurrence_date, "2026-12-10");
+
+        // 下一周依然继承系列设置（remind: false），不会误弹。
+        let next_week = Local.from_local_datetime(&now("2026-12-17 11:00")).earliest().unwrap();
+        assert_eq!(ledger.tick(&data, next_week), (false, false));
+        assert_eq!(ledger.due(&data).len(), 1);
+
+        // 反过来：系列开了提醒，但单期显式关闭提醒时不弹。
+        data.items[0].schedule.as_mut().unwrap().remind = true;
+        data.items[0].overrides.get_mut("2026-12-10").unwrap().remind = Some(false);
+        assert!(due_at(&data.items[0], parse_date("2026-12-10").unwrap()).is_none());
+        assert!(due_at(&data.items[0], parse_date("2026-12-17").unwrap()).is_some());
     }
 }
