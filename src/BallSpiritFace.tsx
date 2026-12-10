@@ -397,9 +397,8 @@ function SpiritMouth({
   }
 }
 
-function SpiritAccessoryLayer({
+function SpiritFaceAccessoryLayer({
   accessory,
-  centerX,
   centerY,
   leftEyeX,
   rightEyeX,
@@ -407,101 +406,157 @@ function SpiritAccessoryLayer({
   gazeY,
 }: {
   accessory?: SpiritAccessory;
-  centerX: number;
   centerY: number;
   leftEyeX: number;
   rightEyeX: number;
   gazeX: number;
   gazeY: number;
 }) {
-  if (!accessory || accessory === 'none') return null;
-  const hx = centerX + gazeX * 2.4;
-  const hy = centerY + gazeY * 1.8;
+  if (accessory !== 'glasses') return null;
+  const gx = gazeX * 4.5;
+  const gy = gazeY * 3.5;
+  const lx = leftEyeX + gx;
+  const rx = rightEyeX + gx;
+  const gy0 = centerY + gy;
+  const lensW = 19.5;
+  const lensH = 14.5;
+  return (
+    <g className="ball-spirit-accessory" data-accessory="glasses">
+      <rect className="ball-spirit-acc-lens" x={lx - lensW / 2} y={gy0 - lensH / 2} width={lensW} height={lensH} rx={4.6} strokeWidth={2.2} />
+      <rect className="ball-spirit-acc-lens" x={rx - lensW / 2} y={gy0 - lensH / 2} width={lensW} height={lensH} rx={4.6} strokeWidth={2.2} />
+      <path className="ball-spirit-acc-frame" d={`M ${lx + lensW / 2} ${gy0 - 1} Q ${(lx + rx) / 2} ${gy0 - 3.2} ${rx - lensW / 2} ${gy0 - 1}`} fill="none" strokeWidth={2.2} strokeLinecap="round" />
+      <path className="ball-spirit-acc-shine" d={`M ${lx - 5.2} ${gy0 - 3.6} L ${lx - 1.8} ${gy0 + 3.2} M ${rx - 5.2} ${gy0 - 3.6} L ${rx - 1.8} ${gy0 + 3.2}`} fill="none" strokeWidth={1.6} strokeLinecap="round" />
+    </g>
+  );
+}
+
+/** 佩戴于球体外部轮廓的立体头饰（耳机 / 嫩芽 / 小冠 / 蝴蝶结），锚定球身几何外缘，避免遮挡五官。 */
+function SpiritOuterHeadgearLayer({
+  accessory,
+  shape,
+  viewWidth,
+  gazeX,
+  gazeY,
+  tilt,
+}: {
+  accessory?: SpiritAccessory;
+  shape: FloatingIslandShape;
+  viewWidth: number;
+  gazeX: number;
+  gazeY: number;
+  tilt: number;
+}) {
+  if (!accessory || accessory === 'none' || accessory === 'glasses') return null;
+  const cx = viewWidth / 2;
+  const dx = gazeX * 1.1;
+  const dy = gazeY * 0.7;
+  const softTilt = (tilt * 0.38).toFixed(2);
+
+  if (accessory === 'headphones') {
+    const capsule = shape === 'capsule';
+    const bandPath = capsule
+      ? `M -5 47 Q -5 -7 48 -7 L ${viewWidth - 48} -7 Q ${viewWidth + 5} -7 ${viewWidth + 5} 47`
+      : `M -5 47 A 55 55 0 0 1 105 47`;
+    const cushionPath = capsule
+      ? `M ${cx - 26} -7.4 L ${cx + 26} -7.4`
+      : `M 27 -2.4 A 55.2 55.2 0 0 1 73 -2.4`;
+    const cushionShine = capsule
+      ? `M ${cx - 19} -9.2 L ${cx + 19} -9.2`
+      : `M 33 -4.5 A 56.6 56.6 0 0 1 67 -4.5`;
+    return (
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="headphones"
+        transform={`translate(${dx.toFixed(2)} ${dy.toFixed(2)}) rotate(${softTilt} ${cx} 50)`}
+      >
+        {/* 环抱球体顶部外缘的头梁与柔软头垫 */}
+        <path className="ball-spirit-acc-band" d={bandPath} fill="none" strokeWidth={5.2} strokeLinecap="round" />
+        <path className="ball-spirit-acc-band-cushion" d={cushionPath} fill="none" strokeWidth={7.4} strokeLinecap="round" />
+        <path className="ball-spirit-acc-shine" d={cushionShine} fill="none" strokeWidth={1.5} strokeLinecap="round" />
+        {/* 左侧球外立体耳罩 */}
+        <rect className="ball-spirit-acc-pad" x={-3.5} y={37} width={5.4} height={26} rx={2.7} />
+        <rect className="ball-spirit-acc-cup" x={-13.5} y={34} width={11.2} height={32} rx={5.5} strokeWidth={1.6} />
+        <path className="ball-spirit-acc-cup-shine" d="M -9.8 40.5 L -9.8 59.5" fill="none" strokeWidth={1.8} strokeLinecap="round" />
+        {/* 右侧球外立体耳罩 */}
+        <rect className="ball-spirit-acc-pad" x={viewWidth - 1.9} y={37} width={5.4} height={26} rx={2.7} />
+        <rect className="ball-spirit-acc-cup" x={viewWidth + 2.3} y={34} width={11.2} height={32} rx={5.5} strokeWidth={1.6} />
+        <path className="ball-spirit-acc-cup-shine" d={`M ${viewWidth + 9.8} 40.5 L ${viewWidth + 9.8} 59.5`} fill="none" strokeWidth={1.8} strokeLinecap="round" />
+      </g>
+    );
+  }
 
   if (accessory === 'sprout') {
-    const baseY = hy - 21;
+    const sx = cx + dx;
+    const sy = 2 + dy;
     return (
-      <g className="ball-spirit-accessory" data-accessory="sprout">
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="sprout"
+        transform={`rotate(${(tilt * 0.55).toFixed(2)} ${sx} ${sy})`}
+      >
         <path
           className="ball-spirit-acc-stem"
-          d={`M ${hx} ${baseY + 2} Q ${hx + 0.8} ${baseY - 4.5} ${hx} ${baseY - 9}`}
+          d={`M ${sx} ${sy + 1.5} Q ${sx + 1.4} ${sy - 6.5} ${sx} ${sy - 13}`}
           fill="none"
-          strokeWidth={2.2}
+          strokeWidth={2.8}
           strokeLinecap="round"
         />
         <path
           className="ball-spirit-acc-leaf"
-          d={`M ${hx} ${baseY - 7.5} C ${hx - 5.5} ${baseY - 12.5} ${hx - 11.5} ${baseY - 8.5} ${hx - 7.5} ${baseY - 4.5} C ${hx - 5.2} ${baseY - 3.0} ${hx - 1.5} ${baseY - 5.2} ${hx} ${baseY - 7.5} Z`}
+          d={`M ${sx} ${sy - 11.5} C ${sx - 6.5} ${sy - 19.5} ${sx - 16} ${sy - 14.5} ${sx - 11.2} ${sy - 8.5} C ${sx - 7.8} ${sy - 5.2} ${sx - 2.2} ${sy - 8.2} ${sx} ${sy - 11.5} Z`}
+          strokeWidth={1.2}
+          strokeLinejoin="round"
         />
         <path
           className="ball-spirit-acc-leaf"
-          d={`M ${hx} ${baseY - 7.5} C ${hx + 5.5} ${baseY - 12.5} ${hx + 11.5} ${baseY - 8.5} ${hx + 7.5} ${baseY - 4.5} C ${hx + 5.2} ${baseY - 3.0} ${hx + 1.5} ${baseY - 5.2} ${hx} ${baseY - 7.5} Z`}
+          d={`M ${sx} ${sy - 11.5} C ${sx + 6.5} ${sy - 19.5} ${sx + 16} ${sy - 14.5} ${sx + 11.2} ${sy - 8.5} C ${sx + 7.8} ${sy - 5.2} ${sx + 2.2} ${sy - 8.2} ${sx} ${sy - 11.5} Z`}
+          strokeWidth={1.2}
+          strokeLinejoin="round"
         />
+        <path className="ball-spirit-acc-shine" d={`M ${sx - 3.5} ${sy - 12.2} Q ${sx - 7.5} ${sy - 13.5} ${sx - 10} ${sy - 11.2} M ${sx + 3.5} ${sy - 12.2} Q ${sx + 7.5} ${sy - 13.5} ${sx + 10} ${sy - 11.2}`} fill="none" strokeWidth={1.1} strokeLinecap="round" />
       </g>
     );
   }
 
   if (accessory === 'crown') {
-    const topY = hy - 22;
+    const sx = cx + dx;
+    const sy = 2 + dy;
     return (
-      <g className="ball-spirit-accessory" data-accessory="crown">
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="crown"
+        transform={`rotate(${softTilt} ${sx} ${sy})`}
+      >
         <path
           className="ball-spirit-acc-gold"
-          d={`M ${hx - 10.5} ${topY + 2} L ${hx - 12} ${topY - 7.5} L ${hx - 5} ${topY - 2.5} L ${hx} ${topY - 10} L ${hx + 5} ${topY - 2.5} L ${hx + 12} ${topY - 7.5} L ${hx + 10.5} ${topY + 2} Z`}
-          strokeWidth={1.4}
+          d={`M ${sx - 13.5} ${sy + 1.5} Q ${sx} ${sy - 1.4} ${sx + 13.5} ${sy + 1.5} L ${sx + 16} ${sy - 11.5} L ${sx + 7} ${sy - 4.8} L ${sx} ${sy - 15.5} L ${sx - 7} ${sy - 4.8} L ${sx - 16} ${sy - 11.5} Z`}
+          strokeWidth={1.7}
           strokeLinejoin="round"
         />
-        <circle className="ball-spirit-acc-gem" cx={hx} cy={topY - 1.5} r={1.6} />
+        <circle className="ball-spirit-acc-gold" cx={sx - 16} cy={sy - 12.2} r={2.1} strokeWidth={1.2} />
+        <circle className="ball-spirit-acc-gold" cx={sx} cy={sy - 16.3} r={2.3} strokeWidth={1.2} />
+        <circle className="ball-spirit-acc-gold" cx={sx + 16} cy={sy - 12.2} r={2.1} strokeWidth={1.2} />
+        <circle className="ball-spirit-acc-gem" cx={sx} cy={sy - 4.2} r={2.2} />
       </g>
     );
   }
 
   if (accessory === 'ribbon') {
-    const rx = rightEyeX + 5.5 + gazeX * 2.2;
-    const ry = hy - 18.5;
+    const rx = viewWidth - 15 + dx;
+    const ry = 11.5 + dy;
     return (
-      <g className="ball-spirit-accessory" data-accessory="ribbon" transform={`rotate(18 ${rx} ${ry})`}>
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="ribbon"
+        transform={`rotate(${(36 + tilt * 0.45).toFixed(2)} ${rx} ${ry})`}
+      >
         <path
           className="ball-spirit-acc-ribbon"
-          d={`M ${rx} ${ry} L ${rx - 7.8} ${ry - 4.4} Q ${rx - 9.2} ${ry} ${rx - 7.8} ${ry + 4.4} Z M ${rx} ${ry} L ${rx + 7.8} ${ry - 4.4} Q ${rx + 9.2} ${ry} ${rx + 7.8} ${ry + 4.4} Z`}
+          d={`M ${rx} ${ry} L ${rx - 11.5} ${ry - 6.5} Q ${rx - 13.8} ${ry} ${rx - 11.5} ${ry + 6.5} Z M ${rx} ${ry} L ${rx + 11.5} ${ry - 6.5} Q ${rx + 13.8} ${ry} ${rx + 11.5} ${ry + 6.5} Z`}
+          strokeWidth={1.5}
+          strokeLinejoin="round"
         />
-        <circle className="ball-spirit-acc-ribbon-knot" cx={rx} cy={ry} r={2.3} />
-      </g>
-    );
-  }
-
-  if (accessory === 'headphones') {
-    const span = Math.max(25, (rightEyeX - leftEyeX) * 0.5 + 13.5);
-    const arcY = hy - 4;
-    return (
-      <g className="ball-spirit-accessory" data-accessory="headphones">
-        <path
-          className="ball-spirit-acc-band"
-          d={`M ${hx - span} ${arcY} A ${span} ${span * 0.86} 0 0 1 ${hx + span} ${arcY}`}
-          fill="none"
-          strokeWidth={3.1}
-          strokeLinecap="round"
-        />
-        <rect className="ball-spirit-acc-cup" x={hx - span - 3.6} y={arcY - 2.5} width={6.4} height={13} rx={3.2} />
-        <rect className="ball-spirit-acc-cup" x={hx + span - 2.8} y={arcY - 2.5} width={6.4} height={13} rx={3.2} />
-      </g>
-    );
-  }
-
-  if (accessory === 'glasses') {
-    const gx = gazeX * 4.5;
-    const gy = gazeY * 3.5;
-    const lx = leftEyeX + gx;
-    const rx = rightEyeX + gx;
-    const gy0 = centerY + gy;
-    const lensW = 19;
-    const lensH = 14;
-    return (
-      <g className="ball-spirit-accessory" data-accessory="glasses">
-        <rect className="ball-spirit-acc-lens" x={lx - lensW / 2} y={gy0 - lensH / 2} width={lensW} height={lensH} rx={4.5} strokeWidth={2.2} />
-        <rect className="ball-spirit-acc-lens" x={rx - lensW / 2} y={gy0 - lensH / 2} width={lensW} height={lensH} rx={4.5} strokeWidth={2.2} />
-        <path className="ball-spirit-acc-frame" d={`M ${lx + lensW / 2} ${gy0 - 1} Q ${(lx + rx) / 2} ${gy0 - 3.2} ${rx - lensW / 2} ${gy0 - 1}`} fill="none" strokeWidth={2.2} strokeLinecap="round" />
-        <path className="ball-spirit-acc-shine" d={`M ${lx - 5.2} ${gy0 - 3.6} L ${lx - 1.8} ${gy0 + 3.2} M ${rx - 5.2} ${gy0 - 3.6} L ${rx - 1.8} ${gy0 + 3.2}`} fill="none" strokeWidth={1.6} strokeLinecap="round" />
+        <circle className="ball-spirit-acc-ribbon-knot" cx={rx} cy={ry} r={3.2} strokeWidth={1.4} />
       </g>
     );
   }
@@ -910,9 +965,8 @@ export default function BallSpiritFace({
             </g>
           )}
 
-          <SpiritAccessoryLayer
+          <SpiritFaceAccessoryLayer
             accessory={accessory}
-            centerX={centerX}
             centerY={centerY}
             leftEyeX={leftEyeX}
             rightEyeX={rightEyeX}
@@ -920,6 +974,14 @@ export default function BallSpiritFace({
             gazeY={pose.gazeY}
           />
         </g>
+        <SpiritOuterHeadgearLayer
+          accessory={accessory}
+          shape={shape}
+          viewWidth={viewWidth}
+          gazeX={pose.gazeX}
+          gazeY={pose.gazeY}
+          tilt={pose.tilt}
+        />
       </svg>
 
       {hasReadout && (

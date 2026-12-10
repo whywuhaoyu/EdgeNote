@@ -1788,7 +1788,7 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 0 1 248px;
+  flex: 0 1 286px;
   min-width: 0;
 }
 .spirit-weather-controls > input {

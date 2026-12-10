@@ -560,7 +560,48 @@ fn shift_window_origin(origin: POINT, bounds: RECT, scale: f64, dx: f64, dy: f64
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpiritOuterAccessory {
+    None,
+    Headphones,
+    Sprout,
+    Crown,
+    Ribbon,
+}
+
+impl SpiritOuterAccessory {
+    pub fn from_settings(spirit: bool, accessory: Option<&str>) -> Self {
+        if !spirit {
+            return Self::None;
+        }
+        match accessory {
+            Some("headphones") => Self::Headphones,
+            Some("sprout") => Self::Sprout,
+            Some("crown") => Self::Crown,
+            Some("ribbon") => Self::Ribbon,
+            _ => Self::None,
+        }
+    }
+
+    fn halo_padding(self, ball_h: i32) -> (i32, i32, i32) {
+        if self == Self::None {
+            return (0, 0, 0);
+        }
+        let side = f64::from(ball_h);
+        (
+            (side * 0.18).round() as i32,
+            (side * 0.22).round() as i32,
+            (side * 0.04).round() as i32,
+        )
+    }
+}
+
 struct FloatingFrame {
+    ball_width: i32,
+    ball_height: i32,
+    pad_x: i32,
+    pad_top: i32,
+    pad_bottom: i32,
     width: i32,
     height: i32,
     bounds: RECT,
@@ -568,37 +609,48 @@ struct FloatingFrame {
 }
 
 impl FloatingFrame {
-    fn new(area: RECT, scale: f64, size: u16, shape: FloatingIslandShape) -> Self {
-        let height = floating_side(area, scale, size);
-        let width = match shape {
-            FloatingIslandShape::Capsule => (height * 2).min(area.right - area.left).max(1),
-            _ => height,
+    fn new(area: RECT, scale: f64, size: u16, shape: FloatingIslandShape, outer: SpiritOuterAccessory) -> Self {
+        let ball_height = floating_side(area, scale, size);
+        let ball_width = match shape {
+            FloatingIslandShape::Capsule => (ball_height * 2).min(area.right - area.left).max(1),
+            _ => ball_height,
         };
+        let (pad_x, pad_top, pad_bottom) = outer.halo_padding(ball_height);
+        let width = (ball_width + pad_x * 2).min(area.right - area.left).max(1);
+        let height = (ball_height + pad_top + pad_bottom).min(area.bottom - area.top).max(1);
         Self {
+            ball_width,
+            ball_height,
+            pad_x,
+            pad_top,
+            pad_bottom,
             width,
             height,
             bounds: floating_bounds(area, scale, width, height),
-            square_bounds: floating_bounds(area, scale, height, height),
+            square_bounds: floating_bounds(area, scale, ball_height, ball_height),
         }
     }
 
     fn expansion(&self) -> i32 {
-        (self.width - self.height) / 2
+        (self.ball_width - self.ball_height) / 2
     }
 
     fn origin(&self, saved: Option<FloatingIslandPosition>) -> POINT {
         let square = floating_location(self.square_bounds, saved);
         POINT {
-            x: (square.x - self.expansion()).clamp(self.bounds.left, self.bounds.right),
-            y: square.y,
+            x: (square.x - self.expansion() - self.pad_x).clamp(self.bounds.left, self.bounds.right),
+            y: (square.y - self.pad_top).clamp(self.bounds.top, self.bounds.bottom),
         }
     }
 
     fn saved_position(&self, point: POINT) -> FloatingIslandPosition {
         let base_x = if point.x == self.bounds.left { self.square_bounds.left }
             else if point.x == self.bounds.right { self.square_bounds.right }
-            else { (point.x + self.expansion()).clamp(self.square_bounds.left, self.square_bounds.right) };
-        relative_position(POINT { x: base_x, y: point.y }, self.square_bounds)
+            else { (point.x + self.expansion() + self.pad_x).clamp(self.square_bounds.left, self.square_bounds.right) };
+        let base_y = if point.y == self.bounds.top { self.square_bounds.top }
+            else if point.y == self.bounds.bottom { self.square_bounds.bottom }
+            else { (point.y + self.pad_top).clamp(self.square_bounds.top, self.square_bounds.bottom) };
+        relative_position(POINT { x: base_x, y: base_y }, self.square_bounds)
     }
 
     fn drag(&self, saved: Option<FloatingIslandPosition>, scale: f64, dx: f64, dy: f64) -> (POINT, FloatingIslandPosition) {
@@ -608,13 +660,17 @@ impl FloatingFrame {
         let base_x = if next.x == origin.x { square.x }
             else if next.x == self.bounds.left { self.square_bounds.left }
             else if next.x == self.bounds.right { self.square_bounds.right }
-            else { (next.x + self.expansion()).clamp(self.square_bounds.left, self.square_bounds.right) };
-        (next, relative_position(POINT { x: base_x, y: next.y }, self.square_bounds))
+            else { (next.x + self.expansion() + self.pad_x).clamp(self.square_bounds.left, self.square_bounds.right) };
+        let base_y = if next.y == origin.y { square.y }
+            else if next.y == self.bounds.top { self.square_bounds.top }
+            else if next.y == self.bounds.bottom { self.square_bounds.bottom }
+            else { (next.y + self.pad_top).clamp(self.square_bounds.top, self.square_bounds.bottom) };
+        (next, relative_position(POINT { x: base_x, y: base_y }, self.square_bounds))
     }
 }
 
 fn floating_panel_origin(area: RECT, origin: POINT, frame: &FloatingFrame, width: i32, height: i32) -> (i32, i32) {
-    // 展开的面板覆盖球原来的落点，悬停展开时光标不会直接落在窗外。
+    // 展开的面板覆盖球本体落点，悬停展开时光标不会直接落在窗外。
     let inside = |start: i32, end: i32, anchor: i32, compact_length: i32, length: i32| {
         let edge = if anchor + compact_length / 2 > start + (end - start) / 2 {
             anchor + compact_length - length
@@ -623,8 +679,8 @@ fn floating_panel_origin(area: RECT, origin: POINT, frame: &FloatingFrame, width
         };
         edge.clamp(start, end - length)
     };
-    (inside(area.left, area.right, origin.x, frame.width, width),
-        inside(area.top, area.bottom, origin.y, frame.height, height))
+    (inside(area.left, area.right, origin.x + frame.pad_x, frame.ball_width, width),
+        inside(area.top, area.bottom, origin.y + frame.pad_top, frame.ball_height, height))
 }
 
 fn docked_origin(area: RECT, width: i32, height: i32, dock: &str) -> (i32, i32) {
@@ -674,6 +730,7 @@ pub struct FloatingDrag<'a> {
     pub ball_position: Option<FloatingIslandPosition>,
     pub ball_size: u16,
     pub shape: FloatingIslandShape,
+    pub outer_accessory: SpiritOuterAccessory,
     pub cursor_start: Option<(i32, i32)>,
 }
 
@@ -704,7 +761,7 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
     let area = monitor_work_area(from);
     let scale = from.scale_factor();
     let ball = drag.mode == IslandMode::Compact;
-    let frame = FloatingFrame::new(area, scale, drag.ball_size, drag.shape);
+    let frame = FloatingFrame::new(area, scale, drag.ball_size, drag.shape, drag.outer_accessory);
     let (width, height) = if ball { (frame.width, frame.height) } else { fit_panel(area, scale, drag.panel_width, drag.panel_height) };
     let origin = if ball {
         frame.origin(drag.ball_position)
@@ -747,7 +804,7 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
     let target_scale = to.scale_factor();
     let requested = scaled_drag_origin(pointer, anchor, origin, scale, target_scale);
     let (next, saved, expected_width, expected_height) = if ball {
-        let target = FloatingFrame::new(target_area, target_scale, drag.ball_size, drag.shape);
+        let target = FloatingFrame::new(target_area, target_scale, drag.ball_size, drag.shape, drag.outer_accessory);
         let next = clamped_drag_origin(requested, target.bounds);
         (next, target.saved_position(next), target.width, target.height)
     } else {
@@ -766,7 +823,7 @@ pub fn drag_floating_surface(window: &WebviewWindow, drag: &FloatingDrag, dx: f6
     }
     arrange(
         window, drag.mode, false, "float", [screen.as_deref(), None, None], 0, 0,
-        drag.panel_width, drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape, false, false,
+        drag.panel_width, drag.panel_height, (!ball).then_some(saved), ball.then_some(saved), drag.ball_size, drag.shape, drag.outer_accessory, false, false,
     )?;
     Ok((saved, screen))
 }
@@ -785,6 +842,7 @@ pub fn arrange(
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
     floating_shape: FloatingIslandShape,
+    outer_accessory: SpiritOuterAccessory,
     edge_strip: bool,
     liquid_edge: bool,
 ) -> Result<(), String> {
@@ -797,10 +855,81 @@ pub fn arrange(
     window.run_on_main_thread(move || {
         let _ = send.send(arrange_island_on_ui(
             &target, mode, activate, &dock, &monitor, island_width, island_side_length,
-            island_panel_width, island_panel_height, paper_panel_position, floating_position, floating_size, floating_shape, edge_strip, liquid_edge,
+            island_panel_width, island_panel_height, paper_panel_position, floating_position, floating_size, floating_shape, outer_accessory, edge_strip, liquid_edge,
         ));
     }).map_err(|error| error.to_string())?;
     receive.recv().map_err(|_| "纸笺岛窗口已关闭。".to_string())?
+}
+
+unsafe fn create_floating_ball_region(
+    shape: FloatingIslandShape,
+    frame: &FloatingFrame,
+    outer: SpiritOuterAccessory,
+) -> HRGN {
+    let bx = frame.pad_x;
+    let by = frame.pad_top;
+    let bw = frame.ball_width;
+    let bh = frame.ball_height;
+    let ball_diameter = match shape {
+        FloatingIslandShape::Rounded => (f64::from(bh) * 0.56).round() as i32,
+        _ => bh,
+    }.clamp(1, bw.min(bh));
+    let base = if shape == FloatingIslandShape::Circle {
+        CreateEllipticRgn(bx, by, bx + bw + 1, by + bh + 1)
+    } else {
+        CreateRoundRectRgn(bx, by, bx + bw + 1, by + bh + 1, ball_diameter, ball_diameter)
+    };
+    if base.is_null() || outer == SpiritOuterAccessory::None {
+        return base;
+    }
+    let union_with = |acc: HRGN| {
+        if !acc.is_null() {
+            CombineRgn(base, base, acc, RGN_OR);
+            DeleteObject(acc);
+        }
+    };
+    let s = f64::from(bh);
+    let w = frame.width;
+    match outer {
+        SpiritOuterAccessory::None => {}
+        SpiritOuterAccessory::Headphones => {
+            // 头梁顶部外弧 + 左右外挂立体耳罩（预留柔边抗锯齿余量，四角仍穿透点击）。
+            let band_extra_x = (s * 0.12).round() as i32;
+            let band_top = (by - (s * 0.16).round() as i32).max(0);
+            let band_bottom = by + (s * 0.64).round() as i32;
+            if shape == FloatingIslandShape::Capsule {
+                let r = (s * 0.55).round() as i32;
+                union_with(CreateRoundRectRgn((bx - band_extra_x).max(0), band_top, (bx + bw + band_extra_x + 1).min(w + 1), band_bottom, r, r));
+            } else {
+                union_with(CreateEllipticRgn((bx - band_extra_x).max(0), band_top, (bx + bw + band_extra_x + 1).min(w + 1), band_bottom));
+            }
+            let ear_top = by + (s * 0.27).round() as i32;
+            let ear_bottom = by + (s * 0.73).round() as i32;
+            let ear_r = (s * 0.16).round() as i32;
+            let ear_in = (s * 0.08).round() as i32;
+            union_with(CreateRoundRectRgn(0, ear_top, bx + ear_in, ear_bottom, ear_r, ear_r));
+            union_with(CreateRoundRectRgn(bx + bw - ear_in, ear_top, w + 1, ear_bottom, ear_r, ear_r));
+        }
+        SpiritOuterAccessory::Sprout => {
+            let cx = bx + bw / 2;
+            let half_w = (s * 0.26).round() as i32;
+            union_with(CreateEllipticRgn((cx - half_w).max(0), 0, (cx + half_w).min(w + 1), by + (s * 0.16).round() as i32));
+        }
+        SpiritOuterAccessory::Crown => {
+            let cx = bx + bw / 2;
+            let half_w = (s * 0.25).round() as i32;
+            let r = (s * 0.10).round() as i32;
+            union_with(CreateRoundRectRgn((cx - half_w).max(0), 0, (cx + half_w).min(w + 1), by + (s * 0.16).round() as i32, r, r));
+        }
+        SpiritOuterAccessory::Ribbon => {
+            let left = (bx + bw - (s * 0.42).round() as i32).max(0);
+            let right = (bx + bw + (s * 0.14).round() as i32).min(w + 1);
+            let top = (by - (s * 0.12).round() as i32).max(0);
+            let bottom = by + (s * 0.36).round() as i32;
+            union_with(CreateEllipticRgn(left, top, right, bottom));
+        }
+    }
+    base
 }
 
 fn arrange_island_on_ui(
@@ -817,13 +946,14 @@ fn arrange_island_on_ui(
     floating_position: Option<FloatingIslandPosition>,
     floating_size: u16,
     floating_shape: FloatingIslandShape,
+    outer_accessory: SpiritOuterAccessory,
     edge_strip: bool,
     liquid_edge: bool,
 ) -> Result<(), String> {
     let scale = monitor.scale_factor();
     let area = monitor_work_area(monitor);
     let float_compact = mode == IslandMode::Compact && dock == "float";
-    let floating_frame = FloatingFrame::new(area, scale, floating_size, floating_shape);
+    let floating_frame = FloatingFrame::new(area, scale, floating_size, floating_shape, outer_accessory);
     let compact_edge = compact_edge_geometry(dock, edge_strip, liquid_edge, island_width, island_side_length);
     let (width, height) = match mode {
         IslandMode::Peek => (f64::from(island_panel_width), f64::from(island_panel_height)),
@@ -900,8 +1030,8 @@ fn arrange_island_on_ui(
             let fillet_px = (compact_edge.liquid_fillet * scale).round() as i32;
             let radius_px = (compact_edge.radius * scale).round() as i32;
             create_liquid_edge_region(dock, w, h, fillet_px, radius_px)
-        } else if float_compact && floating_shape == FloatingIslandShape::Circle {
-            CreateEllipticRgn(0, 0, w + 1, h + 1)
+        } else if float_compact {
+            create_floating_ball_region(floating_shape, &floating_frame, outer_accessory)
         } else {
             CreateRoundRectRgn(0, 0, w + 1, h + 1, diameter, diameter)
         };
@@ -1062,7 +1192,7 @@ mod edge_tests {
         let area = RECT { left: -1640, top: -120, right: 0, bottom: 700 };
         let scale = 1.25;
         let size = crate::storage::DEFAULT_FLOATING_ISLAND_SIZE;
-        let frame = FloatingFrame::new(area, scale, size, FloatingIslandShape::Circle);
+        let frame = FloatingFrame::new(area, scale, size, FloatingIslandShape::Circle, SpiritOuterAccessory::None);
         assert_eq!(frame.height, 70);
         let start = frame.origin(None);
         assert_eq!((start.x, start.y), (-90, 610));
@@ -1090,9 +1220,9 @@ mod edge_tests {
     #[test]
     fn capsule_grows_inward_and_round_trips_drag_in_canonical_ball_coordinates() {
         let area = RECT { left: -1640, top: -120, right: 0, bottom: 700 };
-        let circle = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Circle);
-        let rounded = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Rounded);
-        let capsule = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Capsule);
+        let circle = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Circle, SpiritOuterAccessory::None);
+        let rounded = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Rounded, SpiritOuterAccessory::None);
+        let capsule = FloatingFrame::new(area, 1.25, 56, FloatingIslandShape::Capsule, SpiritOuterAccessory::None);
         let right = circle.origin(None);
         let extended = capsule.origin(None);
         assert_eq!(rounded.origin(None).x, right.x);
@@ -1108,6 +1238,39 @@ mod edge_tests {
         let (x, y) = floating_panel_origin(area, extended, &capsule, 270, 150);
         assert!(x <= extended.x && x + 270 >= extended.x + capsule.width);
         assert!(y <= extended.y && y + 150 >= extended.y + capsule.height);
+    }
+
+    #[test]
+    fn spirit_outer_accessory_preserves_canonical_ball_center_and_region() {
+        let area = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let base = FloatingFrame::new(area, 1.0, 80, FloatingIslandShape::Circle, SpiritOuterAccessory::None);
+        let hp = FloatingFrame::new(area, 1.0, 80, FloatingIslandShape::Circle, SpiritOuterAccessory::Headphones);
+        assert_eq!(hp.ball_width, 80);
+        assert_eq!(hp.ball_height, 80);
+        assert!(hp.pad_x > 0 && hp.pad_top > 0);
+        assert_eq!(hp.width, 80 + hp.pad_x * 2);
+        assert_eq!(hp.height, 80 + hp.pad_top + hp.pad_bottom);
+
+        let mid = Some(FloatingIslandPosition { x: 5000, y: 5000 });
+        let base_pt = base.origin(mid);
+        let hp_pt = hp.origin(mid);
+        assert_eq!(hp_pt.x + hp.pad_x, base_pt.x);
+        assert_eq!(hp_pt.y + hp.pad_top, base_pt.y);
+
+        let (moved, saved) = hp.drag(mid, 1.0, -30.0, 20.0);
+        let restored = hp.origin(Some(saved));
+        assert_eq!((restored.x, restored.y), (moved.x, moved.y));
+
+        unsafe {
+            let region = create_floating_ball_region(FloatingIslandShape::Circle, &hp, SpiritOuterAccessory::Headphones);
+            assert!(!region.is_null());
+            // 球心、左耳罩与头梁顶端均在有效窗口轮廓内，而左下透明角落保持点击穿透。
+            assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top + 40), 0);
+            assert_ne!(PtInRegion(region, 3, hp.pad_top + 40), 0);
+            assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top - 6), 0);
+            assert_eq!(PtInRegion(region, 2, hp.height - 2), 0);
+            DeleteObject(region);
+        }
     }
 
     #[test]

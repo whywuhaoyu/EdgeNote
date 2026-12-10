@@ -74,16 +74,25 @@
   opacity: 0.85;
 }
 
-.ball-spirit-acc-stem { stroke: #4c8c5b; }
-.ball-spirit-acc-leaf { fill: #5da66d; }
-.ball-spirit-acc-gold { fill: #eab338; stroke: #a67213; }
-.ball-spirit-acc-gem { fill: #e05a47; }
-.ball-spirit-acc-ribbon { fill: #df7482; }
-.ball-spirit-acc-ribbon-knot { fill: #c65363; }
-.ball-spirit-acc-band { stroke: color-mix(in srgb, var(--spirit-eye-base) 82%, var(--ball-accent, #765424)); }
-.ball-spirit-acc-cup { fill: var(--ball-accent, var(--island-brass, #765424)); }
+.ball-spirit-outer-headgear {
+  filter: drop-shadow(0 1.4px 2.2px rgba(24, 18, 12, 0.22));
+}
+.ball-spirit-acc-stem { stroke: #3f7e4e; }
+.ball-spirit-acc-leaf { fill: #5eb06f; stroke: #366f44; }
+.ball-spirit-acc-gold { fill: #f1bd3e; stroke: #9d690f; }
+.ball-spirit-acc-gem { fill: #df5442; }
+.ball-spirit-acc-ribbon { fill: #e47384; stroke: #a84253; }
+.ball-spirit-acc-ribbon-knot { fill: #cb5467; stroke: #943646; }
+.ball-spirit-acc-band { stroke: color-mix(in srgb, var(--spirit-eye-base) 84%, #2b2118); }
+.ball-spirit-acc-band-cushion { stroke: color-mix(in srgb, var(--spirit-eye-base) 68%, var(--ball-accent, #765424)); }
+.ball-spirit-acc-pad { fill: color-mix(in srgb, var(--spirit-eye-base) 88%, #1e1711); }
+.ball-spirit-acc-cup {
+  fill: var(--ball-accent, var(--island-brass, #7c5c34));
+  stroke: color-mix(in srgb, var(--spirit-eye-base) 76%, #241b13);
+}
+.ball-spirit-acc-cup-shine { stroke: rgba(255, 255, 255, 0.48); }
 .ball-spirit-acc-lens {
-  fill: color-mix(in srgb, var(--spirit-eye-base) 26%, transparent);
+  fill: color-mix(in srgb, var(--spirit-eye-base) 28%, transparent);
   stroke: var(--spirit-eye-base);
 }
 .ball-spirit-acc-frame { stroke: var(--spirit-eye-base); }

@@ -5,6 +5,24 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_CACHE_TTL_MINUTES: u32 = 45;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(7);
+const CHINA_DISTRICTS_TSV: &str = include_str!("china_districts.tsv");
+
+struct ChinaDistrictEntry {
+    name: String,
+    short_name: String,
+    region: String,
+    region_compact: String,
+    short_region_compact: String,
+    last_region: String,
+    short_last_region: String,
+    display_name: String,
+    latitude: f64,
+    longitude: f64,
+    level: u8,
+    order: usize,
+}
+
+static CHINA_DISTRICTS: LazyLock<Vec<ChinaDistrictEntry>> = LazyLock::new(load_china_districts);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -178,6 +196,235 @@ fn contains_cjk(text: &str) -> bool {
         .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
 }
 
+fn strip_cn_admin_suffix(raw: &str) -> &str {
+    const SUFFIXES: &[&str] = &[
+        "特别行政区",
+        "维吾尔自治区",
+        "壮族自治区",
+        "回族自治区",
+        "自治区",
+        "自治州",
+        "自治县",
+        "自治旗",
+        "新区",
+        "地区",
+        "林区",
+        "特区",
+        "省",
+        "市",
+        "区",
+        "县",
+        "盟",
+        "旗",
+    ];
+    let trimmed = raw.trim();
+    for suffix in SUFFIXES {
+        if let Some(stem) = trimmed.strip_suffix(suffix) {
+            if stem.chars().count() >= 2 {
+                return stem;
+            }
+        }
+    }
+    trimmed
+}
+
+fn strip_query_separators(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(c, '·' | '•' | ',' | '，' | '/' | '-' | '、' | '.' | '。')
+        })
+        .collect()
+}
+
+fn split_query_tokens(raw: &str) -> Vec<&str> {
+    raw.split(|c: char| {
+        c.is_whitespace()
+            || matches!(c, '·' | '•' | ',' | '，' | '/' | '-' | '、' | '.' | '。')
+    })
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .collect()
+}
+
+fn load_china_districts() -> Vec<ChinaDistrictEntry> {
+    let mut entries = Vec::with_capacity(3300);
+    for (idx, line) in CHINA_DISTRICTS_TSV.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split('\t');
+        let (Some(name), Some(region), Some(lat_s), Some(lon_s), Some(level_s)) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) else {
+            continue;
+        };
+        let (Ok(latitude), Ok(longitude), Ok(level)) = (
+            lat_s.parse::<f64>(),
+            lon_s.parse::<f64>(),
+            level_s.parse::<u8>(),
+        ) else {
+            continue;
+        };
+        let name = name.to_owned();
+        let short_name = strip_cn_admin_suffix(&name).to_owned();
+        let region = region.to_owned();
+        let region_parts: Vec<&str> = region.split_whitespace().collect();
+        let region_compact: String = region_parts.concat();
+        let short_region_compact: String = region_parts
+            .iter()
+            .map(|p| strip_cn_admin_suffix(p))
+            .collect();
+        let last_region = region_parts.last().copied().unwrap_or("").to_owned();
+        let short_last_region = strip_cn_admin_suffix(&last_region).to_owned();
+        let display_name = if region.is_empty() {
+            name.clone()
+        } else {
+            format!("{region} · {name}")
+        };
+        entries.push(ChinaDistrictEntry {
+            name,
+            short_name,
+            region,
+            region_compact,
+            short_region_compact,
+            last_region,
+            short_last_region,
+            display_name,
+            latitude,
+            longitude,
+            level,
+            order: idx,
+        });
+    }
+    entries
+}
+
+pub fn search_china_districts(query: &str) -> Vec<WeatherLocationCandidate> {
+    let clean = query.trim();
+    if clean.is_empty() || !contains_cjk(clean) {
+        return Vec::new();
+    }
+    let compact = strip_query_separators(clean);
+    if compact.is_empty() {
+        return Vec::new();
+    }
+    let compact_short = strip_cn_admin_suffix(&compact);
+    let tokens = split_query_tokens(clean);
+    let query_wants_district =
+        compact.ends_with('区') || compact.ends_with('县') || compact.ends_with('旗');
+
+    let mut scored: Vec<(i32, usize, &ChinaDistrictEntry)> = Vec::new();
+    for entry in CHINA_DISTRICTS.iter() {
+        let mut score = 0i32;
+
+        // 1. 省/市 + 区县组合精确匹配（如 北京市丰台区 / 北京丰台 / 杭州西湖区 / 浙江省杭州市西湖区）
+        if !entry.region.is_empty() {
+            let matches_compound = (compact.len() > entry.name.len()
+                && (compact == format!("{}{}", entry.region_compact, entry.name)
+                    || compact == format!("{}{}", entry.short_region_compact, entry.name)
+                    || compact == format!("{}{}", entry.last_region, entry.name)
+                    || compact == format!("{}{}", entry.short_last_region, entry.name)))
+                || (compact.len() > entry.short_name.len()
+                    && (compact == format!("{}{}", entry.region_compact, entry.short_name)
+                        || compact == format!("{}{}", entry.short_region_compact, entry.short_name)
+                        || compact == format!("{}{}", entry.last_region, entry.short_name)
+                        || compact == format!("{}{}", entry.short_last_region, entry.short_name)));
+            if matches_compound {
+                score = 120 + i32::from(entry.level);
+            } else if tokens.len() >= 2 {
+                let last_tok = tokens[tokens.len() - 1];
+                let last_tok_short = strip_cn_admin_suffix(last_tok);
+                let leaf_ok = last_tok == entry.name
+                    || last_tok == entry.short_name
+                    || last_tok_short == entry.short_name;
+                let parents_ok = leaf_ok
+                    && tokens[..tokens.len() - 1].iter().all(|tok| {
+                        let ts = strip_cn_admin_suffix(tok);
+                        entry.region.contains(tok) || entry.region.contains(ts)
+                    });
+                if parents_ok {
+                    score = 118 + i32::from(entry.level);
+                }
+            }
+        }
+
+        // 2. 区县/城市完整名精确匹配（如 丰台区 / 朝阳区 / 北京市 / 浦东新区）
+        if score == 0 && compact == entry.name {
+            score = if query_wants_district {
+                100 + i32::from(entry.level)
+            } else {
+                104 - i32::from(entry.level)
+            };
+        }
+
+        // 3. 去后缀精确匹配（如 丰台 -> 丰台区 / 北京 -> 北京市 / 杭州 -> 杭州市 / 浦东 -> 浦东新区）
+        if score == 0 && (compact == entry.short_name || compact_short == entry.short_name) {
+            let exact_short = compact == entry.short_name;
+            let level_bonus = if query_wants_district {
+                i32::from(entry.level)
+            } else {
+                4 - i32::from(entry.level)
+            };
+            score = (if exact_short { 90 } else { 86 }) + level_bonus;
+        }
+
+        // 4. 局部前缀或包含兜底（至少 2 个汉字）
+        if score == 0 && compact.chars().count() >= 2 {
+            if entry.name.starts_with(&compact) {
+                score = 72 + i32::from(entry.level);
+            } else if entry.name.contains(&compact) {
+                score = 60;
+            } else if tokens.len() >= 2 {
+                let last_tok = tokens[tokens.len() - 1];
+                if entry.name.contains(last_tok)
+                    && tokens[..tokens.len() - 1]
+                        .iter()
+                        .all(|tok| entry.region.contains(strip_cn_admin_suffix(tok)))
+                {
+                    score = 68;
+                }
+            }
+        }
+
+        if score > 0 {
+            scored.push((score, entry.order, entry));
+        }
+    }
+
+    if scored.is_empty() {
+        return Vec::new();
+    }
+
+    let max_score = scored.iter().map(|(s, _, _)| *s).max().unwrap_or(0);
+    let min_keep = if max_score >= 115 {
+        115
+    } else if max_score >= 86 {
+        86
+    } else {
+        60
+    };
+    scored.retain(|(s, _, _)| *s >= min_keep);
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+    let candidates = scored
+        .into_iter()
+        .map(|(_, _, entry)| WeatherLocationCandidate {
+            name: entry.name.clone(),
+            display_name: entry.display_name.clone(),
+            region: entry.region.clone(),
+            latitude: entry.latitude,
+            longitude: entry.longitude,
+        })
+        .collect();
+    dedupe_candidates(candidates)
+}
+
 fn format_nominatim_candidate(place: NominatimPlace) -> Option<WeatherLocationCandidate> {
     let latitude = place.lat.parse::<f64>().ok()?;
     let longitude = place.lon.parse::<f64>().ok()?;
@@ -221,6 +468,20 @@ fn format_nominatim_candidate(place: NominatimPlace) -> Option<WeatherLocationCa
         let p = part.trim();
         if !p.is_empty() && p != leaf && !region_parts.iter().any(|x| x == p) {
             region_parts.push(p.to_owned());
+        }
+    }
+    // Nominatim 对中国直辖市区县常只把区名放进 address.city，需从 display_name（如 "丰台区, 北京市, 中国"）补回上级省市。
+    if region_parts.is_empty() && !place.display_name.trim().is_empty() {
+        let segs: Vec<&str> = place
+            .display_name
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != leaf && *s != "中国" && *s != "China" && !s.chars().all(|c| c.is_ascii_digit()))
+            .collect();
+        for seg in segs.into_iter().rev().take(2) {
+            if !region_parts.iter().any(|x| x == seg) {
+                region_parts.push(seg.to_owned());
+            }
         }
     }
     let region = region_parts.join(" ");
@@ -348,19 +609,53 @@ fn build_http_client() -> Result<reqwest::Client, String> {
         .map_err(|error| format!("天气客户端初始化失败：{error}"))
 }
 
+async fn resolve_location_candidates(
+    client: &reqwest::Client,
+    clean: &str,
+) -> Result<Vec<WeatherLocationCandidate>, String> {
+    // 1. 优先命中内置全国 3,237 个省市区县精准坐标（0ms 离线完成，完全不受海外 DNS 污染影响）
+    let local = search_china_districts(clean);
+    if !local.is_empty() {
+        return Ok(local);
+    }
+
+    // 2. 尝试 Open-Meteo（国内直连稳定；若带区/县后缀未命中，自动尝试去后缀查询）
+    if let Ok(candidates) = search_via_open_meteo(client, clean).await {
+        if !candidates.is_empty() {
+            return Ok(candidates);
+        }
+    }
+    if contains_cjk(clean) {
+        let stripped = strip_cn_admin_suffix(clean);
+        if stripped != clean {
+            if let Ok(candidates) = search_via_open_meteo(client, stripped).await {
+                if !candidates.is_empty() {
+                    return Ok(candidates);
+                }
+            }
+        }
+    }
+
+    // 3. 兜底 OpenStreetMap Nominatim（覆盖乡镇/街道/海外细分地名）
+    if let Ok(candidates) = search_via_nominatim(client, clean).await {
+        if !candidates.is_empty() {
+            return Ok(candidates);
+        }
+    }
+    Ok(Vec::new())
+}
+
 #[tauri::command]
 pub async fn search_weather_locations(
     query: String,
 ) -> Result<Vec<WeatherLocationCandidate>, String> {
     let clean = sanitize_city(&query)?;
-    let client = build_http_client()?;
-
-    if let Ok(candidates) = search_via_nominatim(&client, &clean).await {
-        if !candidates.is_empty() {
-            return Ok(candidates);
-        }
+    let local = search_china_districts(&clean);
+    if !local.is_empty() {
+        return Ok(local);
     }
-    search_via_open_meteo(&client, &clean).await
+    let client = build_http_client()?;
+    resolve_location_candidates(&client, &clean).await
 }
 
 #[tauri::command]
@@ -409,14 +704,9 @@ pub async fn get_spirit_weather(
     let (lat, lon, resolved_name) = if let Some((lat, lon)) = explicit_coords {
         (lat, lon, clean_city.clone())
     } else {
-        let mut candidates = search_via_nominatim(&client, &clean_city)
-            .await
-            .unwrap_or_default();
-        if candidates.is_empty() {
-            candidates = search_via_open_meteo(&client, &clean_city).await?;
-        }
+        let candidates = resolve_location_candidates(&client, &clean_city).await?;
         let place = candidates.into_iter().next().ok_or_else(|| {
-            format!("未找到「{clean_city}」，可输入如 北京市朝阳区、杭州市西湖区。")
+            format!("未找到「{clean_city}」，可输入如 北京市丰台区、杭州市西湖区。")
         })?;
         (place.latitude, place.longitude, place.display_name)
     };
@@ -523,5 +813,56 @@ mod tests {
         assert_eq!(c.display_name, "北京市 · 朝阳区");
         let deduped = dedupe_candidates(vec![c.clone(), c]);
         assert_eq!(deduped.len(), 1);
+
+        // 验证 Nominatim 缺省 municipality 时从 display_name 补齐直辖市
+        let ft = NominatimPlace {
+            name: "丰台区".into(),
+            display_name: "丰台区, 北京市, 中国".into(),
+            lat: "39.8571".into(),
+            lon: "116.2804".into(),
+            address: Some(NominatimAddress {
+                city: Some("丰台区".into()),
+                ..Default::default()
+            }),
+        };
+        assert_eq!(
+            format_nominatim_candidate(ft).unwrap().display_name,
+            "北京市 · 丰台区"
+        );
+    }
+
+    #[test]
+    fn searches_china_districts_offline_accurately() {
+        let fengtai = search_china_districts("丰台区");
+        assert_eq!(fengtai.len(), 1);
+        assert_eq!(fengtai[0].display_name, "北京市 · 丰台区");
+        assert!((fengtai[0].latitude - 39.86).abs() < 0.05);
+
+        let fengtai_short = search_china_districts("丰台");
+        assert_eq!(fengtai_short[0].display_name, "北京市 · 丰台区");
+
+        let bj_ft = search_china_districts("北京市丰台区");
+        assert_eq!(bj_ft.len(), 1);
+        assert_eq!(bj_ft[0].display_name, "北京市 · 丰台区");
+
+        let bj_ft2 = search_china_districts("北京丰台");
+        assert_eq!(bj_ft2[0].display_name, "北京市 · 丰台区");
+
+        let chaoyang = search_china_districts("朝阳区");
+        assert!(chaoyang.len() >= 2);
+        assert_eq!(chaoyang[0].display_name, "北京市 · 朝阳区");
+
+        let hz_xihu = search_china_districts("杭州西湖区");
+        assert_eq!(hz_xihu.len(), 1);
+        assert_eq!(hz_xihu[0].display_name, "浙江省 杭州市 · 西湖区");
+
+        let qiantang = search_china_districts("钱塘区");
+        assert_eq!(qiantang[0].display_name, "浙江省 杭州市 · 钱塘区");
+
+        let wuhou = search_china_districts("武侯区");
+        assert_eq!(wuhou[0].display_name, "四川省 成都市 · 武侯区");
+
+        let bj = search_china_districts("北京市");
+        assert_eq!(bj[0].display_name, "北京市");
     }
 }

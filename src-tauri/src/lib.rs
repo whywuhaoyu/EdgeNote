@@ -59,6 +59,7 @@ struct WindowState {
     floating_shape: FloatingIslandShape,
     floating_auto_shape: bool,
     floating_shape_override: Option<FloatingIslandShape>,
+    spirit_outer_accessory: windowing::SpiritOuterAccessory,
     top_auto_hide: bool,
     edge_strip: bool,
     liquid_edge: bool,
@@ -162,6 +163,7 @@ impl WindowState {
             self.floating_position,
             self.floating_size,
             self.active_floating_shape(),
+            self.spirit_outer_accessory,
             self.edge_strip,
             self.liquid_edge,
         )?;
@@ -468,8 +470,13 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
         || window.top_auto_hide_blocked != blocked || reposition;
     let exclude_changed = window.exclude_from_capture != settings.exclude_from_capture;
     let previous_backdrop = window.backdrop_active();
+    let next_outer_accessory = windowing::SpiritOuterAccessory::from_settings(
+        settings.floating_ball_spirit,
+        settings.spirit_accessory.as_deref(),
+    );
     let shape_changed = window.floating_shape != settings.floating_island_shape
         || window.floating_auto_shape != settings.floating_island_auto_shape
+        || window.spirit_outer_accessory != next_outer_accessory
         || window.dock != settings.dock;
     let changed = window.dock != settings.dock
         || window.monitor != settings.monitor
@@ -509,6 +516,7 @@ fn refresh_window_settings(app: &tauri::AppHandle, snapshot: &Snapshot, repositi
     window.floating_size = settings.floating_island_size;
     window.floating_shape = settings.floating_island_shape;
     window.floating_auto_shape = settings.floating_island_auto_shape;
+    window.spirit_outer_accessory = next_outer_accessory;
     window.top_auto_hide = settings.top_island_auto_hide;
     window.edge_strip = settings.edge_strip;
     window.liquid_edge = settings.island_liquid_edge;
@@ -1070,6 +1078,7 @@ fn drag_desktop_surface(
         panel_width: current.island_panel_width.unwrap_or_else(|| storage::default_panel_width(&current.dock)),
         panel_height: current.island_panel_height, panel_position: current.paper_panel_position.filter(|_| current.paper_panel_detached),
         ball_position: current.floating_position, ball_size: current.floating_size, shape: current.active_floating_shape(),
+        outer_accessory: current.spirit_outer_accessory,
         cursor_start,
     };
     let (position, monitor) = windowing::drag_floating_surface(source, &drag, dx, dy)?;
@@ -2033,6 +2042,7 @@ pub fn run() {
                 floating_shape: FloatingIslandShape::Circle,
                 floating_auto_shape: false,
                 floating_shape_override: None,
+                spirit_outer_accessory: windowing::SpiritOuterAccessory::None,
                 top_auto_hide: false,
                 edge_strip: false,
                 liquid_edge: false,
@@ -2208,6 +2218,10 @@ pub fn run() {
                     window.floating_size = settings.floating_island_size;
                     window.floating_shape = settings.floating_island_shape;
                     window.floating_auto_shape = settings.floating_island_auto_shape;
+                    window.spirit_outer_accessory = windowing::SpiritOuterAccessory::from_settings(
+                        settings.floating_ball_spirit,
+                        settings.spirit_accessory.as_deref(),
+                    );
                     window.top_auto_hide = settings.top_island_auto_hide;
                     window.edge_strip = settings.edge_strip;
                     window.liquid_edge = settings.island_liquid_edge;

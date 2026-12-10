@@ -469,10 +469,13 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     [spirit, design, shellMotion, appearance, resolvedScene.effect?.design],
   );
   const surfaceArtwork = !spiritCompat.suspendDesignLayers && design?.base?.showSurface === false;
+  const hasSpiritOuterHalo = Boolean(
+    spirit && spiritAccessory && spiritAccessory !== 'none' && spiritAccessory !== 'glasses',
+  );
 
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     style={{ '--ball-device-pixel': devicePixel } as CSSProperties}
-    data-shape={shape} data-motion-enabled={motionEnabled || undefined}
+    data-shape={shape} data-motion-enabled={motionEnabled || undefined} data-spirit-halo={hasSpiritOuterHalo ? 'true' : undefined}
     aria-label={['悬笺球', upcoming?.title ?? (display === 'count' ? undefined : subject), upcoming?.label ?? shownActivity?.title,
       selectedCount !== undefined ? `未完成 ${selectedCount} 项` :
         !upcoming && pendingTaskCount > 0 && (!shownActivity || (shape === 'capsule' && subject)) ? `未完成 ${pendingTaskCount} 项` : undefined,
