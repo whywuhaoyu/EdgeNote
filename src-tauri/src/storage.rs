@@ -609,6 +609,8 @@ pub struct SpiritProactiveConfig {
     pub weather: bool,
     #[serde(default)]
     pub rest: bool,
+    #[serde(default)]
+    pub hourly_chime: bool,
     #[serde(default = "default_due_soon_minutes")]
     pub due_soon_minutes: u32,
     #[serde(default = "default_overdue_interval_minutes")]
@@ -750,6 +752,8 @@ pub struct Settings {
     pub spirit_weather_city: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spirit_weather_location: Option<SpiritWeatherLocation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spirit_persona: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1159,6 +1163,7 @@ impl Default for AppData {
                 spirit_proactive_muted: false,
                 spirit_weather_city: None,
                 spirit_weather_location: None,
+                spirit_name: None,
                 spirit_persona: None,
                 spirit_accessory: None,
                 spirit_proactive_config: None,
@@ -1361,13 +1366,22 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
             return Err("天气区县定位信息无效。".into());
         }
     }
+    if let Some(name) = &data.settings.spirit_name {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 10 || name.chars().any(char::is_control) {
+            return Err("纸灵昵称需为 1 至 10 个有效字符。".into());
+        }
+    }
     if let Some(persona) = &data.settings.spirit_persona {
         if !matches!(persona.as_str(), "scholar" | "cheerful" | "concise" | "strict") {
             return Err("纸灵性格选项无效。".into());
         }
     }
     if let Some(acc) = &data.settings.spirit_accessory {
-        if !matches!(acc.as_str(), "none" | "sprout" | "headphones" | "glasses" | "crown" | "ribbon") {
+        if !matches!(
+            acc.as_str(),
+            "none" | "sprout" | "catEars" | "headphones" | "glasses" | "crown" | "ribbon" | "halo" | "beret" | "starClip"
+        ) {
             return Err("纸灵配饰选项无效。".into());
         }
     }

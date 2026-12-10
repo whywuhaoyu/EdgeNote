@@ -83,6 +83,19 @@
 .ball-spirit-acc-gem { fill: #df5442; }
 .ball-spirit-acc-ribbon { fill: #e47384; stroke: #a84253; }
 .ball-spirit-acc-ribbon-knot { fill: #cb5467; stroke: #943646; }
+.ball-spirit-acc-ear-outer {
+  fill: color-mix(in srgb, var(--ball-paper, var(--island-paper)) 76%, var(--spirit-eye-base));
+  stroke: color-mix(in srgb, var(--spirit-eye-base) 82%, #241b13);
+}
+.ball-spirit-acc-ear-inner { fill: #efb0b4; opacity: 0.92; }
+.ball-spirit-acc-halo-glow { stroke: rgba(245, 200, 76, 0.34); }
+.ball-spirit-acc-halo-ring { stroke: #f2be3c; }
+.ball-spirit-acc-halo-spark { fill: #f7cf64; }
+.ball-spirit-acc-beret { fill: #7c563c; stroke: #4b3120; }
+.ball-spirit-acc-beret-stem { stroke: #4b3120; }
+.ball-spirit-acc-beret-band { stroke: #5a3c28; }
+.ball-spirit-acc-clip-pin { stroke: #9d690f; }
+.ball-spirit-acc-shine-dot { fill: rgba(255, 255, 255, 0.85); }
 .ball-spirit-acc-band { stroke: color-mix(in srgb, var(--spirit-eye-base) 84%, #2b2118); }
 .ball-spirit-acc-band-cushion { stroke: color-mix(in srgb, var(--spirit-eye-base) 68%, var(--ball-accent, #765424)); }
 .ball-spirit-acc-pad { fill: color-mix(in srgb, var(--spirit-eye-base) 88%, #1e1711); }
@@ -151,7 +164,9 @@
 
 :is(.island, .island-preview)[data-tone=dark] .ball-spirit-readout:not([data-urgent]):not([data-focus]),
 :is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-readout:not([data-urgent]):not([data-focus]) {
-  border-color: color-mix(in srgb, var(--spirit-eye-base) 30%, transparent);
+  background: color-mix(in srgb, var(--ball-accent, var(--island-brass)) 86%, #1c1915);
+  color: #161411;
+  border-color: color-mix(in srgb, #ffffff 34%, transparent);
 }
 
 .ball-spirit-blush {
@@ -179,43 +194,73 @@
   opacity: 0.78;
 }
 
+/* 正底缘 6 点钟骑缝小铭牌：100% 中轴对称、五官不让位、与所有头饰零冲突。 */
 .ball-spirit-readout {
   position: absolute;
   left: 50%;
-  bottom: 11%;
-  transform: translateX(-50%);
-  max-width: 72%;
-  padding: 1px 5px;
+  top: 100%;
+  transform: translate(-50%, -44%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: clamp(16px, 26cqw, 22px);
+  height: clamp(15px, 23cqw, 20px);
+  max-width: 82%;
+  padding: 0 clamp(4.5px, 8cqw, 7px);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ball-paper, var(--island-paper)) 84%, var(--island-tint));
-  border: 1px solid color-mix(in srgb, var(--ball-readout, var(--island-ink)) 16%, transparent);
-  color: var(--ball-readout, var(--island-ink));
-  font: 650 clamp(8px, 15cqw, 11px)/1.15 var(--island-mono, var(--stitch-mono));
+  background: color-mix(in srgb, var(--ball-accent, var(--island-brass)) 88%, var(--ball-readout, #2d2218));
+  border: 1px solid color-mix(in srgb, var(--ball-paper, var(--island-paper)) 32%, transparent);
+  box-shadow:
+    0 0 0 1.6px var(--ball-paper, var(--island-paper)),
+    0 2px 5px rgba(24, 18, 12, 0.22);
+  color: #fffdf8;
+  font: 700 clamp(9px, 15.5cqw, 11.5px)/1 var(--island-mono, var(--stitch-mono));
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .ball-spirit-readout[data-urgent] {
-  color: var(--island-danger);
-  border-color: color-mix(in srgb, var(--island-danger) 36%, transparent);
+  background: var(--island-danger, #9f4132);
+  color: #fffdf9;
+  box-shadow:
+    0 0 0 1.6px var(--ball-paper, var(--island-paper)),
+    0 2px 6px color-mix(in srgb, var(--island-danger, #9f4132) 45%, transparent);
 }
 
 .ball-spirit-readout[data-focus] {
-  color: var(--island-green);
-  border-color: color-mix(in srgb, var(--island-green) 36%, transparent);
+  background: var(--island-green, #385d4d);
+  color: #f8fffb;
+  box-shadow:
+    0 0 0 1.6px var(--ball-paper, var(--island-paper)),
+    0 2px 6px color-mix(in srgb, var(--island-green, #385d4d) 40%, transparent);
 }
 
 .ball-spirit-layer[data-shape=capsule][data-has-readout] .ball-spirit-readout {
   left: auto;
-  right: 10%;
-  bottom: auto;
+  right: 9%;
   top: 50%;
   transform: translateY(-50%);
+  min-width: clamp(22px, 14cqw, 30px);
+  height: clamp(18px, 13cqw, 24px);
   max-width: 44%;
-  padding: 2px 7px;
-  font-size: clamp(9px, 8.8cqw, 13px);
+  padding: 0 7px;
+  font-size: clamp(9.5px, 8.8cqw, 13px);
+  box-shadow: 0 1px 3px rgba(24, 18, 12, 0.16);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ball-spirit-acc-halo-float {
+    animation: spirit-halo-float 3.2s ease-in-out infinite;
+  }
+}
+
+@keyframes spirit-halo-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.8px); }
 }
 
 /* 纸灵模式激活时，隐藏常规中心文字与默认纸笺图标，保留外环进度与互动反馈。 */

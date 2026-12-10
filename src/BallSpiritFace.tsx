@@ -541,6 +541,122 @@ function SpiritOuterHeadgearLayer({
     );
   }
 
+  if (accessory === 'catEars') {
+    const lx = 11;
+    const rx = viewWidth - 11;
+    const earTilt = (tilt * 0.45).toFixed(2);
+    return (
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="catEars"
+        transform={`translate(${dx.toFixed(2)} ${dy.toFixed(2)}) rotate(${earTilt} ${cx} 50)`}
+      >
+        <path
+          className="ball-spirit-acc-ear-outer"
+          d={`M ${lx} 26 C ${lx - 4} 12 ${lx - 5} -3 ${lx} -11 C ${lx + 6} -13 ${lx + 19} -3 ${lx + 28} 7 Z`}
+          strokeWidth={1.7}
+          strokeLinejoin="round"
+        />
+        <path
+          className="ball-spirit-acc-ear-inner"
+          d={`M ${lx + 4} 20 C ${lx + 1.5} 11 ${lx + 1.5} 1 ${lx + 4.5} -4.5 C ${lx + 9.5} -4.5 ${lx + 17.5} 2 ${lx + 22.5} 9 Z`}
+        />
+        <path
+          className="ball-spirit-acc-ear-outer"
+          d={`M ${rx} 26 C ${rx + 4} 12 ${rx + 5} -3 ${rx} -11 C ${rx - 6} -13 ${rx - 19} -3 ${rx - 28} 7 Z`}
+          strokeWidth={1.7}
+          strokeLinejoin="round"
+        />
+        <path
+          className="ball-spirit-acc-ear-inner"
+          d={`M ${rx - 4} 20 C ${rx - 1.5} 11 ${rx - 1.5} 1 ${rx - 4.5} -4.5 C ${rx - 9.5} -4.5 ${rx - 17.5} 2 ${rx - 22.5} 9 Z`}
+        />
+      </g>
+    );
+  }
+
+  if (accessory === 'halo') {
+    const hx = cx + dx;
+    const hy = -11.5 + dy * 0.85;
+    return (
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="halo"
+        transform={`rotate(${(tilt * 0.35).toFixed(2)} ${hx} ${hy})`}
+      >
+        <g className="ball-spirit-acc-halo-float">
+          <ellipse className="ball-spirit-acc-halo-glow" cx={hx} cy={hy} rx={22} ry={5.6} fill="none" strokeWidth={5.2} />
+          <ellipse className="ball-spirit-acc-halo-ring" cx={hx} cy={hy} rx={22} ry={5.6} fill="none" strokeWidth={2.7} />
+          <path
+            className="ball-spirit-acc-shine"
+            d={`M ${hx - 13.5} ${hy - 3.6} Q ${hx} ${hy - 6.4} ${hx + 13.5} ${hy - 3.6}`}
+            fill="none"
+            strokeWidth={1.25}
+            strokeLinecap="round"
+          />
+          <path
+            className="ball-spirit-acc-halo-spark"
+            d={`M ${hx + 25.5} ${hy - 2.5} l 1 -2.4 l 1 2.4 l 2.4 1 l -2.4 1 l -1 2.4 l -1 -2.4 l -2.4 -1 z`}
+          />
+        </g>
+      </g>
+    );
+  }
+
+  if (accessory === 'beret') {
+    const bx = (shape === 'capsule' ? 46 : 36) + dx;
+    const by = 4 + dy;
+    return (
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="beret"
+        transform={`translate(${bx - 36} ${by - 4}) rotate(${(-14 + tilt * 0.45).toFixed(2)} 36 4)`}
+      >
+        <path className="ball-spirit-acc-beret-stem" d="M 35 -14 Q 36.5 -19.2 39.2 -20" fill="none" strokeWidth={2.6} strokeLinecap="round" />
+        <path
+          className="ball-spirit-acc-beret"
+          d="M 8 15 C 3 3 15 -14 38 -15 C 58 -15 69 -2 64 9 C 54 14 25 18 8 15 Z"
+          strokeWidth={1.7}
+          strokeLinejoin="round"
+        />
+        <path className="ball-spirit-acc-beret-band" d="M 11 14.2 Q 36 11.2 61.5 9.2" fill="none" strokeWidth={2.6} strokeLinecap="round" />
+        <path className="ball-spirit-acc-shine" d="M 19 -4 Q 34 -10.5 51 -6.5" fill="none" strokeWidth={1.45} strokeLinecap="round" />
+      </g>
+    );
+  }
+
+  if (accessory === 'starClip') {
+    const sx = 16 + dx;
+    const sy = 11.5 + dy;
+    const starPath = (x: number, y: number, rOut: number, rIn: number) => {
+      const pts: string[] = [];
+      for (let i = 0; i < 10; i += 1) {
+        const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+        const r = i % 2 === 0 ? rOut : rIn;
+        pts.push(`${(x + Math.cos(angle) * r).toFixed(2)} ${(y + Math.sin(angle) * r).toFixed(2)}`);
+      }
+      return `M ${pts[0]} L ${pts.slice(1).join(' L ')} Z`;
+    };
+    return (
+      <g
+        className="ball-spirit-accessory ball-spirit-outer-headgear"
+        data-accessory="starClip"
+        transform={`rotate(${(-26 + tilt * 0.45).toFixed(2)} ${sx} ${sy})`}
+      >
+        <path
+          className="ball-spirit-acc-clip-pin"
+          d={`M ${sx - 10} ${sy + 2.5} L ${sx + 16.5} ${sy + 0.5}`}
+          fill="none"
+          strokeWidth={2.6}
+          strokeLinecap="round"
+        />
+        <path className="ball-spirit-acc-gold" d={starPath(sx - 1.5, sy - 0.5, 9.6, 4.4)} strokeWidth={1.45} strokeLinejoin="round" />
+        <path className="ball-spirit-acc-gold" d={starPath(sx + 12.2, sy - 4.2, 5.4, 2.5)} strokeWidth={1.25} strokeLinejoin="round" />
+        <circle className="ball-spirit-acc-shine-dot" cx={sx - 3.6} cy={sy - 2.6} r={1.3} />
+      </g>
+    );
+  }
+
   if (accessory === 'ribbon') {
     const rx = viewWidth - 15 + dx;
     const ry = 11.5 + dy;
@@ -837,7 +953,8 @@ export default function BallSpiritFace({
   const hasReadout = Boolean(readout);
   const viewWidth = capsule ? 200 : 100;
   const centerX = capsule ? (hasReadout ? 58 : 100) : 50;
-  const centerY = capsule ? 47 : hasReadout ? 40 : 46;
+  // 非胶囊形态读数已移至正底缘骑缝小铭牌，五官恒定居中不再因待办数上下跳动。
+  const centerY = capsule ? 47 : 46;
   const eyeGap = 15.8;
   const leftEyeX = centerX - eyeGap;
   const rightEyeX = centerX + eyeGap;
@@ -985,7 +1102,12 @@ export default function BallSpiritFace({
       </svg>
 
       {hasReadout && (
-        <span className="ball-spirit-readout" data-urgent={urgent || undefined} data-focus={focus || undefined}>
+        <span
+          className="ball-spirit-readout"
+          data-kind={urgent ? 'urgent' : focus ? 'focus' : 'count'}
+          data-urgent={urgent || undefined}
+          data-focus={focus || undefined}
+        >
           {readout}
         </span>
       )}

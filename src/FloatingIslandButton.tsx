@@ -472,10 +472,11 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   const hasSpiritOuterHalo = Boolean(
     spirit && spiritAccessory && spiritAccessory !== 'none' && spiritAccessory !== 'glasses',
   );
+  const spiritHaloMode = hasSpiritOuterHalo ? 'full' : spirit && shape !== 'capsule' ? 'plaque' : undefined;
 
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     style={{ '--ball-device-pixel': devicePixel } as CSSProperties}
-    data-shape={shape} data-motion-enabled={motionEnabled || undefined} data-spirit-halo={hasSpiritOuterHalo ? 'true' : undefined}
+    data-shape={shape} data-motion-enabled={motionEnabled || undefined} data-spirit-halo={spiritHaloMode}
     aria-label={['悬笺球', upcoming?.title ?? (display === 'count' ? undefined : subject), upcoming?.label ?? shownActivity?.title,
       selectedCount !== undefined ? `未完成 ${selectedCount} 项` :
         !upcoming && pendingTaskCount > 0 && (!shownActivity || (shape === 'capsule' && subject)) ? `未完成 ${pendingTaskCount} 项` : undefined,
@@ -556,7 +557,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
                   if (p.flips >= 3) {
                     p.flips = 0;
                     p.dir = 0;
-                    p.cooldownUntil = nowMs + 5_000;
+                    p.cooldownUntil = nowMs + 2_600;
                     onSpiritPet();
                   }
                 }

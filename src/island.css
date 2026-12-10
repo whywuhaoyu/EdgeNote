@@ -227,10 +227,15 @@
 @supports (margin: round(nearest, 1.25px, 1px)) {
   .island-ball-frame > .island-ball-surface { --ball-inset: round(nearest, 1.25px, var(--ball-pixel)); }
 }
-.island-floating-ball[data-spirit-halo=true] > .island-ball-surface {
+.island-floating-ball[data-spirit-halo=full] > .island-ball-surface {
   margin: 0;
   margin-left: calc(var(--island-ball-size) * 0.18 + var(--ball-inset));
   margin-top: calc(var(--island-ball-size) * 0.22 + var(--ball-inset));
+  width: calc(var(--island-ball-width) - 2 * var(--ball-inset));
+  height: calc(var(--island-ball-size) - 2 * var(--ball-inset));
+}
+.island-floating-ball[data-spirit-halo=plaque] > .island-ball-surface {
+  margin: var(--ball-inset);
   width: calc(var(--island-ball-width) - 2 * var(--ball-inset));
   height: calc(var(--island-ball-size) - 2 * var(--ball-inset));
 }

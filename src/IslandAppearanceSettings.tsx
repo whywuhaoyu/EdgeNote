@@ -6,9 +6,14 @@ import { Pagination } from './Pagination';
 import {
   SPIRIT_ACCESSORIES,
   SPIRIT_PERSONAS,
+  buildSpiritPreviewSamples,
+  resolveSpiritCompanionDays,
   resolveSpiritLevel,
+  resolveSpiritMilestones,
+  resolveSpiritName,
   resolveSpiritProactiveConfig,
 } from './spirit-companion';
+import { dateKey } from './calendar-utils';
 import {
   activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone,
   playIslandMotion, readWorkbenchThemeColors, surfaceMaterials, workbenchThemeColorSamples,
@@ -16,7 +21,7 @@ import {
 import { appearancePageIds, defaultPanelWidth, floatingBallEmptyModes, floatingIslandDisplays, floatingIslandSizeRange, islandPanelCategoryLimitRange, islandPanelHeightRange, islandPanelWidthRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, NamedPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
-import { evaluateSpiritCompatibility } from './ball-spirit';
+import { evaluateSpiritCompatibility, type SpiritMood } from './ball-spirit';
 import { getSpiritWeather, searchWeatherLocations, type WeatherLocationCandidate, type WeatherSnapshot } from './api';
 import { activeBallShell } from './ball-shell';
 import { ballShellScene } from './useBallShellMotion';
@@ -243,10 +248,25 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [weatherTesting, setWeatherTesting] = useState(false);
   const [weatherCandidates, setWeatherCandidates] = useState<WeatherLocationCandidate[]>([]);
   const [latestWeather, setLatestWeather] = useState<WeatherSnapshot | null>(null);
+  const savedSpiritName = settings.spiritName ?? '';
+  const [spiritNameDraft, setSpiritNameDraft] = useState(savedSpiritName);
+  const [spiritSampleIdx, setSpiritSampleIdx] = useState(0);
+  const [spiritPreviewMood, setSpiritPreviewMood] = useState<SpiritMood | undefined>(undefined);
+  const [spiritPreviewPetCount, setSpiritPreviewPetCount] = useState(0);
+  const [spiritCelebrateKey, setSpiritCelebrateKey] = useState(0);
+  const [spiritCelebrateAt, setSpiritCelebrateAt] = useState(0);
+  const [spiritCustomBubble, setSpiritCustomBubble] = useState<{ meta: string; text: string } | null>(null);
   useEffect(() => {
     setWeatherInput(currentWeatherLabel);
     setWeatherCandidates([]);
   }, [currentWeatherLabel]);
+  useEffect(() => {
+    setSpiritNameDraft(savedSpiritName);
+  }, [savedSpiritName]);
+  useEffect(() => {
+    setSpiritSampleIdx(0);
+    setSpiritCustomBubble(null);
+  }, [settings.spiritPersona, savedSpiritName]);
 
   const spiritConfig = resolveSpiritProactiveConfig(settings.spiritProactiveConfig);
   const updateSpiritConfig = (patch: Partial<typeof spiritConfig>) => {
@@ -701,6 +721,24 @@ export default function IslandAppearanceSettings({ settings, categories, default
       }}
       onPointerDown={() => setStagePointer('pressed')}
       onPointerUp={() => setStagePointer('hover')}
+      onClick={isSpirit && !subPreview ? () => {
+        const nextCount = spiritPreviewPetCount + 1;
+        setSpiritPreviewPetCount(nextCount);
+        setSpiritCelebrateKey(key => key + 1);
+        setSpiritCelebrateAt(Date.now());
+        setSpiritPreviewMood(nextCount % 3 === 0 ? 'star' : 'love');
+        const petLines = activePersona.id === 'strict'
+          ? ['别光顾着撸预览球，真待办清完没？', '再摸我头饰都要歪啦！', '行吧，看你这么诚恳，准你再摸一下。']
+          : activePersona.id === 'concise'
+            ? ['摸头测试通过。', '互动状态正常。', '连续互动响应正常。']
+            : activePersona.id === 'cheerful'
+              ? ['嘿嘿试撸成功！元气值飙升中～', '蹭蹭～换个新头饰给我试试嘛！', '贴贴三连！今天也要元气满满呀～']
+              : ['蹭蹭～这样轻抚手感刚刚好。', '嘿嘿被摸头啦，随时听候吩咐。', '承蒙偏爱，愿今日诸事顺遂。'];
+        setSpiritCustomBubble({
+          meta: `${spiritDisplayName} · 试演摸头`,
+          text: petLines[(nextCount - 1) % petLines.length],
+        });
+      } : undefined}
       onPointerCancel={() => {
         previewPointer.current.x = 0;
         previewPointer.current.y = 0;
@@ -711,8 +749,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
         : [label, previewBallSubject, previewBallLabel ?? '待办数量', previewBallValue].filter(Boolean).join('，')}>
       <span className={`${subPreview ? 'ball-subpreview-ball' : 'island-preview-ball'} island-ball-surface`}
         data-ball-style={draftBase?.style ?? ballStyle} data-shape={ballPreviewShape} data-surface={material}
-        data-spirit={settings.floatingBallSpirit ? 'true' : undefined}
-        data-design-surface={!(settings.floatingBallSpirit && evaluateSpiritCompatibility({
+        data-spirit={Boolean(settings.floatingBallSpirit || isSpirit) ? 'true' : undefined}
+        data-design-surface={!(Boolean(settings.floatingBallSpirit || isSpirit) && evaluateSpiritCompatibility({
           spirit: true, design: ballDesign, shellMotion, appearance: legacyBallAppearance, effectDesign: resolvedScene.effect?.design,
         }).suspendDesignLayers) && ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
         data-activity={ballPreviewActivity} data-urgent={Boolean(ballPreviewPhase) || undefined} data-display={previewBallDisplay}>
@@ -722,6 +760,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
           appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} resolvedScene={resolvedScene}
           design={ballDesign} shellMotion={shellMotion} scenario={faceScene} playKey={effectiveBallPlayKey} surfaceOpacity={opacity}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
+          celebrateKey={isSpirit && !subPreview ? spiritCelebrateKey : 0}
+          celebrateAt={isSpirit && !subPreview ? spiritCelebrateAt : 0}
+          moodOverride={isSpirit && !subPreview ? spiritPreviewMood : undefined}
           motionEnabled={ballMotionEnabled}
           spirit={Boolean(settings.floatingBallSpirit || isSpirit)}
           spiritAccessory={settings.spiritAccessory}
@@ -1145,7 +1186,13 @@ export default function IslandAppearanceSettings({ settings, categories, default
     : <span className="appearance-object-mark" aria-hidden="true">{page === 'typography' ? 'Aa' : null}</span>;
 
   const spiritLevel = resolveSpiritLevel(settings.spiritStats);
+  const spiritDisplayName = resolveSpiritName(settings.spiritName);
+  const spiritCompanionDays = resolveSpiritCompanionDays(settings.spiritStats);
+  const spiritMilestones = resolveSpiritMilestones(settings.spiritStats, Boolean(settings.floatingBallSpirit));
   const activePersona = SPIRIT_PERSONAS.find(item => item.id === (settings.spiritPersona ?? 'scholar')) ?? SPIRIT_PERSONAS[0];
+  const spiritSamples = buildSpiritPreviewSamples(activePersona.id, settings.spiritName);
+  const currentSpiritSample = spiritSamples[spiritSampleIdx % spiritSamples.length] ?? spiritSamples[0];
+  const shownSpiritBubble = spiritCustomBubble ?? currentSpiritSample;
   const spiritEnabled = settings.floatingBallSpirit ?? false;
   const spiritCompat = evaluateSpiritCompatibility({
     spirit: spiritEnabled,
@@ -1155,18 +1202,30 @@ export default function IslandAppearanceSettings({ settings, categories, default
     effectDesign: resolvedScene.effect?.design,
   });
 
+  const commitSpiritName = () => {
+    const cleaned = spiritNameDraft.trim().replace(/\s+/g, ' ');
+    if (cleaned.length > 10) {
+      showAlert({ title: '昵称过长', message: '纸灵昵称最多 10 个字。' });
+      return;
+    }
+    const nextValue = cleaned ? cleaned : null;
+    if ((settings.spiritName ?? null) === nextValue) return;
+    update({ spiritName: nextValue });
+    showToast({ message: nextValue ? `纸灵已改名为「${nextValue}」` : '已恢复默认称呼「纸灵」', tone: 'success' });
+  };
+
   const spiritMainPane = <div className="ball-studio-main spirit-studio-main">
     <header className="settings-page-header">
       <h2>纸灵伙伴</h2>
-      <p>性格装扮、主动提醒节律与精准区县天气</p>
+      <p>专属昵称、头饰装扮、主动提醒节律与精准区县天气</p>
     </header>
 
     <section className="island-appearance-options spirit-profile-card" aria-label="纸灵成长档案">
       <div className="spirit-profile-head">
         <div className="spirit-profile-title">
           <span className="spirit-level-badge">Lv.{spiritLevel.level}</span>
-          <strong>{spiritLevel.title}</strong>
-          <small>{activePersona.label}</small>
+          <strong>{spiritDisplayName}</strong>
+          <small>{spiritLevel.title} · {activePersona.label}</small>
         </div>
         <span className="spirit-profile-score">
           {spiritLevel.nextScore ? `成长值 ${spiritLevel.score} / ${spiritLevel.nextScore}` : `已满级 · ${spiritLevel.score}`}
@@ -1176,9 +1235,23 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <span style={{ width: `${Math.round(spiritLevel.progress * 100)}%` }} />
       </div>
       <div className="spirit-profile-metrics">
+        <div><strong>{spiritCompanionDays > 0 ? spiritCompanionDays : spiritEnabled ? 1 : 0}</strong><span>相伴天数</span></div>
         <div><strong>{settings.spiritStats?.totalCompleted ?? 0}</strong><span>完成待办</span></div>
         <div><strong>{settings.spiritStats?.totalFocusMinutes ?? 0}</strong><span>专注分钟</span></div>
         <div><strong>{settings.spiritStats?.totalPets ?? 0}</strong><span>摸头互动</span></div>
+      </div>
+      <div className="spirit-milestone-row" aria-label="成长里程碑印章">
+        {spiritMilestones.map(stamp => (
+          <span
+            key={stamp.id}
+            className="spirit-milestone-stamp"
+            data-unlocked={stamp.unlocked ? 'true' : undefined}
+            title={`${stamp.label}：${stamp.requirement}`}
+          >
+            {stamp.unlocked && <Icon name="check" size={11} />}
+            <span>{stamp.label}</span>
+          </span>
+        ))}
       </div>
     </section>
 
@@ -1189,9 +1262,41 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <input type="checkbox" role="switch" aria-label="启用纸灵表情" checked={spiritEnabled}
           onChange={event => {
             setBallMode('compact');
-            update({ floatingBallSpirit: event.target.checked });
+            const checked = event.target.checked;
+            update(current => ({
+              floatingBallSpirit: checked,
+              ...(checked && !current.spiritStats?.firstActiveDate ? {
+                spiritStats: {
+                  totalCompleted: current.spiritStats?.totalCompleted ?? 0,
+                  totalFocusMinutes: current.spiritStats?.totalFocusMinutes ?? 0,
+                  totalPets: current.spiritStats?.totalPets ?? 0,
+                  firstActiveDate: dateKey(new Date()),
+                },
+              } : {}),
+            }));
           }} />
       </label>
+      <div className="settings-row spirit-name-row">
+        <span>专属昵称<small>留空默认「纸灵」，显示于所有提醒气泡与右键菜单</small></span>
+        <div className="spirit-name-controls">
+          <input
+            type="text"
+            aria-label="纸灵昵称"
+            placeholder="纸灵"
+            maxLength={10}
+            value={spiritNameDraft}
+            onChange={event => setSpiritNameDraft(event.target.value)}
+            onBlur={commitSpiritName}
+            onKeyDown={event => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                commitSpiritName();
+              }
+            }}
+          />
+          <button type="button" className="plain-button" onClick={commitSpiritName}>保存</button>
+        </div>
+      </div>
       {spiritEnabled && spiritCompat.notices.length > 0 && (
         <div className="spirit-compat-pill" role="status" title={spiritCompat.notices.join('；')}>
           <OutlineIcon name="info" size={14} />
@@ -1216,7 +1321,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
       <div className="spirit-group-block">
         <div className="spirit-group-head">
           <span>头饰与配饰</span>
-          <small>跟随眼神与弹跳</small>
+          <small>球外立体佩戴 · 跟随眼神与弹跳</small>
         </div>
         <div className="spirit-accessory-grid" role="group" aria-label="纸灵配饰">
           {SPIRIT_ACCESSORIES.map(item => (
@@ -1252,6 +1357,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
               ['greeting', '节气问候'],
               ['weather', '天气播报'],
               ['rest', '久坐关怀'],
+              ['hourlyChime', '整点报时'],
             ] as const).map(([key, label]) => (
               <button key={key} type="button" className="spirit-trigger-pill"
                 aria-pressed={spiritConfig[key]}
@@ -1552,37 +1658,104 @@ export default function IslandAppearanceSettings({ settings, categories, default
           </div>
           {isSpirit && (
             <div className="spirit-preview-bubble" aria-live="polite">
-              <small>{activePersona.label} · 气泡示例</small>
-              <p>{activePersona.sample}</p>
+              <div className="spirit-preview-bubble-head">
+                <small>{shownSpiritBubble.meta}</small>
+                <button
+                  type="button"
+                  className="spirit-bubble-next"
+                  onClick={() => {
+                    const nextIdx = (spiritSampleIdx + 1) % spiritSamples.length;
+                    setSpiritSampleIdx(nextIdx);
+                    setSpiritCustomBubble(null);
+                    setSpiritPreviewMood(spiritSamples[nextIdx]?.mood);
+                  }}
+                >
+                  换一句
+                </button>
+              </div>
+              <p>{shownSpiritBubble.text}</p>
             </div>
           )}
           <div className="ball-studio-stage-wrap">
             {visualPreview}
-            {ballMode === 'compact' && <span className="ball-studio-stage-tip" aria-hidden="true">悬停或按住预览球实测手感</span>}
+            {ballMode === 'compact' && (
+              <span className="ball-studio-stage-tip" aria-hidden="true">
+                {isSpirit ? '点击预览球摸头互动，移动鼠标试看眼神跟随' : '悬停或按住预览球实测手感'}
+              </span>
+            )}
           </div>
-          <div className="ball-studio-scene-block">
-            <div className="ball-studio-scene-head">
-              <span>场景模拟</span>
-              {previewStates}
+          {isSpirit ? (
+            <div className="ball-studio-scene-block">
+              <div className="ball-studio-scene-head">
+                <span>试演神态与底标</span>
+                <button
+                  type="button"
+                  className="spirit-bubble-next"
+                  onClick={() => {
+                    setSpiritPreviewMood(undefined);
+                    setSpiritCustomBubble(null);
+                    setBallMode('compact');
+                    setBallPreviewState('idle');
+                  }}
+                >
+                  恢复常态
+                </button>
+              </div>
+              <div className="spirit-mood-try-grid" role="group" aria-label="试演纸灵神态">
+                {([
+                  { key: 'idle', label: '日常', scene: 'idle' as const, mood: undefined },
+                  { key: 'happy', label: '开心', scene: 'idle' as const, mood: 'happy' as SpiritMood },
+                  { key: 'focus', label: '专注', scene: 'focus' as const, mood: undefined },
+                  { key: 'deadline', label: '临期', scene: 'deadline' as const, mood: undefined },
+                  { key: 'overdue', label: '逾期', scene: 'overdue' as const, mood: undefined },
+                  { key: 'sleepy', label: '犯困', scene: 'idle' as const, mood: 'sleepy' as SpiritMood },
+                  { key: 'dizzy', label: '眩晕', scene: 'idle' as const, mood: 'dizzy' as SpiritMood },
+                  { key: 'star', label: '惊艳', scene: 'idle' as const, mood: 'star' as SpiritMood },
+                ]).map(item => {
+                  const active = ballMode === 'compact' && selectedBallScene === item.scene && spiritPreviewMood === item.mood;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className="spirit-mood-chip"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setBallMode('compact');
+                        setBallPreviewState(item.scene);
+                        setSpiritPreviewMood(item.mood);
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="island-settings-segments ball-studio-scene-grid" aria-label="悬笺球预览情景" role="group">
-              {ballPreviewStates.map(([state, label]) => <button type="button" key={state}
-                data-activity={state}
-                aria-pressed={ballMode === 'compact' && selectedBallScene === state}
-                onClick={() => { setBallMode('compact'); setBallPreviewState(state); }}>{label}</button>)}
+          ) : <>
+            <div className="ball-studio-scene-block">
+              <div className="ball-studio-scene-head">
+                <span>场景模拟</span>
+                {previewStates}
+              </div>
+              <div className="island-settings-segments ball-studio-scene-grid" aria-label="悬笺球预览情景" role="group">
+                {ballPreviewStates.map(([state, label]) => <button type="button" key={state}
+                  data-activity={state}
+                  aria-pressed={ballMode === 'compact' && selectedBallScene === state}
+                  onClick={() => { setBallMode('compact'); setBallPreviewState(state); }}>{label}</button>)}
+              </div>
             </div>
-          </div>
-          {playbackHint && <p id={previewMotionHintId} role="status" className="island-setting-hint">{playbackHint}</p>}
-          <div className="ball-studio-preview-actions">
-            <button type="button" className="plain-button island-ball-play" disabled={Boolean(playbackPaused || ballMotionHint)}
-              aria-describedby={playbackPaused || ballMotionHint ? previewMotionHintId : undefined}
-              onClick={() => setBallPlayKey(key => key + 1)}><OutlineIcon name="repeat" size={14} />重播</button>
-            <button type="button" className="plain-button island-ball-play" disabled={previewBallDisplay === 'count' || summary}
-              onClick={() => { setBallMode('compact'); setBallPreviewState('deadline', 5); }}><OutlineIcon name="clock" size={14} />演示截止</button>
-            <button type="button" className="plain-button island-ball-play" disabled={!canPlayMorph || playingMorph}
-              aria-describedby={playbackPaused || ballMorphHint ? previewMotionHintId : undefined}
-              onClick={() => setPlayingMorph(true)}><Icon name="play" size={14} />{playingMorph ? '播放中' : '变形'}</button>
-          </div>
+            {playbackHint && <p id={previewMotionHintId} role="status" className="island-setting-hint">{playbackHint}</p>}
+            <div className="ball-studio-preview-actions">
+              <button type="button" className="plain-button island-ball-play" disabled={Boolean(playbackPaused || ballMotionHint)}
+                aria-describedby={playbackPaused || ballMotionHint ? previewMotionHintId : undefined}
+                onClick={() => setBallPlayKey(key => key + 1)}><OutlineIcon name="repeat" size={14} />重播</button>
+              <button type="button" className="plain-button island-ball-play" disabled={previewBallDisplay === 'count' || summary}
+                onClick={() => { setBallMode('compact'); setBallPreviewState('deadline', 5); }}><OutlineIcon name="clock" size={14} />演示截止</button>
+              <button type="button" className="plain-button island-ball-play" disabled={!canPlayMorph || playingMorph}
+                aria-describedby={playbackPaused || ballMorphHint ? previewMotionHintId : undefined}
+                onClick={() => setPlayingMorph(true)}><Icon name="play" size={14} />{playingMorph ? '播放中' : '变形'}</button>
+            </div>
+          </>}
           {ballPreviewOrigin && <button type="button" className="plain-button ball-preview-return"
             onClick={returnToBallEditor}><Icon name="back" size={14} />返回编辑方案</button>}
         </section>

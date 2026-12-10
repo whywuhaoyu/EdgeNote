@@ -152,7 +152,7 @@ test('task completion, all-clear, focus-done, wake, and pet speeches format clea
 
 test('supports 4 personas, growth levels, custom proactive intervals, sedentary rest, and quiet hours', () => {
   assert.equal(companion.SPIRIT_PERSONAS.length, 4);
-  assert.equal(companion.SPIRIT_ACCESSORIES.length, 6);
+  assert.equal(companion.SPIRIT_ACCESSORIES.length, 10);
 
   const lv1 = companion.resolveSpiritLevel({ totalCompleted: 0, totalFocusMinutes: 0, totalPets: 0 });
   assert.equal(lv1.level, 1);
@@ -225,4 +225,79 @@ test('supports 4 personas, growth levels, custom proactive intervals, sedentary 
   );
   assert.equal(restRes.speech.kind, 'rest');
   assert.match(restRes.speech.title, /45 分钟/);
+});
+
+test('supports custom spirit name, companion days, milestones, hourly chime, level-up and pet combos', () => {
+  assert.equal(companion.resolveSpiritName(''), '纸灵');
+  assert.equal(companion.resolveSpiritName('  小墨  '), '小墨');
+  assert.equal(companion.resolveSpiritName('一二三四五六七八九十十一'), '一二三四五六七八九十');
+
+  const days = companion.resolveSpiritCompanionDays(
+    { firstActiveDate: '2026-12-01' },
+    new Date('2026-12-10T10:00:00'),
+  );
+  assert.equal(days, 10);
+
+  const stamps = companion.resolveSpiritMilestones(
+    { totalCompleted: 12, totalFocusMinutes: 65, totalPets: 5, firstActiveDate: '2026-12-01' },
+    true,
+  );
+  assert.equal(stamps.length, 5);
+  assert.equal(stamps.find(s => s.id === 'meet')?.unlocked, true);
+  assert.equal(stamps.find(s => s.id === 'diligent')?.unlocked, true);
+  assert.equal(stamps.find(s => s.id === 'flow')?.unlocked, true);
+  assert.equal(stamps.find(s => s.id === 'bond')?.unlocked, false);
+  assert.equal(stamps.find(s => s.id === 'master')?.unlocked, false);
+
+  // 整点报时仅在 00-05 分内触发一次，并带自定义昵称署名
+  const chimeRes = companion.evaluateProactiveSpiritSpeech(
+    baseCtx({
+      now: new Date('2026-12-10T15:02:00'),
+      spiritName: '团子',
+      persona: 'cheerful',
+      proactiveConfig: { hourlyChime: true, greeting: false, weather: false },
+    }),
+    companion.createSpiritMemory(),
+  );
+  assert.equal(chimeRes.speech.kind, 'hourly-chime');
+  assert.equal(chimeRes.speech.meta, '团子 · 整点报时');
+  assert.match(chimeRes.speech.title, /下午 3 点/);
+
+  const repeatChime = companion.evaluateProactiveSpiritSpeech(
+    baseCtx({
+      now: new Date('2026-12-10T15:04:00'),
+      spiritName: '团子',
+      proactiveConfig: { hourlyChime: true, greeting: false, weather: false, minGapMinutes: 1 },
+    }),
+    chimeRes.nextMemory,
+  );
+  assert.equal(repeatChime, null);
+
+  // 升级祝贺与连摸 3/5 次彩蛋
+  const lv2 = companion.resolveSpiritLevel({ totalCompleted: 10, totalFocusMinutes: 0, totalPets: 0 });
+  const lvSpeech = companion.buildLevelUpSpeech(lv2, 1000, 'strict', 6, '小墨');
+  assert.equal(lvSpeech.kind, 'level-up');
+  assert.equal(lvSpeech.meta, '小墨 · 成长进阶');
+  assert.match(lvSpeech.title, /Lv\.2/);
+
+  const combo3 = companion.buildPetSpeech(baseCtx({ spiritName: '小墨', persona: 'strict' }), 2000, 3, 3);
+  assert.equal(combo3.mood, 'pout');
+  assert.equal(combo3.meta, '小墨 · 开心贴贴');
+
+  const combo5 = companion.buildPetSpeech(baseCtx({ spiritName: '小墨', persona: 'cheerful' }), 3000, 5, 5);
+  assert.equal(combo5.mood, 'star');
+  assert.match(combo5.meta, /连摸彩蛋 ×5/);
+
+  // 4 种性格午安与预览语库各不相同
+  const noonTitles = new Set(['scholar', 'cheerful', 'concise', 'strict'].map(persona => (
+    companion.evaluateProactiveSpiritSpeech(
+      baseCtx({ now: new Date('2026-12-10T12:30:00'), persona, proactiveConfig: { weather: false } }),
+      companion.createSpiritMemory(),
+    )?.speech.title
+  )));
+  assert.equal(noonTitles.size, 4);
+
+  const samples = companion.buildSpiritPreviewSamples('strict', '小墨');
+  assert.ok(samples.length >= 5);
+  assert.ok(samples.every(s => s.meta.startsWith('小墨 · ')));
 });

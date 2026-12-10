@@ -1904,7 +1904,7 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
 }
 .spirit-profile-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 .spirit-profile-metrics > div {
@@ -1923,6 +1923,72 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
 }
 .spirit-profile-metrics span { color: var(--settings-muted); font: var(--workbench-hint-font); }
 
+.spirit-milestone-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 2px;
+}
+.spirit-milestone-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 1px dashed var(--settings-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--settings-muted);
+  font: 500 1.15rem/1 var(--stitch-sans);
+  cursor: default;
+}
+.spirit-milestone-stamp[data-unlocked=true] {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--settings-primary) 42%, var(--settings-line));
+  background: color-mix(in srgb, var(--settings-primary) 11%, var(--settings-paper));
+  color: var(--settings-primary);
+  font-weight: 600;
+}
+
+.spirit-name-row { flex-wrap: wrap; gap: 8px 12px; }
+.spirit-name-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 220px;
+  min-width: 0;
+}
+.spirit-name-controls > input {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--palette-control-border, var(--settings-line));
+  border-radius: 5px;
+  background: var(--palette-control, var(--settings-paper));
+  color: var(--settings-ink);
+  font: var(--workbench-label-font);
+}
+.spirit-name-controls > button {
+  flex: none;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--settings-line);
+  border-radius: 5px;
+  background: var(--settings-paper);
+  color: var(--settings-ink);
+  font: var(--workbench-label-font);
+  white-space: nowrap;
+}
+.spirit-name-controls > button:hover {
+  border-color: var(--settings-primary);
+  background: var(--settings-selection);
+  color: var(--settings-primary);
+}
+
 .spirit-section-card { gap: 10px; }
 .spirit-section-card > h2 { padding-bottom: 8px; border-bottom: 1px solid var(--settings-line); }
 .spirit-group-block { display: grid; gap: 8px; padding-top: 6px; }
@@ -1939,17 +2005,18 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
 .spirit-persona-segments > button { min-width: 0; padding: 3px 6px; }
 .spirit-accessory-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
 .spirit-accessory-chip {
   min-height: 32px;
-  padding: 4px 10px;
+  padding: 4px 6px;
   border: 1px solid var(--settings-line);
   border-radius: 6px;
   background: var(--settings-paper);
   color: var(--settings-ink);
   font: var(--workbench-label-font);
+  white-space: nowrap;
   transition: border-color 110ms ease, background-color 110ms ease;
 }
 .spirit-accessory-chip:hover { border-color: var(--settings-primary); background: var(--settings-table); }
@@ -1960,18 +2027,24 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
   font-weight: 600;
 }
 
-.spirit-trigger-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.spirit-trigger-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
 .spirit-trigger-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  min-height: 28px;
-  padding: 2px 10px;
+  min-height: 30px;
+  padding: 2px 8px;
   border: 1px solid var(--settings-line);
   border-radius: 999px;
   background: var(--settings-paper);
   color: var(--settings-muted);
   font: var(--workbench-hint-font);
+  white-space: nowrap;
 }
 .spirit-trigger-pill:hover { border-color: var(--settings-primary); color: var(--settings-ink); }
 .spirit-trigger-pill[aria-pressed=true] {
@@ -2040,18 +2113,69 @@ button.settings-size-preset:hover:not(:disabled) { border-color: var(--settings-
 .spirit-weather-now small { color: var(--settings-primary); font: var(--workbench-hint-font); }
 
 .spirit-preview-bubble {
+  display: grid;
+  gap: 4px;
   padding: 9px 12px;
   border: 1px solid var(--settings-line);
   border-radius: 9px;
   background: var(--settings-paper);
   box-shadow: 0 3px 10px rgba(24, 20, 14, 0.08);
 }
-.spirit-preview-bubble small { display: block; color: var(--settings-primary); font: 600 1.1rem/1.3 var(--stitch-sans); margin-bottom: 2px; }
+.spirit-preview-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.spirit-preview-bubble small { color: var(--settings-primary); font: 600 1.1rem/1.3 var(--stitch-sans); }
 .spirit-preview-bubble p { margin: 0; color: var(--settings-ink); font: 400 1.25rem/1.5 var(--stitch-sans); }
+.spirit-bubble-next {
+  padding: 2px 8px;
+  border: 1px solid var(--settings-line);
+  border-radius: 999px;
+  background: var(--settings-table);
+  color: var(--settings-muted);
+  font: 500 1.1rem/1.35 var(--stitch-sans);
+  cursor: pointer;
+}
+.spirit-bubble-next:hover {
+  border-color: var(--settings-primary);
+  background: var(--settings-selection);
+  color: var(--settings-primary);
+}
+.spirit-mood-try-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.spirit-mood-chip {
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid var(--settings-line);
+  border-radius: 6px;
+  background: var(--settings-paper);
+  color: var(--settings-ink);
+  font: 500 1.2rem/1.2 var(--stitch-sans);
+}
+.spirit-mood-chip:hover { border-color: var(--settings-primary); background: var(--settings-table); }
+.spirit-mood-chip[aria-pressed=true] {
+  border-color: var(--settings-primary);
+  background: var(--settings-selection);
+  color: var(--settings-primary);
+  font-weight: 600;
+}
+.island-preview[data-preview-object=spirit] .island-preview-ball-frame,
+.island-preview[data-preview-object=ball] .island-preview-ball-frame {
+  cursor: pointer;
+  overflow: visible;
+}
 
 @media (max-width: 600px) {
+  .spirit-profile-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spirit-milestone-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .spirit-persona-segments { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .spirit-accessory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .spirit-trigger-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (forced-colors: active) {

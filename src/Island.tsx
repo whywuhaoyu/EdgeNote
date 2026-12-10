@@ -17,11 +17,14 @@ import {
   SPIRIT_WAKE_COOLDOWN_MS,
   buildFocusFinishedSpeech,
   buildIdleSpiritHoverSummary,
+  buildLevelUpSpeech,
   buildPetSpeech,
   buildTaskCompleteSpeech,
   buildWakeSpeech,
   createSpiritMemory,
   evaluateProactiveSpiritSpeech,
+  resolveSpiritLevel,
+  resolveSpiritName,
   resolveSpiritProactiveConfig,
   type SpiritCompanionContext,
   type SpiritSpeech,
@@ -201,20 +204,55 @@ export default function Island() {
   const spiritMemoryRef = useRef(createSpiritMemory());
   const spiritSpeechTimerRef = useRef<number>();
   const spiritPetCountRef = useRef(0);
+  const spiritPetComboRef = useRef({ count: 0, lastAt: 0 });
   const pendingPetPersistRef = useRef(0);
   const activeWorkMsRef = useRef(0);
   const prevSystemDrowsyRef = useRef(false);
-  const recordSpiritStats = (delta: { completed?: number; focusMinutes?: number; pets?: number }) => {
+  const triggerSpiritPet = (queue = false) => {
+    const nowMs = Date.now();
+    spiritPetCountRef.current += 1;
+    pendingPetPersistRef.current += 1;
+    const combo = spiritPetComboRef.current;
+    combo.count = nowMs - combo.lastAt <= 6_500 ? combo.count + 1 : 1;
+    combo.lastAt = nowMs;
+    let leveledUp = false;
+    if (pendingPetPersistRef.current >= 3 || combo.count === 1) {
+      const batch = pendingPetPersistRef.current;
+      pendingPetPersistRef.current = 0;
+      leveledUp = recordSpiritStats({ pets: batch });
+    }
+    if (!leveledUp && spiritContextRef.current) {
+      const speech = buildPetSpeech(spiritContextRef.current, nowMs, spiritPetCountRef.current, combo.count);
+      if (queue) queueOrPresentSpiritSpeech(speech);
+      else presentSpiritSpeech(speech);
+    }
+  };
+  const recordSpiritStats = (delta: { completed?: number; focusMinutes?: number; pets?: number }): boolean => {
     const snap = currentState.current;
-    if (!snap || !snap.data.settings.floatingBallSpirit) return;
+    if (!snap || !snap.data.settings.floatingBallSpirit) return false;
     const prev = snap.data.settings.spiritStats ?? {};
+    const prevLevel = resolveSpiritLevel(prev);
     const nextStats = {
       totalCompleted: Math.max(0, (prev.totalCompleted ?? 0) + (delta.completed ?? 0)),
       totalFocusMinutes: Math.max(0, (prev.totalFocusMinutes ?? 0) + (delta.focusMinutes ?? 0)),
       totalPets: Math.max(0, (prev.totalPets ?? 0) + (delta.pets ?? 0)),
       firstActiveDate: prev.firstActiveDate ?? dateKey(new Date()),
     };
+    const nextLevel = resolveSpiritLevel(nextStats);
     void dispatch({ type: 'setSettings', settings: { ...snap.data.settings, spiritStats: nextStats } }, snap.generation).catch(() => {});
+    if (nextLevel.level > prevLevel.level && !snap.data.settings.spiritProactiveMuted) {
+      const cfg = resolveSpiritProactiveConfig(snap.data.settings.spiritProactiveConfig);
+      triggerCelebrate();
+      queueOrPresentSpiritSpeech(buildLevelUpSpeech(
+        nextLevel,
+        Date.now(),
+        snap.data.settings.spiritPersona,
+        cfg.bubbleDurationSeconds,
+        snap.data.settings.spiritName,
+      ));
+      return true;
+    }
+    return false;
   };
   const presentSpiritSpeech = (speech: SpiritSpeech) => {
     window.clearTimeout(spiritSpeechTimerRef.current);
@@ -739,10 +777,16 @@ export default function Island() {
       const curSettings = currentState.current?.data.settings;
       if (curSettings?.floatingBallSpirit) {
         const mins = currentState.current?.focus?.minutes ?? curSettings.focusDurationMinutes ?? 25;
-        recordSpiritStats({ focusMinutes: mins });
+        const leveledUp = recordSpiritStats({ focusMinutes: mins });
         const cfg = resolveSpiritProactiveConfig(curSettings.spiritProactiveConfig);
-        if (!curSettings.spiritProactiveMuted && cfg.focus) {
-          queueOrPresentSpiritSpeech(buildFocusFinishedSpeech(mins, Date.now(), curSettings.spiritPersona, cfg.bubbleDurationSeconds));
+        if (!leveledUp && !curSettings.spiritProactiveMuted && cfg.focus) {
+          queueOrPresentSpiritSpeech(buildFocusFinishedSpeech(
+            mins,
+            Date.now(),
+            curSettings.spiritPersona,
+            cfg.bubbleDurationSeconds,
+            curSettings.spiritName,
+          ));
         }
       }
     })
@@ -1550,6 +1594,7 @@ export default function Island() {
     weather: spiritWeather,
     lunar: clockLunar,
     workStatus: calendarWorkStatus(now),
+    spiritName: settings?.spiritName,
     persona: settings?.spiritPersona,
     proactiveConfig: spiritProactiveCfg,
     activeWorkMs: activeWorkMsRef.current,
@@ -1685,8 +1730,8 @@ export default function Island() {
     if (ok && !done) {
       triggerCelebrate();
       if (settings?.floatingBallSpirit) {
-        recordSpiritStats({ completed: 1 });
-        if (!settings.spiritProactiveMuted && spiritProactiveCfg.complete) {
+        const leveledUp = recordSpiritStats({ completed: 1 });
+        if (!leveledUp && !settings.spiritProactiveMuted && spiritProactiveCfg.complete) {
           const nextRemaining = Math.max(0, todayCount - (occurrence?.date === today || !occurrence ? 1 : 0));
           queueOrPresentSpiritSpeech(buildTaskCompleteSpeech(
             compactTodayDoneCount + 1,
@@ -1694,6 +1739,7 @@ export default function Island() {
             Date.now(),
             settings.spiritPersona,
             spiritProactiveCfg.bubbleDurationSeconds,
+            settings.spiritName,
           ));
         }
       }
@@ -2170,18 +2216,7 @@ export default function Island() {
       spirit={Boolean(settings?.floatingBallSpirit)} spiritAccessory={settings?.spiritAccessory} backdropLayer={realBackdropLayer}
       externalDrowsy={spiritActive && api.isDesktop ? systemDrowsy : undefined}
       moodOverride={activeSpiritSpeech?.mood}
-      onSpiritPet={spiritActive ? () => {
-        spiritPetCountRef.current += 1;
-        pendingPetPersistRef.current += 1;
-        if (pendingPetPersistRef.current >= 3) {
-          const batch = pendingPetPersistRef.current;
-          pendingPetPersistRef.current = 0;
-          recordSpiritStats({ pets: batch });
-        }
-        if (spiritContextRef.current) {
-          presentSpiritSpeech(buildPetSpeech(spiritContextRef.current, Date.now(), spiritPetCountRef.current));
-        }
-      } : undefined}
+      onSpiritPet={spiritActive ? () => triggerSpiritPet(false) : undefined}
       display={floatingDisplay} onResize={resizeBall} diameter={settings?.floatingIslandSize ?? floatingIslandSizeRange.default}
       design={ballDesign} shellMotion={settings && activeBallShell(settings)} scenario={ballScenario} appearance={ballDesign ? ballDesign.legacyAppearance : settings?.floatingBallAppearance}
       shape={effectiveFloatingShape} feedbackKey={floatingMotion.feedbackKey} celebrateKey={celebrateKey} celebrateAt={celebrateAt} motionEnabled={ballMotionEnabled}
@@ -2425,26 +2460,47 @@ export default function Island() {
         }}>
         <Icon name="clock" size={15} /><span>显示：{floatingIslandDisplays.find(([key]) => key === floatingDisplay)?.[1] ?? '智能摘要'}</span>
       </button>
-      {settings?.floatingBallSpirit && <>
-        <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
-          spiritPetCountRef.current += 1;
-          pendingPetPersistRef.current += 1;
-          if (spiritContextRef.current) {
-            queueOrPresentSpiritSpeech(buildPetSpeech(spiritContextRef.current, Date.now(), spiritPetCountRef.current));
-          }
-          restoreBallFocus.current = true;
-          switchMode('compact');
-        }}><Icon name="spark" size={15} />和纸灵打招呼</button>
-        <button type="button" role="menuitem" tabIndex={-1} disabled={!snapshot || !settings || applyingFloatDesign}
-          onClick={async () => {
-            if (!snapshot || !settings || requestedMode.current !== 'floatMenu') return;
-            const nextMuted = !settings.spiritProactiveMuted;
-            const updated = await dispatch({ type: 'setSettings', settings: { ...settings, spiritProactiveMuted: nextMuted } }, snapshot.generation);
-            if (updated.saveError) { report(updated.saveError); return; }
+      {settings?.floatingBallSpirit && (() => {
+        const spiritLabel = resolveSpiritName(settings.spiritName);
+        const focusMinutes = settings.focusDurationMinutes ?? 25;
+        const quickFocusEntry = focusTarget ?? visiblePending[0]?.item ?? snapshot?.data.items.find(item => !item.archived && !item.trashed);
+        const focusActive = focus?.status === 'running' || focus?.status === 'paused';
+        return <>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={() => {
+            triggerSpiritPet(true);
             restoreBallFocus.current = true;
             switchMode('compact');
-          }}><Icon name={settings.spiritProactiveMuted ? 'bellOff' : 'bell'} size={15} />{settings.spiritProactiveMuted ? '恢复纸灵冒泡' : '静音纸灵冒泡'}</button>
-      </>}
+          }}><Icon name="spark" size={15} />和{spiritLabel}打招呼</button>
+          <button type="button" role="menuitem" tabIndex={-1}
+            disabled={(!focusActive && !quickFocusEntry) || applyingFloatDesign}
+            title={!focusActive && !quickFocusEntry ? '先创建一张纸笺即可一键专注' : undefined}
+            onClick={async () => {
+              if (!snapshot || requestedMode.current !== 'floatMenu') return;
+              try {
+                if (focusActive) {
+                  await api.focusControl('finish', undefined, undefined, snapshot.generation);
+                } else if (quickFocusEntry) {
+                  await api.focusControl('start', quickFocusEntry.id, focusMinutes * 60, snapshot.generation);
+                }
+                restoreBallFocus.current = true;
+                switchMode('compact');
+              } catch (reason) {
+                report(reason);
+              }
+            }}>
+            <Icon name="hourglass" size={15} />{focusActive ? '结束当前专注' : `一键专注 ${focusMinutes} 分钟`}
+          </button>
+          <button type="button" role="menuitem" tabIndex={-1} disabled={!snapshot || !settings || applyingFloatDesign}
+            onClick={async () => {
+              if (!snapshot || !settings || requestedMode.current !== 'floatMenu') return;
+              const nextMuted = !settings.spiritProactiveMuted;
+              const updated = await dispatch({ type: 'setSettings', settings: { ...settings, spiritProactiveMuted: nextMuted } }, snapshot.generation);
+              if (updated.saveError) { report(updated.saveError); return; }
+              restoreBallFocus.current = true;
+              switchMode('compact');
+            }}><Icon name={settings.spiritProactiveMuted ? 'bellOff' : 'bell'} size={15} />{settings.spiritProactiveMuted ? `恢复${spiritLabel}冒泡` : `静音${spiritLabel}冒泡`}</button>
+        </>;
+      })()}
       </>}
       {!floatDesignPicker && showFeedback && <small role={feedbackRole} title={showFeedback}>{showFeedback}</small>}
     </div> : <section className="island-detail" data-testid={mode === 'peek' ? 'island-feed' : undefined}

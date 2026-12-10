@@ -16,6 +16,8 @@ export type SpiritBubbleKind =
   | 'all-clear'
   | 'weather'
   | 'greeting'
+  | 'hourly-chime'
+  | 'level-up'
   | 'wake'
   | 'pet'
   | 'rest';
@@ -45,6 +47,8 @@ export interface SpiritMemory {
   lastWeatherKey: string;
   /** 已播报过的时段问候键（如 2026-12-10:morning） */
   greetedSlots: Record<string, true>;
+  /** 已播报过的整点报时键（如 2026-12-10:15） */
+  chimeSlots?: Record<string, true>;
   /** 上次唤醒问候时间戳 */
   lastWakeAt: number;
   /** 上次久坐/喝水关怀时间戳 */
@@ -61,6 +65,7 @@ export function createSpiritMemory(): SpiritMemory {
     lastWeatherAt: 0,
     lastWeatherKey: '',
     greetedSlots: {},
+    chimeSlots: {},
     lastWakeAt: 0,
     lastRestAt: 0,
     lastBubbleAt: 0,
@@ -83,11 +88,21 @@ export const SPIRIT_PERSONAS: readonly { id: SpiritPersona; label: string; tag: 
 export const SPIRIT_ACCESSORIES: readonly { id: SpiritAccessory; label: string }[] = [
   { id: 'none', label: '无配饰' },
   { id: 'sprout', label: '嫩芽' },
+  { id: 'catEars', label: '猫耳' },
   { id: 'headphones', label: '耳机' },
   { id: 'glasses', label: '墨镜' },
   { id: 'crown', label: '小冠' },
   { id: 'ribbon', label: '蝴蝶结' },
+  { id: 'halo', label: '光环' },
+  { id: 'beret', label: '贝雷帽' },
+  { id: 'starClip', label: '星发卡' },
 ];
+
+export function resolveSpiritName(name?: string | null): string {
+  const clean = (name ?? '').trim().replace(/\s+/g, ' ');
+  if (!clean) return '纸灵';
+  return [...clean].slice(0, 10).join('');
+}
 
 export interface SpiritLevelInfo {
   level: number;
@@ -129,6 +144,66 @@ export function resolveSpiritLevel(stats?: Partial<SpiritStats> | null): SpiritL
     nextScore: next ? next.min : null,
     progress,
   };
+}
+
+export function resolveSpiritCompanionDays(stats?: Partial<SpiritStats> | null, now = new Date()): number {
+  const raw = stats?.firstActiveDate;
+  if (!raw) return 0;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!match) return 0;
+  const start = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  if (today < start) return 1;
+  return Math.floor((today - start) / 86_400_000) + 1;
+}
+
+export interface SpiritMilestone {
+  id: 'meet' | 'diligent' | 'flow' | 'bond' | 'master';
+  label: string;
+  requirement: string;
+  unlocked: boolean;
+}
+
+export function resolveSpiritMilestones(
+  stats?: Partial<SpiritStats> | null,
+  spiritEnabled = false,
+): SpiritMilestone[] {
+  const completed = Math.max(0, stats?.totalCompleted ?? 0);
+  const focusMinutes = Math.max(0, stats?.totalFocusMinutes ?? 0);
+  const pets = Math.max(0, stats?.totalPets ?? 0);
+  const level = resolveSpiritLevel(stats).level;
+  return [
+    {
+      id: 'meet',
+      label: '初见',
+      requirement: '启用纸灵相伴桌面',
+      unlocked: spiritEnabled || Boolean(stats?.firstActiveDate) || completed > 0 || pets > 0,
+    },
+    {
+      id: 'diligent',
+      label: '勤勉',
+      requirement: `累计完成 10 项待办（${Math.min(10, completed)}/10）`,
+      unlocked: completed >= 10,
+    },
+    {
+      id: 'flow',
+      label: '心流',
+      requirement: `累计专注满 60 分钟（${Math.min(60, focusMinutes)}/60）`,
+      unlocked: focusMinutes >= 60,
+    },
+    {
+      id: 'bond',
+      label: '贴贴',
+      requirement: `摸头互动满 20 次（${Math.min(20, pets)}/20）`,
+      unlocked: pets >= 20,
+    },
+    {
+      id: 'master',
+      label: '满级',
+      requirement: '成长至 Lv.5 掌笺仙吏',
+      unlocked: level >= 5,
+    },
+  ];
 }
 
 export function resolveSpiritProactiveConfig(raw?: Partial<SpiritProactiveConfig> | null): SpiritProactiveConfig {
@@ -173,6 +248,7 @@ export interface SpiritCompanionContext {
   weather?: WeatherSnapshot | null;
   lunar?: { lunarDate?: string; solarTerm?: string; festivals?: string[] };
   workStatus?: 'makeup' | 'holiday' | 'weekend' | 'workday';
+  spiritName?: string | null;
   persona?: SpiritPersona;
   proactiveConfig?: Partial<SpiritProactiveConfig> | null;
   /** 连续操作电脑的活跃时长（毫秒），用于久坐起身关怀 */
@@ -201,6 +277,15 @@ function locationShortName(weather: WeatherSnapshot): string {
   return weather.resolvedName || weather.city;
 }
 
+function formatHourLabel(hour: number): string {
+  if (hour === 0) return '午夜 12 点';
+  if (hour < 6) return `凌晨 ${hour} 点`;
+  if (hour < 12) return `上午 ${hour} 点`;
+  if (hour === 12) return '中午 12 点';
+  if (hour < 18) return `下午 ${hour - 12} 点`;
+  return `晚上 ${hour - 12} 点`;
+}
+
 /**
  * 定时巡检是否需要由纸灵主动冒出一个轻提醒气泡（遵循自定义时间/间隔/免打扰时段与冷却预算）。
  */
@@ -211,6 +296,7 @@ export function evaluateProactiveSpiritSpeech(
   const nowMs = ctx.now.getTime();
   const cfg = resolveSpiritProactiveConfig(ctx.proactiveConfig);
   const persona: SpiritPersona = ctx.persona ?? 'scholar';
+  const name = resolveSpiritName(ctx.spiritName);
 
   if (isInQuietHours(ctx.now, cfg)) return null;
 
@@ -244,7 +330,7 @@ export function evaluateProactiveSpiritSpeech(
           kind: 'due-soon',
           mood: 'surprised',
           title,
-          meta: '纸灵 · 临期提醒',
+          meta: `${name} · 临期提醒`,
           countText: ctx.pendingCount > 0 ? `待办 ${ctx.pendingCount} 项` : undefined,
           urgent: tier === '5m',
           durationMs: bubbleMs(cfg, 1500),
@@ -283,7 +369,7 @@ export function evaluateProactiveSpiritSpeech(
         kind: 'overdue',
         mood: 'worried',
         title,
-        meta: '纸灵 · 逾期提醒',
+        meta: `${name} · 逾期提醒`,
         countText: '点击悬笺球处理',
         urgent: true,
         durationMs: bubbleMs(cfg, 1500),
@@ -318,7 +404,7 @@ export function evaluateProactiveSpiritSpeech(
         kind: 'rest',
         mood: 'curious',
         title,
-        meta: '纸灵 · 久坐关怀',
+        meta: `${name} · 久坐关怀`,
         countText: `连续 ${mins} 分钟`,
         durationMs: bubbleMs(cfg, 1000),
       };
@@ -345,15 +431,20 @@ export function evaluateProactiveSpiritSpeech(
       const temp = Math.round(w.temperature);
       const minT = Math.round(w.tempMin);
       const maxT = Math.round(w.tempMax);
-      const body = w.advice
+      const core = w.advice
         ? `${placeName} ${w.condition} ${temp}°C · ${w.advice}`
         : `${placeName} ${w.condition} ${temp}°C（${minT}° ~ ${maxT}°）`;
+      const body = persona === 'cheerful'
+        ? `天气播报来啦：${core}`
+        : persona === 'strict'
+          ? (w.advice ? `出门留心点：${core}` : `当前 ${core}，别找天气借口拖延。`)
+          : core;
       const speech: SpiritSpeech = {
         id: `weather:${nowMs}`,
         kind: 'weather',
         mood: w.kind === 'rain' || w.kind === 'thunder' ? 'curious' : 'happy',
         title: body,
-        meta: '纸灵 · 天气',
+        meta: `${name} · 天气`,
         countText: w.precipitationProbability >= 30 ? `降水 ${w.precipitationProbability}%` : undefined,
         durationMs: bubbleMs(cfg, 1000),
       };
@@ -369,7 +460,7 @@ export function evaluateProactiveSpiritSpeech(
     }
   }
 
-  // 5. 晨/午/晚、节气与调休问候（每时段每天最多 1 次）
+  // 5. 晨/午/晚、节气与调休问候（每时段每天最多 1 次，4 种性格完整差异化）
   const slot = cfg.greeting ? dayGreetingSlot(ctx.now.getHours()) : null;
   if (slot) {
     const slotKey = `${ctx.todayKey}:${slot}`;
@@ -395,23 +486,27 @@ export function evaluateProactiveSpiritSpeech(
       } else if (slot === 'noon') {
         line = persona === 'concise'
           ? `${prefix}午间小结：已完成 ${ctx.doneTodayCount} 项，余 ${ctx.todayCount} 项。`
-          : ctx.doneTodayCount > 0
-            ? `${prefix}午安，上午已完成 ${ctx.doneTodayCount} 项，记得歇歇眼吃午饭。`
-            : `${prefix}中午啦，适当放松一下眼睛再继续吧。`;
+          : persona === 'strict'
+            ? (ctx.doneTodayCount > 0 ? `${prefix}上午拿下了 ${ctx.doneTodayCount} 项，还算在线！吃完午饭继续冲剩余 ${ctx.todayCount} 项。` : `${prefix}都中午了还没开张呢？快干饭回血，下午把进度追回来！`)
+            : persona === 'cheerful'
+              ? (ctx.doneTodayCount > 0 ? `${prefix}午安呀！上午已经搞定 ${ctx.doneTodayCount} 项啦，快去吃顿好的充充电～` : `${prefix}午安！先去好好吃午饭、闭眼歇会儿，下午再元气出发～`)
+              : (ctx.doneTodayCount > 0 ? `${prefix}午安，上午已完成 ${ctx.doneTodayCount} 项，记得歇歇眼吃午饭。` : `${prefix}中午啦，适当放松一下眼睛再继续吧。`);
       } else {
         line = persona === 'concise'
           ? `${prefix}今日已完成 ${ctx.doneTodayCount} 项，剩余 ${ctx.todayCount} 项。`
-          : ctx.todayCount === 0
-            ? `${prefix}傍晚好，今日待办已清空，下班好好放松！`
-            : `${prefix}傍晚好，今天还有 ${ctx.todayCount} 项待收尾，别忘啦。`;
+          : persona === 'strict'
+            ? (ctx.todayCount === 0 ? `${prefix}今天竟然全清空了，准你体面收工！` : `${prefix}天都快黑了还有 ${ctx.todayCount} 项挂着，赶紧收尾别留给明天！`)
+            : persona === 'cheerful'
+              ? (ctx.todayCount === 0 ? `${prefix}傍晚好呀！今日待办全部清空，今晚尽情享受自由时光～` : `${prefix}傍晚好～今天只剩 ${ctx.todayCount} 项小尾巴啦，搞定就能舒心收工！`)
+              : (ctx.todayCount === 0 ? `${prefix}傍晚好，今日待办已清空，下班好好放松！` : `${prefix}傍晚好，今天还有 ${ctx.todayCount} 项待收尾，别忘啦。`);
       }
-      const metaTag = festival || solarTerm || (ctx.workStatus === 'makeup' ? '补班日' : '纸灵 · 问候');
+      const metaTag = festival || solarTerm || (ctx.workStatus === 'makeup' ? '补班日' : '问候');
       const speech: SpiritSpeech = {
         id: `greet:${slotKey}`,
         kind: 'greeting',
         mood: 'happy',
         title: line,
-        meta: metaTag.startsWith('纸灵') ? metaTag : `纸灵 · ${metaTag}`,
+        meta: `${name} · ${metaTag}`,
         countText: ctx.lunar?.lunarDate,
         durationMs: bubbleMs(cfg, 500),
       };
@@ -420,6 +515,40 @@ export function evaluateProactiveSpiritSpeech(
         nextMemory: {
           ...memory,
           greetedSlots: { ...memory.greetedSlots, [slotKey]: true },
+          lastBubbleAt: nowMs,
+        },
+      };
+    }
+  }
+
+  // 6. 整点轻报时（可选开关，整点后 5 分钟内温和触发一次，防止时间流逝无感）
+  if (cfg.hourlyChime && ctx.now.getMinutes() <= 5) {
+    const hour = ctx.now.getHours();
+    const chimeKey = `${ctx.todayKey}:${hour}`;
+    const chimes = memory.chimeSlots ?? {};
+    if (!chimes[chimeKey]) {
+      const clock = formatHourLabel(hour);
+      const title = persona === 'concise'
+        ? `整点提示：${clock}，今日余 ${ctx.todayCount} 项。`
+        : persona === 'strict'
+          ? `${clock}整了！这一小时产出怎么样，还有 ${ctx.todayCount} 项等着收割呢。`
+          : persona === 'cheerful'
+            ? `当当当～${clock}啦！喝口水眨眨眼，${ctx.todayCount > 0 ? `还剩 ${ctx.todayCount} 项一起加油～` : '今天状态超轻松！'}`
+            : `已至${clock}，${ctx.todayCount > 0 ? `今日尚余 ${ctx.todayCount} 项待办，松弛有度即可。` : '案头清静，顺心自在。'}`;
+      const speech: SpiritSpeech = {
+        id: `chime:${chimeKey}`,
+        kind: 'hourly-chime',
+        mood: 'wink',
+        title,
+        meta: `${name} · 整点报时`,
+        countText: `${String(hour).padStart(2, '0')}:00`,
+        durationMs: bubbleMs(cfg),
+      };
+      return {
+        speech,
+        nextMemory: {
+          ...memory,
+          chimeSlots: { ...chimes, [chimeKey]: true },
           lastBubbleAt: nowMs,
         },
       };
@@ -435,7 +564,9 @@ export function buildTaskCompleteSpeech(
   nowMs: number,
   persona: SpiritPersona = 'scholar',
   durationSeconds = 5,
+  spiritName?: string | null,
 ): SpiritSpeech {
+  const name = resolveSpiritName(spiritName);
   const durationMs = Math.max(2, Math.min(15, durationSeconds)) * 1000;
   if (remainingTodayCount === 0) {
     const title = persona === 'concise'
@@ -450,7 +581,7 @@ export function buildTaskCompleteSpeech(
       kind: 'all-clear',
       mood: 'celebrate',
       title,
-      meta: '纸灵 · 今日清空',
+      meta: `${name} · 今日清空`,
       countText: doneTodayCount > 0 ? `今日已完成 ${doneTodayCount} 项` : undefined,
       durationMs: durationMs + 1000,
     };
@@ -467,7 +598,7 @@ export function buildTaskCompleteSpeech(
     kind: 'task-done',
     mood: 'celebrate',
     title,
-    meta: '纸灵 · 进度更新',
+    meta: `${name} · 进度更新`,
     countText: doneTodayCount > 0 ? `今日已完成 ${doneTodayCount} 项` : undefined,
     durationMs,
   };
@@ -478,7 +609,9 @@ export function buildFocusFinishedSpeech(
   nowMs: number,
   persona: SpiritPersona = 'scholar',
   durationSeconds = 5,
+  spiritName?: string | null,
 ): SpiritSpeech {
+  const name = resolveSpiritName(spiritName);
   const title = persona === 'concise'
     ? `专注 ${minutes} 分钟已结束，建议休息 5 分钟。`
     : persona === 'strict'
@@ -491,15 +624,42 @@ export function buildFocusFinishedSpeech(
     kind: 'focus-done',
     mood: 'celebrate',
     title,
-    meta: '纸灵 · 专注完成',
+    meta: `${name} · 专注完成`,
     focused: true,
     durationMs: Math.max(5000, Math.min(15, durationSeconds) * 1000 + 2000),
+  };
+}
+
+export function buildLevelUpSpeech(
+  nextLevel: SpiritLevelInfo,
+  nowMs: number,
+  persona: SpiritPersona = 'scholar',
+  durationSeconds = 6,
+  spiritName?: string | null,
+): SpiritSpeech {
+  const name = resolveSpiritName(spiritName);
+  const title = persona === 'concise'
+    ? `已晋升至 Lv.${nextLevel.level}「${nextLevel.title}」。`
+    : persona === 'strict'
+      ? `升级到 Lv.${nextLevel.level}「${nextLevel.title}」啦！继续保持这股效率。`
+      : persona === 'cheerful'
+        ? `哇塞！我升级成 Lv.${nextLevel.level}「${nextLevel.title}」啦，谢谢你一直带着我成长～`
+        : `承蒙相伴，已进阶 Lv.${nextLevel.level}「${nextLevel.title}」，愿续守案头。`;
+  return {
+    id: `level-up:${nextLevel.level}:${nowMs}`,
+    kind: 'level-up',
+    mood: 'star',
+    title,
+    meta: `${name} · 成长进阶`,
+    countText: `Lv.${nextLevel.level} ${nextLevel.title}`,
+    durationMs: Math.max(5000, Math.min(15, durationSeconds) * 1000 + 1500),
   };
 }
 
 export function buildWakeSpeech(ctx: SpiritCompanionContext, nowMs: number): SpiritSpeech {
   const persona: SpiritPersona = ctx.persona ?? 'scholar';
   const cfg = resolveSpiritProactiveConfig(ctx.proactiveConfig);
+  const name = resolveSpiritName(ctx.spiritName);
   const hint = ctx.overdueCount > 0
     ? `有 ${ctx.overdueCount} 项待办逾期等着处理哦。`
     : ctx.todayCount > 0
@@ -509,20 +669,28 @@ export function buildWakeSpeech(ctx: SpiritCompanionContext, nowMs: number): Spi
     ? (ctx.overdueCount > 0 ? `已恢复活跃，逾期 ${ctx.overdueCount} 项。` : `已恢复活跃，今日余 ${ctx.todayCount} 项。`)
     : persona === 'strict'
       ? (ctx.overdueCount > 0 ? `终于回来啦！逾期 ${ctx.overdueCount} 项还在等你交代呢。` : `欢迎归位，还有 ${ctx.todayCount} 项待办盯着呢。`)
-      : `醒啦！${hint}`;
+      : persona === 'cheerful'
+        ? (ctx.overdueCount > 0 ? `哇你回来啦！有 ${ctx.overdueCount} 项逾期等你搭救哦～` : `嘿嘿睡醒啦！${ctx.todayCount > 0 ? `一起把剩下 ${ctx.todayCount} 项搞定吧～` : '今天超级轻松，随时召唤我！'}`)
+        : `醒啦！${hint}`;
   return {
     id: `wake:${nowMs}`,
     kind: 'wake',
     mood: 'happy',
     title,
-    meta: '纸灵 · 欢迎回来',
+    meta: `${name} · 欢迎回来`,
     durationMs: bubbleMs(cfg),
   };
 }
 
-export function buildPetSpeech(ctx: SpiritCompanionContext, nowMs: number, count: number): SpiritSpeech {
+export function buildPetSpeech(
+  ctx: SpiritCompanionContext,
+  nowMs: number,
+  count: number,
+  combo = 1,
+): SpiritSpeech {
   const persona: SpiritPersona = ctx.persona ?? 'scholar';
   const cfg = resolveSpiritProactiveConfig(ctx.proactiveConfig);
+  const name = resolveSpiritName(ctx.spiritName);
   if (ctx.focusRunning) {
     return {
       id: `pet:${nowMs}`,
@@ -530,13 +698,56 @@ export function buildPetSpeech(ctx: SpiritCompanionContext, nowMs: number, count
       mood: 'love',
       title: persona === 'strict'
         ? `专注还剩 ${ctx.focusRemaining ?? '一会儿'}，手别乱摸快干活！`
-        : `嘿嘿别闹，专注还剩 ${ctx.focusRemaining ?? '一点时间'}，加油！`,
-      meta: '纸灵 · 摸头回应',
+        : persona === 'concise'
+          ? `专注进行中，剩余 ${ctx.focusRemaining ?? '倒计时'}。`
+          : persona === 'cheerful'
+            ? `嘿嘿给你一点元气贴贴！专注还剩 ${ctx.focusRemaining ?? '一会儿'}，冲呀～`
+            : `嘿嘿别闹，专注还剩 ${ctx.focusRemaining ?? '一点时间'}，加油！`,
+      meta: `${name} · 摸头回应`,
       focused: true,
       durationMs: bubbleMs(cfg),
     };
   }
   const weatherBit = ctx.weather ? `${locationShortName(ctx.weather)} ${ctx.weather.condition} ${Math.round(ctx.weather.temperature)}°C` : undefined;
+
+  // 连摸彩蛋（短时间内连续互动 3 次以上触发专属反应）
+  if (combo >= 5) {
+    const title = persona === 'concise'
+      ? `连续互动 ${combo} 次，状态满格。`
+      : persona === 'strict'
+        ? '够了够了头发都要被你揉乱了！…咳，干活前准你再摸最后一下。'
+        : persona === 'cheerful'
+          ? '哇啊啊呼噜呼噜开心到起飞啦～今天好运全分给你！'
+          : '被连连轻抚得脸都红了，多谢偏爱，今日诸事顺遂。';
+    return {
+      id: `pet-combo:${nowMs}`,
+      kind: 'pet',
+      mood: persona === 'strict' ? 'shy' : 'star',
+      title,
+      meta: `${name} · 连摸彩蛋 ×${combo}`,
+      countText: weatherBit,
+      durationMs: bubbleMs(cfg, 800),
+    };
+  }
+  if (combo >= 3) {
+    const title = persona === 'concise'
+      ? '收到连续互动，保持当前节奏。'
+      : persona === 'strict'
+        ? '摸一次就够了，再摸我要把你的待办标红加急啦！'
+        : persona === 'cheerful'
+          ? '嘿嘿贴贴三连击！元气值瞬间充到 100% 啦～'
+          : '连续轻抚怪痒的，歇口气再继续吧。';
+    return {
+      id: `pet-combo:${nowMs}`,
+      kind: 'pet',
+      mood: persona === 'strict' ? 'pout' : 'love',
+      title,
+      meta: `${name} · 开心贴贴`,
+      countText: weatherBit,
+      durationMs: bubbleMs(cfg, 400),
+    };
+  }
+
   const lines = persona === 'concise'
     ? [
         `在岗中。今日剩余 ${ctx.todayCount} 项，逾期 ${ctx.overdueCount} 项。`,
@@ -549,38 +760,95 @@ export function buildPetSpeech(ctx: SpiritCompanionContext, nowMs: number, count
           weatherBit ? `外面 ${weatherBit}${ctx.weather?.advice ? `，${ctx.weather.advice}` : ''}，别忘了照顾自己。` : '行吧给你摸两下，摸完记得继续高效产出！',
           ctx.nextReminder ? `下个提醒「${clipText(ctx.nextReminder.title, 18)}」我替你盯死着呢。` : '今天难得清净，趁机把灵感记下来吧。',
         ]
-      : [
-          ctx.overdueCount > 0
-            ? `蹭蹭~ 先把逾期的 ${ctx.overdueCount} 件事搞定好不好？`
-            : ctx.todayCount > 0
-              ? `嘿嘿被摸头啦~ 今天还有 ${ctx.todayCount} 项待办陪着你。`
-              : '嘿嘿真舒服~ 今日待办已经清空，可以偷个懒！',
-          weatherBit
-            ? `蹭蹭~ 外面 ${weatherBit}${ctx.weather?.advice ? `，${ctx.weather.advice}` : ''}。`
-            : '蹭蹭~ 有灵感随时点我或者按 Ctrl+Alt+N 记下来哦。',
-          ctx.nextReminder
-            ? `收到摸头！下个提醒是「${clipText(ctx.nextReminder.title, 18)}」，我会替你盯着。`
-            : '电量满满！点击我就能展开纸笺面板。',
-        ];
+      : persona === 'cheerful'
+        ? [
+            ctx.overdueCount > 0
+              ? `贴贴收到！先一起把 ${ctx.overdueCount} 条逾期消灭掉，我给你打气～`
+              : ctx.todayCount > 0
+                ? `哇被摸头啦～今天还剩 ${ctx.todayCount} 项待办，一起轻轻松松拿下！`
+                : '呼噜呼噜好舒服～今天待办全清空，快给自己点杯好喝的！',
+            weatherBit
+              ? `外面现在 ${weatherBit}${ctx.weather?.advice ? `，${ctx.weather.advice}` : ''}，出门记得留意呀～`
+              : '灵感闪现的时候点我或者按 Ctrl+Alt+N，秒速帮你接住！',
+            ctx.nextReminder
+              ? `放心交给我！「${clipText(ctx.nextReminder.title, 18)}」到点我一定喊你～`
+              : '元气满格在岗中！点我就能展开纸笺面板。',
+          ]
+        : [
+            ctx.overdueCount > 0
+              ? `蹭蹭~ 先把逾期的 ${ctx.overdueCount} 件事搞定好不好？`
+              : ctx.todayCount > 0
+                ? `嘿嘿被摸头啦~ 今天还有 ${ctx.todayCount} 项待办陪着你。`
+                : '嘿嘿真舒服~ 今日待办已经清空，可以偷个懒！',
+            weatherBit
+              ? `蹭蹭~ 外面 ${weatherBit}${ctx.weather?.advice ? `，${ctx.weather.advice}` : ''}。`
+              : '蹭蹭~ 有灵感随时点我或者按 Ctrl+Alt+N 记下来哦。',
+            ctx.nextReminder
+              ? `收到摸头！下个提醒是「${clipText(ctx.nextReminder.title, 18)}」，我会替你盯着。`
+              : '电量满满！点击我就能展开纸笺面板。',
+          ];
   return {
     id: `pet:${nowMs}`,
     kind: 'pet',
     mood: count % 2 === 0 ? 'love' : 'happy',
     title: lines[count % lines.length],
-    meta: '纸灵 · 互动',
+    meta: `${name} · 互动`,
     countText: weatherBit,
     durationMs: bubbleMs(cfg),
   };
 }
 
+export function buildSpiritPreviewSamples(
+  persona: SpiritPersona = 'scholar',
+  spiritName?: string | null,
+): { meta: string; text: string; mood: SpiritMood }[] {
+  const name = resolveSpiritName(spiritName);
+  const byPersona: Record<SpiritPersona, { tag: string; text: string; mood: SpiritMood }[]> = {
+    scholar: [
+      { tag: '日常陪伴', text: '今日还有 2 项待办，缓步推进即可。', mood: 'happy' },
+      { tag: '临期提醒', text: '还有 15 分钟：提交产品周报，别错过啦。', mood: 'surprised' },
+      { tag: '久坐关怀', text: '案头久坐已满 60 分钟，不妨起身远眺片刻、饮茶润喉。', mood: 'curious' },
+      { tag: '摸头回应', text: '被连连轻抚得脸都红了，多谢偏爱，今日诸事顺遂。', mood: 'love' },
+      { tag: '整点报时', text: '已至下午 3 点，今日尚余 2 项待办，松弛有度即可。', mood: 'wink' },
+    ],
+    cheerful: [
+      { tag: '日常陪伴', text: '冲鸭！搞定这一条就能早点收工啦～', mood: 'happy' },
+      { tag: '临期提醒', text: '还有 15 分钟就要到点啦：提交产品周报！', mood: 'surprised' },
+      { tag: '专注完成', text: '好厉害！25 分钟专注达成，快伸个懒腰奖励一下自己～', mood: 'celebrate' },
+      { tag: '摸头回应', text: '嘿嘿贴贴三连击！元气值瞬间充到 100% 啦～', mood: 'love' },
+      { tag: '整点报时', text: '当当当～下午 3 点啦！喝口水眨眨眼，继续元气推进～', mood: 'wink' },
+    ],
+    concise: [
+      { tag: '临期提醒', text: '15 分钟后截止：提交产品周报。', mood: 'surprised' },
+      { tag: '逾期提醒', text: '已逾期 1 项：回复客户邮件。', mood: 'worried' },
+      { tag: '专注完成', text: '专注 25 分钟已结束，建议休息 5 分钟。', mood: 'focus' },
+      { tag: '整点报时', text: '整点提示：下午 3 点，今日余 2 项。', mood: 'curious' },
+      { tag: '今日清空', text: '今日待办已清零（完成 5 项）。', mood: 'celebrate' },
+    ],
+    strict: [
+      { tag: '逾期提醒', text: '还摸鱼呢？逾期 2 项都快长草了！', mood: 'worried' },
+      { tag: '临期提醒', text: '只剩 15 分钟啦，快搞定：提交产品周报！', mood: 'surprised' },
+      { tag: '久坐关怀', text: '坐满 60 分钟一动不动了！快起身喝口水、转转脖子。', mood: 'pout' },
+      { tag: '连摸彩蛋', text: '够了够了头发都要被你揉乱了！…咳，准你再摸最后一下。', mood: 'shy' },
+      { tag: '今日清空', text: '难得啊，今天居然全清了！给你点个赞。', mood: 'celebrate' },
+    ],
+  };
+  return byPersona[persona].map(item => ({
+    meta: `${name} · ${item.tag}`,
+    text: item.text,
+    mood: item.mood,
+  }));
+}
+
 export function buildIdleSpiritHoverSummary(ctx: SpiritCompanionContext): { title: string; meta: string; countText?: string } {
+  const name = resolveSpiritName(ctx.spiritName);
   const weatherText = ctx.weather
     ? `${locationShortName(ctx.weather)} ${ctx.weather.condition} ${Math.round(ctx.weather.temperature)}°C`
     : undefined;
   const lunarText = ctx.lunar?.solarTerm || ctx.lunar?.festivals?.[0] || ctx.lunar?.lunarDate;
   return {
-    title: ctx.doneTodayCount > 0 ? `今日待办已清空（完成 ${ctx.doneTodayCount} 项）` : '今日暂无待办，纸灵在岗守候中',
-    meta: weatherText ?? (lunarText ? `农历 ${lunarText}` : '纸灵 · 空闲'),
+    title: ctx.doneTodayCount > 0 ? `今日待办已清空（完成 ${ctx.doneTodayCount} 项）` : `今日暂无待办，${name}在岗守候中`,
+    meta: weatherText ?? (lunarText ? `农历 ${lunarText}` : `${name} · 空闲`),
     countText: weatherText && lunarText ? lunarText : '单击展开面板',
   };
 }

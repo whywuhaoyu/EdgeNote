@@ -136,7 +136,10 @@ export const appearancePageIds = ['theme', 'wallpaper', 'island', 'ball', 'spiri
 export type AppearancePage = typeof appearancePageIds[number];
 export const spiritPersonaIds = ['scholar', 'cheerful', 'concise', 'strict'] as const;
 export type SpiritPersona = typeof spiritPersonaIds[number];
-export const spiritAccessoryIds = ['none', 'sprout', 'headphones', 'glasses', 'crown', 'ribbon'] as const;
+export const spiritAccessoryIds = [
+  'none', 'sprout', 'catEars', 'headphones', 'glasses',
+  'crown', 'ribbon', 'halo', 'beret', 'starClip',
+] as const;
 export type SpiritAccessory = typeof spiritAccessoryIds[number];
 export interface SpiritWeatherLocation {
   name: string;
@@ -151,6 +154,7 @@ export interface SpiritProactiveConfig {
   greeting: boolean;
   weather: boolean;
   rest: boolean;
+  hourlyChime: boolean;
   dueSoonMinutes: number;
   overdueIntervalMinutes: number;
   minGapMinutes: number;
@@ -175,6 +179,7 @@ export const defaultSpiritProactiveConfig: SpiritProactiveConfig = {
   greeting: true,
   weather: true,
   rest: false,
+  hourlyChime: false,
   dueSoonMinutes: 15,
   overdueIntervalMinutes: 30,
   minGapMinutes: 2,
@@ -250,6 +255,7 @@ export interface Settings {
   spiritProactiveMuted?: boolean;
   spiritWeatherCity?: string | null;
   spiritWeatherLocation?: SpiritWeatherLocation | null;
+  spiritName?: string | null;
   spiritPersona?: SpiritPersona;
   spiritAccessory?: SpiritAccessory;
   spiritProactiveConfig?: Partial<SpiritProactiveConfig> | null;

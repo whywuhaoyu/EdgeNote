@@ -563,10 +563,16 @@ fn shift_window_origin(origin: POINT, bounds: RECT, scale: f64, dx: f64, dy: f64
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpiritOuterAccessory {
     None,
+    /// 开启纸灵但未佩戴外置头饰（仅预留球底正中骑缝小铭牌外延）。
+    Base,
     Headphones,
     Sprout,
+    CatEars,
     Crown,
     Ribbon,
+    Halo,
+    Beret,
+    StarClip,
 }
 
 impl SpiritOuterAccessory {
@@ -577,22 +583,38 @@ impl SpiritOuterAccessory {
         match accessory {
             Some("headphones") => Self::Headphones,
             Some("sprout") => Self::Sprout,
+            Some("catEars") => Self::CatEars,
             Some("crown") => Self::Crown,
             Some("ribbon") => Self::Ribbon,
-            _ => Self::None,
+            Some("halo") => Self::Halo,
+            Some("beret") => Self::Beret,
+            Some("starClip") => Self::StarClip,
+            _ => Self::Base,
         }
     }
 
-    fn halo_padding(self, ball_h: i32) -> (i32, i32, i32) {
-        if self == Self::None {
-            return (0, 0, 0);
-        }
+    fn halo_padding(self, ball_h: i32, shape: FloatingIslandShape) -> (i32, i32, i32) {
         let side = f64::from(ball_h);
-        (
-            (side * 0.18).round() as i32,
-            (side * 0.22).round() as i32,
-            (side * 0.04).round() as i32,
-        )
+        let capsule = shape == FloatingIslandShape::Capsule;
+        match self {
+            Self::None => (0, 0, 0),
+            Self::Base => {
+                if capsule {
+                    (0, 0, 0)
+                } else {
+                    (0, 0, (side * 0.16).round() as i32)
+                }
+            }
+            _ => (
+                (side * 0.18).round() as i32,
+                (side * 0.22).round() as i32,
+                if capsule {
+                    (side * 0.04).round() as i32
+                } else {
+                    (side * 0.16).round() as i32
+                },
+            ),
+        }
     }
 }
 
@@ -615,7 +637,7 @@ impl FloatingFrame {
             FloatingIslandShape::Capsule => (ball_height * 2).min(area.right - area.left).max(1),
             _ => ball_height,
         };
-        let (pad_x, pad_top, pad_bottom) = outer.halo_padding(ball_height);
+        let (pad_x, pad_top, pad_bottom) = outer.halo_padding(ball_height, shape);
         let width = (ball_width + pad_x * 2).min(area.right - area.left).max(1);
         let height = (ball_height + pad_top + pad_bottom).min(area.bottom - area.top).max(1);
         Self {
@@ -890,8 +912,18 @@ unsafe fn create_floating_ball_region(
     };
     let s = f64::from(bh);
     let w = frame.width;
+    let h = frame.height;
+    // 非胶囊纸灵模式：将球体正底缘 6 点钟对称骑缝小铭牌纳入窗口轮廓，避免倒计时/数字与投影被裁切。
+    if shape != FloatingIslandShape::Capsule && frame.pad_bottom > 0 {
+        let cx = bx + bw / 2;
+        let half_w = (s * 0.34).round() as i32;
+        let top = by + bh - (s * 0.14).round() as i32;
+        let bottom = (by + bh + frame.pad_bottom + 1).min(h + 1);
+        let r = (bottom - top).max(2);
+        union_with(CreateRoundRectRgn((cx - half_w).max(0), top, (cx + half_w).min(w + 1), bottom, r, r));
+    }
     match outer {
-        SpiritOuterAccessory::None => {}
+        SpiritOuterAccessory::None | SpiritOuterAccessory::Base => {}
         SpiritOuterAccessory::Headphones => {
             // 头梁顶部外弧 + 左右外挂立体耳罩（预留柔边抗锯齿余量，四角仍穿透点击）。
             let band_extra_x = (s * 0.12).round() as i32;
@@ -915,6 +947,16 @@ unsafe fn create_floating_ball_region(
             let half_w = (s * 0.26).round() as i32;
             union_with(CreateEllipticRgn((cx - half_w).max(0), 0, (cx + half_w).min(w + 1), by + (s * 0.16).round() as i32));
         }
+        SpiritOuterAccessory::CatEars => {
+            // 左右外侧立耳区域（圆球/圆角纸签贴球顶左右，短胶囊贴左右弧顶）。
+            let ear_w = (s * 0.34).round() as i32;
+            let ear_top = (by - (s * 0.20).round() as i32).max(0);
+            let ear_bottom = by + (s * 0.34).round() as i32;
+            let left_x = (bx - (s * 0.06).round() as i32).max(0);
+            let right_x = (bx + bw + (s * 0.06).round() as i32).min(w + 1);
+            union_with(CreateEllipticRgn(left_x, ear_top, (left_x + ear_w).min(w + 1), ear_bottom));
+            union_with(CreateEllipticRgn((right_x - ear_w).max(0), ear_top, right_x, ear_bottom));
+        }
         SpiritOuterAccessory::Crown => {
             let cx = bx + bw / 2;
             let half_w = (s * 0.25).round() as i32;
@@ -925,6 +967,27 @@ unsafe fn create_floating_ball_region(
             let left = (bx + bw - (s * 0.42).round() as i32).max(0);
             let right = (bx + bw + (s * 0.14).round() as i32).min(w + 1);
             let top = (by - (s * 0.12).round() as i32).max(0);
+            let bottom = by + (s * 0.36).round() as i32;
+            union_with(CreateEllipticRgn(left, top, right, bottom));
+        }
+        SpiritOuterAccessory::Halo => {
+            let cx = bx + bw / 2;
+            let half_w = (s * 0.34).round() as i32;
+            let top = (by - (s * 0.22).round() as i32).max(0);
+            let bottom = by + (s * 0.06).round() as i32;
+            union_with(CreateEllipticRgn((cx - half_w).max(0), top, (cx + half_w).min(w + 1), bottom));
+        }
+        SpiritOuterAccessory::Beret => {
+            let left = (bx - (s * 0.14).round() as i32).max(0);
+            let right = (bx + bw / 2 + (s * 0.26).round() as i32).min(w + 1);
+            let top = (by - (s * 0.21).round() as i32).max(0);
+            let bottom = by + (s * 0.34).round() as i32;
+            union_with(CreateEllipticRgn(left, top, right, bottom));
+        }
+        SpiritOuterAccessory::StarClip => {
+            let left = (bx - (s * 0.12).round() as i32).max(0);
+            let right = (bx + (s * 0.42).round() as i32).min(w + 1);
+            let top = (by - (s * 0.14).round() as i32).max(0);
             let bottom = by + (s * 0.36).round() as i32;
             union_with(CreateEllipticRgn(left, top, right, bottom));
         }
@@ -957,7 +1020,7 @@ fn arrange_island_on_ui(
     let compact_edge = compact_edge_geometry(dock, edge_strip, liquid_edge, island_width, island_side_length);
     let (width, height) = match mode {
         IslandMode::Peek => (f64::from(island_panel_width), f64::from(island_panel_height)),
-        IslandMode::FloatMenu => (216.0, 120.0),
+        IslandMode::FloatMenu => (216.0, if outer_accessory != SpiritOuterAccessory::None { 212.0 } else { 134.0 }),
         IslandMode::FloatMenuPicker => (236.0, 252.0),
         IslandMode::Capture | IslandMode::CaptureSchedule | IslandMode::CaptureReferences
         | IslandMode::CaptureReview | IslandMode::CaptureDetails => (576.0, 320.0),
@@ -1264,12 +1327,29 @@ mod edge_tests {
         unsafe {
             let region = create_floating_ball_region(FloatingIslandShape::Circle, &hp, SpiritOuterAccessory::Headphones);
             assert!(!region.is_null());
-            // 球心、左耳罩与头梁顶端均在有效窗口轮廓内，而左下透明角落保持点击穿透。
+            // 球心、左耳罩、头梁顶端与底缘骑缝铭牌均在有效窗口轮廓内，而左下透明角落保持点击穿透。
             assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top + 40), 0);
             assert_ne!(PtInRegion(region, 3, hp.pad_top + 40), 0);
             assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top - 6), 0);
+            assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top + 80 + hp.pad_bottom / 2), 0);
             assert_eq!(PtInRegion(region, 2, hp.height - 2), 0);
             DeleteObject(region);
+
+            // 无外置头饰的纸灵基座也包含底缘铭牌，且猫耳/光环在顶端可命中。
+            let base_spirit = FloatingFrame::new(area, 1.0, 80, FloatingIslandShape::Circle, SpiritOuterAccessory::Base);
+            assert_eq!(base_spirit.pad_x, 0);
+            assert_eq!(base_spirit.pad_top, 0);
+            assert!(base_spirit.pad_bottom > 0);
+            let base_rgn = create_floating_ball_region(FloatingIslandShape::Circle, &base_spirit, SpiritOuterAccessory::Base);
+            assert_ne!(PtInRegion(base_rgn, 40, 80 + base_spirit.pad_bottom / 2), 0);
+            assert_eq!(PtInRegion(base_rgn, 2, base_spirit.height - 2), 0);
+            DeleteObject(base_rgn);
+
+            let cat_frame = FloatingFrame::new(area, 1.0, 80, FloatingIslandShape::Circle, SpiritOuterAccessory::CatEars);
+            let cat_rgn = create_floating_ball_region(FloatingIslandShape::Circle, &cat_frame, SpiritOuterAccessory::CatEars);
+            assert_ne!(PtInRegion(cat_rgn, cat_frame.pad_x + 12, cat_frame.pad_top - 6), 0);
+            assert_ne!(PtInRegion(cat_rgn, cat_frame.pad_x + 68, cat_frame.pad_top - 6), 0);
+            DeleteObject(cat_rgn);
         }
     }
 

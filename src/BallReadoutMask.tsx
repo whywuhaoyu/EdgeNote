@@ -37,7 +37,7 @@ export default function BallReadoutMask({ svg, id, feather = false }: { svg: Ref
         };
         // 按纸灵眼部与嘴部的安全包络生成柔和椭圆避让区，防止花瓣、波纹、墨团穿脸。
         const faceCx = isCapsule ? (hasReadout ? 0.29 : 0.5) : 0.5;
-        const faceCy = isCapsule ? 0.47 : hasReadout ? 0.41 : 0.47;
+        const faceCy = 0.47;
         const faceRx = isCapsule ? 0.22 : 0.34;
         const faceRy = isCapsule ? 0.32 : 0.26;
         const faceBox = mapRect(
