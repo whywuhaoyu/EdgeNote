@@ -3,14 +3,26 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-const CACHE_TTL: Duration = Duration::from_secs(45 * 60);
-const HTTP_TIMEOUT: Duration = Duration::from_secs(6);
+const DEFAULT_CACHE_TTL_MINUTES: u32 = 45;
+const HTTP_TIMEOUT: Duration = Duration::from_secs(7);
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherLocationCandidate {
+    pub name: String,
+    pub display_name: String,
+    pub region: String,
+    pub latitude: f64,
+    pub longitude: f64,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WeatherSnapshot {
     pub city: String,
     pub resolved_name: String,
+    pub latitude: f64,
+    pub longitude: f64,
     pub temperature: f64,
     pub apparent_temperature: f64,
     pub temp_min: f64,
@@ -40,8 +52,34 @@ struct GeoResponse {
 struct GeoPlace {
     name: String,
     admin1: Option<String>,
+    admin2: Option<String>,
     latitude: f64,
     longitude: f64,
+}
+
+#[derive(Deserialize)]
+struct NominatimPlace {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    display_name: String,
+    lat: String,
+    lon: String,
+    #[serde(default)]
+    address: Option<NominatimAddress>,
+}
+
+#[derive(Deserialize, Default)]
+struct NominatimAddress {
+    state: Option<String>,
+    province: Option<String>,
+    municipality: Option<String>,
+    city: Option<String>,
+    county: Option<String>,
+    city_district: Option<String>,
+    district: Option<String>,
+    suburb: Option<String>,
+    town: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -70,11 +108,11 @@ struct ForecastDaily {
 
 pub fn sanitize_city(raw: &str) -> Result<String, String> {
     if raw.chars().any(char::is_control) {
-        return Err("城市名称不能包含控制字符或换行。".into());
+        return Err("地区名称不能包含控制字符或换行。".into());
     }
     let city = raw.trim();
     if city.is_empty() || city.chars().count() > 40 {
-        return Err("请输入 1 至 40 字的有效城市名称。".into());
+        return Err("请输入 1 至 40 字的有效省市区县名称。".into());
     }
     Ok(city.to_owned())
 }
@@ -135,58 +173,262 @@ fn encode_query_component(value: &str) -> String {
     out
 }
 
+fn contains_cjk(text: &str) -> bool {
+    text.chars()
+        .any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+}
+
+fn format_nominatim_candidate(place: NominatimPlace) -> Option<WeatherLocationCandidate> {
+    let latitude = place.lat.parse::<f64>().ok()?;
+    let longitude = place.lon.parse::<f64>().ok()?;
+    if !latitude.is_finite()
+        || !longitude.is_finite()
+        || !(-90.0..=90.0).contains(&latitude)
+        || !(-180.0..=180.0).contains(&longitude)
+    {
+        return None;
+    }
+
+    let addr = place.address.unwrap_or_default();
+    let leaf = if !place.name.trim().is_empty() {
+        place.name.trim().to_owned()
+    } else {
+        addr.city_district
+            .clone()
+            .or(addr.district.clone())
+            .or(addr.county.clone())
+            .or(addr.suburb.clone())
+            .or(addr.town.clone())
+            .or(addr.city.clone())
+            .or(addr.municipality.clone())
+            .or(addr.state.clone())
+            .unwrap_or_else(|| place.display_name.split(',').next().unwrap_or("").trim().to_owned())
+    };
+    if leaf.is_empty() {
+        return None;
+    }
+
+    let mut region_parts: Vec<String> = Vec::new();
+    for part in [
+        addr.province.as_deref(),
+        addr.state.as_deref(),
+        addr.municipality.as_deref(),
+        addr.city.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let p = part.trim();
+        if !p.is_empty() && p != leaf && !region_parts.iter().any(|x| x == p) {
+            region_parts.push(p.to_owned());
+        }
+    }
+    let region = region_parts.join(" ");
+    let display_name = if region.is_empty() {
+        leaf.clone()
+    } else {
+        format!("{region} · {leaf}")
+    };
+
+    Some(WeatherLocationCandidate {
+        name: leaf,
+        display_name,
+        region,
+        latitude,
+        longitude,
+    })
+}
+
+fn dedupe_candidates(mut raw: Vec<WeatherLocationCandidate>) -> Vec<WeatherLocationCandidate> {
+    let mut out: Vec<WeatherLocationCandidate> = Vec::new();
+    for item in raw.drain(..) {
+        let duplicate = out.iter().any(|existing| {
+            existing.display_name == item.display_name
+                || ((existing.latitude - item.latitude).abs() < 0.03
+                    && (existing.longitude - item.longitude).abs() < 0.03
+                    && existing.name == item.name)
+        });
+        if !duplicate {
+            out.push(item);
+        }
+        if out.len() >= 6 {
+            break;
+        }
+    }
+    out
+}
+
+async fn search_via_nominatim(
+    client: &reqwest::Client,
+    query: &str,
+) -> Result<Vec<WeatherLocationCandidate>, String> {
+    let country_param = if contains_cjk(query) {
+        "&countrycodes=cn"
+    } else {
+        ""
+    };
+    let url = format!(
+        "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&accept-language=zh-CN&addressdetails=1&limit=8{}",
+        encode_query_component(query),
+        country_param
+    );
+    let places: Vec<NominatimPlace> = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|_| "区县定位服务暂时不可达".to_owned())?
+        .error_for_status()
+        .map_err(|_| "区县定位服务返回异常".to_owned())?
+        .json()
+        .await
+        .map_err(|_| "区县坐标解析失败".to_owned())?;
+    let mapped = places
+        .into_iter()
+        .filter_map(format_nominatim_candidate)
+        .collect();
+    Ok(dedupe_candidates(mapped))
+}
+
+async fn search_via_open_meteo(
+    client: &reqwest::Client,
+    query: &str,
+) -> Result<Vec<WeatherLocationCandidate>, String> {
+    let url = format!(
+        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=6&language=zh&format=json",
+        encode_query_component(query)
+    );
+    let geo: GeoResponse = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|_| "暂时无法连接天气定位服务，请检查网络。".to_owned())?
+        .error_for_status()
+        .map_err(|_| "天气地区查询暂时不可用。".to_owned())?
+        .json()
+        .await
+        .map_err(|_| "地区坐标解析失败。".to_owned())?;
+    let mapped = geo
+        .results
+        .unwrap_or_default()
+        .into_iter()
+        .map(|place| {
+            let mut region_parts = Vec::new();
+            for part in [place.admin1.as_deref(), place.admin2.as_deref()]
+                .into_iter()
+                .flatten()
+            {
+                let p = part.trim();
+                if !p.is_empty() && p != place.name && !region_parts.iter().any(|x| x == p) {
+                    region_parts.push(p.to_owned());
+                }
+            }
+            let region = region_parts.join(" ");
+            let display_name = if region.is_empty() {
+                place.name.clone()
+            } else {
+                format!("{region} · {}", place.name)
+            };
+            WeatherLocationCandidate {
+                name: place.name,
+                display_name,
+                region,
+                latitude: place.latitude,
+                longitude: place.longitude,
+            }
+        })
+        .collect();
+    Ok(dedupe_candidates(mapped))
+}
+
+fn build_http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(HTTP_TIMEOUT)
+        .user_agent("EdgeNote-Desktop/0.4.38 (https://github.com/whywuhaoyu/EdgeNote)")
+        .build()
+        .map_err(|error| format!("天气客户端初始化失败：{error}"))
+}
+
+#[tauri::command]
+pub async fn search_weather_locations(
+    query: String,
+) -> Result<Vec<WeatherLocationCandidate>, String> {
+    let clean = sanitize_city(&query)?;
+    let client = build_http_client()?;
+
+    if let Ok(candidates) = search_via_nominatim(&client, &clean).await {
+        if !candidates.is_empty() {
+            return Ok(candidates);
+        }
+    }
+    search_via_open_meteo(&client, &clean).await
+}
+
 #[tauri::command]
 pub async fn get_spirit_weather(
     city: String,
     force: Option<bool>,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+    cache_ttl_minutes: Option<u32>,
 ) -> Result<WeatherSnapshot, String> {
     let clean_city = sanitize_city(&city)?;
-    let cache_key = clean_city.to_lowercase();
+    let ttl_mins = cache_ttl_minutes
+        .unwrap_or(DEFAULT_CACHE_TTL_MINUTES)
+        .clamp(15, 240);
+    let cache_ttl = Duration::from_secs(u64::from(ttl_mins) * 60);
+
+    let explicit_coords = match (latitude, longitude) {
+        (Some(lat), Some(lon))
+            if lat.is_finite()
+                && lon.is_finite()
+                && (-90.0..=90.0).contains(&lat)
+                && (-180.0..=180.0).contains(&lon) =>
+        {
+            Some((lat, lon))
+        }
+        _ => None,
+    };
+
+    let cache_key = match explicit_coords {
+        Some((lat, lon)) => format!("coord:{lat:.3},{lon:.3}"),
+        None => format!("name:{}", clean_city.to_lowercase()),
+    };
+
     if !force.unwrap_or(false) {
         if let Ok(cache) = WEATHER_CACHE.lock() {
             if let Some(entry) = cache.get(&cache_key) {
-                if entry.fetched_at.elapsed() < CACHE_TTL {
+                if entry.fetched_at.elapsed() < cache_ttl {
                     return Ok(entry.snapshot.clone());
                 }
             }
         }
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(HTTP_TIMEOUT)
-        .user_agent("EdgeNote-Spirit/0.4")
-        .build()
-        .map_err(|error| format!("天气客户端初始化失败：{error}"))?;
+    let client = build_http_client()?;
 
-    let geo_url = format!(
-        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=zh&format=json",
-        encode_query_component(&clean_city)
-    );
-    let geo: GeoResponse = client
-        .get(&geo_url)
-        .send()
-        .await
-        .map_err(|_| "暂时无法连接天气服务，请检查网络。".to_owned())?
-        .error_for_status()
-        .map_err(|_| "天气城市查询暂时不可用。".to_owned())?
-        .json()
-        .await
-        .map_err(|_| "城市坐标解析失败。".to_owned())?;
-
-    let place = geo
-        .results
-        .and_then(|mut list| list.drain(..).next())
-        .ok_or_else(|| format!("未找到城市「{clean_city}」，请换用常见市名（如 北京、上海）。"))?;
+    let (lat, lon, resolved_name) = if let Some((lat, lon)) = explicit_coords {
+        (lat, lon, clean_city.clone())
+    } else {
+        let mut candidates = search_via_nominatim(&client, &clean_city)
+            .await
+            .unwrap_or_default();
+        if candidates.is_empty() {
+            candidates = search_via_open_meteo(&client, &clean_city).await?;
+        }
+        let place = candidates.into_iter().next().ok_or_else(|| {
+            format!("未找到「{clean_city}」，可输入如 北京市朝阳区、杭州市西湖区。")
+        })?;
+        (place.latitude, place.longitude, place.display_name)
+    };
 
     let forecast_url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,apparent_temperature,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1",
-        place.latitude, place.longitude
+        "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,apparent_temperature,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1"
     );
     let forecast: ForecastResponse = client
         .get(&forecast_url)
         .send()
         .await
-        .map_err(|_| "暂时无法获取天气预报。".to_owned())?
+        .map_err(|_| "暂时无法获取天气预报，请检查网络。".to_owned())?
         .error_for_status()
         .map_err(|_| "天气预报接口返回异常。".to_owned())?
         .json()
@@ -212,16 +454,12 @@ pub async fn get_spirit_weather(
         .unwrap_or(0);
     let (condition, kind) = describe_wmo(forecast.current.weather_code);
     let advice = build_advice(kind, temperature, temp_min, temp_max, precip_prob);
-    let resolved_name = match place.admin1 {
-        Some(region) if !region.is_empty() && region != place.name => {
-            format!("{} · {}", place.name, region)
-        }
-        _ => place.name,
-    };
 
     let snapshot = WeatherSnapshot {
         city: clean_city,
         resolved_name,
+        latitude: lat,
+        longitude: lon,
         temperature,
         apparent_temperature,
         temp_min,
@@ -252,7 +490,7 @@ mod tests {
 
     #[test]
     fn validates_city_and_maps_wmo_codes_with_advice() {
-        assert_eq!(sanitize_city("  北京  ").unwrap(), "北京");
+        assert_eq!(sanitize_city("  北京市朝阳区  ").unwrap(), "北京市朝阳区");
         assert!(sanitize_city("   ").is_err());
         assert!(sanitize_city("北京\n").is_err());
         assert_eq!(describe_wmo(0), ("晴", "clear"));
@@ -265,5 +503,25 @@ mod tests {
             .unwrap()
             .contains("温差"));
         assert_eq!(build_advice("clear", 22.0, 18.0, 25.0, 10), None);
+    }
+
+    #[test]
+    fn formats_and_dedupes_district_candidates() {
+        let place = NominatimPlace {
+            name: "朝阳区".into(),
+            display_name: "朝阳区, 北京市, 中国".into(),
+            lat: "39.9204".into(),
+            lon: "116.4369".into(),
+            address: Some(NominatimAddress {
+                state: Some("北京市".into()),
+                city: Some("北京市".into()),
+                ..Default::default()
+            }),
+        };
+        let c = format_nominatim_candidate(place).unwrap();
+        assert_eq!(c.name, "朝阳区");
+        assert_eq!(c.display_name, "北京市 · 朝阳区");
+        let deduped = dedupe_candidates(vec![c.clone(), c]);
+        assert_eq!(deduped.len(), 1);
     }
 }

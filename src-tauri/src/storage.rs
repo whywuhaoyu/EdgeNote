@@ -571,7 +571,75 @@ pub enum IslandSpeed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AppearancePage {
-    Theme, Wallpaper, Island, Ball, QuickPanel, Workbench, Typography,
+    Theme, Wallpaper, Island, Ball, Spirit, QuickPanel, Workbench, Typography,
+}
+
+fn default_true() -> bool { true }
+fn default_due_soon_minutes() -> u32 { 15 }
+fn default_overdue_interval_minutes() -> u32 { 30 }
+fn default_min_gap_minutes() -> u32 { 2 }
+fn default_bubble_duration_seconds() -> u32 { 5 }
+fn default_quiet_start() -> String { "22:30".into() }
+fn default_quiet_end() -> String { "08:00".into() }
+fn default_rest_interval_minutes() -> u32 { 60 }
+fn default_weather_interval_minutes() -> u32 { 45 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpiritWeatherLocation {
+    pub name: String,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpiritProactiveConfig {
+    #[serde(default = "default_true")]
+    pub due_soon: bool,
+    #[serde(default = "default_true")]
+    pub overdue: bool,
+    #[serde(default = "default_true")]
+    pub focus: bool,
+    #[serde(default = "default_true")]
+    pub complete: bool,
+    #[serde(default = "default_true")]
+    pub greeting: bool,
+    #[serde(default = "default_true")]
+    pub weather: bool,
+    #[serde(default)]
+    pub rest: bool,
+    #[serde(default = "default_due_soon_minutes")]
+    pub due_soon_minutes: u32,
+    #[serde(default = "default_overdue_interval_minutes")]
+    pub overdue_interval_minutes: u32,
+    #[serde(default = "default_min_gap_minutes")]
+    pub min_gap_minutes: u32,
+    #[serde(default = "default_bubble_duration_seconds")]
+    pub bubble_duration_seconds: u32,
+    #[serde(default)]
+    pub quiet_hours_enabled: bool,
+    #[serde(default = "default_quiet_start")]
+    pub quiet_start: String,
+    #[serde(default = "default_quiet_end")]
+    pub quiet_end: String,
+    #[serde(default = "default_rest_interval_minutes")]
+    pub rest_interval_minutes: u32,
+    #[serde(default = "default_weather_interval_minutes")]
+    pub weather_interval_minutes: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpiritStats {
+    #[serde(default)]
+    pub total_completed: u32,
+    #[serde(default)]
+    pub total_focus_minutes: u32,
+    #[serde(default)]
+    pub total_pets: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_active_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -680,6 +748,16 @@ pub struct Settings {
     pub spirit_proactive_muted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spirit_weather_city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_weather_location: Option<SpiritWeatherLocation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_persona: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_accessory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_proactive_config: Option<SpiritProactiveConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_stats: Option<SpiritStats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_duration_minutes: Option<u32>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -1080,6 +1158,11 @@ impl Default for AppData {
                 floating_ball_spirit: false,
                 spirit_proactive_muted: false,
                 spirit_weather_city: None,
+                spirit_weather_location: None,
+                spirit_persona: None,
+                spirit_accessory: None,
+                spirit_proactive_config: None,
+                spirit_stats: None,
                 focus_duration_minutes: None,
                 island_liquid_edge: false,
                 real_backdrop_blur: false,
@@ -1190,7 +1273,7 @@ pub(crate) fn read_legacy(directory: &Path) -> Result<AppData, String> {
 
 pub(crate) fn validate(data: &AppData) -> Result<(), String> {
     let order = &data.settings.appearance_page_order;
-    if order.len() > 7 || order.iter().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
+    if order.len() > 8 || order.iter().collect::<std::collections::BTreeSet<_>>().len() != order.len() {
         return Err("外观页面顺序无效。".into());
     }
     let order = &data.settings.settings_section_order;
@@ -1263,6 +1346,49 @@ pub(crate) fn validate(data: &AppData) -> Result<(), String> {
         let trimmed = city.trim();
         if trimmed.is_empty() || trimmed.chars().count() > 40 || city.chars().any(char::is_control) {
             return Err("天气城市名称应为 1 至 40 字。".into());
+        }
+    }
+    if let Some(loc) = &data.settings.spirit_weather_location {
+        let trimmed = loc.name.trim();
+        if trimmed.is_empty()
+            || trimmed.chars().count() > 60
+            || loc.name.chars().any(char::is_control)
+            || !loc.latitude.is_finite()
+            || !loc.longitude.is_finite()
+            || !(-90.0..=90.0).contains(&loc.latitude)
+            || !(-180.0..=180.0).contains(&loc.longitude)
+        {
+            return Err("天气区县定位信息无效。".into());
+        }
+    }
+    if let Some(persona) = &data.settings.spirit_persona {
+        if !matches!(persona.as_str(), "scholar" | "cheerful" | "concise" | "strict") {
+            return Err("纸灵性格选项无效。".into());
+        }
+    }
+    if let Some(acc) = &data.settings.spirit_accessory {
+        if !matches!(acc.as_str(), "none" | "sprout" | "headphones" | "glasses" | "crown" | "ribbon") {
+            return Err("纸灵配饰选项无效。".into());
+        }
+    }
+    if let Some(cfg) = &data.settings.spirit_proactive_config {
+        if !(5..=60).contains(&cfg.due_soon_minutes)
+            || cfg.overdue_interval_minutes > 240
+            || !(1..=60).contains(&cfg.min_gap_minutes)
+            || !(2..=15).contains(&cfg.bubble_duration_seconds)
+            || cfg.rest_interval_minutes > 240
+            || !(15..=240).contains(&cfg.weather_interval_minutes)
+            || parse_time(&cfg.quiet_start).is_err()
+            || parse_time(&cfg.quiet_end).is_err()
+        {
+            return Err("纸灵主动提醒参数超出允许范围。".into());
+        }
+    }
+    if let Some(stats) = &data.settings.spirit_stats {
+        if let Some(date) = &stats.first_active_date {
+            if parse_date(date).is_err() {
+                return Err("纸灵陪伴起始日期格式无效。".into());
+            }
         }
     }
     if let Some(minutes) = data.settings.focus_duration_minutes {

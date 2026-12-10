@@ -1,0 +1,90 @@
+.app-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--palette-border, var(--settings-line, var(--workbench-divider, var(--line))));
+  color: var(--settings-muted, var(--muted));
+  font: 400 1.2rem/1.4 var(--stitch-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-pagination-summary {
+  white-space: nowrap;
+}
+
+.app-pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.app-pagination-numbers {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.app-pagination button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--palette-border, var(--settings-line, var(--workbench-divider, var(--line))));
+  border-radius: 6px;
+  background: var(--settings-paper, var(--paper));
+  color: var(--settings-ink, var(--ink));
+  font: 500 1.2rem/1 var(--stitch-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.app-pagination-num {
+  min-width: 28px;
+  padding: 0 6px;
+}
+
+.app-pagination button:not(:disabled):hover {
+  border-color: var(--settings-primary, var(--accent));
+  background: var(--palette-hover, var(--settings-selection, var(--soft)));
+  color: var(--settings-primary, var(--accent-strong, var(--accent)));
+}
+
+.app-pagination button[aria-current=page] {
+  border-color: var(--settings-primary, var(--accent));
+  background: var(--settings-primary, var(--accent));
+  color: var(--palette-checked-text, var(--island-on-accent, #fff));
+  font-weight: 600;
+}
+
+.app-pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.app-pagination-ellipsis {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  color: var(--settings-muted, var(--muted));
+  user-select: none;
+}
+
+.app-pagination.is-compact {
+  padding-top: 8px;
+  gap: 6px 8px;
+  font-size: 1.1rem;
+}
+
+.app-pagination.is-compact button {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 1.1rem;
+}

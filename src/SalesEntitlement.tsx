@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { isDesktop } from './api';
+import { useAppConfirmation } from './AppConfirmation';
 
 export type SalesEntitlement = {
   access: 'development' | 'unlicensed' | 'trial' | 'expired' | 'personal' | 'suite';
@@ -45,10 +46,13 @@ export function useSalesEntitlement() {
 }
 
 export function SalesEntitlementSettings({ entitlement }: { entitlement?: SalesEntitlement }) {
+  const { showToast, showAlert } = useAppConfirmation();
   const picker = useRef<HTMLInputElement>(null);
   const pending = useRef(false);
   const [working, setWorking] = useState(false);
-  const [message, setMessage] = useState<{ text: string; error?: boolean }>();
+  useEffect(() => {
+    if (entitlement?.error) showAlert({ title: '授权状态提示', message: entitlement.error });
+  }, [entitlement?.error, showAlert]);
   if (!entitlement || entitlement.access === 'development') return null;
   const label = {
     unlicensed: '等待导入许可', trial: '14 天邀请试用', expired: '试用已到期',
@@ -61,9 +65,8 @@ export function SalesEntitlementSettings({ entitlement }: { entitlement?: SalesE
     if (pending.current) return;
     pending.current = true;
     setWorking(true);
-    setMessage(undefined);
-    try { setMessage({ text: await action() }); }
-    catch (reason) { setMessage({ text: reason instanceof Error ? reason.message : String(reason), error: true }); }
+    try { showToast({ message: await action(), tone: 'success' }); }
+    catch (reason) { showAlert({ title: '授权操作未完成', message: reason instanceof Error ? reason.message : String(reason) }); }
     finally { pending.current = false; setWorking(false); }
   }
   return <section className="library-section" aria-labelledby="sales-license-heading">
@@ -96,7 +99,5 @@ export function SalesEntitlementSettings({ entitlement }: { entitlement?: SalesE
         return entitlement.remindersMuted ? '已恢复提醒弹窗。' : '已关闭提醒弹窗。';
       })}>{entitlement.remindersMuted ? '恢复提醒弹窗' : '关闭提醒弹窗'}</button>
     </div>
-    {(message?.text || entitlement.error) && <p className="library-feedback" role={message?.error || entitlement.error ? 'alert' : 'status'}>
-      {message?.text ?? entitlement.error}</p>}
   </section>;
 }

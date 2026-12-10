@@ -14,7 +14,7 @@ import type { BallShellMotion } from './ball-shell';
 import BallDesignVisual, { ballLayoutStyle, isBallCenterDark } from './BallDesignVisual';
 import type { BallDeadlineScenario, BallDesign, BallScenario } from './ball-design';
 import type { BallTipCardPayload } from './ball-summary';
-import type { FloatingBallAppearance, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle, SurfaceMaterial } from './types';
+import type { FloatingBallAppearance, FloatingIslandDisplay, FloatingIslandShape, FloatingIslandStyle, SpiritAccessory, SurfaceMaterial } from './types';
 import './island.css';
 import './island-activity.css';
 
@@ -43,7 +43,7 @@ let lastPlayedRingCelebrateAt = 0;
 export function FloatingBallFace({ value, count, totalCount = count, kind, deadlinePhase, timerAvailable = false, progress = 0,
   subject, label, upcoming, display = 'smart',
   shape = 'circle', feedbackKey, celebrateKey, celebrateAt = 0, motionEnabled = true, appearance, standby, design, scenario, playKey,
-  resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter, spirit = false, pointerRef,
+  resolvedScene, surfaceOpacity = 60, interaction, shellMotion, diameter, spirit = false, spiritAccessory, pointerRef,
   externalDrowsy, moodOverride }: {
   value: string | number;
   count: number;
@@ -72,6 +72,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
   interaction?: BallInteraction;
   surfaceOpacity?: number;
   spirit?: boolean;
+  spiritAccessory?: SpiritAccessory;
   pointerRef?: { current: { x: number; y: number } };
   externalDrowsy?: boolean;
   moodOverride?: SpiritMood;
@@ -277,6 +278,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
     {spirit && <BallSpiritFace shape={shape} scenario={visualScenario} interaction={interaction} celebrateKey={celebrateKey}
       celebrateAt={celebrateAt} motionEnabled={motionEnabled} pointerRef={pointerRef}
       surfaceDark={spiritSurfaceDark} style={layoutStyle} externalDrowsy={externalDrowsy} moodOverride={moodOverride}
+      accessory={spiritAccessory}
       urgent={Boolean(deadlinePhase)} focus={kind === 'focus'}
       readout={kind === 'focus' ? String(shownValue)
         : deadlinePhase === 'due' ? '到期'
@@ -290,7 +292,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
 type Interaction = { hovering: boolean; interacting: boolean };
 
 export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, captionLabel, tipCard, proactiveTipCard, upcoming, material, skin, display, generation, appearance,
-  design, shellMotion, scenario = 'idle', surfaceOpacity, diameter, spirit = false, backdropLayer,
+  design, shellMotion, scenario = 'idle', surfaceOpacity, diameter, spirit = false, spiritAccessory, backdropLayer,
   shape = 'circle', feedbackKey, celebrateKey, celebrateAt, externalDrowsy, moodOverride, motionEnabled = true, onInteractionChange, onSpiritPet, onExpand, onQuickActions, onQuickCapture, onResize, onError }: {
   pendingTaskCount: number;
   totalCount: number;
@@ -319,6 +321,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   scenario?: BallScenario;
   surfaceOpacity?: number;
   spirit?: boolean;
+  spiritAccessory?: SpiritAccessory;
   backdropLayer?: ReactNode;
   onInteractionChange?: (state: Interaction) => void;
   onSpiritPet?: () => void;
@@ -601,7 +604,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label ?? captionLabel}
         shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} celebrateKey={celebrateKey} celebrateAt={celebrateAt} motionEnabled={motionEnabled}
         appearance={appearance} design={design} shellMotion={shellMotion} scenario={scenario} resolvedScene={resolvedScene} interaction={rimInteraction}
-        surfaceOpacity={surfaceOpacity} spirit={spirit} pointerRef={tilt} externalDrowsy={externalDrowsy} moodOverride={moodOverride} />
+        surfaceOpacity={surfaceOpacity} spirit={spirit} spiritAccessory={spiritAccessory} pointerRef={tilt} externalDrowsy={externalDrowsy} moodOverride={moodOverride} />
     </span>
   </button>;
 }

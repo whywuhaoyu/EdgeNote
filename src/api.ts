@@ -75,9 +75,19 @@ export async function getBackdropFrame(): Promise<BackdropFrame | null> {
   return isDesktop ? invoke<BackdropFrame | null>('get_backdrop_frame') : null;
 }
 
+export interface WeatherLocationCandidate {
+  name: string;
+  displayName: string;
+  region: string;
+  latitude: number;
+  longitude: number;
+}
+
 export interface WeatherSnapshot {
   city: string;
   resolvedName: string;
+  latitude?: number;
+  longitude?: number;
   temperature: number;
   apparentTemperature: number;
   tempMin: number;
@@ -94,11 +104,29 @@ export async function getSystemIdleMs(): Promise<number> {
   return isDesktop ? invoke<number>('get_system_idle_ms') : 0;
 }
 
-export async function getSpiritWeather(city: string, force = false): Promise<WeatherSnapshot> {
+export async function searchWeatherLocations(query: string): Promise<WeatherLocationCandidate[]> {
+  if (!isDesktop) {
+    const clean = query.trim();
+    if (!clean) return [];
+    return [
+      { name: clean, displayName: `北京市 · ${clean}`, region: '北京市', latitude: 39.9204, longitude: 116.4369 },
+      { name: clean, displayName: `浙江省杭州市 · ${clean}`, region: '浙江省 杭州市', latitude: 30.2617, longitude: 120.1257 },
+    ];
+  }
+  return invoke<WeatherLocationCandidate[]>('search_weather_locations', { query });
+}
+
+export async function getSpiritWeather(
+  city: string,
+  options: boolean | { force?: boolean; latitude?: number; longitude?: number; cacheTtlMinutes?: number } = false,
+): Promise<WeatherSnapshot> {
+  const opts = typeof options === 'boolean' ? { force: options } : options;
   if (!isDesktop) {
     return {
       city,
       resolvedName: city,
+      latitude: opts.latitude ?? 39.9204,
+      longitude: opts.longitude ?? 116.4369,
       temperature: 18,
       apparentTemperature: 17,
       tempMin: 12,
@@ -111,7 +139,13 @@ export async function getSpiritWeather(city: string, force = false): Promise<Wea
       fetchedAt: Math.floor(Date.now() / 1000),
     };
   }
-  return invoke<WeatherSnapshot>('get_spirit_weather', { city, force });
+  return invoke<WeatherSnapshot>('get_spirit_weather', {
+    city,
+    force: opts.force ?? false,
+    latitude: opts.latitude ?? null,
+    longitude: opts.longitude ?? null,
+    cacheTtlMinutes: opts.cacheTtlMinutes ?? null,
+  });
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {

@@ -4,6 +4,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { AiComposer } from './AiComposer';
 import { generateBallDesign, type AiRequest } from './ai-client';
 import { useAppConfirmation } from './AppConfirmation';
+import { Pagination } from './Pagination';
 import { ballDesignExample, exportBallDesign, importBallDesign, importedBallSurface, legacyBallDesign, sameBallDesign as sameDesign, staticBallSurface, validateBallDesign } from './ball-design';
 import type { BallDesign, BallDesignAction, BallDesignPreset, BallScenario } from './ball-design';
 import { StitchIcon as Icon } from './icons';
@@ -38,20 +39,18 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message || fallback : typeof error === 'string' && error ? error : fallback;
 }
 
-function PresetPagination({ label, listId, page, pageCount, onPage }: {
-  label: string; listId: string; page: number; pageCount: number; onPage: (page: number) => void;
+function PresetPagination({ label, listId, page, totalItems, pageSize, onPage }: {
+  label: string; listId: string; page: number; totalItems: number; pageSize: number; onPage: (page: number) => void;
 }) {
-  if (pageCount < 2) return null;
-  return <nav className="ball-preset-pagination" aria-label={label}>
-    <span className="sr-only" role="status">第 {page + 1} 页，共 {pageCount} 页</span>
-    <button type="button" className="plain-button" aria-controls={listId} disabled={page === 0}
-      onClick={() => onPage(page - 1)}>上一页</button>
-    {Array.from({ length: pageCount }, (_, index) => <button key={index} type="button" className="plain-button"
-      aria-controls={listId} aria-label={`第 ${index + 1} 页`} aria-current={index === page ? 'page' : undefined}
-      onClick={() => onPage(index)}>{index + 1}</button>)}
-    <button type="button" className="plain-button" aria-controls={listId} disabled={page === pageCount - 1}
-      onClick={() => onPage(page + 1)}>下一页</button>
-  </nav>;
+  return <Pagination
+    page={page}
+    pageSize={pageSize}
+    totalItems={totalItems}
+    onPageChange={onPage}
+    itemLabel="套方案"
+    ariaLabel={label}
+    controlsId={listId}
+  />;
 }
 
 export default function BallPresetSettings({
@@ -78,7 +77,12 @@ export default function BallPresetSettings({
   onPreviewEffect?: (design: BallDesign | undefined, scenario: BallScenario, playKey: number) => void;
 }) {
   const id = useId();
-  const { confirm } = useAppConfirmation();
+  const { confirm, showToast, showAlert } = useAppConfirmation();
+  const setFeedback = (next?: Feedback) => {
+    if (!next) return;
+    if (next.error) showAlert({ title: '球面方案操作未完成', message: next.text });
+    else showToast({ message: next.text, tone: 'success' });
+  };
   const mounted = useRef(true);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -96,7 +100,6 @@ export default function BallPresetSettings({
   const json = editor?.rawJson ?? validatedJson;
   const name = editor?.name ?? candidate?.name ?? '';
   const [busy, setBusy] = useState<BusyAction>();
-  const [feedback, setFeedback] = useState<Feedback>();
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   const focusRenameInput = useRef<string>();
   const focusRenameButton = useRef<string>();
@@ -411,8 +414,6 @@ export default function BallPresetSettings({
         </div>
       </fieldset>
     </div>
-    {feedback?.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
-      data-error={feedback.error || undefined}>{feedback.text}</p>}
     </>}
     {showCustom && <details className="ball-preset-custom" open={studioTab === 'custom' ? true : undefined} ref={node => { if (node && reopenEditor.current) { node.open = true; reopenEditor.current = false; } }}>
       <summary id={id + '-custom'} className="ball-preset-toggle"><span>自定义方案 <small>AI 设计与文件导入</small></span><Icon name="down" size={15} /></summary>
@@ -489,7 +490,7 @@ export default function BallPresetSettings({
             </li>;
           })}
         </ul>}
-        <PresetPagination label="球面方案分页" listId={id + '-presets'} page={visiblePage} pageCount={pageCount} onPage={setPage} />
+        <PresetPagination label="球面方案分页" listId={id + '-presets'} page={visiblePage} totalItems={presets.length} pageSize={presetsPerPage} onPage={setPage} />
 
         {legacy.length > 0 && <div className="ball-preset-legacy">
           <h4 id={id + '-legacy'}>旧版球面方案</h4>
@@ -503,7 +504,7 @@ export default function BallPresetSettings({
             })}
           </ul>
           <PresetPagination label="旧版球面方案分页" listId={id + '-legacy-presets'} page={visibleLegacyPage}
-            pageCount={legacyPageCount} onPage={setLegacyPage} />
+            totalItems={legacy.length} pageSize={presetsPerPage} onPage={setLegacyPage} />
         </div>}
 
       </section>
@@ -594,8 +595,6 @@ export default function BallPresetSettings({
           </p>}
           {changedOriginal && <p className="island-setting-hint">原方案已更改或移除，可将当前草稿另存为新方案。</p>}
         </div>}
-        {feedback && !feedback.builtin && <p className="ball-preset-feedback" role={feedback.error ? 'alert' : 'status'}
-          data-error={feedback.error || undefined}>{feedback.text}</p>}
       </section>
       </div>
     </details>}

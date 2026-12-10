@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useAppConfirmation } from './AppConfirmation';
+import { Pagination } from './Pagination';
 import { ballEffectCatalog } from './ball-effects';
 import { ballScenarios, ballTimerLabel, changeBallEffect, clearBallEffects, clearBallStateEffect, exportBallDesign } from './ball-design';
 import type { BallDesign, BallDesignAction, BallEffect, BallEffectTuning, BallScenario } from './ball-design';
@@ -44,15 +46,16 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
   studioMode?: boolean;
   onPreviewEffect?: (design: BallDesign | undefined, scenario: BallScenario, playKey: number) => void;
 }) {
+  const { showToast, showAlert } = useAppConfirmation();
   const [scope, setScope] = useState<Scope>('all');
   const [scenario, setScenario] = useState<BallScenario>('idle');
   const [replay, setReplay] = useState(0);
   const [choice, setChoice] = useState<BallEffect>();
+  const [effectPage, setEffectPage] = useState(0);
   const [tuningDraft, setTuningDraft] = useState<{id: string; value: BallEffectTuning | null}>();
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const applyControls = useRef<HTMLDivElement>(null);
   const [copyName, setCopyName] = useState<string>();
-  const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
   const pending = useRef(false);
   const [working, setWorking] = useState(false);
   const active = settings.activeBallDesign?.design;
@@ -96,16 +99,19 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
     if (!studioMode || !onPreviewEffect) return;
     onPreviewEffect(design, scenario, replay);
   }, [studioMode, onPreviewEffect, design, scenario, replay]);
+  const effectsPerPage = 6;
+  const totalEffectPages = Math.max(1, Math.ceil(ballEffectCatalog.length / effectsPerPage));
+  const safeEffectPage = Math.min(effectPage, totalEffectPages - 1);
+  const visibleEffects = ballEffectCatalog.slice(safeEffectPage * effectsPerPage, safeEffectPage * effectsPerPage + effectsPerPage);
   async function run(task: () => Promise<string | void>) {
     if (pending.current || busy) return;
     pending.current = true;
     setWorking(true);
-    setFeedback(undefined);
     try {
       const message = await task();
-      if (message) setFeedback({ message });
+      if (message) showToast({ message, tone: 'success' });
     } catch (error) {
-      setFeedback({ message: error instanceof Error ? error.message : String(error), error: true });
+      showAlert({ title: '球内动效操作未完成', message: error instanceof Error ? error.message : String(error) });
     } finally {
       pending.current = false;
       setWorking(false);
@@ -120,11 +126,11 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
   function choose(item: BallEffect) {
     setChoice(item);
     if (item.id !== selected.id) setTuningDraft(undefined);
-    setFeedback(undefined);
+    const idx = ballEffectCatalog.indexOf(item);
+    if (idx >= 0) setEffectPage(Math.floor(idx / effectsPerPage));
   }
   function adjust(value: BallEffectTuning | null) {
     setTuningDraft({id:selected.id, value});
-    setFeedback(undefined);
   }
   function bindingButton(target: Scope, id?: string) {
     const effect = selectedMix?.effects.find(item => item.id === id);
@@ -142,6 +148,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
     <header className="ball-preset-library-title"><div className="ball-preset-library-name"><h2>球内动效</h2><small>{ballEffectCatalog.length} 款内置</small></div>
     </header>
     <div className="ball-effect-browser">
+      <div className="ball-effect-choices-wrap">
       <div className="ball-effect-choices" role="group" aria-label="选择动效" onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) ||
           locked || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -156,13 +163,16 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
           ArrowDown: rowStart + columns < buttons.length ? Math.min(index + columns, buttons.length - 1) : index,
           Home: 0, End: buttons.length - 1 } as Record<string, number>)[event.key];
         event.preventDefault();
-        choose(ballEffectCatalog[next]);
+        choose(visibleEffects[next]);
         buttons[next].focus();
-      }}>{ballEffectCatalog.map(item => <button
+      }}>{visibleEffects.map(item => <button
         type="button" key={item.id} aria-pressed={item === selected} tabIndex={item === selected ? 0 : -1}
         data-effect-choice={item.id} disabled={locked} aria-label={item.design.name} onClick={() => choose(item)}>
         <EffectSwatch effect={item} />
         <span>{item.design.name}</span></button>)}</div>
+      <Pagination page={safeEffectPage} pageSize={effectsPerPage} totalItems={ballEffectCatalog.length}
+        onPageChange={setEffectPage} itemLabel="款动效" ariaLabel="球内动效分页" />
+      </div>
       <div className="ball-effect-detail">
         {!studioMode && <div className="ball-effect-stage">
         <header className="ball-effect-preview-heading"><h3 ref={previewHeading} tabIndex={-1}>{selected.design.name}</h3>
@@ -203,7 +213,7 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
           <div className="ball-effect-target">
             <label>应用范围 <PaperSelect value={scope} disabled={locked} onChange={event => {
               const next = event.currentTarget.value as Scope;
-              setScope(next); if (next !== 'all') setScenario(next); setFeedback(undefined);
+              setScope(next); if (next !== 'all') setScenario(next);
             }}><option value="all">全部状态</option>{ballScenarios.map(scene =>
               <option key={scene} value={scene}>{sceneNames[scene]}</option>)}</PaperSelect></label>
             {scope !== 'all' && selectedMix?.states?.[scope] && <button type="button" className="plain-button" disabled={locked}
@@ -271,8 +281,6 @@ export default function BallEffectLibrary({ settings, themeStyle, tone, backdrop
         {[...copyName.trim()].length > 32 && <small className="island-setting-hint" role="alert">请输入 32 字以内的名称。</small>}
       </form>}
     </div>}
-    {feedback && <p className="ball-preset-feedback" data-error={feedback.error || undefined}
-      role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
   </section>;
 }
 

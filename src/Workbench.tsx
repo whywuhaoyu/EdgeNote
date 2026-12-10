@@ -38,6 +38,7 @@ import FileReferenceRecovery from './FileReferenceRecovery';
 import { SalesEntitlementSettings, useSalesEntitlement } from './SalesEntitlement';
 import EntryHistory from './EntryHistory';
 import { useAppConfirmation } from './AppConfirmation';
+import { Pagination } from './Pagination';
 import DraftConflict from './DraftConflict';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
@@ -140,7 +141,8 @@ const settingsSearchEntries: ReadonlyArray<{
   { label: '全局主题与配色', group: '外观', keywords: '主题 配色 暖纸 石墨 深色 浅色 AI 配色', section: 'appearance', surface: 'theme' },
   { label: '界面字体与字号', group: '外观', keywords: '字体 字号 大小 排版', section: 'appearance', surface: 'typography' },
   { label: '背景图片', group: '外观', keywords: '背景 壁纸 图片', section: 'appearance', surface: 'wallpaper' },
-  { label: '悬笺球形态、纸灵双眼与 AI 生成', group: '外观', keywords: '悬笺球 球体动效 球内动效 球面 灵动双眼 纸灵 眼睛 表情 星轨 极光 涟漪 AI 生成 大小 圆球 胶囊', section: 'appearance', surface: 'ball' },
+  { label: '悬笺球形态、动效与 AI 生成', group: '外观', keywords: '悬笺球 球体动效 球内动效 球面 星轨 极光 涟漪 AI 生成 大小 圆球 胶囊', section: 'appearance', surface: 'ball' },
+  { label: '纸灵伙伴、性格配饰、提醒间隔与区县天气', group: '外观', keywords: '纸灵 伙伴 灵动双眼 眼睛 表情 性格 配饰 嫩芽 耳机 眼镜 皇冠 蝴蝶结 成长 主动提醒 间隔 免打扰 久坐 专注 区县 城市 天气', section: 'appearance', surface: 'spirit' },
   { label: '纸笺岛外观、液态耳翼与毛玻璃', group: '外观', keywords: '纸笺岛 胶囊 宽度 动效 液态 内凹 耳翼 贴边 轮廓 毛玻璃 真实模糊 桌面透视', section: 'appearance', surface: 'island' },
   { label: '纸笺面板尺寸、分类栏与外观', group: '外观', keywords: '纸笺面板 面板 尺寸 宽高 大小 预设 分类 材质', section: 'appearance', surface: 'quickPanel' },
   { label: '纸笺中心材质外观', group: '外观', keywords: '纸笺中心 主窗口 材质', section: 'appearance', surface: 'workbench' },
@@ -153,6 +155,7 @@ const settingsSearchEntries: ReadonlyArray<{
 ];
 const defaultAppearanceOrder = [...appearancePageIds];
 const defaultSettingsOrder = [...settingsSectionIds];
+const ENTRY_LIST_PAGE_SIZE = 15;
 const draftId = 'main';
 type EditorClaim = { id: string; generation: number };
 const updatedDate = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -216,7 +219,7 @@ function WorkbenchContent() {
   const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying, clearError } = useSnapshot(true);
   const entitlement = useSalesEntitlement();
   const settingsDrafts = useSettingsDraftStore(snapshot, dispatch);
-  const { confirm, dismissConfirmation, showAlert } = useAppConfirmation();
+  const { confirm, dismissConfirmation, showAlert, showToast } = useAppConfirmation();
   const initialRequest = api.isDesktop ? null : new URLSearchParams(location.search);
   const initialSection = initialRequest?.get('section');
   const [group, setGroup] = useState(() => initialRequest?.get('categoryId') || 'all');
@@ -268,13 +271,17 @@ function WorkbenchContent() {
   const [choosingAttachment, setChoosingAttachment] = useState(false);
   const attachmentPickerOpen = useRef(false);
   const [categoryOrderSaving, setCategoryOrderSaving] = useState(false);
-  const [latestNotice, writeNotice] = useState<{ text: string; inSettings: boolean }>();
+  const [listPage, setListPage] = useState(0);
   const [operationFailure, setOperationFailure] = useState<{ message: string }>();
-  const notice = latestNotice?.inSettings === (view === 'settings') ? latestNotice.text : '';
-  const setNotice = (message: string) => {
+  const setNotice = useCallback((message: string) => {
     setOperationFailure(undefined);
-    writeNotice(message ? { text: message, inSettings: view === 'settings' } : undefined);
-  };
+    const trimmed = message.trim();
+    if (!trimmed) return;
+    showToast({
+      message: trimmed,
+      tone: /^(请先|未找到|无法|暂)/.test(trimmed) ? 'warning' : 'success',
+    });
+  }, [showToast]);
   const [busy, setBusy] = useState(false);
   const [editorSavePending, setEditorSavePending] = useState(false);
   const pendingOccurrenceFinish = useRef<(saved: Snapshot) => Promise<void>>();
@@ -466,7 +473,6 @@ function WorkbenchContent() {
   }, []);
 
   const announce = (reason: unknown) => {
-    writeNotice(undefined);
     setOperationFailure({ message: reason instanceof Error ? reason.message : String(reason) });
   };
   const openBodyEditor = async (item: Entry, afterOpen?: () => void) => {
@@ -909,14 +915,6 @@ function WorkbenchContent() {
     list.scrollTo({ top: saved.top });
     list.focus({ preventScroll: true });
   }, [listReturn, snapshot?.generation, view]);
-
-  useLayoutEffect(() => {
-    if (!located || located.generation !== snapshot?.generation || view !== 'list') return;
-    const row = entryList.current?.querySelector<HTMLElement>('[data-quick-located]');
-    if (!row) return;
-    row.scrollIntoView({ block: 'center' });
-    row.focus({ preventScroll: true });
-  }, [located, snapshot?.generation, view]);
 
   useEffect(() => {
     if (!located) return;
@@ -1555,6 +1553,28 @@ function WorkbenchContent() {
   const completedRows = !criteria && filter === 'all' && view === 'list' ? visible.filter(({ item, occurrence }) => occurrence?.done ?? item.done) : [];
   const completedSet = new Set(completedRows);
   const list = completedRows.length ? [...visible.filter(record => !completedSet.has(record)), ...completedRows] : visible;
+  const listPageCount = Math.max(1, Math.ceil(list.length / ENTRY_LIST_PAGE_SIZE));
+  const safeListPage = Math.min(listPage, listPageCount - 1);
+  const pagedList = list.slice(safeListPage * ENTRY_LIST_PAGE_SIZE, (safeListPage + 1) * ENTRY_LIST_PAGE_SIZE);
+  const firstCompletedOnPage = completedRows.length ? pagedList.find(record => completedSet.has(record)) : undefined;
+  useEffect(() => {
+    setListPage(0);
+  }, [filter, group, sort, search, viewScope?.id, viewScope?.edits, snapshot?.generation]);
+  useLayoutEffect(() => {
+    if (!located || located.generation !== snapshot?.generation || view !== 'list') return;
+    const targetIndex = list.findIndex(record => record.item.id === located.id);
+    if (targetIndex >= 0) {
+      const targetPage = Math.floor(targetIndex / ENTRY_LIST_PAGE_SIZE);
+      if (targetPage !== safeListPage) {
+        setListPage(targetPage);
+        return;
+      }
+    }
+    const row = entryList.current?.querySelector<HTMLElement>('[data-quick-located]');
+    if (!row) return;
+    row.scrollIntoView({ block: 'center' });
+    row.focus({ preventScroll: true });
+  }, [located, snapshot?.generation, view, list, safeListPage]);
   const draftTextReady = Boolean(draft && canSavePaperText(draft.text, draft.bodyFormat));
   const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories]);
 
@@ -1664,7 +1684,6 @@ function WorkbenchContent() {
       navigatePage('settings');
     }}>数据与备份</button>
   </div>;
-  const toast = failure || notice;
   const checklist = draft?.checklist ?? editing?.checklist ?? [];
   const draftRepeats = Boolean(draft?.schedule && draft.schedule.repeat !== 'none');
   const scheduleDateLabel = draftRepeats ? '起始日期' : '截止日期';
@@ -1944,9 +1963,9 @@ function WorkbenchContent() {
         registerDraftFlush: registerCalendarDraftFlush,
         onEdit: (item, occurrenceDate, adjustOccurrence) => openEditor(item, { occurrenceDate, adjustOccurrence, fromCalendar: true }),
         onCreate: (date, categoryId) => openEditor(undefined, { date, categoryId, fromCalendar: true }),
-        status: toast ? <>
-          <span className="calendar-inline-status" role="status" data-error={Boolean(failure) || undefined}
-            aria-live={failure ? 'off' : 'polite'} title={toast}>{toast}</span>
+        status: saveFailed ? <>
+          <span className="calendar-inline-status" role="status" data-error
+            aria-live="off" title={failure}>{failure}</span>
           {storageRecoveryActions}
         </> : undefined,
       }} /></Suspense>}
@@ -2196,8 +2215,8 @@ function WorkbenchContent() {
           </footer>
         </aside>
         <div ref={settingsScroller} className="settings-workspace" data-section={islandSettingsSection}>
-        {(failure || notice) && <div className="settings-feedback" data-error={Boolean(failure)}>
-          <span role="status" aria-live={failure ? 'off' : undefined}>{failure || notice}</span>
+        {saveFailed && <div className="settings-feedback" data-error>
+          <span role="status" aria-live="off">{failure}</span>
           {storageRecoveryActions}
         </div>}
         <div id="island-settings-content" role="tabpanel" aria-labelledby={`island-tab-${islandSettingsSection}`}>
@@ -2363,15 +2382,15 @@ function WorkbenchContent() {
             <label className="settings-row settings-runtime-option">
               <span><strong><Icon name="pin" size={16} />录屏 / 投屏时隐身</strong>
                 <small id="settings-exclude-capture-hint" aria-live="polite">{settings?.excludeFromCapture && runtimeState?.excludeFromCaptureSupported === false
-                  ? '当前系统版本不支持隐身防入镜（需 Windows 10 2004 及以上）。'
-                  : '共享屏幕、会议投屏或录屏时自动隐藏悬笺全部窗口，保护私人纸笺与待办。'}</small></span>
+                  ? '需 Windows 10 2004 及以上系统支持。'
+                  : '共享屏幕或录屏时自动隐藏窗口。'}</small></span>
               <input type="checkbox" role="switch" aria-label="录屏或投屏时隐身" aria-describedby="settings-exclude-capture-hint"
                 disabled={!settings || !api.isDesktop} checked={settings?.excludeFromCapture ?? false}
                 onChange={event => updateSettings({ excludeFromCapture: event.target.checked })} />
             </label>
             <label className="settings-row settings-runtime-option">
-              <span><strong><Icon name="arrow" size={16} />鼠标穿透（只看不误点）</strong>
-                <small id="settings-click-through-hint">开启后点击会穿透桌面入口，防盯倒计时或待办时误触；按 Ctrl+Alt+P 或在托盘关闭，重启恢复。</small></span>
+              <span><strong><Icon name="arrow" size={16} />鼠标穿透</strong>
+                <small id="settings-click-through-hint">桌面入口只看不误点，按 Ctrl+Alt+P 随时恢复。</small></span>
               <input type="checkbox" role="switch" aria-label="鼠标穿透" aria-describedby="settings-click-through-hint"
                 disabled={!api.isDesktop} checked={runtimeState?.clickThrough ?? false}
                 onChange={event => {
@@ -2382,8 +2401,8 @@ function WorkbenchContent() {
                 }} />
             </label>
             <label className="settings-row settings-runtime-option">
-              <span><strong><Icon name="pause" size={16} />暂停悬停展开（长关）</strong>
-                <small id="settings-hover-paused-hint">临时关闭贴边悬停自动展开，仅单击可打开面板；双击顶栏空白、右键胶囊或托盘可随时恢复。</small></span>
+              <span><strong><Icon name="pause" size={16} />暂停悬停展开</strong>
+                <small id="settings-hover-paused-hint">贴边停靠时改由单击展开，可在托盘恢复。</small></span>
               <input type="checkbox" role="switch" aria-label="暂停悬停展开" aria-describedby="settings-hover-paused-hint"
                 disabled={!api.isDesktop} checked={runtimeState?.hoverPaused ?? false}
                 onChange={event => {
@@ -2417,7 +2436,9 @@ function WorkbenchContent() {
                   {runtimeState?.clickThroughShortcutRegistered === false ? '快捷键已被占用，可从托盘切换穿透。' : runtimeState ? '可用' : '正在检查'}
                 </dd>}
               </div>
-              <div><dt>编辑选中纸笺的正文</dt><dd><kbd>F4</kbd></dd></div>
+              <div><dt>编辑选中纸笺的正文</dt><dd><kbd>F4</kbd></dd>
+                {api.isDesktop && <dd className="settings-shortcut-status">窗内可用</dd>}
+              </div>
             </dl>
           </section>
           <div className="settings-row settings-runtime-exit settings-card">
@@ -2448,9 +2469,7 @@ function WorkbenchContent() {
             clearError();
             await reload();
           }}>
-            <div className="library-row"><span>导出资料库备份<small>包含纸笺、分类、模板、草稿和设置。外部文件需另行复制，模型密钥需在新机重新配置。</small>
-              {snapshot && <small>纸笺和草稿中的外部文件引用共 {[...snapshot.data.items, ...Object.values(snapshot.data.drafts ?? {})]
-                .reduce((count, entry) => count + (entry.references?.filter(reference => reference.kind === 'file').length ?? 0), 0)} 条。</small>}</span>
+            <div className="library-row"><span>导出资料库备份<small>含纸笺、分类、模板与设置{snapshot ? `（外部文件引用 ${[...snapshot.data.items, ...Object.values(snapshot.data.drafts ?? {})].reduce((count, entry) => count + (entry.references?.filter(reference => reference.kind === 'file').length ?? 0), 0)} 条）` : ''}</small></span>
               <button type="button" className="primary-button" aria-label="导出资料库备份" disabled={busy || !snapshot} onClick={() => { void backup(); }}><Icon name="archive" size={15} />导出备份</button>
             </div>
             <div className="library-row"><span>从备份恢复<small>预览备份后恢复到当前库</small></span>
@@ -2536,7 +2555,7 @@ function WorkbenchContent() {
           onViewport={viewport => { void dispatch({ type: 'setViewport', viewport }, snapshot.generation).catch(() => null); }} /></Suspense> :
           <section ref={entryList} tabIndex={-1} className="entry-list" aria-label="纸笺列表" data-empty={!visible.length || undefined}>
             {emptyState}
-            {list.map(record => {
+            {pagedList.map(record => {
               const { item, occurrence, upcoming } = record;
               const featured = record === urgent;
               const done = occurrence?.done ?? item.done;
@@ -2578,7 +2597,7 @@ function WorkbenchContent() {
                 {filter === 'today' && occurrence && occurrence.originalDate !== occurrence.date && <small className="entry-kind">原 {occurrence.originalDate}</small>}
               </div>;
               return <Fragment key={JSON.stringify([item.id, occurrence?.originalDate])}>
-                {record === completedRows[0] && <div className="entry-completed-divider">已完成（{completedRows.length}）</div>}
+                {record === firstCompletedOnPage && <div className="entry-completed-divider">已完成（{completedRows.length}）</div>}
                 <article className={`workbench-entry ${done ? 'done' : ''} ${featured ? 'entry-overdue' : ''}`}
                 data-entry-id={item.id} data-occurrence={occurrence?.originalDate} data-editing={beingEdited || undefined}
                 data-quick-located={quickLocated || undefined}
@@ -2684,6 +2703,18 @@ function WorkbenchContent() {
                 </div>
               </article></Fragment>;
             })}
+            <Pagination
+              className="entry-list-pagination"
+              page={safeListPage}
+              pageSize={ENTRY_LIST_PAGE_SIZE}
+              totalItems={list.length}
+              itemLabel="条纸笺"
+              ariaLabel="纸笺列表分页"
+              onPageChange={next => {
+                setListPage(next);
+                entryList.current?.scrollTo({ top: 0 });
+              }}
+            />
           </section>}
       </section>)}
 
@@ -2817,12 +2848,10 @@ function WorkbenchContent() {
           </div>
           {editorStorageFeedback}
           <div className="editor-buttons entry-editor-actions">
-            {notice && !editorStorageFeedback ? <small className="editor-key-hint" role="status">{notice}</small>
-              : editorModal === 'create' && <small className="editor-key-hint">按 <kbd>Esc</kbd> 取消</small>}
+            {editorModal === 'create' && <small className="editor-key-hint">按 <kbd>Esc</kbd> 取消</small>}
             <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
             <button type="submit" className="primary-button" disabled={busy || !draftTextReady || Boolean(conflict)}>{editorModal === 'create' ? '创建纸笺' : '保存'}</button></div>
         </>}
-        {showOccurrenceEditor && toast && !editorStorageFeedback && <p className="editor-modal-feedback" role="status">{toast}</p>}
       </form>) : <section className="workbench-editor" aria-labelledby="workbench-editor-title">
         <header><h2 id="workbench-editor-title">待续草稿</h2></header>
         <div className="editor-scroll">
@@ -2835,8 +2864,8 @@ function WorkbenchContent() {
         </div>
       </section>}</EditorSurface>}
     </div>
-    {toast && !calendarOpen && (!settingsOpen || !snapshot) && <footer className="workbench-status">
-      <span role="status" data-error={Boolean(failure) || undefined} aria-live={failure ? 'off' : 'polite'} title={toast}>{toast}</span>
+    {saveFailed && !calendarOpen && (!settingsOpen || !snapshot) && <footer className="workbench-status">
+      <span role="status" data-error aria-live="off" title={failure}>{failure}</span>
       {storageRecoveryActions}
     </footer>}
     {info && <Suspense fallback={null}><LazyWorkbenchInfo page={info.page} trigger={info.trigger} onClose={() => setInfo(undefined)}
@@ -2917,7 +2946,6 @@ function WorkbenchContent() {
         <p>{preview.itemCount} 条纸笺 · {preview.categoryCount} 个分类 · {preview.draftCount} 份草稿</p>
         <p>{preview.fileReferenceCount} 条外部文件引用。请单独复制原文件，恢复后可检查失效引用。模型密钥需重新配置。</p>
         <p>当前内容将先保存为恢复前备份。</p>
-        {notice && <p role="alert" className="feedback">{notice}</p>}
         <div className="editor-buttons"><button type="button" autoFocus className="plain-button" disabled={busy} onClick={() => setPreview(null)}>取消</button>
           <button type="button" className="primary-button" disabled={busy} onClick={() => { void restore(); }}>确认恢复</button></div>
     </dialog>}

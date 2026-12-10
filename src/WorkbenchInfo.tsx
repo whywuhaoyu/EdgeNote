@@ -12,6 +12,7 @@ import {
   type ChangeKind,
 } from './changelog-model';
 import { Icon } from './icons';
+import { Pagination } from './Pagination';
 import './workbench-info.css';
 
 const allReleases = parseChangelog(changelog);
@@ -132,17 +133,17 @@ function WorkbenchChanges() {
       </div>}
     </div>
 
-    <nav className="workbench-release-pages" aria-label="版本更新记录分页">
-      <span role="status">
-        {filtered.length ? `第 ${safePage + 1} / ${pageCount} 页 · 共 ${filtered.length} 个版本` : '0 个匹配版本'}
-      </span>
-      {pageCount > 1 && <div>
-        <button type="button" aria-controls={contentId} aria-disabled={safePage === 0}
-          onClick={() => safePage > 0 && setPage(safePage - 1)}>上一页</button>
-        <button type="button" aria-controls={contentId} aria-disabled={safePage >= pageCount - 1}
-          onClick={() => safePage < pageCount - 1 && setPage(safePage + 1)}>下一页</button>
-      </div>}
-    </nav>
+    <Pagination
+      className="workbench-release-pages"
+      page={safePage}
+      pageSize={releasesPerPage}
+      totalItems={filtered.length}
+      onPageChange={setPage}
+      itemLabel="个版本"
+      ariaLabel="版本更新记录分页"
+      controlsId={contentId}
+      alwaysShow
+    />
   </div>;
 }
 

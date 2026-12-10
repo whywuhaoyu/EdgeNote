@@ -1,6 +1,14 @@
 import type { BallShellAction, BallShellMotion } from './ball-shell';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
+import { useAppConfirmation } from './AppConfirmation';
+import { Pagination } from './Pagination';
+import {
+  SPIRIT_ACCESSORIES,
+  SPIRIT_PERSONAS,
+  resolveSpiritLevel,
+  resolveSpiritProactiveConfig,
+} from './spirit-companion';
 import {
   activeIslandPalette, activeNamedPalette, getSurfaceAppearance, islandThemes, islandThemeStyle, islandThemeTone,
   playIslandMotion, readWorkbenchThemeColors, surfaceMaterials, workbenchThemeColorSamples,
@@ -9,7 +17,7 @@ import { appearancePageIds, defaultPanelWidth, floatingBallEmptyModes, floatingI
 import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, NamedPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
 import { evaluateSpiritCompatibility } from './ball-spirit';
-import { getSpiritWeather, type WeatherSnapshot } from './api';
+import { getSpiritWeather, searchWeatherLocations, type WeatherLocationCandidate, type WeatherSnapshot } from './api';
 import { activeBallShell } from './ball-shell';
 import { ballShellScene } from './useBallShellMotion';
 import BallPresetSettings from './BallPresetSettings';
@@ -38,7 +46,7 @@ const ballPreviewStates = [['idle', '日常'], ['noTasks', '今日无待办'], [
   ['hover', '悬停'], ['pressed', '按下'], ['focus', '专注'], ['deadline', '临近截止'], ['due', '已到期'], ['overdue', '已逾期']] as const;
 type BallPreviewScene = typeof ballPreviewStates[number][0];
 export const appearanceNames = {
-  theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', quickPanel: '纸笺面板', workbench: '纸笺中心', typography: '字体',
+  theme: '主题', wallpaper: '背景图片', island: '纸笺岛', ball: '悬笺球', spirit: '纸灵伙伴', quickPanel: '纸笺面板', workbench: '纸笺中心', typography: '字体',
 } satisfies Record<AppearancePage, string>;
 const panelSizePresets = [
   { id: 'compact', label: '紧凑', width: 380, height: 480 },
@@ -227,30 +235,113 @@ export default function IslandAppearanceSettings({ settings, categories, default
     setInternalSurface(page);
     onSurfaceChange?.(page);
   };
+  const { showToast, showAlert } = useAppConfirmation();
   const [ballStudioTab, setBallStudioTab] = useState<'basic' | 'shell' | 'effect' | 'custom'>('basic');
-  const [weatherInput, setWeatherInput] = useState(settings.spiritWeatherCity ?? '');
+  const [selectedCatPage, setSelectedCatPage] = useState(0);
+  const currentWeatherLabel = settings.spiritWeatherLocation?.name || settings.spiritWeatherCity || '';
+  const [weatherInput, setWeatherInput] = useState(currentWeatherLabel);
   const [weatherTesting, setWeatherTesting] = useState(false);
-  const [weatherFeedback, setWeatherFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [weatherCandidates, setWeatherCandidates] = useState<WeatherLocationCandidate[]>([]);
+  const [latestWeather, setLatestWeather] = useState<WeatherSnapshot | null>(null);
   useEffect(() => {
-    setWeatherInput(settings.spiritWeatherCity ?? '');
-  }, [settings.spiritWeatherCity]);
-  const saveWeatherCity = () => {
+    setWeatherInput(currentWeatherLabel);
+    setWeatherCandidates([]);
+  }, [currentWeatherLabel]);
+
+  const spiritConfig = resolveSpiritProactiveConfig(settings.spiritProactiveConfig);
+  const updateSpiritConfig = (patch: Partial<typeof spiritConfig>) => {
+    update(current => ({
+      spiritProactiveConfig: {
+        ...resolveSpiritProactiveConfig(current.spiritProactiveConfig),
+        ...patch,
+      },
+    }));
+  };
+
+  const applyWeatherCandidate = (candidate: WeatherLocationCandidate) => {
+    setWeatherTesting(true);
+    setWeatherCandidates([]);
+    setWeatherInput(candidate.displayName);
+    void getSpiritWeather(candidate.displayName, {
+      force: true,
+      latitude: candidate.latitude,
+      longitude: candidate.longitude,
+      cacheTtlMinutes: spiritConfig.weatherIntervalMinutes,
+    }).then((snap: WeatherSnapshot) => {
+      setLatestWeather(snap);
+      update({
+        spiritWeatherCity: candidate.displayName,
+        spiritWeatherLocation: {
+          name: candidate.displayName,
+          latitude: candidate.latitude,
+          longitude: candidate.longitude,
+        },
+      });
+      showToast({
+        message: `${candidate.displayName}：${snap.condition} ${Math.round(snap.temperature)}°C（${Math.round(snap.tempMin)}°~${Math.round(snap.tempMax)}°）${snap.advice ? ` · ${snap.advice}` : ''}`,
+        tone: 'success',
+        durationMs: 4200,
+      });
+    }).catch(reason => {
+      showAlert({ title: '天气查询未完成', message: String(reason) });
+    }).finally(() => setWeatherTesting(false));
+  };
+
+  const searchOrQueryWeather = () => {
     const trimmed = weatherInput.trim();
     if (!trimmed) {
-      update({ spiritWeatherCity: null });
-      setWeatherFeedback({ ok: true, text: '已关闭天气提醒，保持完全离线。' });
+      update({ spiritWeatherCity: null, spiritWeatherLocation: null });
+      setWeatherCandidates([]);
+      setLatestWeather(null);
+      showToast({ message: '已关闭天气提醒，保持完全离线。', tone: 'info' });
       return;
     }
     setWeatherTesting(true);
-    setWeatherFeedback(null);
-    void getSpiritWeather(trimmed, true).then((snap: WeatherSnapshot) => {
-      update({ spiritWeatherCity: trimmed });
-      setWeatherFeedback({
-        ok: true,
-        text: `${snap.resolvedName}：${snap.condition} ${Math.round(snap.temperature)}°C（${Math.round(snap.tempMin)}°~${Math.round(snap.tempMax)}°）${snap.advice ? ` · ${snap.advice}` : ''}`,
+    void searchWeatherLocations(trimmed).then(list => {
+      if (list.length === 0) {
+        setWeatherCandidates([]);
+        showAlert({ title: '未找到该地区', message: `未找到「${trimmed}」，可尝试输入如「北京市朝阳区」「杭州市西湖区」。` });
+        return;
+      }
+      if (list.length === 1) {
+        applyWeatherCandidate(list[0]);
+        return;
+      }
+      setWeatherCandidates(list);
+      showToast({ message: `找到 ${list.length} 个匹配区县，请在下方点选目标位置。`, tone: 'info' });
+    }).catch(reason => {
+      showAlert({ title: '区县定位未完成', message: String(reason) });
+    }).finally(() => setWeatherTesting(false));
+  };
+
+  const refreshSavedWeather = () => {
+    const loc = settings.spiritWeatherLocation;
+    const cityName = loc?.name || settings.spiritWeatherCity?.trim();
+    if (!cityName) return;
+    setWeatherTesting(true);
+    void getSpiritWeather(cityName, {
+      force: true,
+      latitude: loc?.latitude,
+      longitude: loc?.longitude,
+      cacheTtlMinutes: spiritConfig.weatherIntervalMinutes,
+    }).then(snap => {
+      setLatestWeather(snap);
+      if (!loc && snap.latitude !== undefined && snap.longitude !== undefined) {
+        update({
+          spiritWeatherLocation: {
+            name: snap.resolvedName || cityName,
+            latitude: snap.latitude,
+            longitude: snap.longitude,
+          },
+        });
+      }
+      showToast({
+        message: `${snap.resolvedName || cityName}：${snap.condition} ${Math.round(snap.temperature)}°C（${Math.round(snap.tempMin)}°~${Math.round(snap.tempMax)}°）${snap.advice ? ` · ${snap.advice}` : ''}`,
+        tone: 'success',
+        durationMs: 4200,
       });
     }).catch(reason => {
-      setWeatherFeedback({ ok: false, text: String(reason) });
+      showAlert({ title: '天气查询未完成', message: String(reason) });
     }).finally(() => setWeatherTesting(false));
   };
   const [studioShellPreview, setStudioShellPreview] = useState<{ motion?: BallShellMotion; playKey: number }>();
@@ -311,19 +402,21 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [backdrop, setBackdrop] = useState<'light' | 'dark'>('dark');
   const [playback, setPlayback] = useState(0);
   const isBall = surface === 'ball';
+  const isSpirit = surface === 'spirit';
+  const isBallStage = isBall || isSpirit;
   const ballClockEnd = ballPreviewClock?.end;
   useEffect(() => {
-    if (!isBall || ballMode !== 'compact' || ballClockEnd === undefined) return;
+    if (!isBallStage || ballMode !== 'compact' || ballClockEnd === undefined) return;
     const timer = window.setInterval(() => {
       const now = Date.now();
       setBallPreviewClock(clock => clock?.end === ballClockEnd ? { ...clock, now } : clock);
       if (now >= ballClockEnd + (ballPreviewScene === 'deadline' ? ballDueFeedbackMs : 0)) window.clearInterval(timer);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isBall, ballMode, ballClockEnd, ballPreviewScene]);
+  }, [isBallStage, ballMode, ballClockEnd, ballPreviewScene]);
   const isQuickPanel = surface === 'quickPanel';
-  const mode = isBall ? ballMode : isQuickPanel ? quickPanelMode : islandMode;
-  const setMode = isBall ? setBallMode : isQuickPanel ? setQuickPanelMode : setIslandMode;
+  const mode = isBallStage ? ballMode : isQuickPanel ? quickPanelMode : islandMode;
+  const setMode = isBallStage ? setBallMode : isQuickPanel ? setQuickPanelMode : setIslandMode;
   const savedWidth = settings.islandWidth ?? islandWidthRange.default;
   const savedSideLength = settings.islandSideLength ?? islandSideLengthRange.default;
   const savedPanelHeight = settings.islandPanelHeight ?? islandPanelHeightRange.default;
@@ -382,7 +475,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   }
   const previousPreviewMode = useRef(mode);
   const previewSpeed = (mode === 'compact' ? settings.islandCollapseSpeed : settings.islandExpandSpeed) ?? 'standard';
-  const dock = isBall ? 'float' : chosenPreview ?? (settings.dock === 'float' ? 'top' : settings.dock);
+  const dock = isBallStage ? 'float' : chosenPreview ?? (settings.dock === 'float' ? 'top' : settings.dock);
   const sidePreviewDock = dock === 'left' || (dock === 'top' && settings.dock === 'left') ? 'left' : 'right';
   const theme = settings.islandTheme ?? 'warm';
   const placement = settings.islandCategoryPlacement ?? 'left';
@@ -412,7 +505,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const focusedPreview = content === 'auto';
   const previewSummary = selectedCategory?.name ?? `今日 ${exampleAgenda.length} 件待办`;
   const previewRows = categoryIsNotes ? exampleNotes : exampleAgenda;
-  const panelRows = isBall ? previewRows.slice(0, 2) : previewRows;
+  const panelRows = isBallStage ? previewRows.slice(0, 2) : previewRows;
   const previewCategories = panelCategoryShortcuts(categories, selectedCategory?.id ?? null, categories, settings);
   const previewCategoryIcons = resolveCategoryIcons(categories, defaultCategories);
   const previewCategoryDirectory = showPanelCategoryDirectory(previewCategories.length, categories.length, settings);
@@ -469,7 +562,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
     : summary ? '仅显示概况时保持当前形态。'
     : ballPreviewPhase !== 'deadline' ? '切换到「临近截止」可预览变形。' : '';
   const playbackHint = playbackPaused || ballMotionHint + ballMorphHint;
-  const canPlayMorph = isBall && !playbackPaused && !ballMorphHint;
+  const canPlayMorph = isBallStage && !playbackPaused && !ballMorphHint;
   const previewMorph = canPlayMorph && playingMorph;
   const ballPreviewShape = previewMorph ? 'capsule' : previewBallShapeBase;
   const ballDevicePixel = useBallDevicePixel();
@@ -493,7 +586,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
     : ballPreviewPhase === 'deadline' ? '距截止' : ballPreviewActivity === 'focus' ? '专注中' : undefined;
   const emptySceneReadout = previewBallDisplay === 'count' ? `未完成 ${previewBallCount} 项`
     : previewUpcoming ? `${previewUpcoming.label}，${previewUpcoming.title}` : previewBallSubject ?? '空闲';
-  const previewTarget = mode === 'compact' ? isBall ? 'ball' : 'island' : 'quickPanel';
+  const previewTarget = mode === 'compact' ? isBallStage ? 'ball' : 'island' : 'quickPanel';
   const ballAppearance = getSurfaceAppearance(settings, 'ball');
   const ballPreviewAppearance = { material: draftBase?.material ?? ballAppearance.material, opacity: draftBase?.opacity ?? ballAppearance.opacity };
   const { material: previewMaterial, opacity: previewOpacity } = previewTarget === 'ball'
@@ -573,13 +666,13 @@ export default function IslandAppearanceSettings({ settings, categories, default
   }, [canPlayMorph, playingMorph]);
   useLayoutEffect(() => {
     const stage = preview.current;
-    if (!stage || !isBall || ballMode !== 'compact') return;
+    if (!stage || !isBallStage || ballMode !== 'compact') return;
     const measure = () => setPreviewStageWidth(stage.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [isBall, ballMode]);
+  }, [isBallStage, ballMode]);
   const previewStates = <div className="island-settings-segments" aria-label="预览状态" role="group">
     {(Object.keys(previewModes) as PreviewMode[]).filter(state => !isQuickPanel || state !== 'compact').map(state => <button type="button" key={state} aria-label={`预览${previewModes[state]}`}
       aria-pressed={mode === state} onClick={() => setMode(state)}>{previewModes[state]}</button>)}
@@ -630,7 +723,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
           design={ballDesign} shellMotion={shellMotion} scenario={faceScene} playKey={effectiveBallPlayKey} surfaceOpacity={opacity}
           feedbackKey={previewMorph ? 'morph' : ballPreviewActivity === 'focus' ? 'focus' : undefined}
           motionEnabled={ballMotionEnabled}
-          spirit={Boolean(settings.floatingBallSpirit)}
+          spirit={Boolean(settings.floatingBallSpirit || isSpirit)}
+          spiritAccessory={settings.spiritAccessory}
           pointerRef={previewPointer}
           value={previewBallValue}
           progress={ballPreviewPhase === 'deadline' ? previewSeconds / 3600 : ballPreviewActivity === 'focus' ? previewSeconds / 1500 : undefined}
@@ -651,10 +745,10 @@ export default function IslandAppearanceSettings({ settings, categories, default
   })() : null;
 
   const visualPreview = <div className="island-preview appearance-desktop-preview" ref={preview} style={previewStyle} data-theme={theme} data-tone={themeTone}
-    data-category-placement={placement} data-dock={dock} data-state={mode} data-display={isBall ? previewBallDisplay : undefined}
+    data-category-placement={placement} data-dock={dock} data-state={mode} data-display={isBallStage ? previewBallDisplay : undefined}
     data-surface={previewMaterial} data-preview-object={previewTarget} data-surface-translucent={previewOpacity < 100 || undefined}
     data-real-backdrop-preview={Boolean(settings.realBackdropBlur && (previewMaterial !== 'paper' || previewOpacity < 100)) || undefined}
-    data-backdrop={backdrop} aria-hidden={isBall && mode === 'compact' ? undefined : true}>
+    data-backdrop={backdrop} aria-hidden={isBallStage && mode === 'compact' ? undefined : true}>
     {mode === 'compact' && dock === 'float' ? renderBallPreview(ballPreviewAppearance, '悬笺球预览') :
       mode === 'compact' ? <div className="island-preview-capsule" data-island-motion-part
         data-liquid-edge={previewLiquidGeom ? 'true' : undefined}
@@ -791,7 +885,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           }} />
       </section>
       <section className="island-appearance-options island-content-options" aria-label="显示内容">
-        <h2>显示内容<small>用于纸笺岛与纸笺面板</small></h2>
+        <h2>显示内容<small>用于纸笺岛与面板</small></h2>
         <AppearanceOptions hideLegend legend="显示内容" options={contentOptions} value={content}
           onChange={islandContent => update(islandContent === 'category'
             ? { islandContent, islandCategoryId: selectedCategory?.id ?? explicitCategory?.id ?? null }
@@ -811,7 +905,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <div className="island-visual-enhancements-grid">
           <label className="settings-row">
             <span>贴边液态内凹耳翼
-              <small id="island-liquid-edge-hint">收起贴边时采用表面张力内凹倒角，两侧耳翼外侧透明区不拦截桌面点击。</small></span>
+              <small id="island-liquid-edge-hint">贴边收起采用内凹倒角，外侧不拦截点击。</small></span>
             <input type="checkbox" role="switch" aria-label="贴边液态内凹耳翼" aria-describedby="island-liquid-edge-hint"
               checked={settings.islandLiquidEdge ?? false}
               onChange={event => {
@@ -822,8 +916,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
           <label className="settings-row">
             <span>真实桌面毛玻璃
               <small id="island-real-backdrop-hint">{islandNeedsTranslucentForBlur
-                ? '当前为 100% 不透明纸面，切换磨砂/亚克力或调低不透明度后生效。'
-                : '低频后台采样窗后桌面并实时柔焦，静止时自动降频降低 CPU 占用。'}</small></span>
+                ? '需切换磨砂/亚克力或调低不透明度后生效。'
+                : '采样窗后桌面实时柔焦，静止自动降频。'}</small></span>
             <input type="checkbox" role="switch" aria-label="真实桌面毛玻璃" aria-describedby="island-real-backdrop-hint"
               checked={settings.realBackdropBlur ?? false}
               onChange={event => {
@@ -842,8 +936,28 @@ export default function IslandAppearanceSettings({ settings, categories, default
           }}>一键切至磨砂玻璃 (82%)</button>
         </div>}
       </section>
+      <section className="island-appearance-options island-motion-settings" aria-labelledby="island-motion-heading">
+        <div className="island-motion-heading">
+          <h2 id="island-motion-heading">展开动效</h2>
+          <button type="button" className="plain-button island-preview-replay" disabled={effectiveMotion === 'off'}
+            onClick={() => { if (mode === 'compact') setMode('peek'); setPlayback(value => value + 1); }}><Icon name="play" size={14} />播放动效</button>
+        </div>
+        <AppearanceOptions hideLegend legend="展开动效" options={motionOptions} value={motion}
+          onChange={islandMotion => update({ islandMotion })} />
+        {motion !== 'off' && (settings.reducedMotion || systemReduced) &&
+          <p className="island-setting-hint">{systemReduced ? '系统已关闭动画' : '减少动效已开启'}</p>}
+      </section>
+      <section className="island-appearance-options island-dimension-settings" aria-labelledby="island-dimension-title">
+        <h2 id="island-dimension-title">尺寸调节</h2>
+        <IslandSizeSetting id="island-width" label="顶部胶囊宽度" resetLabel="恢复默认宽度" range={islandWidthRange} value={width}
+          onPreview={value => { setWidth(value); setChosenPreview('top'); setMode('compact'); }}
+          onSave={islandWidth => update({ islandWidth })} />
+        <IslandSizeSetting id="island-side-length" label="侧边收起条长度" resetLabel="恢复默认侧边长度" range={islandSideLengthRange} value={sideLength}
+          onPreview={value => { setSideLength(value); setChosenPreview(sidePreviewDock); setMode('compact'); }}
+          onSave={islandSideLength => update({ islandSideLength })} />
+      </section>
     </div>
-    <div className="island-appearance-aside island-appearance-preview-row">
+    <aside className="island-appearance-aside island-preview-aside">
       <section className="island-appearance-options island-preview-settings" aria-label="纸笺岛预览">
         <div className="island-preview-header">
           <strong>纸笺岛预览</strong>
@@ -856,29 +970,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
           </div>
         </div>
         {visualPreview}
-        <div className="island-preview-footer">{previewBackdrop}<small>位置与状态仅供预览</small></div>
+        <div className="island-preview-footer">{previewBackdrop}<small>仅供实时预览</small></div>
       </section>
-      <div className="island-appearance-form island-adjustments"><section className="island-appearance-options island-motion-settings" aria-labelledby="island-motion-heading">
-          <div className="island-motion-heading">
-            <h2 id="island-motion-heading">展开动效</h2>
-            <button type="button" className="plain-button island-preview-replay" disabled={effectiveMotion === 'off'}
-              onClick={() => { if (mode === 'compact') setMode('peek'); setPlayback(value => value + 1); }}><Icon name="play" size={14} />播放动效</button>
-          </div>
-          <AppearanceOptions hideLegend legend="展开动效" options={motionOptions} value={motion}
-            onChange={islandMotion => update({ islandMotion })} />
-          {motion !== 'off' && (settings.reducedMotion || systemReduced) &&
-            <p className="island-setting-hint">{systemReduced ? '系统已关闭动画' : '减少动效已开启'}</p>}
-      </section>
-      <section className="island-appearance-options island-dimension-settings" aria-labelledby="island-dimension-title">
-        <h2 id="island-dimension-title">尺寸调节</h2>
-        <IslandSizeSetting id="island-width" label="顶部胶囊宽度" resetLabel="恢复默认宽度" range={islandWidthRange} value={width}
-          onPreview={value => { setWidth(value); setChosenPreview('top'); setMode('compact'); }}
-          onSave={islandWidth => update({ islandWidth })} />
-        <IslandSizeSetting id="island-side-length" label="侧边收起条长度" resetLabel="恢复默认侧边长度" range={islandSideLengthRange} value={sideLength}
-          onPreview={value => { setSideLength(value); setChosenPreview(sidePreviewDock); setMode('compact'); }}
-          onSave={islandSideLength => update({ islandSideLength })} />
-      </section></div>
-    </div>
+    </aside>
   </div>;
 
   const quickPanelSettings = <div className="island-appearance-pane quick-panel-appearance">
@@ -930,7 +1024,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
             visibleLabel="高度"
             onPreview={value => { setPanelHeight(value); setQuickPanelMode('peek'); }}
             onSave={islandPanelHeight => update({ islandPanelHeight })} />
-          <p className="settings-floating-island-hint">在此按预设或滑杆统一调整宽高（{islandPanelWidthRange.min}–{islandPanelWidthRange.max} × {islandPanelHeightRange.min}–{islandPanelHeightRange.max}），展开面板后也可直接拖动外侧细边微调。</p>
+          <p className="settings-floating-island-hint">支持预设、滑杆或直接拖动面板细边微调。</p>
         </section>
       </div>
       <section className="island-appearance-options quick-panel-category-settings" aria-label="面板分类显示">
@@ -977,22 +1071,31 @@ export default function IslandAppearanceSettings({ settings, categories, default
             </PaperSelect>
           </label>
         </div>
-        {panelCategoryMode === 'selected' && <fieldset className="quick-panel-category-list">
-          <legend className="sr-only">选择要展示的分类</legend>
-          {categories.map(category => <label key={category.id}>
-            <input type="checkbox" checked={settings.islandPanelCategoryIds?.includes(category.id) ?? false}
-              onChange={event => {
-                const checked = event.target.checked;
-                setQuickPanelMode('peek');
-                update(current => {
-                  const selected = new Set(current.islandPanelCategoryIds);
-                  if (checked) selected.add(category.id); else selected.delete(category.id);
-                  return { islandPanelCategoryIds: [...selected] };
-                });
-              }} />
-            <span>{category.name}</span>
-          </label>)}
-        </fieldset>}
+        {panelCategoryMode === 'selected' && (() => {
+          const perPage = 12;
+          const safeCatPage = Math.min(selectedCatPage, Math.max(0, Math.ceil(categories.length / perPage) - 1));
+          const visibleCategories = categories.slice(safeCatPage * perPage, safeCatPage * perPage + perPage);
+          return <>
+            <fieldset className="quick-panel-category-list">
+              <legend className="sr-only">选择要展示的分类</legend>
+              {visibleCategories.map(category => <label key={category.id}>
+                <input type="checkbox" checked={settings.islandPanelCategoryIds?.includes(category.id) ?? false}
+                  onChange={event => {
+                    const checked = event.target.checked;
+                    setQuickPanelMode('peek');
+                    update(current => {
+                      const selected = new Set(current.islandPanelCategoryIds);
+                      if (checked) selected.add(category.id); else selected.delete(category.id);
+                      return { islandPanelCategoryIds: [...selected] };
+                    });
+                  }} />
+                <span>{category.name}</span>
+              </label>)}
+            </fieldset>
+            <Pagination page={safeCatPage} pageSize={perPage} totalItems={categories.length}
+              onPageChange={setSelectedCatPage} itemLabel="个分类" ariaLabel="指定分类分页" compact />
+          </>;
+        })()}
       </section>
     </div>
     <aside className="island-appearance-aside quick-panel-preview-aside">
@@ -1037,8 +1140,260 @@ export default function IslandAppearanceSettings({ settings, categories, default
 
   const objectIcon = (page: AppearancePage) => page === 'theme' ? <OutlineIcon name="layers" size={16} />
     : page === 'wallpaper' ? <OutlineIcon name="picture" size={16} />
+    : page === 'spirit' ? <OutlineIcon name="spark" size={16} />
     : page === 'quickPanel' || page === 'workbench' ? <Icon name={page === 'quickPanel' ? 'list' : 'board'} size={16} />
     : <span className="appearance-object-mark" aria-hidden="true">{page === 'typography' ? 'Aa' : null}</span>;
+
+  const spiritLevel = resolveSpiritLevel(settings.spiritStats);
+  const activePersona = SPIRIT_PERSONAS.find(item => item.id === (settings.spiritPersona ?? 'scholar')) ?? SPIRIT_PERSONAS[0];
+  const spiritEnabled = settings.floatingBallSpirit ?? false;
+  const spiritCompat = evaluateSpiritCompatibility({
+    spirit: spiritEnabled,
+    design: ballDesign,
+    shellMotion,
+    appearance: legacyBallAppearance,
+    effectDesign: resolvedScene.effect?.design,
+  });
+
+  const spiritMainPane = <div className="ball-studio-main spirit-studio-main">
+    <header className="settings-page-header">
+      <h2>纸灵伙伴</h2>
+      <p>性格装扮、主动提醒节律与精准区县天气</p>
+    </header>
+
+    <section className="island-appearance-options spirit-profile-card" aria-label="纸灵成长档案">
+      <div className="spirit-profile-head">
+        <div className="spirit-profile-title">
+          <span className="spirit-level-badge">Lv.{spiritLevel.level}</span>
+          <strong>{spiritLevel.title}</strong>
+          <small>{activePersona.label}</small>
+        </div>
+        <span className="spirit-profile-score">
+          {spiritLevel.nextScore ? `成长值 ${spiritLevel.score} / ${spiritLevel.nextScore}` : `已满级 · ${spiritLevel.score}`}
+        </span>
+      </div>
+      <div className="spirit-progress-track" aria-hidden="true">
+        <span style={{ width: `${Math.round(spiritLevel.progress * 100)}%` }} />
+      </div>
+      <div className="spirit-profile-metrics">
+        <div><strong>{settings.spiritStats?.totalCompleted ?? 0}</strong><span>完成待办</span></div>
+        <div><strong>{settings.spiritStats?.totalFocusMinutes ?? 0}</strong><span>专注分钟</span></div>
+        <div><strong>{settings.spiritStats?.totalPets ?? 0}</strong><span>摸头互动</span></div>
+      </div>
+    </section>
+
+    <section className="island-appearance-options spirit-section-card" aria-label="状态与装扮">
+      <h2>状态与装扮</h2>
+      <label className="settings-row">
+        <span>启用纸灵表情<small>在桌面悬笺球展示灵动表情与主动陪伴</small></span>
+        <input type="checkbox" role="switch" aria-label="启用纸灵表情" checked={spiritEnabled}
+          onChange={event => {
+            setBallMode('compact');
+            update({ floatingBallSpirit: event.target.checked });
+          }} />
+      </label>
+      {spiritEnabled && spiritCompat.notices.length > 0 && (
+        <div className="spirit-compat-pill" role="status" title={spiritCompat.notices.join('；')}>
+          <OutlineIcon name="info" size={14} />
+          <span>已自动避让冲突球面/壳效，关闭纸灵自动还原</span>
+        </div>
+      )}
+      <div className="spirit-group-block">
+        <div className="spirit-group-head">
+          <span>性格人设</span>
+          <small>{activePersona.tag}</small>
+        </div>
+        <div className="island-settings-segments spirit-persona-segments" role="group" aria-label="纸灵性格">
+          {SPIRIT_PERSONAS.map(item => (
+            <button key={item.id} type="button"
+              aria-pressed={(settings.spiritPersona ?? 'scholar') === item.id}
+              onClick={() => update({ spiritPersona: item.id })}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="spirit-group-block">
+        <div className="spirit-group-head">
+          <span>头饰与配饰</span>
+          <small>跟随眼神与弹跳</small>
+        </div>
+        <div className="spirit-accessory-grid" role="group" aria-label="纸灵配饰">
+          {SPIRIT_ACCESSORIES.map(item => (
+            <button key={item.id} type="button" className="spirit-accessory-chip"
+              aria-pressed={(settings.spiritAccessory ?? 'none') === item.id}
+              onClick={() => {
+                setBallMode('compact');
+                update({ spiritAccessory: item.id });
+              }}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <section className="island-appearance-options spirit-section-card" aria-label="主动提醒与节奏">
+      <h2>主动提醒与时间间隔</h2>
+      <label className="settings-row">
+        <span>开启主动提醒气泡<small>全屏或专注输入时自动静默</small></span>
+        <input type="checkbox" role="switch" aria-label="开启主动提醒气泡" checked={!settings.spiritProactiveMuted}
+          onChange={event => update({ spiritProactiveMuted: !event.target.checked })} />
+      </label>
+      {!settings.spiritProactiveMuted && <>
+        <div className="spirit-group-block">
+          <div className="spirit-group-head"><span>触发场景</span><small>按需独立开关</small></div>
+          <div className="spirit-trigger-pills" role="group" aria-label="主动提醒场景">
+            {([
+              ['dueSoon', '临期提醒'],
+              ['overdue', '逾期复催'],
+              ['focus', '专注达成'],
+              ['complete', '完成欢呼'],
+              ['greeting', '节气问候'],
+              ['weather', '天气播报'],
+              ['rest', '久坐关怀'],
+            ] as const).map(([key, label]) => (
+              <button key={key} type="button" className="spirit-trigger-pill"
+                aria-pressed={spiritConfig[key]}
+                onClick={() => updateSpiritConfig({ [key]: !spiritConfig[key] })}>
+                {spiritConfig[key] && <Icon name="check" size={12} />}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="spirit-timing-rows">
+          <div className="settings-row">
+            <span>临期提前提醒</span>
+            <div className="island-settings-segments" role="group" aria-label="临期提前提醒分钟">
+              {[5, 10, 15, 30].map(m => (
+                <button key={m} type="button" aria-pressed={spiritConfig.dueSoonMinutes === m}
+                  onClick={() => updateSpiritConfig({ dueSoonMinutes: m })}>{m}分</button>
+              ))}
+            </div>
+          </div>
+          <div className="settings-row">
+            <span>逾期复催间隔</span>
+            <div className="island-settings-segments" role="group" aria-label="逾期复催间隔">
+              {([[0, '仅一次'], [15, '15分'], [30, '30分'], [60, '60分']] as const).map(([m, label]) => (
+                <button key={m} type="button" aria-pressed={spiritConfig.overdueIntervalMinutes === m}
+                  onClick={() => updateSpiritConfig({ overdueIntervalMinutes: m })}>{label}</button>
+              ))}
+            </div>
+          </div>
+          <div className="settings-row">
+            <span>气泡最小冷却</span>
+            <div className="island-settings-segments" role="group" aria-label="气泡最小冷却间隔">
+              {[1, 2, 5, 10].map(m => (
+                <button key={m} type="button" aria-pressed={spiritConfig.minGapMinutes === m}
+                  onClick={() => updateSpiritConfig({ minGapMinutes: m })}>{m}分</button>
+              ))}
+            </div>
+          </div>
+          <div className="settings-row">
+            <span>气泡停留时长</span>
+            <div className="island-settings-segments" role="group" aria-label="气泡停留时长">
+              {[3, 5, 8].map(s => (
+                <button key={s} type="button" aria-pressed={spiritConfig.bubbleDurationSeconds === s}
+                  onClick={() => updateSpiritConfig({ bubbleDurationSeconds: s })}>{s}秒</button>
+              ))}
+            </div>
+          </div>
+          <div className="settings-row">
+            <span>专注倒计时时长</span>
+            <div className="island-settings-segments" role="group" aria-label="专注倒计时时长">
+              {[15, 25, 45].map(m => (
+                <button key={m} type="button" aria-pressed={(settings.focusDurationMinutes ?? 25) === m}
+                  onClick={() => update({ focusDurationMinutes: m })}>{m}分</button>
+              ))}
+            </div>
+          </div>
+          <div className="settings-row">
+            <span>久坐活动提醒</span>
+            <div className="island-settings-segments" role="group" aria-label="久坐活动间隔">
+              {([[0, '关闭'], [45, '45分'], [60, '60分'], [90, '90分']] as const).map(([m, label]) => (
+                <button key={m} type="button"
+                  aria-pressed={(spiritConfig.rest ? spiritConfig.restIntervalMinutes : 0) === m}
+                  onClick={() => updateSpiritConfig(m === 0 ? { rest: false } : { rest: true, restIntervalMinutes: m })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="settings-row spirit-quiet-row">
+            <span>免打扰时段<small>时段内暂停一切主动冒泡</small></span>
+            <div className="spirit-quiet-controls">
+              <input type="checkbox" role="switch" aria-label="开启免打扰时段"
+                checked={spiritConfig.quietHoursEnabled}
+                onChange={event => updateSpiritConfig({ quietHoursEnabled: event.target.checked })} />
+              {spiritConfig.quietHoursEnabled && (
+                <div className="spirit-quiet-times">
+                  <input type="time" aria-label="免打扰开始时间" value={spiritConfig.quietStart}
+                    onChange={event => { if (event.target.value) updateSpiritConfig({ quietStart: event.target.value }); }} />
+                  <span aria-hidden="true">至</span>
+                  <input type="time" aria-label="免打扰结束时间" value={spiritConfig.quietEnd}
+                    onChange={event => { if (event.target.value) updateSpiritConfig({ quietEnd: event.target.value }); }} />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </>}
+    </section>
+
+    <section className="island-appearance-options spirit-section-card" aria-label="精准区县天气">
+      <h2>精准区县天气</h2>
+      <div className="settings-row spirit-weather-row">
+        <span>所在区 / 县<small>{currentWeatherLabel ? `已定位：${currentWeatherLabel}` : '留空保持完全离线'}</small></span>
+        <div className="spirit-weather-controls">
+          <input type="text" aria-label="区县或城市名称" placeholder="如：北京市朝阳区、西湖区"
+            maxLength={40} value={weatherInput}
+            onChange={event => setWeatherInput(event.target.value)}
+            onKeyDown={event => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              searchOrQueryWeather();
+            }} />
+          <button type="button" className="plain-button" disabled={weatherTesting} onClick={searchOrQueryWeather}>
+            {weatherTesting ? '搜索中…' : weatherInput.trim() ? '搜索区县' : '关闭'}
+          </button>
+          {currentWeatherLabel && (
+            <button type="button" className="plain-button" disabled={weatherTesting} onClick={refreshSavedWeather}>
+              刷新
+            </button>
+          )}
+        </div>
+      </div>
+      {weatherCandidates.length > 0 && (
+        <div className="spirit-weather-candidates" role="listbox" aria-label="选择精确区县">
+          {weatherCandidates.map(candidate => (
+            <button key={`${candidate.displayName}-${candidate.latitude}`} type="button" className="spirit-weather-candidate"
+              onClick={() => applyWeatherCandidate(candidate)}>
+              <strong>{candidate.displayName}</strong>
+              <small>{candidate.latitude.toFixed(2)}°N, {candidate.longitude.toFixed(2)}°E</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {latestWeather && (
+        <div className="spirit-weather-now">
+          <strong>{latestWeather.resolvedName}</strong>
+          <span>{latestWeather.condition} {Math.round(latestWeather.temperature)}°C（{Math.round(latestWeather.tempMin)}° ~ {Math.round(latestWeather.tempMax)}°）</span>
+          {latestWeather.advice && <small>{latestWeather.advice}</small>}
+        </div>
+      )}
+      <div className="settings-row">
+        <span>天气静默刷新间隔</span>
+        <div className="island-settings-segments" role="group" aria-label="天气刷新间隔">
+          {([[30, '30分'], [45, '45分'], [60, '60分'], [120, '2小时']] as const).map(([m, label]) => (
+            <button key={m} type="button" aria-pressed={spiritConfig.weatherIntervalMinutes === m}
+              onClick={() => updateSpiritConfig({ weatherIntervalMinutes: m })}>{label}</button>
+          ))}
+        </div>
+      </div>
+    </section>
+  </div>;
 
   return <div className="island-appearance-page" data-surface={surface} data-sidebar-nav={hideTopNav || undefined}>
     {!hideTopNav && <div className="appearance-navigation" onKeyDown={event => {
@@ -1075,8 +1430,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
         </div>
       </section>}
     </div>}
-    {isBall ? <div className="island-appearance-pane island-ball-appearance island-ball-studio">
-      <div className="ball-studio-main">
+    {isBallStage ? <div className="island-appearance-pane island-ball-appearance island-ball-studio">
+      {isSpirit ? spiritMainPane : <div className="ball-studio-main">
         <header className="settings-page-header ball-studio-header">
           <div>
             <h2 id="island-ball-title">悬笺球</h2>
@@ -1122,80 +1477,27 @@ export default function IslandAppearanceSettings({ settings, categories, default
                 setBallPreviewState('noTasks');
                 if (floatingBallEmptyMode !== ballEmptyMode) update({ floatingBallEmptyMode });
               }} />
-            {(() => {
-              const spiritEnabled = settings.floatingBallSpirit ?? false;
-              const compat = evaluateSpiritCompatibility({
-                spirit: spiritEnabled,
-                design: ballDesign,
-                shellMotion,
-                appearance: legacyBallAppearance,
-                effectDesign: resolvedScene.effect?.design,
-              });
-              return <>
-                <label className="settings-row island-ball-spirit-toggle">
-                  <span>灵动双眼（纸灵）
-                    <small id="ball-spirit-hint">球面显示阻尼弹簧动态表情，随指针移动视线并响应专注、临近截止与完成状态。</small></span>
-                  <input type="checkbox" role="switch" aria-describedby="ball-spirit-hint"
-                    aria-label="灵动双眼（纸灵）" checked={spiritEnabled}
-                    onChange={event => {
-                      setBallMode('compact');
-                      update({ floatingBallSpirit: event.target.checked });
-                    }} />
-                </label>
-                {spiritEnabled && compat.notices.length > 0 && (
-                  <p className="island-setting-hint" role="status">
-                    已自动避让冲突项：{compat.notices.join('；')}（关闭纸灵后自动恢复原效果）。
-                  </p>
+            <label className="settings-row island-ball-spirit-toggle">
+              <span>灵动双眼（纸灵）<small id="ball-spirit-hint">球面动态表情与主动陪伴</small></span>
+              <input type="checkbox" role="switch" aria-describedby="ball-spirit-hint"
+                aria-label="灵动双眼（纸灵）" checked={spiritEnabled}
+                onChange={event => {
+                  setBallMode('compact');
+                  update({ floatingBallSpirit: event.target.checked });
+                }} />
+            </label>
+            {spiritEnabled && (
+              <div className="spirit-entry-bar">
+                {spiritCompat.notices.length > 0 && (
+                  <span className="spirit-compat-pill" title={spiritCompat.notices.join('；')}>
+                    <OutlineIcon name="info" size={13} />已自动避让冲突球面
+                  </span>
                 )}
-                {spiritEnabled && (
-                  <div className="spirit-companion-settings">
-                    <label className="settings-row">
-                      <span>主动提醒气泡与节气问候
-                        <small id="ball-spirit-proactive-hint">临期/逾期提醒、专注达成、完成待办与节气调休主动冒泡；全屏或编辑时自动静默。</small></span>
-                      <input type="checkbox" role="switch" aria-describedby="ball-spirit-proactive-hint"
-                        aria-label="主动提醒气泡与节气问候" checked={!settings.spiritProactiveMuted}
-                        onChange={event => update({ spiritProactiveMuted: !event.target.checked })} />
-                    </label>
-                    <div className="settings-row">
-                      <span>专注倒计时时长
-                        <small>用于悬笺球与面板快捷专注计时（默认 25 分钟）。</small></span>
-                      <div className="island-settings-segments" role="group" aria-label="专注倒计时时长">
-                        {[15, 25, 45].map(minutes => (
-                          <button key={minutes} type="button"
-                            aria-pressed={(settings.focusDurationMinutes ?? 25) === minutes}
-                            onClick={() => update({ focusDurationMinutes: minutes })}>
-                            {minutes} 分钟
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="settings-row spirit-weather-row">
-                      <span>天气主动提醒（可选联网）
-                        <small>填写城市名后每 45 分钟静默查询 Open-Meteo 免费公开天气，留空保持完全离线。</small></span>
-                      <div className="spirit-weather-controls">
-                        <input type="text" aria-label="天气城市" placeholder="如：北京、上海（留空关闭）"
-                          maxLength={40} value={weatherInput}
-                          onChange={event => setWeatherInput(event.target.value)}
-                          onKeyDown={event => {
-                            if (event.key !== 'Enter') return;
-                            event.preventDefault();
-                            saveWeatherCity();
-                          }} />
-                        <button type="button" className="plain-button" disabled={weatherTesting} onClick={saveWeatherCity}>
-                          {weatherTesting ? '查询中…' : weatherInput.trim() ? '保存并查询' : '关闭'}
-                        </button>
-                      </div>
-                    </div>
-                    {weatherFeedback && (
-                      <p className="island-setting-hint" role={weatherFeedback.ok ? 'status' : 'alert'}
-                        data-error={!weatherFeedback.ok || undefined}>
-                        {weatherFeedback.text}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </>;
-            })()}
+                <button type="button" className="plain-button spirit-goto-button" onClick={() => setSurface('spirit')}>
+                  <OutlineIcon name="spark" size={14} />纸灵性格、配饰与提醒设置 →
+                </button>
+              </div>
+            )}
             <label className="settings-row island-ball-auto-shape">
               <span>临近截止时自动变形
                 <small id="ball-auto-shape-hint">{!ballMotionEnabled ? '开启减少动效时暂停自动变形。'
@@ -1238,16 +1540,22 @@ export default function IslandAppearanceSettings({ settings, categories, default
             if (draft) { setBallMode('compact'); if (!ballDraft) setBallPreviewState('idle'); }
             setLibraryPreview(draft);
           }} />}
-      </div>
+      </div>}
       <aside className="island-appearance-aside ball-studio-preview" aria-label="实时预览">
         <section className="island-appearance-options island-preview-settings island-ball-preview-settings" aria-label="悬笺球预览">
           <div className="ball-studio-preview-top">
-            <strong>实时预览</strong>
+            <strong>{isSpirit ? '纸灵实时预览' : '实时预览'}</strong>
             <div className="island-settings-segments ball-studio-backdrop-toggle" role="group" aria-label="预览桌面">
               <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>浅底</button>
               <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>深底</button>
             </div>
           </div>
+          {isSpirit && (
+            <div className="spirit-preview-bubble" aria-live="polite">
+              <small>{activePersona.label} · 气泡示例</small>
+              <p>{activePersona.sample}</p>
+            </div>
+          )}
           <div className="ball-studio-stage-wrap">
             {visualPreview}
             {ballMode === 'compact' && <span className="ball-studio-stage-tip" aria-hidden="true">悬停或按住预览球实测手感</span>}
@@ -1301,20 +1609,20 @@ function WallpaperSettings({ image, update }: {
   image?: BackgroundImage;
   update: (change: (current: Settings) => Partial<Settings>) => void;
 }) {
+  const { showAlert, showToast } = useAppConfirmation();
   const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [draftOpacity, setDraftOpacity] = useState<number>();
   useEffect(() => setDraftOpacity(undefined), [image?.dataUrl, image?.opacity]);
 
   async function choose(file: File) {
-    setError('');
     setBusy(true);
     try {
       const dataUrl = await prepareBackgroundImage(file);
       update(current => ({ backgroundImage: { dataUrl, opacity: current.backgroundImage?.opacity ?? backgroundImageOpacity.default } }));
+      showToast({ message: '背景图片已更新。', tone: 'success' });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '背景图片无法读取，请重试。');
+      showAlert({ title: '背景图片读取失败', message: reason instanceof Error ? reason.message : '背景图片无法读取，请重试。' });
     } finally {
       setBusy(false);
     }
@@ -1332,27 +1640,26 @@ function WallpaperSettings({ image, update }: {
             if (file && !busy) void choose(file);
           }} />
         {image && <button type="button" className="plain-button" disabled={busy} onClick={() => {
-          setError('');
           update(() => ({ backgroundImage: undefined }));
+          showToast({ message: '已移除背景图片。', tone: 'info' });
         }}>移除图片</button>}
         <button type="button" className="primary-button" disabled={busy} onClick={() => picker.current?.click()}>
-          <Icon name="folderOpen" size={15} />{busy ? '正在处理图片…' : image ? '替换图片' : '选择图片'}
+          <Icon name="folderOpen" size={15} />{busy ? '正在处理…' : image ? '替换图片' : '选择图片'}
         </button>
       </div>
     </div>
-    <p className="island-setting-hint">纸笺中心和展开后的纸笺面板共用这张图。支持 JPG、PNG、WebP，图片会随当前资料库保存。</p>
-    {error && <p className="palette-generator-error" role="alert">{error}</p>}
+    <p className="island-setting-hint">支持 JPG / PNG / WebP，用于纸笺中心与展开面板。</p>
     {imagePreview && <>
+      <div className="wallpaper-previews" role="group" aria-label="背景图片预览">
+        <div className="wallpaper-preview-sheet"><WindowBackground image={imagePreview} /><strong>纸笺中心</strong><span>项目评审纪要</span></div>
+        <div className="wallpaper-preview-sheet"><WindowBackground image={imagePreview} /><strong>纸笺面板</strong><span>检查本周待办</span></div>
+      </div>
       <div className="wallpaper-opacity">
         <IslandSizeSetting id="paper-background-opacity" label="图片不透明度" resetLabel="恢复图片默认不透明度"
           unit="%" range={backgroundImageOpacity} value={imagePreview.opacity} onPreview={setDraftOpacity} onSave={opacity => {
             update(current => current.backgroundImage?.dataUrl === imagePreview.dataUrl
               ? { backgroundImage: { ...current.backgroundImage, opacity } } : {});
           }} />
-      </div>
-      <div className="wallpaper-previews" role="group" aria-label="背景图片预览">
-        <div className="wallpaper-preview-sheet"><WindowBackground image={imagePreview} /><strong>纸笺中心</strong><span>项目评审纪要</span></div>
-        <div className="wallpaper-preview-sheet"><WindowBackground image={imagePreview} /><strong>纸笺面板</strong><span>检查本周待办</span></div>
       </div>
     </>}
   </section>;

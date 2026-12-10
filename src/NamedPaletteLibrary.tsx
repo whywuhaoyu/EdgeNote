@@ -5,6 +5,7 @@ import { islandThemeStyle } from './island-appearance';
 import { paletteNameAvailable } from './PaletteGenerator';
 import { paletteNameLimit } from './types';
 import { Icon } from './icons';
+import { Pagination } from './Pagination';
 import './named-palette-library.css';
 
 const palettesPerPage = 5;
@@ -29,8 +30,6 @@ export default function NamedPaletteLibrary({ palettes, selected, revealId, onRe
   const focusRename = useRef<string>();
   const pageCount = Math.max(1, Math.ceil(palettes.length / palettesPerPage));
   const visiblePage = Math.min(page, pageCount - 1);
-  const pageButtons = Math.min(pageCount, 5);
-  const firstPageButton = Math.max(0, Math.min(visiblePage - Math.floor(pageButtons / 2), pageCount - pageButtons));
   const firstItem = visiblePage * palettesPerPage;
   const visiblePalettes = palettes.slice(firstItem, firstItem + palettesPerPage);
   const savedRow = useRef<HTMLLIElement>(null);
@@ -110,15 +109,14 @@ export default function NamedPaletteLibrary({ palettes, selected, revealId, onRe
           </>}
       </li>)}
     </ul>}
-    {pageCount > 1 && <nav className="named-palette-pagination" aria-label="配色分页">
-      <span className="sr-only" role="status">第 {visiblePage + 1} 页，共 {pageCount} 页</span>
-      <button type="button" className="plain-button" aria-controls="named-palette-list" disabled={visiblePage === 0}
-        onClick={() => setPage(visiblePage - 1)}>上一页</button>
-      {Array.from({ length: pageButtons }, (_, offset) => firstPageButton + offset).map(index => <button type="button" key={index} className="plain-button"
-        aria-controls="named-palette-list" aria-label={`第 ${index + 1} 页`} aria-current={index === visiblePage ? 'page' : undefined}
-        onClick={() => setPage(index)}>{index + 1}</button>)}
-      <button type="button" className="plain-button" aria-controls="named-palette-list" disabled={visiblePage === pageCount - 1}
-        onClick={() => setPage(visiblePage + 1)}>下一页</button>
-    </nav>}
+    <Pagination
+      page={visiblePage}
+      pageSize={palettesPerPage}
+      totalItems={palettes.length}
+      onPageChange={setPage}
+      itemLabel="套配色"
+      ariaLabel="配色分页"
+      controlsId="named-palette-list"
+    />
   </section>;
 }

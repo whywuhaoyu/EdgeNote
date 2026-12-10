@@ -350,35 +350,12 @@
 }
 
 /* Pagination Footer */
-.workbench-release-pages {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+.workbench-release-pages.app-pagination {
+  margin-top: 0;
   padding: 9px 20px;
   border-top: 1px solid var(--workbench-divider);
   background: color-mix(in srgb, var(--surface) 74%, var(--paper));
-  color: var(--muted);
-  font: 400 1.2rem/1 var(--stitch-sans);
-  font-variant-numeric: tabular-nums;
 }
-.workbench-release-pages > div { display: flex; gap: 6px; margin-inline-start: auto; }
-.workbench-release-pages button {
-  min-height: 29px;
-  padding: 3px 11px;
-  border: 1px solid var(--workbench-divider);
-  border-radius: 7px;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 1.2rem;
-  white-space: nowrap;
-}
-.workbench-release-pages button:not([aria-disabled=true]):hover {
-  background: var(--palette-hover, var(--soft));
-  color: var(--accent-strong, var(--accent));
-}
-.workbench-release-pages button[aria-disabled=true] { cursor: not-allowed; opacity: 0.5; }
 
 /* Usage Guide + Shortcut Matrix */
 .workbench-info-guide {

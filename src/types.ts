@@ -132,8 +132,59 @@ export const uiFontScaleRange = { min: 90, max: 120, step: 5, default: 100 } as 
 export const surfaceMaterialIds = ['paper', 'frosted', 'clear', 'acrylic', 'gradient'] as const;
 export type SurfaceMaterial = typeof surfaceMaterialIds[number];
 export type AppearanceSurface = 'island' | 'ball' | 'quickPanel' | 'workbench';
-export const appearancePageIds = ['theme', 'wallpaper', 'island', 'ball', 'quickPanel', 'workbench', 'typography'] as const;
+export const appearancePageIds = ['theme', 'wallpaper', 'island', 'ball', 'spirit', 'quickPanel', 'workbench', 'typography'] as const;
 export type AppearancePage = typeof appearancePageIds[number];
+export const spiritPersonaIds = ['scholar', 'cheerful', 'concise', 'strict'] as const;
+export type SpiritPersona = typeof spiritPersonaIds[number];
+export const spiritAccessoryIds = ['none', 'sprout', 'headphones', 'glasses', 'crown', 'ribbon'] as const;
+export type SpiritAccessory = typeof spiritAccessoryIds[number];
+export interface SpiritWeatherLocation {
+  name: string;
+  latitude: number;
+  longitude: number;
+}
+export interface SpiritProactiveConfig {
+  dueSoon: boolean;
+  overdue: boolean;
+  focus: boolean;
+  complete: boolean;
+  greeting: boolean;
+  weather: boolean;
+  rest: boolean;
+  dueSoonMinutes: number;
+  overdueIntervalMinutes: number;
+  minGapMinutes: number;
+  bubbleDurationSeconds: number;
+  quietHoursEnabled: boolean;
+  quietStart: string;
+  quietEnd: string;
+  restIntervalMinutes: number;
+  weatherIntervalMinutes: number;
+}
+export interface SpiritStats {
+  totalCompleted: number;
+  totalFocusMinutes: number;
+  totalPets: number;
+  firstActiveDate?: string | null;
+}
+export const defaultSpiritProactiveConfig: SpiritProactiveConfig = {
+  dueSoon: true,
+  overdue: true,
+  focus: true,
+  complete: true,
+  greeting: true,
+  weather: true,
+  rest: false,
+  dueSoonMinutes: 15,
+  overdueIntervalMinutes: 30,
+  minGapMinutes: 2,
+  bubbleDurationSeconds: 5,
+  quietHoursEnabled: false,
+  quietStart: '22:30',
+  quietEnd: '08:00',
+  restIntervalMinutes: 60,
+  weatherIntervalMinutes: 45,
+};
 export const settingsSectionIds = ['general', 'templates', 'dock', 'appearance', 'ai', 'runtime', 'data'] as const;
 export type SettingsSection = typeof settingsSectionIds[number];
 export type BodyFormat = 'markdown';
@@ -198,6 +249,11 @@ export interface Settings {
   floatingBallSpirit?: boolean;
   spiritProactiveMuted?: boolean;
   spiritWeatherCity?: string | null;
+  spiritWeatherLocation?: SpiritWeatherLocation | null;
+  spiritPersona?: SpiritPersona;
+  spiritAccessory?: SpiritAccessory;
+  spiritProactiveConfig?: Partial<SpiritProactiveConfig> | null;
+  spiritStats?: Partial<SpiritStats> | null;
   focusDurationMinutes?: number;
   islandLiquidEdge?: boolean;
   realBackdropBlur?: boolean;
@@ -500,6 +556,9 @@ export function validateData(value: unknown): AppData {
     (data.settings.floatingIslandShape !== undefined && !floatingIslandShapes.some(([shape]) => shape === data.settings.floatingIslandShape)) ||
     [data.settings.floatingIslandAutoShape, data.settings.topIslandAutoHide, data.settings.edgeStrip, data.settings.excludeFromCapture, data.settings.floatingBallSpirit, data.settings.spiritProactiveMuted, data.settings.islandLiquidEdge, data.settings.realBackdropBlur].some(value => value !== undefined && typeof value !== 'boolean') ||
     (data.settings.spiritWeatherCity !== undefined && data.settings.spiritWeatherCity !== null && (typeof data.settings.spiritWeatherCity !== 'string' || data.settings.spiritWeatherCity.trim().length === 0 || [...data.settings.spiritWeatherCity.trim()].length > 40)) ||
+    (data.settings.spiritWeatherLocation !== undefined && data.settings.spiritWeatherLocation !== null && (typeof data.settings.spiritWeatherLocation !== 'object' || typeof data.settings.spiritWeatherLocation.name !== 'string' || !data.settings.spiritWeatherLocation.name.trim() || !Number.isFinite(data.settings.spiritWeatherLocation.latitude) || !Number.isFinite(data.settings.spiritWeatherLocation.longitude))) ||
+    (data.settings.spiritPersona !== undefined && !spiritPersonaIds.includes(data.settings.spiritPersona)) ||
+    (data.settings.spiritAccessory !== undefined && !spiritAccessoryIds.includes(data.settings.spiritAccessory)) ||
     (data.settings.focusDurationMinutes !== undefined && (!Number.isInteger(data.settings.focusDurationMinutes) || data.settings.focusDurationMinutes < 5 || data.settings.focusDurationMinutes > 120)) ||
     (data.settings.floatingIslandDisplay !== undefined && !floatingIslandDisplays.some(([display]) => display === data.settings.floatingIslandDisplay)) ||
     (data.settings.floatingBallEmptyMode !== undefined && !floatingBallEmptyModes.some(([mode]) => mode === data.settings.floatingBallEmptyMode)) ||

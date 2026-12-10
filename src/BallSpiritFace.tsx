@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { BallScenario } from './ball-design';
-import type { FloatingIslandShape } from './types';
+import type { FloatingIslandShape, SpiritAccessory } from './types';
 import {
   SPIRIT_CELEBRATE_MS,
   SPIRIT_DROWSY_DELAY_MS,
@@ -41,6 +41,8 @@ export interface BallSpiritFaceProps {
   externalDrowsy?: boolean;
   /** 主动提醒/轻互动时的临时情绪覆盖 */
   moodOverride?: SpiritMood;
+  /** 纸灵生态配饰 */
+  accessory?: SpiritAccessory;
 }
 
 const SPIRIT_CELEBRATE_RESUME_WINDOW_MS = 4_500;
@@ -395,6 +397,118 @@ function SpiritMouth({
   }
 }
 
+function SpiritAccessoryLayer({
+  accessory,
+  centerX,
+  centerY,
+  leftEyeX,
+  rightEyeX,
+  gazeX,
+  gazeY,
+}: {
+  accessory?: SpiritAccessory;
+  centerX: number;
+  centerY: number;
+  leftEyeX: number;
+  rightEyeX: number;
+  gazeX: number;
+  gazeY: number;
+}) {
+  if (!accessory || accessory === 'none') return null;
+  const hx = centerX + gazeX * 2.4;
+  const hy = centerY + gazeY * 1.8;
+
+  if (accessory === 'sprout') {
+    const baseY = hy - 21;
+    return (
+      <g className="ball-spirit-accessory" data-accessory="sprout">
+        <path
+          className="ball-spirit-acc-stem"
+          d={`M ${hx} ${baseY + 2} Q ${hx + 0.8} ${baseY - 4.5} ${hx} ${baseY - 9}`}
+          fill="none"
+          strokeWidth={2.2}
+          strokeLinecap="round"
+        />
+        <path
+          className="ball-spirit-acc-leaf"
+          d={`M ${hx} ${baseY - 7.5} C ${hx - 5.5} ${baseY - 12.5} ${hx - 11.5} ${baseY - 8.5} ${hx - 7.5} ${baseY - 4.5} C ${hx - 5.2} ${baseY - 3.0} ${hx - 1.5} ${baseY - 5.2} ${hx} ${baseY - 7.5} Z`}
+        />
+        <path
+          className="ball-spirit-acc-leaf"
+          d={`M ${hx} ${baseY - 7.5} C ${hx + 5.5} ${baseY - 12.5} ${hx + 11.5} ${baseY - 8.5} ${hx + 7.5} ${baseY - 4.5} C ${hx + 5.2} ${baseY - 3.0} ${hx + 1.5} ${baseY - 5.2} ${hx} ${baseY - 7.5} Z`}
+        />
+      </g>
+    );
+  }
+
+  if (accessory === 'crown') {
+    const topY = hy - 22;
+    return (
+      <g className="ball-spirit-accessory" data-accessory="crown">
+        <path
+          className="ball-spirit-acc-gold"
+          d={`M ${hx - 10.5} ${topY + 2} L ${hx - 12} ${topY - 7.5} L ${hx - 5} ${topY - 2.5} L ${hx} ${topY - 10} L ${hx + 5} ${topY - 2.5} L ${hx + 12} ${topY - 7.5} L ${hx + 10.5} ${topY + 2} Z`}
+          strokeWidth={1.4}
+          strokeLinejoin="round"
+        />
+        <circle className="ball-spirit-acc-gem" cx={hx} cy={topY - 1.5} r={1.6} />
+      </g>
+    );
+  }
+
+  if (accessory === 'ribbon') {
+    const rx = rightEyeX + 5.5 + gazeX * 2.2;
+    const ry = hy - 18.5;
+    return (
+      <g className="ball-spirit-accessory" data-accessory="ribbon" transform={`rotate(18 ${rx} ${ry})`}>
+        <path
+          className="ball-spirit-acc-ribbon"
+          d={`M ${rx} ${ry} L ${rx - 7.8} ${ry - 4.4} Q ${rx - 9.2} ${ry} ${rx - 7.8} ${ry + 4.4} Z M ${rx} ${ry} L ${rx + 7.8} ${ry - 4.4} Q ${rx + 9.2} ${ry} ${rx + 7.8} ${ry + 4.4} Z`}
+        />
+        <circle className="ball-spirit-acc-ribbon-knot" cx={rx} cy={ry} r={2.3} />
+      </g>
+    );
+  }
+
+  if (accessory === 'headphones') {
+    const span = Math.max(25, (rightEyeX - leftEyeX) * 0.5 + 13.5);
+    const arcY = hy - 4;
+    return (
+      <g className="ball-spirit-accessory" data-accessory="headphones">
+        <path
+          className="ball-spirit-acc-band"
+          d={`M ${hx - span} ${arcY} A ${span} ${span * 0.86} 0 0 1 ${hx + span} ${arcY}`}
+          fill="none"
+          strokeWidth={3.1}
+          strokeLinecap="round"
+        />
+        <rect className="ball-spirit-acc-cup" x={hx - span - 3.6} y={arcY - 2.5} width={6.4} height={13} rx={3.2} />
+        <rect className="ball-spirit-acc-cup" x={hx + span - 2.8} y={arcY - 2.5} width={6.4} height={13} rx={3.2} />
+      </g>
+    );
+  }
+
+  if (accessory === 'glasses') {
+    const gx = gazeX * 4.5;
+    const gy = gazeY * 3.5;
+    const lx = leftEyeX + gx;
+    const rx = rightEyeX + gx;
+    const gy0 = centerY + gy;
+    const lensW = 19;
+    const lensH = 14;
+    return (
+      <g className="ball-spirit-accessory" data-accessory="glasses">
+        <rect className="ball-spirit-acc-lens" x={lx - lensW / 2} y={gy0 - lensH / 2} width={lensW} height={lensH} rx={4.5} strokeWidth={2.2} />
+        <rect className="ball-spirit-acc-lens" x={rx - lensW / 2} y={gy0 - lensH / 2} width={lensW} height={lensH} rx={4.5} strokeWidth={2.2} />
+        <path className="ball-spirit-acc-frame" d={`M ${lx + lensW / 2} ${gy0 - 1} Q ${(lx + rx) / 2} ${gy0 - 3.2} ${rx - lensW / 2} ${gy0 - 1}`} fill="none" strokeWidth={2.2} strokeLinecap="round" />
+        <path className="ball-spirit-acc-shine" d={`M ${lx - 5.2} ${gy0 - 3.6} L ${lx - 1.8} ${gy0 + 3.2} M ${rx - 5.2} ${gy0 - 3.6} L ${rx - 1.8} ${gy0 + 3.2}`} fill="none" strokeWidth={1.6} strokeLinecap="round" />
+      </g>
+    );
+  }
+
+  return null;
+}
+
 export default function BallSpiritFace({
   shape,
   scenario,
@@ -410,6 +524,7 @@ export default function BallSpiritFace({
   style,
   externalDrowsy,
   moodOverride,
+  accessory,
 }: BallSpiritFaceProps) {
   const layerRef = useRef<HTMLSpanElement>(null);
   const [hoverMood, setHoverMood] = useState<SpiritHoverMood>('happy');
@@ -794,6 +909,16 @@ export default function BallSpiritFace({
               <circle cx={rightEyeX + 13.5} cy={centerY - 7.2} r={1.6} />
             </g>
           )}
+
+          <SpiritAccessoryLayer
+            accessory={accessory}
+            centerX={centerX}
+            centerY={centerY}
+            leftEyeX={leftEyeX}
+            rightEyeX={rightEyeX}
+            gazeX={pose.gazeX}
+            gazeY={pose.gazeY}
+          />
         </g>
       </svg>
 

@@ -12,7 +12,7 @@ const root = createRoot(document.getElementById('root')!);
 async function start() {
   if (view === 'quick-find') {
     const { default: QuickFind } = await import('./QuickFind');
-    root.render(<QuickFind />);
+    root.render(<AppConfirmation><QuickFind /></AppConfirmation>);
     return;
   }
   let migrationError = '';

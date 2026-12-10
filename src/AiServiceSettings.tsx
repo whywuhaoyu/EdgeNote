@@ -88,17 +88,14 @@ export function useAiServices() {
 
 export default function AiServiceSettings({ returnLabel, onReturn }: { returnLabel?: string; onReturn: () => void }) {
   const { providers, current, connection, loading, error, refresh, chooseProvider, chooseModel, setCredentialStatus } = useAiServices();
-  const { confirm } = useAppConfirmation();
+  const { confirm, showToast, showAlert } = useAppConfirmation();
   const [key, setKey] = useState('');
   const [custom, setCustom] = useState(false);
   const [customModel, setCustomModel] = useState('');
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setKey('');
-    setFeedback('');
     const model = connection?.model ?? '';
     setCustom(Boolean(model && !current?.models.some(item => item.id === model)));
     setCustomModel(model);
@@ -107,18 +104,15 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
   async function changeCredential(remove = false) {
     if (!current || busy || (!remove && !key.trim())) return;
     setBusy(true);
-    setFeedback('');
-    setFailed(false);
     try {
       if (remove && !await confirm({ title: '移除本机密钥？', message: '下次使用这个服务前，需要重新保存密钥。', action: '移除密钥' })) return;
       if (!remove && custom && validModel(customModel.trim())) chooseModel(customModel.trim());
       const saved = remove ? await removeAiCredential(current.id) : await saveAiCredential(current.id, key.trim());
       setCredentialStatus(current.id, saved);
       setKey('');
-      setFeedback(saved ? '密钥已保存在本机。' : '本机密钥已移除。');
+      showToast({ message: saved ? '密钥已保存在本机。' : '本机密钥已移除。', tone: 'success' });
     } catch (cause) {
-      setFailed(true);
-      setFeedback(aiError(cause, '暂时无法更新本机密钥。'));
+      showAlert({ title: '密钥更新未完成', message: aiError(cause, '暂时无法更新本机密钥。') });
     } finally {
       setBusy(false);
     }
@@ -128,15 +122,13 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
     const targetModel = custom ? customModel.trim() : connection?.model ?? '';
     if (!current || busy || !validModel(targetModel) || (!key.trim() && !current.credentialSaved)) return;
     setBusy(true);
-    setFeedback('正在测试模型连通性…');
-    setFailed(false);
+    showToast({ message: '正在测试模型连通性…', tone: 'info', durationMs: 2200 });
     try {
       if (custom) chooseModel(targetModel);
       const message = await testAiConnection({ provider: current.id, model: targetModel, apiKey: key.trim() || undefined });
-      setFeedback(message);
+      showToast({ message, tone: 'success' });
     } catch (cause) {
-      setFailed(true);
-      setFeedback(aiError(cause, '连接测试失败，请检查模型名称与密钥。'));
+      showAlert({ title: '模型连接测试失败', message: aiError(cause, '连接测试失败，请检查模型名称与密钥。') });
     } finally {
       setBusy(false);
     }
@@ -174,7 +166,7 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
             <label>自定义模型名称<input value={customModel} maxLength={120} autoComplete="off"
               spellCheck={false} onChange={event => setCustomModel(event.target.value)} /></label>
             <button type="button" className="plain-button" disabled={!validModel(customModel.trim())}
-              onClick={() => { chooseModel(customModel.trim()); setFeedback('模型已选定。'); setFailed(false); }}>使用此模型</button>
+              onClick={() => { chooseModel(customModel.trim()); showToast({ message: '模型已选定。', tone: 'success' }); }}>使用此模型</button>
           </div>}
           <div className="ai-credential-row">
             <label>接口密钥<input type="password" value={key} maxLength={2048} autoComplete="off" spellCheck={false}
@@ -187,8 +179,7 @@ export default function AiServiceSettings({ returnLabel, onReturn }: { returnLab
             {current.credentialSaved && <button type="button" className="plain-button" onClick={() => { void changeCredential(true); }}>移除密钥</button>}
           </div>
         </fieldset>
-        {feedback && <p className={failed ? 'palette-generator-error' : 'island-setting-hint'} role={failed ? 'alert' : 'status'}>{feedback}</p>}
-        <p className="island-setting-hint">AI 使用你自己的服务商和密钥。生成时会向所选服务发送你填写的描述，生成灵感时还会发送最近最多 8 条方案描述。格式校验失败时可能再请求一次，服务商按其规则计费。Windows 保管密钥，换电脑需重新配置。</p>
+        <p className="island-setting-hint">使用你自己的模型服务商与密钥；密钥仅保存在本机 Windows 凭据管理器中。</p>
       </form>}
     </section>
   </div>;

@@ -17,6 +17,20 @@ interface Alert {
   onDismiss?: () => void;
 }
 
+export interface ToastOptions {
+  message: string;
+  tone?: 'success' | 'info' | 'warning' | 'error';
+  durationMs?: number;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+interface ToastItem extends Required<Pick<ToastOptions, 'message' | 'tone' | 'durationMs'>> {
+  id: number;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
 type DialogRequest = (Confirmation & { kind: 'confirmation'; resolve: (accepted: boolean) => void }) |
   (Alert & { kind: 'alert' });
 
@@ -24,6 +38,7 @@ const ConfirmationContext = createContext<{
   confirm: (options: Confirmation) => Promise<boolean>;
   dismissConfirmation: () => void;
   showAlert: (options: Alert) => void;
+  showToast: (options: string | ToastOptions) => void;
   raiseConfirmation: () => void;
 } | null>(null);
 
@@ -35,16 +50,81 @@ export function useAppConfirmation() {
 
 export function AppConfirmation({ children }: { children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const toastStackRef = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const action = useRef<HTMLButtonElement>(null);
   const current = useRef<DialogRequest>();
   const queued = useRef<Alert>();
+  const nextToastId = useRef(1);
+  const toastTimers = useRef<Map<number, number>>(new Map());
   const [options, setOptions] = useState<DialogRequest>();
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const present = useCallback((request?: DialogRequest) => {
     current.current = request;
     setOptions(request);
   }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimers.current.delete(id);
+    }
+    setToasts(prev => prev.filter(item => item.id !== id));
+  }, []);
+
+  const scheduleToastDismiss = useCallback((id: number, durationMs: number) => {
+    const prevTimer = toastTimers.current.get(id);
+    if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+    if (durationMs <= 0) return;
+    const timer = window.setTimeout(() => {
+      toastTimers.current.delete(id);
+      setToasts(prev => prev.filter(item => item.id !== id));
+    }, durationMs);
+    toastTimers.current.set(id, timer);
+  }, []);
+
+  const showToast = useCallback((input: string | ToastOptions) => {
+    const normalized: ToastOptions = typeof input === 'string' ? { message: input } : input;
+    const message = normalized.message.trim();
+    if (!message) return;
+    const tone = normalized.tone ?? 'success';
+    const durationMs = normalized.durationMs ?? (tone === 'error' ? 4200 : tone === 'warning' ? 3600 : 2800);
+    setToasts(prev => {
+      const existing = prev.find(item => item.message === message && item.tone === tone);
+      if (existing) {
+        scheduleToastDismiss(existing.id, durationMs);
+        return prev.map(item => item.id === existing.id ? {
+          ...item,
+          durationMs,
+          actionLabel: normalized.actionLabel,
+          onAction: normalized.onAction,
+        } : item);
+      }
+      const id = nextToastId.current++;
+      scheduleToastDismiss(id, durationMs);
+      const nextList = [...prev, {
+        id,
+        message,
+        tone,
+        durationMs,
+        actionLabel: normalized.actionLabel,
+        onAction: normalized.onAction,
+      }];
+      while (nextList.length > 3) {
+        const dropped = nextList.shift();
+        if (dropped) {
+          const timer = toastTimers.current.get(dropped.id);
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            toastTimers.current.delete(dropped.id);
+          }
+        }
+      }
+      return nextList;
+    });
+  }, [scheduleToastDismiss]);
 
   const confirm = useCallback((next: Confirmation) => {
     if (current.current) return Promise.resolve(false);
@@ -89,13 +169,31 @@ export function AppConfirmation({ children }: { children: ReactNode }) {
     (options.kind === 'alert' ? action : cancel).current?.focus({ preventScroll: true });
   }, [options]);
 
+  // 借助原生 Top-Layer Popover 让浮层提示窗始终浮在任意模态弹窗之上，且不挤压任何面板布局。
+  useLayoutEffect(() => {
+    const node = toastStackRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!node || typeof node.showPopover !== 'function') return;
+    if (!node.hasAttribute('popover')) node.setAttribute('popover', 'manual');
+    try {
+      if (toasts.length > 0) {
+        if (!node.matches(':popover-open')) node.showPopover();
+      } else if (node.matches(':popover-open')) {
+        node.hidePopover?.();
+      }
+    } catch {
+      // 忽略浏览器不支持或已处于目标状态的情况
+    }
+  }, [toasts.length]);
+
   useEffect(() => () => {
     if (current.current?.kind === 'confirmation') current.current.resolve(false);
     current.current = undefined;
     queued.current = undefined;
+    for (const timer of toastTimers.current.values()) window.clearTimeout(timer);
+    toastTimers.current.clear();
   }, []);
 
-  return <ConfirmationContext.Provider value={{ confirm, dismissConfirmation, showAlert, raiseConfirmation }}>
+  return <ConfirmationContext.Provider value={{ confirm, dismissConfirmation, showAlert, showToast, raiseConfirmation }}>
     {children}
     {options && <dialog ref={dialog} className="data-dialog confirmation-dialog" role={options.kind === 'alert' ? 'alertdialog' : undefined}
       data-alert-tone={options.kind === 'alert' ? options.tone ?? 'error' : undefined}
@@ -117,5 +215,51 @@ export function AppConfirmation({ children }: { children: ReactNode }) {
         <button type="button" ref={action} className="primary-button" onClick={() => settle(true)}>{options.action ?? '知道了'}</button>
       </div></footer>
     </dialog>}
+    <div
+      ref={toastStackRef}
+      className="app-toast-stack"
+      data-empty={toasts.length === 0 ? 'true' : undefined}
+      aria-live="polite"
+      aria-atomic="false"
+    >
+      {toasts.map(item => (
+        <div
+          key={item.id}
+          className="app-toast-popup"
+          role={item.tone === 'error' ? 'alert' : 'status'}
+          data-tone={item.tone}
+          onMouseEnter={() => {
+            const timer = toastTimers.current.get(item.id);
+            if (timer !== undefined) {
+              window.clearTimeout(timer);
+              toastTimers.current.delete(item.id);
+            }
+          }}
+          onMouseLeave={() => scheduleToastDismiss(item.id, 1600)}
+        >
+          <span className="app-toast-icon" aria-hidden="true">
+            <Icon name={item.tone === 'error' ? 'alert' : item.tone === 'warning' ? 'info' : item.tone === 'info' ? 'info' : 'check'} size={15} />
+          </span>
+          <span className="app-toast-message">{item.message}</span>
+          {item.actionLabel && item.onAction && (
+            <button
+              type="button"
+              className="app-toast-action"
+              onClick={() => { item.onAction?.(); dismissToast(item.id); }}
+            >
+              {item.actionLabel}
+            </button>
+          )}
+          <button
+            type="button"
+            className="app-toast-close"
+            aria-label="关闭提示"
+            onClick={() => dismissToast(item.id)}
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      ))}
+    </div>
   </ConfirmationContext.Provider>;
 }

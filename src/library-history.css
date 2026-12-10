@@ -184,3 +184,113 @@
 .history-dialog .plain-button { padding-inline: 14px; background: var(--palette-control, #f0ebdf); font-weight: 400; }
 .history-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--data-muted); font-size: 1.3rem; }
 .library-reference-path { overflow-wrap: anywhere; }
+
+.app-toast-stack {
+  position: fixed;
+  inset: 52px auto auto 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(440px, calc(100vw - 28px));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+.app-toast-stack[data-empty=true] { display: none; }
+.app-toast-stack:popover-open {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.app-toast-popup {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 7px 10px 7px 12px;
+  border: 1px solid var(--palette-border, var(--line, #dcd5c6));
+  border-radius: 9px;
+  background: var(--palette-surface, var(--paper, #f8f5eb));
+  color: var(--palette-ink, var(--ink, #252a25));
+  box-shadow: 0 10px 28px rgba(24, 20, 14, 0.18), 0 2px 6px rgba(24, 20, 14, 0.08);
+  font: 500 1.25rem/1.5 var(--stitch-sans);
+  animation: app-toast-enter 160ms ease-out;
+}
+:root:is([data-workbench-tone=dark], [data-note-tone=dark]) .app-toast-popup {
+  background: var(--palette-surface, #24292e);
+  color: var(--palette-ink, #eceef0);
+  border-color: var(--palette-border, #3c434a);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.app-toast-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--green, #385d4d) 14%, transparent);
+  color: var(--green, #385d4d);
+}
+.app-toast-popup[data-tone=info] .app-toast-icon {
+  background: color-mix(in srgb, var(--accent, #765424) 14%, transparent);
+  color: var(--accent, #765424);
+}
+.app-toast-popup[data-tone=warning] .app-toast-icon {
+  background: color-mix(in srgb, #9a6318 16%, transparent);
+  color: #9a6318;
+}
+.app-toast-popup[data-tone=error] .app-toast-icon {
+  background: color-mix(in srgb, var(--error, #9f4132) 15%, transparent);
+  color: var(--error, #9f4132);
+}
+.app-toast-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.app-toast-action {
+  flex: none;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--palette-border, var(--line, #dcd5c6));
+  border-radius: 5px;
+  background: var(--paper, transparent);
+  color: var(--accent, #765424);
+  font: 500 1.15rem/1 var(--stitch-sans);
+  white-space: nowrap;
+}
+.app-toast-action:hover {
+  border-color: var(--accent, #765424);
+  background: var(--palette-hover, var(--soft, #eee3d0));
+}
+.app-toast-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--muted, #666458);
+}
+.app-toast-close:hover {
+  background: var(--palette-hover, var(--soft, #eee3d0));
+  color: var(--ink, #252a25);
+}
+@keyframes app-toast-enter {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}

@@ -2118,6 +2118,7 @@ pub fn run() {
             hide_reminders,
             get_runtime_status,
             get_system_idle_ms,
+            weather::search_weather_locations,
             weather::get_spirit_weather,
             get_autostart,
             set_autostart,

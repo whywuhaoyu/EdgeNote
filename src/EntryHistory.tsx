@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as api from './api';
 import { StitchIcon as Icon } from './icons';
+import { Pagination } from './Pagination';
 import { PaperBody, paperTextParts } from './PaperMarkdown';
 import { StyledText } from './TextFormatting';
 import type { Entry, EntryHistoryRecord } from './types';
@@ -29,9 +30,14 @@ export default function EntryHistory({ entry, generation, onRestore, onClose }: 
   const dialog = useRef<HTMLDialogElement>(null);
   const [records, setRecords] = useState<EntryHistoryRecord[]>();
   const [revision, setRevision] = useState<number>();
+  const [historyPage, setHistoryPage] = useState(0);
   const [issue, setIssue] = useState('');
   const [saving, setSaving] = useState(false);
   const selected = records?.find(record => record.revision === revision);
+  const versionsPerPage = 8;
+  const historyTotal = records?.length ?? 0;
+  const safeHistoryPage = Math.min(historyPage, Math.max(0, Math.ceil(historyTotal / versionsPerPage) - 1));
+  const visibleRecords = records?.slice(safeHistoryPage * versionsPerPage, safeHistoryPage * versionsPerPage + versionsPerPage);
   const title = entry.text.split('\n', 1)[0];
   const complete = selected?.checklist.filter(row => row.done).length;
 
@@ -66,11 +72,13 @@ export default function EntryHistory({ entry, generation, onRestore, onClose }: 
     </header>
     {selected ? <div className="history-body">
       <nav aria-label="历史版本" className="history-versions">
-        {records?.map(record => <button type="button" key={record.revision} data-testid="history-version" aria-pressed={revision === record.revision}
+        {visibleRecords?.map(record => <button type="button" key={record.revision} data-testid="history-version" aria-pressed={revision === record.revision}
           disabled={saving} onClick={() => { setRevision(record.revision); setIssue(''); }}>
           <span>{historyTime(record.savedAt)}</span>
           <small>{kinds[record.kind]} {record.changedFields.map(field => fields[field]).join(' · ')}</small>
         </button>)}
+        <Pagination page={safeHistoryPage} pageSize={versionsPerPage} totalItems={historyTotal}
+          onPageChange={setHistoryPage} itemLabel="版" ariaLabel="历史版本分页" compact />
       </nav>
       <section aria-label="所选版本快照" className="history-preview">
         <h3>所选版本快照（{historyTime(selected.savedAt)}）</h3>

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { AiComposer } from './AiComposer';
 import { useAppConfirmation } from './AppConfirmation';
+import { Pagination } from './Pagination';
 import { FloatingBallFace } from './FloatingIslandButton';
 import { Icon } from './icons';
 import { getSurfaceAppearance } from './island-appearance';
@@ -91,16 +92,21 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   onPreviewMotion?: (motion: BallShellMotion | undefined, scene: BallScenario, playKey: number) => void;
 }) {
   const { drafts, setDraft } = useSettingsDrafts();
-  const { confirm } = useAppConfirmation();
+  const { confirm, showToast, showAlert } = useAppConfirmation();
   const draft = drafts.shell;
   const [selected, setSelected] = useState(draft?.candidate ? 'proposal' : settings.activeBallShell ?? '');
+  const [shellPage, setShellPage] = useState(0);
   const [showAi, setShowAi] = useState(Boolean(draft?.composer));
   const [showJson, setShowJson] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [busy, setBusy] = useState('');
-  const [notice, setNotice] = useState<{text: string; error?: boolean}>();
   const [replay, setReplay] = useState(0);
   const [pointer, setPointer] = useState<'hover' | 'pressed' | 'outside'>();
+  const setNotice = (next?: { text: string; error?: boolean }) => {
+    if (!next) return;
+    if (next.error) showAlert({ title: '球体动效操作未完成', message: next.text });
+    else showToast({ message: next.text, tone: 'success' });
+  };
   const mounted = useRef(true);
   const lock = useRef(false);
   useLayoutEffect(() => {
@@ -130,15 +136,17 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
   const scene = chosenScene && playable.includes(chosenScene) ? chosenScene : playable[0] ?? 'idle';
   const sceneLabel = playable.length ? sceneNames[scene] : '静止';
   const previewScene = pointer === 'outside' && (scene === 'hover' || scene === 'pressed') ? 'idle' : scene;
+  const shellsPerPage = 6;
+  const selectedIndex = choices.findIndex(choice => choice.id === current.id);
+  const totalShellPages = Math.max(1, Math.ceil(choices.length / shellsPerPage));
+  const safeShellPage = Math.min(shellPage, totalShellPages - 1);
+  const visibleChoices = choices.slice(safeShellPage * shellsPerPage, safeShellPage * shellsPerPage + shellsPerPage);
   useLayoutEffect(() => {
-    const group = list.current;
-    const row = group?.querySelector<HTMLElement>('input:checked')?.parentElement;
-    if (!group || !row) return;
-    // 只滚动作品列表，不把整页从当前的 AI 编辑位置拉走。
-    const bounds = group.getBoundingClientRect(), item = row.getBoundingClientRect();
-    if (item.bottom > bounds.bottom) group.scrollTop += item.bottom - bounds.bottom;
-    else if (item.top < bounds.top) group.scrollTop -= bounds.top - item.top;
-  }, [selected]);
+    if (selectedIndex >= 0) {
+      const targetPage = Math.floor(selectedIndex / shellsPerPage);
+      setShellPage(prev => (prev === targetPage ? prev : targetPage));
+    }
+  }, [selectedIndex]);
   const phase = scene === 'deadline' || scene === 'due' || scene === 'overdue' ? scene : undefined;
   const activity = phase ? 'deadline' : scene === 'focus' ? 'focus' : undefined;
   useEffect(() => {
@@ -272,6 +280,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
       </div>
     </header>
     <div className="ball-shell-browser">
+      <div className="ball-shell-choices-wrap">
       <div className="ball-shell-choices" role="radiogroup" aria-label="选择球体动效" ref={list} onKeyDown={e => {
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
         const radios = [...e.currentTarget.querySelectorAll('input')];
@@ -284,7 +293,7 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         radios[next].focus();
         radios[next].click();
       }}>
-        {choices.map(item => <label key={item.id} className="ball-shell-choice" title={item.name+' · '+item.source}>
+        {visibleChoices.map(item => <label key={item.id} className="ball-shell-choice" title={item.name+' · '+item.source}>
           <input type="radio" name={groupId} checked={current.id === item.id} disabled={!!busy} value={item.id}
             aria-label={item.name} aria-description={item.source+(item.id === activeId ? '，使用中' : '')} onChange={() => choose(item.id)} />
           {item.motion && (item.source !== '内置' || item.motion.version >= 2) ? <MotionTrace motion={item.motion} /> :
@@ -292,6 +301,9 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
           <span className="ball-shell-name">{item.name}</span>
           {item.id === activeId ? <small>使用中</small> : item.id === 'proposal' && <small>待应用</small>}
         </label>)}
+      </div>
+      <Pagination page={safeShellPage} pageSize={shellsPerPage} totalItems={choices.length}
+        onPageChange={setShellPage} itemLabel="款动效" ariaLabel="球体动效分页" />
       </div>
       <div className="ball-shell-detail" ref={previewArea}>
         {!studioMode && <div className="ball-shell-stage island-preview appearance-subpreview" data-tone={tone} data-backdrop={backdrop} data-preview-scene={scene}
@@ -418,7 +430,6 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
         }}
         onDiscard={() => { if (selected === 'proposal') choose(settings.activeBallShell ?? ''); }} />
     </div>}
-    {notice && <p className="ball-shell-notice" role={notice.error ? 'alert' : 'status'}>{notice.text}</p>}
   </section>;
 }
 

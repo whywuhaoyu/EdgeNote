@@ -16,6 +16,7 @@ import {
   type RuntimeStatus,
 } from './api';
 import { filterPaletteCommands, isCommandQuery, stripCommandPrefix, type PaletteCommand, type PaletteIcon } from './command-palette';
+import { useAppConfirmation } from './AppConfirmation';
 import { Icon } from './icons';
 import { islandThemeStyle, islandThemeTone, windowTheme } from './island-appearance';
 import { createQuickFindIndex, searchQuickFind } from './quick-find-search';
@@ -94,12 +95,11 @@ export default function QuickFind() {
 }
 
 function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | null; syncIssue: string }) {
+  const { showToast } = useAppConfirmation();
   const { snapshot, dispatch, error: storeError } = useSnapshot();
   const [query, setQuery] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
-  const [issue, setIssue] = useState('');
-  const [toast, setToast] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [ftsHits, setFtsHits] = useState<FtsSearchHit[] | null>(null);
@@ -247,23 +247,26 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
   const showSelection = !!activeChoice && (searching || commandMode || selectedIndex >= 0);
   const activeOptionId = showSelection ? `quick-find-option-${index}` : undefined;
 
+  useEffect(() => {
+    const err = storeError || syncIssue;
+    if (err) showToast({ message: err, tone: 'error', durationMs: 4200 });
+  }, [storeError, syncIssue, showToast]);
+
   useLayoutEffect(() => {
     const focusSearch = () => input.current?.focus({ preventScroll: true });
     window.addEventListener('focus', focusSearch);
     focusSearch();
     if (request) {
       const attempt = session.current;
-      setIssue('');
-      setToast('');
       void presentQuickFind(request.requestId).catch(reason => {
-        if (session.current === attempt) setIssue(String(reason));
+        if (session.current === attempt) showToast({ message: String(reason), tone: 'error', durationMs: 4200 });
       });
     }
     return () => {
       session.current++;
       window.removeEventListener('focus', focusSearch);
     };
-  }, [request]);
+  }, [request, showToast]);
 
   useLayoutEffect(() => {
     if (generation === undefined) return;
@@ -271,10 +274,10 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
       setQuery('');
       setIncludeArchived(false);
       setSelected(null);
-      setIssue('资料库已切换，请重新搜索。');
+      showToast({ message: '资料库已切换，请重新搜索。', tone: 'warning', durationMs: 3600 });
     }
     priorGeneration.current = generation;
-  }, [generation]);
+  }, [generation, showToast]);
 
   useLayoutEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -285,11 +288,11 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
     const currentSession = session.current;
     pending.current = true;
     setBusy(true);
-    setIssue('');
-    setToast('');
     try { await action(); }
     catch (reason) {
-      if (currentSession === session.current) setIssue(reason instanceof Error ? reason.message : String(reason));
+      if (currentSession === session.current) {
+        showToast({ message: reason instanceof Error ? reason.message : String(reason), tone: 'error', durationMs: 4200 });
+      }
     } finally {
       if (currentSession === session.current) {
         pending.current = false;
@@ -325,7 +328,11 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
     if (action.kind === 'exportMarkdown') {
       const exported = await exportMarkdownVault();
       if (exported) {
-        setToast(`已导出 ${exported.exportedNotes} 篇 Markdown（${exported.copiedAttachments} 个附件）至 ${exported.directory}`);
+        showToast({
+          message: `已导出 ${exported.exportedNotes} 篇 Markdown（${exported.copiedAttachments} 个附件）`,
+          tone: 'success',
+          durationMs: 4800,
+        });
       }
       return;
     }
@@ -387,8 +394,6 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
   const changeQuery = (value: string) => {
     setQuery(value);
     setSelected(null);
-    setIssue('');
-    setToast('');
   };
 
   const toggleCommandMode = () => {
@@ -420,7 +425,6 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
   };
 
   const { theme, palette } = windowTheme(snapshot?.data.settings, request?.appearance);
-  const error = issue || storeError || syncIssue;
   const noResults = (searching || commandMode) && !choices.length;
   const resultSummary = commandMode
     ? `${choices.length} 条可用命令`
@@ -458,7 +462,7 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
           if (archive.contains(document.activeElement)) input.current?.focus({ preventScroll: true });
         });
       }}><input type="checkbox" checked={includeArchived} onChange={event => {
-        setIncludeArchived(event.target.checked); setSelected(null); setIssue('');
+        setIncludeArchived(event.target.checked); setSelected(null);
       }} />含归档</label>}
     </div>
     <section className="quick-find-content" data-empty={noResults || undefined} aria-labelledby="quick-find-group">
@@ -496,8 +500,6 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
         </>}
       </div>}
     </section>
-    {toast && <p className="quick-find-toast" role="status">{toast}</p>}
-    {error && <p className="quick-find-issue" role="alert">{error}</p>}
     <footer className="quick-find-footer">
       <span className="quick-find-count" aria-hidden={noResults || undefined}>{(searching || commandMode) && resultSummary}</span>
       <div className="quick-find-keys">

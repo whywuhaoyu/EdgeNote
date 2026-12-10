@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type CSSProperties } from 'react';
+import { useAppConfirmation } from './AppConfirmation';
 import { FloatingBallFace } from './FloatingIslandButton';
 import { staticBallSurface } from './ball-design';
 import { PaperBody } from './PaperMarkdown';
@@ -17,6 +18,7 @@ export default function SalesContentPack({ snapshot, onApply }: {
   snapshot: Snapshot;
   onApply: (operation: V2Operation) => Promise<Snapshot>;
 }) {
+  const { showToast, showAlert } = useAppConfirmation();
   const heading = useId();
   const previewHeading = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -26,7 +28,6 @@ export default function SalesContentPack({ snapshot, onApply }: {
   const [selectedId, setSelectedId] = useState(sampleItems[0].id);
   const [pack, setPack] = useState<{ name: string; items: ContentItem[] }>();
   const [phase, setPhase] = useState<'idle' | 'deadline'>('idle');
-  const [feedback, setFeedback] = useState<{ message: string; error?: boolean }>();
   const items = pack?.items ?? sampleItems;
   const content = items.find(item => item.id === selectedId) ?? items[0];
   const name = itemName(content);
@@ -45,18 +46,16 @@ export default function SalesContentPack({ snapshot, onApply }: {
   function choose(item: ContentItem) {
     setSelectedId(item.id);
     setPhase('idle');
-    setFeedback(undefined);
   }
 
   async function run(action: () => Promise<string>) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
-    setFeedback(undefined);
     try {
-      setFeedback({ message: await action() });
+      showToast({ message: await action(), tone: 'success' });
     } catch (error) {
-      setFeedback({ message: error instanceof Error ? error.message : String(error), error: true });
+      showAlert({ title: '内容包操作未完成', message: error instanceof Error ? error.message : String(error) });
     } finally {
       pending.current = false;
       setBusy(false);
@@ -85,7 +84,7 @@ export default function SalesContentPack({ snapshot, onApply }: {
       </div>
       <div className="sales-pack-actions">
         <button type="button" className="plain-button sales-pack-toggle" aria-expanded={opened} aria-controls={opened ? previewHeading : undefined}
-          onClick={() => { setOpened(value => !value); setFeedback(undefined); }}>
+          onClick={() => { setOpened(value => !value); }}>
           {opened ? '收起预览' : pack ? '查看预览' : '查看示例'}
         </button>
         <input ref={input} type="file" accept=".edgenote-pack.json,.json,application/json" hidden onChange={event => {
@@ -106,7 +105,6 @@ export default function SalesContentPack({ snapshot, onApply }: {
         </button>
       </div>
     </header>
-    {feedback && <p className="library-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
     {opened && <div id={previewHeading} className="sales-pack-content">
       <div className="sales-pack-file">
         <strong>{pack?.name ?? '内置示例'}</strong>

@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
 import { useAppConfirmation } from './AppConfirmation';
+import { Pagination } from './Pagination';
 import { useSettingsDrafts } from './settings-drafts';
 import { Icon } from './icons';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
@@ -15,6 +16,7 @@ import type { Entry, EntryTemplate, Snapshot, TemplateContent, TemplateEditorDra
 import './templates.css';
 
 type TemplateDocument = ReturnType<typeof templateDocument>;
+const TEMPLATE_PAGE_SIZE = 8;
 
 export function newTemplateEdit(entry?: Entry): TemplateEditorDraft {
   const template = templateContent(entry);
@@ -32,15 +34,15 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   dispatch: (operation: V2Operation, generation: number) => Promise<Snapshot>;
   clearError: () => void;
 }) {
-  const { confirm } = useAppConfirmation();
+  const { confirm, showToast, showAlert } = useAppConfirmation();
   const { setDraft, flush } = useSettingsDrafts();
   const { templates, categories } = snapshot.data;
   const [query, setQuery] = useState('');
+  const [templatePage, setTemplatePage] = useState(0);
   const [selectedId, setSelectedId] = useState<string>();
   const [working, setWorking] = useState(false);
   const [pendingMessage, setPendingMessage] = useState('');
   const [failedTemplate, setFailedTemplate] = useState<string>();
-  const [status, setStatus] = useState('');
   const [showPresets, setShowPresets] = useState(false);
   const [nextSelection, setNextSelection] = useState<{ run: () => void; saveLabel: string }>();
   const leaveDialog = useRef<HTMLDialogElement>(null);
@@ -51,11 +53,24 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
   const latestEdit = useRef(edit);
   latestEdit.current = edit;
   const shown = searchTemplates(templates, query);
+  const templatePageCount = Math.max(1, Math.ceil(shown.length / TEMPLATE_PAGE_SIZE));
+  const safeTemplatePage = Math.min(templatePage, templatePageCount - 1);
+  const pagedShown = shown.slice(safeTemplatePage * TEMPLATE_PAGE_SIZE, (safeTemplatePage + 1) * TEMPLATE_PAGE_SIZE);
   const availablePresets = builtInTemplates.filter(item => !templates.some(saved =>
     saved.id === item.id || saved.name.trim().toLowerCase() === item.name.toLowerCase()));
   const shownPresets = searchTemplates(availablePresets, query);
   const bodyId = useId();
   const activeId = edit?.template.id ?? selectedId;
+  useEffect(() => {
+    setTemplatePage(0);
+  }, [query]);
+  useEffect(() => {
+    if (!activeId) return;
+    const idx = shown.findIndex(item => item.id === activeId);
+    if (idx < 0) return;
+    const targetPage = Math.floor(idx / TEMPLATE_PAGE_SIZE);
+    setTemplatePage(prev => (prev === targetPage ? prev : targetPage));
+  }, [activeId, shown]);
   const selected = templates.find(item => item.id === activeId) ?? availablePresets.find(item => item.id === activeId)
     ?? (activeId === undefined ? searchTemplates(templates, '')[0] : undefined);
   const preset = Boolean(selected && !templates.some(item => item.id === selected.id));
@@ -99,13 +114,11 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
     if (!current || locked || legacy) return;
     update({ ...current, template: { ...current.template, ...patch } });
     setFailedTemplate(undefined);
-    setStatus('');
   };
   const changeDocument = (patch: Partial<TemplateDocument>) => {
     if (!current || !content || locked || legacy) return;
     update({ ...current, content: { ...content, ...patch } });
     setFailedTemplate(undefined);
-    setStatus('');
   };
   const pendingField = (field: 'pendingTag' | 'pendingStep') => ({
     value: current?.[field] ?? '',
@@ -132,7 +145,6 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
     if (locked || (item && item.id === current?.template.id)) return;
     navigate(() => {
       setFailedTemplate(undefined);
-      setStatus('');
       setSelectedId(item?.id);
       setEdit(item ? undefined : newTemplateEdit());
     });
@@ -148,32 +160,30 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
       index++;
     } while (templates.some(item => item.name.toLowerCase() === copyName.toLowerCase()));
     setSelectedId(undefined);
-    setStatus('');
     setEdit({ ...edit, revision: null, template: { ...edit.template, id: crypto.randomUUID(), name: copyName } });
   };
   const persist = async (operation: V2Operation, message: string, after: () => void) => {
     if (working) return;
     setWorking(true);
-    setStatus('');
     try {
       if (operation.type === 'saveTemplate' || operation.type === 'deleteTemplate') await flush();
       const result = await dispatch(operation, snapshot.generation);
       if (result.saveError) { setPendingMessage(message); return; }
       setPendingMessage('');
       setFailedTemplate(undefined);
-      setStatus(message);
+      showToast({ message, tone: 'success' });
       after();
     } catch (reason) {
       clearError();
       if (operation.type === 'saveTemplate') setFailedTemplate(operation.template.id);
-      setStatus(reason instanceof Error ? reason.message : String(reason));
+      showAlert({ title: '模板操作未完成', message: reason instanceof Error ? reason.message : String(reason) });
     } finally { setWorking(false); }
   };
 
   const save = async (next?: () => void) => {
     if (locked || !current || legacy || conflict || validation || !name || !prepared) return;
     if (edit?.pendingTag?.trim() || edit?.pendingStep?.trim()) {
-      setStatus('请先添加或清空尚未加入的标签、步骤。');
+      showToast({ message: '请先添加或清空尚未加入的标签、步骤。', tone: 'warning' });
       const details = pendingInput.current?.closest('details');
       if (details) details.open = true;
       pendingInput.current?.querySelector<HTMLInputElement>(edit.pendingTag?.trim() ? '.paper-tag-editor input' : '.paper-checklist input')?.focus();
@@ -200,10 +210,10 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
     }
     let converted: TemplateContent;
     try { converted = toMarkdownTemplate({ ...current.template, ...prepared }); }
-    catch (reason) { setStatus(reason instanceof Error ? reason.message : '无法转换模板，请先缩短原正文。'); return; }
+    catch (reason) { showAlert({ title: '无法转换模板', message: reason instanceof Error ? reason.message : '无法转换模板，请先缩短原正文。' }); return; }
     setEdit({ revision: null, template: { ...current.template, ...converted, id: crypto.randomUUID(), name },
       pendingTag: current.pendingTag, pendingStep: current.pendingStep });
-    setStatus('已生成 Markdown 副本草稿，请检查后保存。');
+    showToast({ message: '已生成 Markdown 副本草稿，请检查后保存。', tone: 'success' });
   };
 
   return <section className="template-library" aria-label="纸笺模板">
@@ -239,8 +249,17 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
           buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus();
         }}>
           {shown.length > 0 && <p className="template-group-title">我的模板</p>}
-          <TemplateRows templates={shown} selectedId={current?.template.id ?? ''} disabled={locked}
+          <TemplateRows templates={pagedShown} selectedId={current?.template.id ?? ''} disabled={locked}
             categories={categories} defaultCategories={snapshot.data.defaultCategories} onSelect={item => { void select(item); }} />
+          <Pagination
+            page={safeTemplatePage}
+            pageSize={TEMPLATE_PAGE_SIZE}
+            totalItems={shown.length}
+            itemLabel="个模板"
+            ariaLabel="模板列表分页"
+            compact
+            onPageChange={setTemplatePage}
+          />
         {availablePresets.length > 0 && <div className="template-preset-browser">
           <button type="button" className="plain-button" disabled={locked} aria-expanded={showPresets}
             onClick={() => setShowPresets(!showPresets)}><Icon name="copy" size={15} />内置模板</button>
@@ -269,7 +288,6 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
           if (title.length + 1 + body.length > templateTextLimit) throw new Error('草稿超出模板长度，请先缩短正文。');
           const nextName = current.template.name.trim() || [...result.title].slice(0, templateNameLimit).join('');
           setEdit({ ...current, template: { ...current.template, name: nextName }, content: { ...content, title, body } });
-          setStatus('');
         }} />}
         <div className="template-editor-body">
           <label htmlFor={bodyId}>{legacy ? '纸笺正文' : '纸笺正文 · Markdown'}</label>
@@ -318,7 +336,6 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
           }}>查看最新版本</button>}
         </div>}
         {validation && <p role="status" className="template-validation">{validation}</p>}
-        {failedTemplate === current.template.id && status && <p role="alert" className="template-save-message">{status}</p>}
         <footer>
           {selected && !preset && current.revision !== null && <button type="button" className="plain-button template-delete" disabled={locked || Boolean(conflict)}
             onClick={async () => {
@@ -330,14 +347,13 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
               });
             }}><Icon name="trash" size={15} />删除模板</button>}
           {edit && <button type="button" className="plain-button" disabled={locked} onClick={async () => {
-            navigate(() => { setEdit(undefined); setStatus(''); }, '保存修改');
+            navigate(() => { setEdit(undefined); }, '保存修改');
           }}>取消</button>}
           {!legacy && <button type="submit" className="primary-button" disabled={locked || (!dirty && !preset) || !name || Boolean(conflict || validation)}>
             {failedTemplate === current.template.id ? '重试保存模板' : preset && !edit ? '添加到我的模板' : '保存模板'}</button>}
         </footer>
       </form> : <div className="template-library-empty"><Icon name="copy" size={25} /><p>选择模板，或创建一份新的。</p></div>}
     </div>
-    <p role="status" className="template-status">{failedTemplate && failedTemplate === current?.template.id ? '' : status}</p>
     {nextSelection && <dialog ref={leaveDialog} className="data-dialog confirmation-dialog template-leave-dialog"
       aria-labelledby={`${bodyId}-leave`} aria-describedby={`${bodyId}-leave-message`}
       onCancel={event => { event.preventDefault(); closeLeave(); }}>
@@ -350,7 +366,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
         <button type="button" className="plain-button" onClick={() => { closeLeave(); nextSelection.run(); }}>放弃修改</button>
         <button type="button" className="primary-button" disabled={Boolean(conflict) || legacy} onClick={() => {
           closeLeave();
-          if (!name || validation) { setStatus(validation || '请填写模板名称。'); form.current?.querySelector<HTMLInputElement>('input')?.focus(); return; }
+          if (!name || validation) { showToast({ message: validation || '请填写模板名称。', tone: 'warning' }); form.current?.querySelector<HTMLInputElement>('input')?.focus(); return; }
           void save(nextSelection.run);
         }}>{nextSelection.saveLabel}</button>
       </div></footer>

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as api from './api';
+import { useAppConfirmation } from './AppConfirmation';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import type { LibraryInfo, LibraryPreview } from './types';
 import './library-history.css';
@@ -15,15 +16,12 @@ export default function LibrarySettings({ children, busy, onChanged }: {
   busy: boolean;
   onChanged: () => Promise<void>;
 }) {
+  const { showToast, showAlert } = useAppConfirmation();
   const [info, setInfo] = useState<LibraryInfo>();
   const [preview, setPreview] = useState<LibraryPreview>();
   const [working, setWorking] = useState(false);
   const [issue, setIssue] = useState('');
-  const [notice, setNotice] = useState('');
-  const [trialPath, setTrialPath] = useState('');
-  const [trialFeedback, setTrialFeedback] = useState<{ error?: string; copied?: boolean }>({});
   const [exportingTrial, setExportingTrial] = useState(false);
-  const [mdExport, setMdExport] = useState<api.MarkdownExportResult | null>(null);
   const [exportingMd, setExportingMd] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const unavailable = busy || working || !api.isDesktop;
@@ -31,22 +29,30 @@ export default function LibrarySettings({ children, busy, onChanged }: {
   useEffect(() => {
     if (!api.isDesktop) return;
     let current = true;
-    void api.getLibraryInfo().then(value => { if (current) setInfo(value); })
-      .catch(reason => { if (current) setIssue(String(reason)); });
+    void api.getLibraryInfo().then(value => {
+      if (!current) return;
+      setInfo(value);
+      if (value.error) showAlert({ title: '数据目录状态异常', message: value.error });
+    }).catch(reason => {
+      if (current) showAlert({ title: '无法读取数据目录', message: String(reason) });
+    });
     return () => { current = false; };
-  }, []);
+  }, [showAlert]);
 
   useEffect(() => {
     if (preview && !dialog.current?.open) dialog.current?.showModal();
   }, [preview]);
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, insideModal = false) {
     if (unavailable) return;
     setWorking(true);
     setIssue('');
-    setNotice('');
     try { await action(); }
-    catch (reason) { setIssue(reason instanceof Error ? reason.message : String(reason)); }
+    catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason);
+      if (insideModal) setIssue(message);
+      else showAlert({ title: '数据目录操作未完成', message });
+    }
     finally { setWorking(false); }
   }
 
@@ -63,8 +69,8 @@ export default function LibrarySettings({ children, busy, onChanged }: {
       await onChanged();
       const current = await api.getLibraryInfo();
       setInfo(current);
-      setNotice(rollback ? '已回退到上一个目录。' : '已切换数据目录。');
-    });
+      showToast({ message: rollback ? '已回退到上一个目录。' : '已切换数据目录。', tone: 'success' });
+    }, true);
   }
 
   function dismiss() {
@@ -79,8 +85,13 @@ export default function LibrarySettings({ children, busy, onChanged }: {
       try {
         const result = await api.exportMarkdownVault();
         if (result) {
-          setMdExport(result);
-          setNotice(`已导出 ${result.exportedNotes} 篇 Markdown（${result.copiedAttachments} 个附件）。`);
+          showToast({
+            message: `已导出 ${result.exportedNotes} 篇 Markdown（${result.copiedAttachments} 个附件）。`,
+            tone: 'success',
+            durationMs: 7000,
+            actionLabel: '打开导出目录',
+            onAction: () => { void run(() => api.openDirectoryPath(result.directory)); },
+          });
         }
       } finally {
         setExportingMd(false);
@@ -90,26 +101,25 @@ export default function LibrarySettings({ children, busy, onChanged }: {
 
   function exportTrialPackage() {
     void run(async () => {
-      setTrialFeedback({});
       setExportingTrial(true);
       try {
         const path = await api.exportTrialPackage();
-        if (path) setTrialPath(path);
-      } catch (reason) {
-        setTrialFeedback({ error: reason instanceof Error ? reason.message : String(reason) });
+        if (path) {
+          showToast({
+            message: '已导出 Windows 一键部署包。',
+            tone: 'success',
+            durationMs: 7500,
+            actionLabel: '复制路径',
+            onAction: () => {
+              void navigator.clipboard.writeText(path).then(
+                () => showToast({ message: '已复制部署包路径。', tone: 'success' }),
+                () => showAlert({ title: '复制失败', message: `无法写入剪贴板，文件路径：${path}` }),
+              );
+            },
+          });
+        }
       } finally {
         setExportingTrial(false);
-      }
-    });
-  }
-
-  function copyTrialPath() {
-    void run(async () => {
-      try {
-        await navigator.clipboard.writeText(trialPath);
-        setTrialFeedback({ copied: true });
-      } catch {
-        setTrialFeedback({ error: '无法复制路径，可选中路径后手动复制。' });
       }
     });
   }
@@ -118,7 +128,6 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     <section className="library-section" aria-labelledby="library-heading">
       <div className="library-section-heading">
         <h2 id="library-heading">数据目录</h2>
-        {notice && <p role="status" className="library-feedback" title={info?.backupPath ?? undefined}>{notice}</p>}
       </div>
       <div className="library-location">
         <div className="library-current">
@@ -133,7 +142,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
             if (!path) return;
             void run(async () => {
               await navigator.clipboard.writeText(path);
-              setNotice('已复制数据目录路径。');
+              showToast({ message: '已复制数据目录路径。', tone: 'success' });
             });
           }}><OutlineIcon name="copy" size={14} />复制路径</button>
           <button type="button" className="plain-button" disabled={!info?.activePath || unavailable} onClick={() => { void run(api.openLibraryDirectory); }}>
@@ -147,42 +156,24 @@ export default function LibrarySettings({ children, busy, onChanged }: {
         <button type="button" className="plain-button" aria-label="回退到上一个目录" disabled={unavailable || !info?.previousPath}
           onClick={() => choose(true)}>回退</button>
       </div>
-      {!preview && (issue || info?.error) && <p role="alert" className="library-feedback">{issue || info?.error}</p>}
     </section>
     <section className="library-section" aria-labelledby="library-backup-heading">
       <h2 id="library-backup-heading">备份与恢复</h2>
       {children}
       <div className="library-row">
-        <span>导出 Markdown 文件夹<small>按分类导出标准 .md、YAML 属性、[[双链]] 与本地图片，可直接用 Obsidian 打开</small></span>
+        <span>导出 Markdown 文件夹<small>导出标准 .md、YAML 属性、[[双链]] 与附件</small></span>
         <button type="button" className="plain-button" disabled={unavailable} onClick={exportMarkdownFolder}>
           <Icon name="folderOpen" size={15} />{exportingMd ? '正在导出…' : '导出 Markdown'}
         </button>
       </div>
-      {mdExport && <div className="library-trial-result">
-        <p className="library-feedback" role="status">
-          已导出 {mdExport.exportedNotes} 篇纸笺（{mdExport.categories} 个分组、{mdExport.copiedAttachments} 个附件）· <PathLines path={mdExport.directory} />
-        </p>
-        <button type="button" className="plain-button" disabled={unavailable}
-          onClick={() => { void run(() => api.openDirectoryPath(mdExport.directory)); }}>
-          <Icon name="folderOpen" size={14} />打开导出目录
-        </button>
-      </div>}
     </section>
     <section className="library-section" aria-labelledby="library-trial-heading">
       <h2 id="library-trial-heading">分享悬笺</h2>
-      <div className="library-row"><span>Windows x64 部署包<small>解压后双击「一键部署」。旧一键安装可原位升级，沿用已有资料和开始菜单入口。</small></span>
+      <div className="library-row"><span>Windows x64 部署包<small>解压后双击「一键部署」，可原位升级并保留资料</small></span>
         <button type="button" className="plain-button" disabled={unavailable} onClick={exportTrialPackage}>
           <Icon name="archive" size={15} />{exportingTrial ? '正在导出…' : '导出一键部署包'}
         </button>
       </div>
-      {trialPath && <div className="library-trial-result">
-        <p className="library-feedback" role="status">已导出部署包 · <PathLines path={trialPath} /></p>
-        <button type="button" className="plain-button" disabled={unavailable} onClick={copyTrialPath}>
-          <OutlineIcon name="copy" size={14} />复制部署包路径
-        </button>
-      </div>}
-      {trialFeedback.error && <p className="library-feedback" role="alert">{trialFeedback.error}</p>}
-      {trialFeedback.copied && <p className="library-feedback" role="status">已复制部署包路径。</p>}
     </section>
     {preview && <dialog ref={dialog} className="library-dialog data-dialog" aria-labelledby="library-dialog-heading"
       onCancel={event => { event.preventDefault(); dismiss(); }}>

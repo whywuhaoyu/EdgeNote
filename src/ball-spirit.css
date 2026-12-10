@@ -74,6 +74,21 @@
   opacity: 0.85;
 }
 
+.ball-spirit-acc-stem { stroke: #4c8c5b; }
+.ball-spirit-acc-leaf { fill: #5da66d; }
+.ball-spirit-acc-gold { fill: #eab338; stroke: #a67213; }
+.ball-spirit-acc-gem { fill: #e05a47; }
+.ball-spirit-acc-ribbon { fill: #df7482; }
+.ball-spirit-acc-ribbon-knot { fill: #c65363; }
+.ball-spirit-acc-band { stroke: color-mix(in srgb, var(--spirit-eye-base) 82%, var(--ball-accent, #765424)); }
+.ball-spirit-acc-cup { fill: var(--ball-accent, var(--island-brass, #765424)); }
+.ball-spirit-acc-lens {
+  fill: color-mix(in srgb, var(--spirit-eye-base) 26%, transparent);
+  stroke: var(--spirit-eye-base);
+}
+.ball-spirit-acc-frame { stroke: var(--spirit-eye-base); }
+.ball-spirit-acc-shine { stroke: rgba(255, 255, 255, 0.72); }
+
 /* 深色主题（支持独立 spiritEye 角色）、浅色微光深底球面，以及深色自定义球面底图：使用琉璃萤光虹膜 + 亮白高光 + 柔光晕。 */
 :is(.island, .island-preview, .theme-palette-preview)[data-tone=dark] .ball-spirit-layer {
   --spirit-eye-base: var(--palette-spirit-eye, var(--design-readout-ink, var(--ball-accent, var(--island-brass))));
