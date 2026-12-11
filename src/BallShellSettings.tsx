@@ -356,10 +356,12 @@ export default function BallShellSettings({settings, onChange, onOpenAiSettings,
           <div className="ball-shell-tweak-name">
             <label htmlFor={groupId + '-name'}>名称</label>
             <input id={groupId + '-name'} type="text" maxLength={32} value={proposal.name} disabled={!!busy}
+              aria-describedby={groupId + '-name-limit'}
               onChange={event => {
                 const name = event.currentTarget.value.replace(/[\r\n]+/g, ' ');
                 setDraft('shell', old => old?.candidate ? { ...old, candidate: { ...old.candidate, name } } : old);
               }} />
+            <small id={groupId + '-name-limit'} className="island-setting-hint">{[...proposal.name].length}/32</small>
           </div>
           <div className="ball-shell-tools ball-shell-tweaks">
             <button type="button" className="plain-button" disabled={!!busy}

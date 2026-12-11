@@ -60,6 +60,7 @@ struct WindowState {
     floating_auto_shape: bool,
     floating_shape_override: Option<FloatingIslandShape>,
     spirit_outer_accessory: windowing::SpiritOuterAccessory,
+    spirit_readout_mode: windowing::SpiritReadoutMode,
     top_auto_hide: bool,
     edge_strip: bool,
     liquid_edge: bool,
@@ -164,6 +165,7 @@ impl WindowState {
             self.floating_size,
             self.active_floating_shape(),
             self.spirit_outer_accessory,
+            self.spirit_readout_mode,
             self.edge_strip,
             self.liquid_edge,
         )?;
@@ -879,6 +881,33 @@ fn show_reminders(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_spirit_readout_mode(
+    mode: windowing::SpiritReadoutMode,
+    source: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    runtime: State<'_, Runtime>,
+) -> Result<(), String> {
+    if source.label() != "main" {
+        return Ok(());
+    }
+    let current = {
+        let mut state = runtime.window.lock().map_err(|_| "窗口状态暂不可用")?;
+        if state.spirit_readout_mode == mode {
+            return Ok(());
+        }
+        state.spirit_readout_mode = mode;
+        if state.dock != "float" || state.mode != IslandMode::Compact || state.suppressed {
+            return Ok(());
+        }
+        state.clone()
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        current.arrange(&window, false)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn set_island_mode(
     mode: IslandMode,
     activate: bool,
@@ -1104,6 +1133,7 @@ fn drag_desktop_surface(
         panel_height: current.island_panel_height, panel_position: current.paper_panel_position.filter(|_| current.paper_panel_detached),
         ball_position: current.floating_position, ball_size: current.floating_size, shape: current.active_floating_shape(),
         outer_accessory: current.spirit_outer_accessory,
+        readout_mode: current.spirit_readout_mode,
         cursor_start,
     };
     let (position, monitor) = windowing::drag_floating_surface(source, &drag, dx, dy)?;
@@ -2069,6 +2099,7 @@ pub fn run() {
                 floating_auto_shape: false,
                 floating_shape_override: None,
                 spirit_outer_accessory: windowing::SpiritOuterAccessory::None,
+                spirit_readout_mode: windowing::SpiritReadoutMode::None,
                 top_auto_hide: false,
                 edge_strip: false,
                 liquid_edge: false,
@@ -2118,6 +2149,7 @@ pub fn run() {
             edit_claims::get_entry_edit_owners,
             entry_history,
             set_island_mode,
+            set_spirit_readout_mode,
             set_click_through,
             set_hover_paused,
             get_backdrop_frame,

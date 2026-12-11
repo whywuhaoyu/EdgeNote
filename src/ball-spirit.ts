@@ -119,7 +119,46 @@ export type SpiritMood =
   | 'celebrate'
   | 'dizzy'
   | 'idea'
-  | 'vibing';
+  | 'vibing'
+  | 'thinking'
+  | 'cool'
+  | 'confused';
+
+export type SpiritMoodGroup = 'daily' | 'joy' | 'playful' | 'state';
+
+export interface SpiritMoodMeta {
+  id: SpiritMood;
+  label: string;
+  group: SpiritMoodGroup;
+}
+
+/** 全应用唯一的 24 种纸灵神态真源目录（设置试演台、文档与单测共同消费）。 */
+export const SPIRIT_MOOD_CATALOG: readonly SpiritMoodMeta[] = [
+  { id: 'curious', label: '日常', group: 'daily' },
+  { id: 'happy', label: '开心', group: 'joy' },
+  { id: 'wink', label: '眨眼', group: 'playful' },
+  { id: 'love', label: '贴贴', group: 'joy' },
+  { id: 'star', label: '星星眼', group: 'joy' },
+  { id: 'celebrate', label: '欢呼', group: 'joy' },
+  { id: 'proud', label: '得意', group: 'joy' },
+  { id: 'smug', label: '傲娇', group: 'playful' },
+  { id: 'shy', label: '害羞', group: 'playful' },
+  { id: 'pout', label: '倔强', group: 'playful' },
+  { id: 'peek', label: '偷看', group: 'playful' },
+  { id: 'vibing', label: '哼歌', group: 'daily' },
+  { id: 'idea', label: '灵光', group: 'daily' },
+  { id: 'thinking', label: '沉思', group: 'daily' },
+  { id: 'cool', label: '酷酷', group: 'playful' },
+  { id: 'confused', label: '困惑', group: 'state' },
+  { id: 'focus', label: '专注', group: 'state' },
+  { id: 'surprised', label: '惊觉', group: 'state' },
+  { id: 'worried', label: '焦急', group: 'state' },
+  { id: 'teary', label: '委屈', group: 'state' },
+  { id: 'yawn', label: '哈欠', group: 'daily' },
+  { id: 'sleepy', label: '犯困', group: 'daily' },
+  { id: 'squish', label: '捏扁', group: 'state' },
+  { id: 'dizzy', label: '眩晕', group: 'state' },
+];
 
 export type SpiritMouthKind = 'none' | 'gentle' | 'flat' | 'cat' | 'grin' | 'openO' | 'yawn' | 'frown' | 'wavy' | 'smirk';
 
@@ -138,7 +177,18 @@ export const SPIRIT_HOVER_MOODS: readonly SpiritHoverMood[] = [
   'peek',
 ];
 
-export const SPIRIT_IDLE_MICRO_MOODS: readonly SpiritMood[] = ['happy', 'wink', 'pout', 'smug', 'shy', 'vibing', 'peek', 'idea'];
+export const SPIRIT_IDLE_MICRO_MOODS: readonly SpiritMood[] = [
+  'happy',
+  'wink',
+  'pout',
+  'smug',
+  'shy',
+  'vibing',
+  'peek',
+  'idea',
+  'thinking',
+  'cool',
+];
 export const SPIRIT_DROWSY_DELAY_MS = 60_000;
 export const SPIRIT_CELEBRATE_MS = 1_650;
 export const SPIRIT_SETTLED_MS = 950;
@@ -223,9 +273,11 @@ export function spiritMouthForMood(mood: SpiritMood): SpiritMouthKind {
       return 'grin';
     case 'focus':
     case 'pout':
+    case 'thinking':
       return 'flat';
     case 'smug':
     case 'proud':
+    case 'cool':
       return 'smirk';
     case 'surprised':
     case 'sleepy':
@@ -238,6 +290,7 @@ export function spiritMouthForMood(mood: SpiritMood): SpiritMouthKind {
     case 'squish':
     case 'dizzy':
     case 'teary':
+    case 'confused':
       return 'wavy';
     case 'shy':
     case 'curious':
@@ -596,6 +649,48 @@ export function spiritTargetPose(
       base.blush = 0.88;
       base.sparkle = 1;
       break;
+    case 'thinking':
+      // 沉思：视线抬向右上、单侧挑眉、微抿小嘴并浮现省略号思考点。
+      base.gazeX = hasPointer ? clamp(px * 0.5 + 0.35, -1, 1) : 0.45;
+      base.gazeY = hasPointer ? clamp(py * 0.4 - 0.32, -1, 1) : -0.45;
+      base.openL = 0.94;
+      base.openR = 0.84;
+      base.widthL = 1.02;
+      base.widthR = 1.02;
+      base.browL = -0.22;
+      base.browR = 0.58;
+      base.lidTopL = 0.14;
+      base.lidTopR = 0.24;
+      base.tilt = -5.0;
+      break;
+    case 'cool':
+      // 酷酷：微眯双目配墨镜高光反光、微抬下巴、单侧扬嘴。
+      base.gazeX = hasPointer ? px * 0.5 : 0.16;
+      base.gazeY = hasPointer ? py * 0.3 : -0.06;
+      base.openL = 0.72;
+      base.openR = 0.72;
+      base.widthL = 1.12;
+      base.widthR = 1.12;
+      base.browL = -0.18;
+      base.browR = 0.46;
+      base.lidTopL = 0.3;
+      base.lidTopR = 0.28;
+      base.tilt = 3.2;
+      break;
+    case 'confused':
+      // 困惑：一大一小不对称眼、歪头 + 漂浮问号。
+      base.gazeX = hasPointer ? px * 0.55 : -0.15;
+      base.gazeY = hasPointer ? py * 0.4 : -0.08;
+      base.openL = 1.18;
+      base.openR = 0.74;
+      base.widthL = 1.1;
+      base.widthR = 0.96;
+      base.browL = 0.72;
+      base.browR = -0.34;
+      base.lidTopR = 0.28;
+      base.lidTiltR = 0.3;
+      base.tilt = 8.5;
+      break;
     case 'curious':
     default:
       if (options.scenario === 'upcoming' && !hasPointer) {
@@ -615,7 +710,7 @@ export function spiritTargetPose(
       break;
   }
 
-  if (blink > 0.01 && mood !== 'happy' && mood !== 'celebrate' && mood !== 'dizzy' && mood !== 'proud' && mood !== 'vibing' && mood !== 'yawn') {
+  if (blink > 0.01 && mood !== 'happy' && mood !== 'celebrate' && mood !== 'dizzy' && mood !== 'proud' && mood !== 'vibing' && mood !== 'yawn' && mood !== 'cool') {
     const factor = 1 - blink * 0.9;
     base.openL = Math.max(0.08, base.openL * factor);
     if (mood !== 'wink') {

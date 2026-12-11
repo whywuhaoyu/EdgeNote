@@ -1,4 +1,5 @@
-import type { Dock, IslandTheme, Settings } from './types';
+import { islandThemeIds, type Dock, type IslandTheme, type Settings } from './types';
+import { islandThemes, islandThemeTone } from './island-appearance';
 
 export type PaletteIcon =
   | 'plus'
@@ -23,6 +24,8 @@ export type PaletteCommandAction =
   | { kind: 'toggleHoverPaused' }
   | { kind: 'toggleAcrylic' }
   | { kind: 'toggleCaptureExclusion' }
+  | { kind: 'toggleSpirit' }
+  | { kind: 'toggleSpiritProactiveMute' }
   | { kind: 'setTheme'; theme: IslandTheme }
   | { kind: 'exportMarkdown' };
 
@@ -159,7 +162,7 @@ export function buildPaletteCommands(ctx: PaletteContext): PaletteCommand[] {
     {
       id: 'cmd-toggle-acrylic',
       title: '切换真实桌面毛玻璃材质',
-      subtitle: '启用 Windows DWM 亚克力模糊或切回轻雾玻璃',
+      subtitle: '实时采样窗后桌面低功耗柔焦，静止自动降频',
       keywords: ['毛玻璃', '亚克力', '材质', 'acrylic', 'glass', 'blur'],
       badge: acrylic ? '毛玻璃' : '普通',
       icon: 'layers',
@@ -175,6 +178,24 @@ export function buildPaletteCommands(ctx: PaletteContext): PaletteCommand[] {
       action: { kind: 'toggleCaptureExclusion' },
     },
     {
+      id: 'cmd-toggle-spirit',
+      title: '切换纸灵伙伴表情',
+      subtitle: '开启或关闭桌面悬笺球的 24 种纸灵互动神态与陪伴',
+      keywords: ['纸灵', '伙伴', '表情', '双眼', 'spirit', 'pet'],
+      badge: settings?.floatingBallSpirit ? '已开启' : '已关闭',
+      icon: 'spark',
+      action: { kind: 'toggleSpirit' },
+    },
+    {
+      id: 'cmd-toggle-spirit-mute',
+      title: '切换纸灵主动提醒气泡',
+      subtitle: '静音或恢复纸灵的临期、逾期、整点、久坐与天气主动冒泡',
+      keywords: ['纸灵', '静默', '静音', '气泡', '提醒', 'mute', 'spirit'],
+      badge: settings?.spiritProactiveMuted ? '已静默' : '正常冒泡',
+      icon: 'pause',
+      action: { kind: 'toggleSpiritProactiveMute' },
+    },
+    {
       id: 'cmd-export-markdown',
       title: '导出 Markdown 文件夹（Obsidian 兼容）',
       subtitle: '按分类输出标准 .md 文档、YAML 属性、[[双链]] 与图片附件目录',
@@ -182,42 +203,22 @@ export function buildPaletteCommands(ctx: PaletteContext): PaletteCommand[] {
       icon: 'archive',
       action: { kind: 'exportMarkdown' },
     },
-    {
-      id: 'cmd-theme-warm',
-      title: '切换主题：暖白宣纸',
-      subtitle: '温润纸墨浅色主题',
-      keywords: ['主题', '暖白', '宣纸', '浅色', 'warm', 'light'],
-      badge: currentTheme === 'warm' ? '当前' : undefined,
-      icon: 'spark',
-      action: { kind: 'setTheme', theme: 'warm' },
-    },
-    {
-      id: 'cmd-theme-rice',
-      title: '切换主题：素白宣纸',
-      subtitle: '清雅米白纸感浅色主题',
-      keywords: ['主题', '素白', '宣纸', '青瓷', '浅色', 'rice'],
-      badge: currentTheme === 'rice' ? '当前' : undefined,
-      icon: 'spark',
-      action: { kind: 'setTheme', theme: 'rice' },
-    },
-    {
-      id: 'cmd-theme-graphite',
-      title: '切换主题：石墨深灰',
-      subtitle: '低眩光深色主题',
-      keywords: ['主题', '石墨', '深色', '暗色', 'graphite', 'dark'],
-      badge: currentTheme === 'graphite' ? '当前' : undefined,
-      icon: 'spark',
-      action: { kind: 'setTheme', theme: 'graphite' },
-    },
-    {
-      id: 'cmd-theme-night',
-      title: '切换主题：墨蓝暗夜',
-      subtitle: '沉浸深夜护眼主题',
-      keywords: ['主题', '暗夜', '深色', '夜间', 'night', 'slateNight', 'dark'],
-      badge: currentTheme === 'slateNight' ? '当前' : undefined,
-      icon: 'spark',
-      action: { kind: 'setTheme', theme: 'slateNight' },
-    },
+    ...islandThemeIds
+      .filter((id): id is Exclude<IslandTheme, 'custom'> => id !== 'custom')
+      .map(id => {
+        const meta = islandThemes[id];
+        const tone = islandThemeTone(id);
+        const toneText = tone === 'dark' ? '深色' : '浅色';
+        return {
+          id: `cmd-theme-${id}`,
+          title: `切换主题：${meta.label}`,
+          subtitle: `${toneText}纸墨全局主题`,
+          keywords: ['主题', '配色', 'theme', id, meta.label, toneText, tone === 'dark' ? 'dark' : 'light', ...(tone === 'dark' ? ['暗色', '夜间'] : ['宣纸'])],
+          badge: currentTheme === id ? '当前' : undefined,
+          icon: 'spark' as const,
+          action: { kind: 'setTheme' as const, theme: id },
+        };
+      }),
   ];
 }
 

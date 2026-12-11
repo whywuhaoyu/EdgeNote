@@ -229,8 +229,8 @@ const guideTopics: readonly GuideTopic[] = [
         body: <>鼠标轻停悬笺球即可唤出与当前 13 套主题同步的圆角柔影卡片，一眼看清首条纸笺标题、优先级、排期倒计时与剩余未完成总数。</>,
       },
       {
-        heading: '纸灵双眼 & 三层动效工坊',
-        body: <>在「外观 → 悬笺球」开启 <strong>纸灵双眼</strong>，球面会生出跟随鼠标指针、按状态变换神态并偶尔眨眼的灵动双眼；右键球体可快速完成首项、切换球面方案或切显示模式，滚轮可直接微调球径。</>,
+        heading: '24 种纸灵神态、三形态装扮与主动陪伴',
+        body: <>在「外观 → 纸灵伙伴」开启纸灵，支持 <strong>圆球 / 圆角方 / 短胶囊</strong> 三形态自适应与 <strong>24 种高辨识度互动表情</strong>、10 款头饰装扮、专属昵称、成长档案、精准区县天气与拟人弯尾对话气泡；右键球体可快速完成首项或摸头互动，滚轮可直接微调球径。</>,
       },
     ],
   },
@@ -256,7 +256,7 @@ const guideTopics: readonly GuideTopic[] = [
       },
       {
         heading: '[[双链]] 知识关联、反向链接与画布自动连线',
-        body: <>在 Markdown 正文中输入 <kbd>[[</kbd> 可自动补全已有纸笺标题，点击双链即可快速跳转；被其他纸笺提及的笔记会自动展示 <strong>反向链接</strong>，自由画布也会自动以虚线连接双链关联的卡片。</>,
+        body: <>在 Markdown 正文中输入 <kbd>[[</kbd> 可自动补全已有纸笺标题，阅读态单击或编辑态按住 <kbd>Ctrl+单击</kbd> 即可快速跳转；被其他纸笺提及的笔记会自动展示 <strong>反向链接</strong>，自由画布也会自动以虚线连接双链关联的卡片。</>,
       },
       {
         heading: '分类、常用视图、自由画布与菜单排序',
@@ -281,8 +281,8 @@ const guideTopics: readonly GuideTopic[] = [
         body: <>在「今日纸笺」打开「周回顾」，按本周或上周自动汇总已记录完成与仍需跟进的事项，一键定位原纸笺或直接生成复盘笔记。</>,
       },
       {
-        heading: '备份、Markdown 目录导出（兼容 Obsidian）与多资料库切换',
-        body: <>在「设置 → 数据与备份」可导出 JSON 备份，或一键 <strong>导出 Markdown 文件夹</strong>（含分类目录、YAML 属性、<code>INDEX.md</code> 与相对路径图片附件，可直接用 Obsidian 打开）。异常写盘时可用「导出救援文件」保底。</>,
+        heading: 'ZIP 完整备份、Markdown 目录导出（兼容 Obsidian）与附件清理',
+        body: <>在「设置 → 数据与备份」可导出 <strong>ZIP 完整备份</strong>（打包全部纸笺、图片附件与外观配置，同时兼容旧 JSON 备份导入）、清理未被引用的孤立附件，或一键 <strong>导出 Markdown 文件夹</strong>（含分类目录、YAML 属性、<code>INDEX.md</code> 与相对路径图片附件，可直接用 Obsidian 打开）。异常写盘时可用「导出救援文件」保底。</>,
       },
     ],
     hint: '收起窗口后悬笺在托盘持续守护提醒；关机或休眠期间不弹窗，重新启动后会温和补齐未处理的最近一期到期提醒。',
@@ -300,7 +300,7 @@ const guideTopics: readonly GuideTopic[] = [
         rows: [
           { keys: ['Ctrl', 'Alt', 'N'], desc: '随时呼出快速记录' },
           { keys: ['Ctrl', 'Alt', 'F'], desc: '打开全局快速定位 / 命令面板（输入 > 执行命令，FTS5 全文检索）' },
-          { keys: ['Ctrl', 'K'], desc: '在纸笺中心或面板内快速呼出命令面板与全局定位' },
+          { keys: ['Ctrl', 'K'], desc: '在纸笺中心或面板内（非 Markdown 正文焦点时）呼出命令面板与全局定位' },
           { keys: ['Ctrl', 'Alt', 'I'], desc: '一键隐藏或显示桌面灵动岛 / 悬笺球' },
           { keys: ['Ctrl', 'Alt', 'P'], desc: '一键切换桌面鼠标穿透（防误触）' },
         ],
@@ -314,7 +314,7 @@ const guideTopics: readonly GuideTopic[] = [
           { keys: ['Ctrl', 'I'], desc: '斜体选中文字' },
           { keys: ['Ctrl', 'Shift', 'S'], desc: '删除线' },
           { keys: ['Ctrl', 'E'], desc: '行内代码' },
-          { keys: ['Ctrl', 'K'], desc: '插入链接（选中文字粘贴网址可自动包装）' },
+          { keys: ['Ctrl', 'K'], desc: '在 Markdown 编辑器内插入链接（选中文字粘贴网址可自动包装）' },
           { keys: ['Ctrl', '1 / 2 / 3'], desc: '切换一级 / 二级 / 三级标题' },
           { keys: ['Ctrl', 'Shift', 'X'], desc: '切换或插入任务复选框' },
           { keys: ['Ctrl', 'V'], desc: '粘贴剪贴板截图为本地图片附件' },

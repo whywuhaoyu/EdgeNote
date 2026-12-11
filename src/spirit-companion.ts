@@ -161,6 +161,7 @@ export interface SpiritMilestone {
   id: 'meet' | 'diligent' | 'flow' | 'bond' | 'master';
   label: string;
   requirement: string;
+  progressText?: string;
   unlocked: boolean;
 }
 
@@ -177,30 +178,35 @@ export function resolveSpiritMilestones(
       id: 'meet',
       label: '初见',
       requirement: '启用纸灵相伴桌面',
+      progressText: '启用纸灵',
       unlocked: spiritEnabled || Boolean(stats?.firstActiveDate) || completed > 0 || pets > 0,
     },
     {
       id: 'diligent',
       label: '勤勉',
       requirement: `累计完成 10 项待办（${Math.min(10, completed)}/10）`,
+      progressText: `${Math.min(10, completed)}/10`,
       unlocked: completed >= 10,
     },
     {
       id: 'flow',
       label: '心流',
       requirement: `累计专注满 60 分钟（${Math.min(60, focusMinutes)}/60）`,
+      progressText: `${Math.min(60, focusMinutes)}/60`,
       unlocked: focusMinutes >= 60,
     },
     {
       id: 'bond',
       label: '贴贴',
       requirement: `摸头互动满 20 次（${Math.min(20, pets)}/20）`,
+      progressText: `${Math.min(20, pets)}/20`,
       unlocked: pets >= 20,
     },
     {
       id: 'master',
       label: '满级',
       requirement: '成长至 Lv.5 掌笺仙吏',
+      progressText: `Lv.${level}/5`,
       unlocked: level >= 5,
     },
   ];

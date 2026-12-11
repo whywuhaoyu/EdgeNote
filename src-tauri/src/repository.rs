@@ -557,6 +557,13 @@ pub enum Operation {
     SetSettings {
         settings: Settings,
     },
+    RecordSpiritActivity {
+        #[serde(default)]
+        pets: Option<u32>,
+        #[serde(default)]
+        focus_minutes: Option<u32>,
+    },
+    SyncSpiritHistory,
     FinishFirstRun {
         try_ball: bool,
     },
@@ -1555,7 +1562,21 @@ fn validate_entry_history(snapshot: &Snapshot) -> Result<(), String> {
     Ok(())
 }
 
-fn credit_spirit_completion(data: &mut AppData) {
+const SPIRIT_CREDIT_HISTORY_LIMIT: usize = 500;
+
+fn push_spirit_credit_key(stats: &mut crate::storage::SpiritStats, key: String) -> bool {
+    if stats.credited_completions.iter().any(|existing| existing == &key) {
+        return false;
+    }
+    stats.credited_completions.push(key);
+    if stats.credited_completions.len() > SPIRIT_CREDIT_HISTORY_LIMIT {
+        let excess = stats.credited_completions.len() - SPIRIT_CREDIT_HISTORY_LIMIT;
+        stats.credited_completions.drain(0..excess);
+    }
+    true
+}
+
+fn credit_spirit_completion(data: &mut AppData, credit_key: String) {
     if !data.settings.floating_ball_spirit {
         return;
     }
@@ -1563,10 +1584,60 @@ fn credit_spirit_completion(data: &mut AppData) {
         .settings
         .spirit_stats
         .get_or_insert_with(crate::storage::SpiritStats::default);
+    if !push_spirit_credit_key(stats, credit_key) {
+        return;
+    }
     stats.total_completed = stats.total_completed.saturating_add(1);
     if stats.first_active_date.is_none() {
         stats.first_active_date = Some(Local::now().format("%Y-%m-%d").to_string());
     }
+}
+
+fn sync_spirit_history(data: &mut AppData) -> bool {
+    let mut history_keys: Vec<String> = Vec::new();
+    let mut earliest_date: Option<String> = None;
+    for item in data.items.iter().filter(|item| !item.trashed) {
+        let created_day = item.created_at.get(0..10).filter(|s| s.len() == 10);
+        if let Some(day) = created_day {
+            if earliest_date.as_deref().is_none_or(|cur| day < cur) {
+                earliest_date = Some(day.to_string());
+            }
+        }
+        if item.schedule.as_ref().is_some_and(|s| s.repeat != "none") {
+            for day in &item.completed_dates {
+                history_keys.push(format!("{}:{day}", item.id));
+            }
+        } else if item.done {
+            history_keys.push(item.id.clone());
+        }
+    }
+    let total_history = history_keys.len() as u32;
+    let stats = data
+        .settings
+        .spirit_stats
+        .get_or_insert_with(crate::storage::SpiritStats::default);
+    let mut changed = false;
+    let mut newly_recorded = 0u32;
+    for key in history_keys {
+        if push_spirit_credit_key(stats, key) {
+            newly_recorded = newly_recorded.saturating_add(1);
+            changed = true;
+        }
+    }
+    // 兼容旧版尚未写入 credited_completions 的已计分数据：取历史总量与当前值的较大者，避免重复叠加。
+    let target_completed = stats.total_completed.max(total_history);
+    if target_completed > stats.total_completed {
+        stats.total_completed = target_completed;
+        changed = true;
+    } else if newly_recorded > 0 && stats.total_completed == 0 {
+        stats.total_completed = newly_recorded;
+        changed = true;
+    }
+    if stats.first_active_date.is_none() {
+        stats.first_active_date = earliest_date.or_else(|| Some(Local::now().format("%Y-%m-%d").to_string()));
+        changed = true;
+    }
+    changed
 }
 
 fn deactivate_entry(snapshot: &mut Snapshot, id: &str) {
@@ -1894,9 +1965,13 @@ fn change(
             }
         }
         Operation::SetDone { id, date, done } => {
+            let credit_key = match date.as_deref() {
+                Some(day) if !day.is_empty() => format!("{id}:{day}"),
+                _ => id.clone(),
+            };
             let changed = set_done(&mut snapshot.data, &id, date.as_deref(), done, &now)?;
             if changed && done {
-                credit_spirit_completion(&mut snapshot.data);
+                credit_spirit_completion(&mut snapshot.data, credit_key);
             }
             return Ok(changed);
         }
@@ -2517,7 +2592,7 @@ fn change(
                 }
                 let changed = set_done(&mut snapshot.data, &item_id, Some(&date), true, &now)?;
                 if changed {
-                    credit_spirit_completion(&mut snapshot.data);
+                    credit_spirit_completion(&mut snapshot.data, format!("{item_id}:{date}"));
                 }
                 return Ok(changed);
             }
@@ -2531,6 +2606,30 @@ fn change(
                 return Err("这次提醒已发生变化，请刷新后重试。".into());
             }
             return snapshot.reminders.act(&key, &action, minutes);
+        }
+        Operation::RecordSpiritActivity { pets, focus_minutes } => {
+            if !snapshot.data.settings.floating_ball_spirit {
+                return Ok(false);
+            }
+            let add_pets = pets.unwrap_or(0).min(20);
+            let add_focus = focus_minutes.unwrap_or(0).min(240);
+            if add_pets == 0 && add_focus == 0 {
+                return Ok(false);
+            }
+            let stats = snapshot
+                .data
+                .settings
+                .spirit_stats
+                .get_or_insert_with(crate::storage::SpiritStats::default);
+            stats.total_pets = stats.total_pets.saturating_add(add_pets);
+            stats.total_focus_minutes = stats.total_focus_minutes.saturating_add(add_focus);
+            if stats.first_active_date.is_none() {
+                stats.first_active_date = Some(Local::now().format("%Y-%m-%d").to_string());
+            }
+            return Ok(true);
+        }
+        Operation::SyncSpiritHistory => {
+            return Ok(sync_spirit_history(&mut snapshot.data));
         }
         Operation::RetrySave => return Ok(false),
     }
@@ -5078,15 +5177,46 @@ mod tests {
             )
             .unwrap();
         assert_eq!(repeat.snapshot.revision, done_res.snapshot.revision);
+        // 取消再勾选同一事项不会刷分（credited_completions 防刷去重）
+        store
+            .apply(gen, Operation::SetDone { id: "s1".into(), date: None, done: false })
+            .unwrap();
+        let refarm = store
+            .apply(gen, Operation::SetDone { id: "s1".into(), date: None, done: true })
+            .unwrap();
+        assert!(refarm.applied);
         assert_eq!(
-            repeat
-                .snapshot
-                .data
-                .settings
-                .spirit_stats
-                .as_ref()
-                .map(|s| s.total_completed),
+            refarm.snapshot.data.settings.spirit_stats.as_ref().map(|s| s.total_completed),
             Some(1)
+        );
+
+        // 原子记录摸头与专注时长，不覆盖其他设置字段
+        let act = store
+            .apply(gen, Operation::RecordSpiritActivity { pets: Some(3), focus_minutes: Some(25) })
+            .unwrap();
+        assert!(act.applied);
+        let stats = act.snapshot.data.settings.spirit_stats.as_ref().unwrap();
+        assert_eq!(stats.total_pets, 3);
+        assert_eq!(stats.total_focus_minutes, 25);
+        assert_eq!(stats.total_completed, 1);
+
+        // 历史已完成待办同步幂等且不重复叠加
+        store.apply(gen, create_entry("s2", "历史已完成", None)).unwrap();
+        let mut off = act.snapshot.data.settings.clone();
+        off.floating_ball_spirit = false;
+        store.apply(gen, Operation::SetSettings { settings: off }).unwrap();
+        store.apply(gen, Operation::SetDone { id: "s2".into(), date: None, done: true }).unwrap();
+        let synced = store.apply(gen, Operation::SyncSpiritHistory).unwrap();
+        assert!(synced.applied);
+        assert_eq!(
+            synced.snapshot.data.settings.spirit_stats.as_ref().map(|s| s.total_completed),
+            Some(2)
+        );
+        let synced_again = store.apply(gen, Operation::SyncSpiritHistory).unwrap();
+        assert_eq!(synced_again.snapshot.revision, synced.snapshot.revision);
+        assert_eq!(
+            synced_again.snapshot.data.settings.spirit_stats.as_ref().map(|s| s.total_completed),
+            Some(2)
         );
     }
 }

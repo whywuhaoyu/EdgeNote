@@ -396,6 +396,22 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
       await closeQuickFind();
       return;
     }
+    if (action.kind === 'toggleSpirit') {
+      await dispatch({
+        type: 'setSettings',
+        settings: { ...currentSettings, floatingBallSpirit: !currentSettings.floatingBallSpirit },
+      }, generation);
+      await closeQuickFind();
+      return;
+    }
+    if (action.kind === 'toggleSpiritProactiveMute') {
+      await dispatch({
+        type: 'setSettings',
+        settings: { ...currentSettings, spiritProactiveMuted: !currentSettings.spiritProactiveMuted },
+      }, generation);
+      await closeQuickFind();
+      return;
+    }
     if (action.kind === 'setTheme') {
       await dispatch({
         type: 'setSettings',

@@ -147,24 +147,31 @@ function protectPalette(palette: PaletteColors, paperOpacity: number): PaletteCo
   const foregroundEnd = dark ? '#FFFFFF' : '#000000';
   const result = { ...palette };
 
-  // Keep surfaces on the same side of the contrast boundary so one set of text colors works throughout.
-  result.paper = adjustColor(palette.paper, backgroundEnd, color => matchesContrast(foregroundEnd, paperBackgrounds(color, paperOpacity), 4.5));
-  const backgrounds = paperBackgrounds(result.paper, paperOpacity);
+  // Keep paper/surface well away from the contrast boundary so ink, muted, accent and status colors keep their natural hue.
+  result.paper = adjustColor(palette.paper, backgroundEnd, color => matchesContrast(foregroundEnd, paperBackgrounds(color, paperOpacity), 6.0));
+  const primaryBackgrounds = paperBackgrounds(result.paper, paperOpacity);
+  const interactiveBackgrounds = [...primaryBackgrounds];
   for (const role of backgroundRoles) {
     const color = palette[role];
     if (!color) continue;
-    result[role] = adjustColor(color, backgroundEnd, next => matchesContrast(foregroundEnd, [next], 4.5));
-    backgrounds.push(result[role]);
+    // Surface/control/hover/selected keep enough luminance headroom so a tinted selection never collapses global ink/accent to pure black.
+    const minRoom = role === 'surface' ? 6.0 : dark ? 5.2 : 6.8;
+    result[role] = adjustColor(color, backgroundEnd, next => matchesContrast(foregroundEnd, [next], minRoom));
+    if (role === 'surface') primaryBackgrounds.push(result[role]);
+    interactiveBackgrounds.push(result[role]);
   }
 
-  const onSurface = (color: string, ratio: number) => adjustColor(color, foregroundEnd, next => matchesContrast(next, backgrounds, ratio));
-  result.ink = onSurface(palette.ink, 4.5);
+  const onPrimary = (color: string, ratio: number) => adjustColor(color, foregroundEnd, next => matchesContrast(next, primaryBackgrounds, ratio));
+  const onAll = (color: string, ratio: number) => adjustColor(color, foregroundEnd, next => matchesContrast(next, interactiveBackgrounds, ratio));
+
+  result.ink = onAll(palette.ink, 4.5);
   result.buttonText = readable(palette.buttonText, palette.button, palette.buttonText);
-  for (const role of ['muted', 'accent', ...statusRoles] as const) {
-    if (palette[role]) result[role] = onSurface(palette[role], 4.5);
+  if (palette.muted) result.muted = onPrimary(palette.muted, 3.4);
+  for (const role of ['accent', ...statusRoles] as const) {
+    if (palette[role]) result[role] = onPrimary(palette[role], 3.2);
   }
   for (const role of ['controlBorder', 'focus', 'checked', 'spiritEye'] as const) {
-    if (palette[role]) result[role] = onSurface(palette[role], 3);
+    if (palette[role]) result[role] = onPrimary(palette[role], 2.8);
   }
   if (palette.checkedText) {
     result.checkedText = readable(palette.checkedText, result.checked ?? palette.button, palette.checkedText);

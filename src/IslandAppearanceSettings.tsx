@@ -21,7 +21,7 @@ import {
 import { appearancePageIds, defaultPanelWidth, floatingBallEmptyModes, floatingIslandDisplays, floatingIslandSizeRange, islandPanelCategoryLimitRange, islandPanelHeightRange, islandPanelWidthRange, islandSideLengthRange, islandThemeIds, islandWidthRange, surfaceMaterialIds, surfaceOpacityRange } from './types';
 import type { AppearancePage, AppearanceSurface, BackgroundImage, Category, DefaultCategories, Dock, IslandPalette, NamedPalette, Settings, SurfaceMaterial } from './types';
 import { FloatingBallFace, useBallDevicePixel } from './FloatingIslandButton';
-import { evaluateSpiritCompatibility, type SpiritMood } from './ball-spirit';
+import { SPIRIT_MOOD_CATALOG, evaluateSpiritCompatibility, type SpiritMood } from './ball-spirit';
 import { getSpiritWeather, searchWeatherLocations, type WeatherLocationCandidate, type WeatherSnapshot } from './api';
 import { activeBallShell } from './ball-shell';
 import { ballShellScene } from './useBallShellMotion';
@@ -219,7 +219,7 @@ export function WindowOpacitySettings({ settings, update, returnAction }: {
 }
 
 export default function IslandAppearanceSettings({ settings, categories, defaultCategories, systemReduced, update,
-  generation, saving, settingsOnDisk, appearanceResetKey, onOpenAiSettings, onOpenOpacity, onSaveNamedPalette, onChangeBallDesign,
+  generation, saving, settingsOnDisk, appearanceResetKey, onOpenAiSettings, onOpenOpacity, onSaveNamedPalette, onChangeBallDesign, onSyncSpiritHistory,
   surface: controlledSurface, onSurfaceChange, hideTopNav }: {
   settings: Settings; categories: Category[]; defaultCategories?: DefaultCategories;
   systemReduced: boolean;
@@ -230,6 +230,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   onSaveNamedPalette: (scheme: NamedPalette) => Promise<Snapshot>;
   appearanceResetKey?: number;
   onChangeBallDesign: (action: BallDesignAction | BallShellAction) => Promise<Snapshot>;
+  onSyncSpiritHistory?: () => Promise<Snapshot>;
   surface?: AppearancePage;
   onSurfaceChange?: (page: AppearancePage) => void;
   hideTopNav?: boolean;
@@ -256,6 +257,8 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const [spiritCelebrateKey, setSpiritCelebrateKey] = useState(0);
   const [spiritCelebrateAt, setSpiritCelebrateAt] = useState(0);
   const [spiritCustomBubble, setSpiritCustomBubble] = useState<{ meta: string; text: string } | null>(null);
+  const [spiritRulesOpen, setSpiritRulesOpen] = useState(false);
+  const [spiritSyncing, setSpiritSyncing] = useState(false);
   useEffect(() => {
     setWeatherInput(currentWeatherLabel);
     setWeatherCandidates([]);
@@ -1215,9 +1218,14 @@ export default function IslandAppearanceSettings({ settings, categories, default
   };
 
   const spiritMainPane = <div className="ball-studio-main spirit-studio-main">
-    <header className="settings-page-header">
-      <h2>纸灵伙伴</h2>
-      <p>专属昵称、头饰装扮、主动提醒节律与精准区县天气</p>
+    <header className="settings-page-header spirit-studio-header">
+      <div>
+        <h2>纸灵伙伴</h2>
+        <p>专属昵称、头饰装扮、主动提醒节律与精准区县天气</p>
+      </div>
+      <button type="button" className="plain-button spirit-goto-button" onClick={() => setSurface('ball')}>
+        悬笺球形态与球面 →
+      </button>
     </header>
 
     <section className="island-appearance-options spirit-profile-card" aria-label="纸灵成长档案">
@@ -1227,10 +1235,56 @@ export default function IslandAppearanceSettings({ settings, categories, default
           <strong>{spiritDisplayName}</strong>
           <small>{spiritLevel.title} · {activePersona.label}</small>
         </div>
-        <span className="spirit-profile-score">
-          {spiritLevel.nextScore ? `成长值 ${spiritLevel.score} / ${spiritLevel.nextScore}` : `已满级 · ${spiritLevel.score}`}
-        </span>
+        <div className="spirit-profile-actions">
+          <span className="spirit-profile-score">
+            {spiritLevel.nextScore ? `成长值 ${spiritLevel.score} / ${spiritLevel.nextScore}` : `已满级 · ${spiritLevel.score}`}
+          </span>
+          <button
+            type="button"
+            className="spirit-bubble-next"
+            aria-expanded={spiritRulesOpen}
+            onClick={() => setSpiritRulesOpen(open => !open)}
+          >
+            {spiritRulesOpen ? '收起规则' : '成长规则'}
+          </button>
+          {onSyncSpiritHistory && (
+            <button
+              type="button"
+              className="spirit-bubble-next"
+              disabled={spiritSyncing}
+              onClick={() => {
+                const beforeCompleted = settings.spiritStats?.totalCompleted ?? 0;
+                setSpiritSyncing(true);
+                void onSyncSpiritHistory()
+                  .then(next => {
+                    const afterCompleted = next.data.settings.spiritStats?.totalCompleted ?? beforeCompleted;
+                    const delta = afterCompleted - beforeCompleted;
+                    showToast({
+                      message: delta > 0
+                        ? `已同步历史已完成待办，补充记入 ${delta} 项（累计 ${afterCompleted} 项）。`
+                        : `历史已完成待办已全部同步（当前累计 ${afterCompleted} 项）。`,
+                      tone: 'success',
+                    });
+                  })
+                  .catch(reason => {
+                    showAlert({ title: '同步历史记录未完成', message: reason instanceof Error ? reason.message : String(reason) });
+                  })
+                  .finally(() => setSpiritSyncing(false));
+              }}
+            >
+              {spiritSyncing ? '同步中…' : '同步历史待办'}
+            </button>
+          )}
+        </div>
       </div>
+      {spiritRulesOpen && (
+        <div className="spirit-rules-box" role="note">
+          <span>完成待办 <strong>+10</strong>（同条不重复刷分）</span>
+          <span>专注每 5 分钟 <strong>+4</strong></span>
+          <span>摸头互动 <strong>+2</strong></span>
+          <span>等级：Lv.2(80) · Lv.3(260) · Lv.4(650) · Lv.5(1400)</span>
+        </div>
+      )}
       <div className="spirit-progress-track" aria-hidden="true">
         <span style={{ width: `${Math.round(spiritLevel.progress * 100)}%` }} />
       </div>
@@ -1250,6 +1304,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           >
             {stamp.unlocked && <Icon name="check" size={11} />}
             <span>{stamp.label}</span>
+            {!stamp.unlocked && stamp.progressText && <small>{stamp.progressText}</small>}
           </span>
         ))}
       </div>
@@ -1539,9 +1594,14 @@ export default function IslandAppearanceSettings({ settings, categories, default
     {isBallStage ? <div className="island-appearance-pane island-ball-appearance island-ball-studio">
       {isSpirit ? spiritMainPane : <div className="ball-studio-main">
         <header className="settings-page-header ball-studio-header">
-          <div>
-            <h2 id="island-ball-title">悬笺球</h2>
-            <p>形态、尺寸与交互动效</p>
+          <div className="ball-studio-header-row">
+            <div>
+              <h2 id="island-ball-title">悬笺球</h2>
+              <p>形态、尺寸与交互动效</p>
+            </div>
+            <button type="button" className="plain-button spirit-goto-button" onClick={() => setSurface('spirit')}>
+              <OutlineIcon name="spark" size={14} />纸灵伙伴 →
+            </button>
           </div>
           <div className="ball-studio-tabs" role="tablist" aria-label="悬笺球配置分区">
             {([
@@ -1647,47 +1707,97 @@ export default function IslandAppearanceSettings({ settings, categories, default
             setLibraryPreview(draft);
           }} />}
       </div>}
-      <aside className="island-appearance-aside ball-studio-preview" aria-label="实时预览">
+      <aside className="island-appearance-aside ball-studio-preview" data-studio-mode={isSpirit ? 'spirit' : 'ball'} aria-label="实时预览">
         <section className="island-appearance-options island-preview-settings island-ball-preview-settings" aria-label="悬笺球预览">
-          <div className="ball-studio-preview-top">
-            <strong>{isSpirit ? '纸灵实时预览' : '实时预览'}</strong>
-            <div className="island-settings-segments ball-studio-backdrop-toggle" role="group" aria-label="预览桌面">
-              <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>浅底</button>
-              <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>深底</button>
-            </div>
-          </div>
-          {isSpirit && (
-            <div className="spirit-preview-bubble" aria-live="polite">
-              <div className="spirit-preview-bubble-head">
-                <small>{shownSpiritBubble.meta}</small>
-                <button
-                  type="button"
-                  className="spirit-bubble-next"
-                  onClick={() => {
-                    const nextIdx = (spiritSampleIdx + 1) % spiritSamples.length;
-                    setSpiritSampleIdx(nextIdx);
-                    setSpiritCustomBubble(null);
-                    setSpiritPreviewMood(spiritSamples[nextIdx]?.mood);
-                  }}
-                >
-                  换一句
-                </button>
+          <div className="ball-studio-pinned">
+            <div className="ball-studio-preview-top">
+              <strong>{isSpirit ? '纸灵实时预览' : '实时预览'}</strong>
+              <div className="island-settings-segments ball-studio-backdrop-toggle" role="group" aria-label="预览桌面">
+                <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>浅底</button>
+                <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>深底</button>
               </div>
-              <p>{shownSpiritBubble.text}</p>
             </div>
-          )}
-          <div className="ball-studio-stage-wrap">
-            {visualPreview}
-            {ballMode === 'compact' && (
-              <span className="ball-studio-stage-tip" aria-hidden="true">
-                {isSpirit ? '点击预览球摸头互动，移动鼠标试看眼神跟随' : '悬停或按住预览球实测手感'}
-              </span>
-            )}
+            <div className="ball-studio-stage-bundle">
+              <div className="ball-studio-stage-wrap">
+                {visualPreview}
+                {ballMode === 'compact' && (
+                  <span className="ball-studio-stage-tip" aria-hidden="true">
+                    {isSpirit ? '点击摸头互动 · 移动鼠标眼神跟随' : '悬停或按住预览球实测手感'}
+                  </span>
+                )}
+              </div>
+              {isSpirit && (
+                <div className="spirit-stage-meta">
+                  <div className="spirit-preview-bubble" aria-live="polite">
+                    <div className="spirit-preview-bubble-head">
+                      <small>{shownSpiritBubble.meta}</small>
+                      <button
+                        type="button"
+                        className="spirit-bubble-next"
+                        onClick={() => {
+                          const nextIdx = (spiritSampleIdx + 1) % spiritSamples.length;
+                          setSpiritSampleIdx(nextIdx);
+                          setSpiritCustomBubble(null);
+                          setSpiritPreviewMood(spiritSamples[nextIdx]?.mood);
+                        }}
+                      >
+                        换一句
+                      </button>
+                    </div>
+                    <p>{shownSpiritBubble.text}</p>
+                  </div>
+                  <div className="spirit-quick-switchers">
+                    <div className="spirit-quick-switcher-row">
+                      <span>形态</span>
+                      <div className="island-settings-segments" role="group" aria-label="快捷切换纸灵形态">
+                        {([['circle', '圆球'], ['rounded', '圆角'], ['capsule', '胶囊']] as const).map(([shapeId, shapeLabel]) => (
+                          <button
+                            key={shapeId}
+                            type="button"
+                            aria-pressed={ballShape === shapeId}
+                            onClick={() => {
+                              setBallMode('compact');
+                              update({ floatingIslandShape: shapeId });
+                            }}
+                          >
+                            {shapeLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="spirit-quick-switcher-row">
+                      <span>读数</span>
+                      <div className="island-settings-segments" role="group" aria-label="快捷切换试演读数状态">
+                        {([
+                          ['idle', '计数'],
+                          ['focus', '专注'],
+                          ['deadline', '临期'],
+                          ['overdue', '逾期'],
+                          ['empty', '无标'],
+                        ] as const).map(([sceneId, sceneLabel]) => (
+                          <button
+                            key={sceneId}
+                            type="button"
+                            aria-pressed={ballMode === 'compact' && selectedBallScene === sceneId}
+                            onClick={() => {
+                              setBallMode('compact');
+                              setBallPreviewState(sceneId);
+                            }}
+                          >
+                            {sceneLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
           {isSpirit ? (
-            <div className="ball-studio-scene-block">
+            <div className="ball-studio-scene-block spirit-mood-scroll-box">
               <div className="ball-studio-scene-head">
-                <span>试演神态与底标</span>
+                <span>试演全部 {SPIRIT_MOOD_CATALOG.length} 种神态</span>
                 <button
                   type="button"
                   className="spirit-bubble-next"
@@ -1702,31 +1812,20 @@ export default function IslandAppearanceSettings({ settings, categories, default
                 </button>
               </div>
               <div className="spirit-mood-try-grid" role="group" aria-label="试演纸灵神态">
-                {([
-                  { key: 'idle', label: '日常', scene: 'idle' as const, mood: undefined },
-                  { key: 'happy', label: '开心', scene: 'idle' as const, mood: 'happy' as SpiritMood },
-                  { key: 'focus', label: '专注', scene: 'focus' as const, mood: undefined },
-                  { key: 'overdue', label: '逾期', scene: 'overdue' as const, mood: undefined },
-                  { key: 'teary', label: '委屈', scene: 'idle' as const, mood: 'teary' as SpiritMood },
-                  { key: 'proud', label: '得意', scene: 'idle' as const, mood: 'proud' as SpiritMood },
-                  { key: 'idea', label: '灵光', scene: 'idle' as const, mood: 'idea' as SpiritMood },
-                  { key: 'vibing', label: '哼歌', scene: 'idle' as const, mood: 'vibing' as SpiritMood },
-                  { key: 'peek', label: '偷看', scene: 'idle' as const, mood: 'peek' as SpiritMood },
-                  { key: 'yawn', label: '哈欠', scene: 'idle' as const, mood: 'yawn' as SpiritMood },
-                  { key: 'sleepy', label: '犯困', scene: 'idle' as const, mood: 'sleepy' as SpiritMood },
-                  { key: 'dizzy', label: '眩晕', scene: 'idle' as const, mood: 'dizzy' as SpiritMood },
-                ]).map(item => {
-                  const active = ballMode === 'compact' && selectedBallScene === item.scene && spiritPreviewMood === item.mood;
+                {SPIRIT_MOOD_CATALOG.map(item => {
+                  const active = ballMode === 'compact' && (
+                    spiritPreviewMood === item.id || (spiritPreviewMood === undefined && item.id === 'curious' && selectedBallScene === 'idle')
+                  );
                   return (
                     <button
-                      key={item.key}
+                      key={item.id}
                       type="button"
                       className="spirit-mood-chip"
+                      data-mood-id={item.id}
                       aria-pressed={active}
                       onClick={() => {
                         setBallMode('compact');
-                        setBallPreviewState(item.scene);
-                        setSpiritPreviewMood(item.mood);
+                        setSpiritPreviewMood(item.id);
                       }}
                     >
                       {item.label}

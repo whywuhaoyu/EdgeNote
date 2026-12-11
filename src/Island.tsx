@@ -240,7 +240,14 @@ export default function Island() {
       firstActiveDate: prev.firstActiveDate ?? dateKey(new Date()),
     };
     const nextLevel = resolveSpiritLevel(nextStats);
-    void dispatch({ type: 'setSettings', settings: { ...snap.data.settings, spiritStats: nextStats } }, snap.generation).catch(() => {});
+    // 通过原子操作累加摸头/专注统计，避免整份 setSettings 回写与设置页并发修改产生覆盖竞态。
+    if ((delta.pets ?? 0) > 0 || (delta.focusMinutes ?? 0) > 0) {
+      void dispatch({
+        type: 'recordSpiritActivity',
+        pets: delta.pets,
+        focusMinutes: delta.focusMinutes,
+      }, snap.generation).catch(() => {});
+    }
     if (nextLevel.level > prevLevel.level && !snap.data.settings.spiritProactiveMuted) {
       const cfg = resolveSpiritProactiveConfig(snap.data.settings.spiritProactiveConfig);
       triggerCelebrate();
@@ -2269,6 +2276,7 @@ export default function Island() {
       }
     }}>
     {mode === 'compact' ? dock === 'float' ? <FloatingIslandButton pendingTaskCount={floatingPendingCount} totalCount={visiblePending.length}
+      loadIssue={!snapshot ? (error || null) : null}
       upcoming={floatingUpcoming} activity={floatingActivity}
       subject={floatingTitle} captionLabel={summaryCompact ? undefined : compactBallCaptionLabel}
       tipCard={spiritActive ? (spiritTaskHoverTipCard ?? idleSpiritTipCard) : floatingTipCard} proactiveTipCard={proactiveSpiritTipCard}

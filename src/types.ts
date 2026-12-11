@@ -441,6 +441,8 @@ export type V2Operation = BallDesignAction | BallShellAction
   | { type: 'moveCategory'; id: string; targetId: string; after: boolean }
   | { type: 'setIslandOrder'; ids: string[]; expectedIds: string[] }
   | { type: 'setSettings'; settings: Settings }
+  | { type: 'recordSpiritActivity'; pets?: number; focusMinutes?: number }
+  | { type: 'syncSpiritHistory' }
   | { type: 'finishFirstRun'; tryBall: boolean }
   | { type: 'restoreFirstRunDock' }
   | { type: 'resetAppearance'; settings: Settings }

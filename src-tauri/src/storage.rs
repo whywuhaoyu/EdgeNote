@@ -642,6 +642,9 @@ pub struct SpiritStats {
     pub total_pets: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_active_date: Option<String>,
+    /// 已计入成长值的完成事项/重复期键集合（上限 500 条），防止反复取消再勾选刷分。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credited_completions: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

@@ -52,3 +52,15 @@ test('支持 >待办 与 >纸笺 单行直建以及无命中指令时的兜底�
   assert.equal(fallback[0].action.kind, 'quickCreate');
   assert.equal(fallback[0].action.entryKind, 'task');
 });
+
+test('动态包含全部 13 套内置主题真源与纸灵快捷命令，且移除过期 DWM 描述', () => {
+  const all = filterPaletteCommands('>', { settings: { floatingBallSpirit: true, spiritProactiveMuted: false } });
+  const themeCmds = all.filter(cmd => cmd.action.kind === 'setTheme');
+  assert.equal(themeCmds.length, 13);
+  assert.ok(themeCmds.some(cmd => cmd.title.includes('生宣')));
+  assert.ok(themeCmds.some(cmd => cmd.title.includes('暮灰')));
+  assert.ok(all.some(cmd => cmd.action.kind === 'toggleSpirit' && cmd.badge === '已开启'));
+  assert.ok(all.some(cmd => cmd.action.kind === 'toggleSpiritProactiveMute' && cmd.badge === '正常冒泡'));
+  const acrylic = all.find(cmd => cmd.action.kind === 'toggleAcrylic');
+  assert.ok(acrylic && !acrylic.subtitle.includes('DWM'));
+});

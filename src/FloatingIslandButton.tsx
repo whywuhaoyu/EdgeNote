@@ -8,6 +8,7 @@ import { resolveBallInteraction } from './ball-design';
 import BallDecoration from './BallDecoration';
 import BallSpiritFace from './BallSpiritFace';
 import { evaluateSpiritCompatibility, type SpiritMood } from './ball-spirit';
+import { resolveSpiritReadoutLayout } from './spirit-shape-geometry';
 import { useBallShellMotion } from './useBallShellMotion';
 import BallShellArtwork from './BallShellArtwork';
 import type { BallShellMotion } from './ball-shell';
@@ -292,7 +293,7 @@ export function FloatingBallFace({ value, count, totalCount = count, kind, deadl
 type Interaction = { hovering: boolean; interacting: boolean };
 
 export default function FloatingIslandButton({ pendingTaskCount, totalCount, activity, subject, captionLabel, tipCard, proactiveTipCard, upcoming, material, skin, display, generation, appearance,
-  design, shellMotion, scenario = 'idle', surfaceOpacity, diameter, spirit = false, spiritAccessory, backdropLayer,
+  design, shellMotion, scenario = 'idle', surfaceOpacity, diameter, spirit = false, spiritAccessory, backdropLayer, loadIssue,
   shape = 'circle', feedbackKey, celebrateKey, celebrateAt, externalDrowsy, moodOverride, motionEnabled = true, onInteractionChange, onSpiritPet, onExpand, onQuickActions, onQuickCapture, onResize, onError }: {
   pendingTaskCount: number;
   totalCount: number;
@@ -323,6 +324,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   spirit?: boolean;
   spiritAccessory?: SpiritAccessory;
   backdropLayer?: ReactNode;
+  loadIssue?: string | null;
   onInteractionChange?: (state: Interaction) => void;
   onSpiritPet?: () => void;
   onExpand: () => void;
@@ -362,7 +364,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   const [dragging, setDragging] = useState(false);
   const [settled, setSettled] = useState(false);
   const activeTipCard = proactiveTipCard ?? tipCard;
-  const fullTitle = activeTipCard?.title ?? (upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined);
+  const fullTitle = loadIssue ? `资料读取异常：${loadIssue}` : (activeTipCard?.title ?? (upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined));
   const tipCardKey = activeTipCard
     ? `${activeTipCard.speech ? '1' : '0'}\0${activeTipCard.thought ? '1' : '0'}\0${activeTipCard.speaker ?? ''}\0${activeTipCard.title}\0${activeTipCard.meta ?? ''}\0${activeTipCard.countText ?? ''}\0${activeTipCard.paper}\0${activeTipCard.ink}\0${activeTipCard.accent}\0${activeTipCard.dotColor ?? ''}`
     : '';
@@ -473,6 +475,25 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     spirit && spiritAccessory && spiritAccessory !== 'none' && spiritAccessory !== 'glasses',
   );
   const spiritHaloMode = hasSpiritOuterHalo ? 'full' : spirit && shape !== 'capsule' ? 'orb' : undefined;
+  const spiritReadout = useMemo(() => {
+    if (!spirit) return undefined;
+    if (shownActivity?.kind === 'focus') return shownActivity.compactValue;
+    if (shownActivity?.phase === 'due') return '到期';
+    if (shownActivity?.phase === 'overdue') return '逾期';
+    if (shownActivity?.phase === 'deadline') return shownActivity.compactValue;
+    if (display === 'count') return String(pendingTaskCount > 99 ? '99+' : pendingTaskCount);
+    if (pendingTaskCount > 0) return String(pendingTaskCount > 99 ? '99+' : pendingTaskCount);
+    return undefined;
+  }, [spirit, shownActivity?.kind, shownActivity?.phase, shownActivity?.compactValue, display, pendingTaskCount]);
+  const spiritReadoutMode = useMemo(() => {
+    if (!spirit) return 'none';
+    const layout = resolveSpiritReadoutLayout(shape, spiritReadout, Boolean(shownActivity?.phase), shownActivity?.kind === 'focus');
+    return layout === 'orb' || layout === 'pill' ? layout : 'none';
+  }, [spirit, shape, spiritReadout, shownActivity?.phase, shownActivity?.kind]);
+  useEffect(() => {
+    if (!isDesktop) return;
+    void invoke('set_spirit_readout_mode', { mode: spiritReadoutMode }).catch(() => {});
+  }, [spiritReadoutMode]);
 
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     style={{ '--ball-device-pixel': devicePixel } as CSSProperties}
@@ -600,11 +621,11 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
       data-spirit={spirit ? 'true' : undefined}
       data-real-backdrop={Boolean(backdropLayer) || undefined}
       data-design-surface={surfaceArtwork ? 'artwork' : undefined}
-      data-activity={shownActivity?.kind} data-urgent={shownActivity?.urgent || undefined}>
+      data-activity={shownActivity?.kind} data-urgent={(shownActivity?.urgent || Boolean(loadIssue)) || undefined}>
       {backdropLayer}
       <FloatingBallFace diameter={diameter} kind={shownActivity?.kind} deadlinePhase={shownActivity?.phase} count={pendingTaskCount} totalCount={totalCount} upcoming={upcoming}
         timerAvailable={shownActivity?.timerAvailable}
-        value={shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
+        value={loadIssue ? '异常' : shownActivity ? shownActivity.compactValue : pendingTaskCount > 99 ? '99+' : pendingTaskCount}
         progress={shownActivity?.progress} display={display} subject={subject} label={shownActivity?.label ?? captionLabel}
         shape={shape} feedbackKey={display === 'count' ? undefined : feedbackKey} celebrateKey={celebrateKey} celebrateAt={celebrateAt} motionEnabled={motionEnabled}
         appearance={appearance} design={design} shellMotion={shellMotion} scenario={scenario} resolvedScene={resolvedScene} interaction={rimInteraction}

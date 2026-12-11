@@ -177,3 +177,48 @@ test('six new moods (yawn, teary, proud, idea, vibing, peek) have distinct poses
   assert.ok(spirit.SPIRIT_IDLE_MICRO_MOODS.includes('vibing'));
   assert.ok(spirit.SPIRIT_IDLE_MICRO_MOODS.includes('peek'));
 });
+
+test('SPIRIT_MOOD_CATALOG exposes exact 24 unique moods including thinking, cool, and confused', () => {
+  assert.equal(spirit.SPIRIT_MOOD_CATALOG.length, 24);
+  const ids = new Set(spirit.SPIRIT_MOOD_CATALOG.map(item => item.id));
+  const labels = new Set(spirit.SPIRIT_MOOD_CATALOG.map(item => item.label));
+  assert.equal(ids.size, 24, 'all 24 mood ids must be unique');
+  assert.equal(labels.size, 24, 'all 24 mood labels must be unique');
+  for (const id of ['thinking', 'cool', 'confused']) {
+    assert.ok(ids.has(id), `missing mood ${id}`);
+  }
+  for (const meta of spirit.SPIRIT_MOOD_CATALOG) {
+    const pose = spirit.spiritTargetPose(meta.id);
+    assert.ok(Number.isFinite(pose.openL) && Number.isFinite(pose.openR), `finite pose for ${meta.id}`);
+    assert.ok(typeof spirit.spiritMouthForMood(meta.id) === 'string');
+  }
+  const confused = spirit.spiritTargetPose('confused');
+  assert.ok(confused.openL > confused.openR + 0.3, 'confused uses distinct asymmetric eye sizes');
+  const coolBlink = spirit.spiritTargetPose('cool', { blink: 1 });
+  const coolOpen = spirit.spiritTargetPose('cool', { blink: 0 });
+  assert.equal(coolBlink.openL, coolOpen.openL, 'cool shades do not flatten during blink');
+});
+
+test('spirit-shape-geometry defines unified 3-shape headgear & readout contract', () => {
+  const geom = loadTsModule('src/spirit-shape-geometry.ts');
+  const circle = geom.resolveSpiritShapeGeometry('circle');
+  const rounded = geom.resolveSpiritShapeGeometry('rounded');
+  const capsule = geom.resolveSpiritShapeGeometry('capsule');
+
+  assert.equal(circle.viewWidth, 100);
+  assert.equal(rounded.viewWidth, 100);
+  assert.equal(capsule.viewWidth, 200);
+  // 短胶囊五官与头饰恒定锚定在左侧 1:1 头像区中心 (50)，绝不横向拉伸
+  assert.equal(capsule.faceCx, 50);
+  assert.equal(capsule.headCx, 50);
+  assert.equal(capsule.headSpan, 100);
+  assert.ok(capsule.headphones.rightCupX < 102, 'capsule headphones stay on left spirit avatar');
+  assert.notEqual(rounded.headphones.bandPath, circle.headphones.bandPath, 'rounded uses dedicated squircle headphone curve');
+
+  assert.equal(geom.resolveSpiritReadoutLayout('circle', '2', false, false), 'orb');
+  assert.equal(geom.resolveSpiritReadoutLayout('rounded', '99+', false, false), 'orb');
+  assert.equal(geom.resolveSpiritReadoutLayout('circle', '逾期', true, false), 'pill');
+  assert.equal(geom.resolveSpiritReadoutLayout('rounded', '24:59', false, true), 'pill');
+  assert.equal(geom.resolveSpiritReadoutLayout('capsule', '2', false, false), 'capsule');
+  assert.equal(geom.resolveSpiritReadoutLayout('capsule', undefined, false, false), 'none');
+});

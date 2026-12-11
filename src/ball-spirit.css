@@ -162,8 +162,8 @@
   --spirit-star-iris: #ffffff;
 }
 
-:is(.island, .island-preview)[data-tone=dark] .ball-spirit-readout[data-layout=orb],
-:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-readout[data-layout=orb] {
+:is(.island, .island-preview)[data-tone=dark] .ball-spirit-readout:not([data-urgent]):not([data-focus]),
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-readout:not([data-urgent]):not([data-focus]) {
   background: linear-gradient(155deg, color-mix(in srgb, var(--ball-paper, #22262f) 92%, #ffffff) 0%, var(--ball-paper, #1b1f27) 100%);
   color: color-mix(in srgb, var(--spirit-eye-base) 88%, #ffffff);
   border-color: color-mix(in srgb, var(--spirit-eye-base) 56%, transparent);
@@ -210,6 +210,16 @@
   opacity: 0.88;
 }
 .ball-spirit-music-note.secondary { opacity: 0.65; }
+.ball-spirit-think-dot {
+  fill: var(--ball-accent, var(--island-brass));
+  opacity: 0.84;
+}
+.ball-spirit-cool-bridge { opacity: 0.92; }
+.ball-spirit-question {
+  fill: var(--ball-accent, var(--island-brass));
+  font: 800 13.5px/1 var(--stitch-sans);
+  opacity: 0.9;
+}
 
 /* 方案 A：伴生悬浮小灵珠（4:30 外侧隔空跟随）+ 隔空底缘宽浮标（专注/逾期 6:00 悬空）。 */
 .ball-spirit-readout {
@@ -227,11 +237,11 @@
 }
 
 .ball-spirit-readout[data-layout=orb] {
-  left: 109%;
-  top: 104%;
+  left: 96%;
+  top: 94%;
   min-width: clamp(18px, 26cqw, 23px);
   height: clamp(18px, 26cqw, 23px);
-  max-width: 56%;
+  max-width: 60%;
   padding: 0 clamp(4px, 5.5cqw, 6px);
   border-radius: 999px;
   background: linear-gradient(
@@ -248,19 +258,45 @@
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.ball-spirit-layer[data-shape=rounded] .ball-spirit-readout[data-layout=orb] {
+  left: 102%;
+  top: 100%;
+}
+
 .ball-spirit-readout[data-layout=pill] {
   left: 50%;
-  top: calc(100% + clamp(6px, 8cqw, 9px));
+  top: calc(100% + clamp(4px, 6cqw, 7px));
   transform: translateX(-50%);
   min-width: clamp(26px, 42cqw, 40px);
-  height: clamp(17px, 24cqw, 22px);
-  max-width: 92%;
+  height: clamp(16px, 22cqw, 21px);
+  max-width: 96%;
   padding: 0 clamp(6px, 9cqw, 9px);
   border-radius: 999px;
   background: color-mix(in srgb, var(--ball-paper, var(--island-paper)) 92%, var(--ball-accent, #7c5c34));
   border: 1.3px solid color-mix(in srgb, var(--ball-accent, var(--island-brass)) 50%, var(--ball-outline));
   box-shadow: 0 3px 9px rgba(24, 18, 12, 0.18);
   color: var(--ball-readout, var(--island-ink));
+}
+
+.ball-spirit-readout[data-layout=capsule] {
+  left: 55%;
+  right: 8%;
+  top: 50%;
+  transform: translateY(-50%);
+  height: clamp(18px, 13cqw, 25px);
+  padding: 0 clamp(6px, 4.5cqw, 9px);
+  border-radius: 999px;
+  font-size: clamp(9.5px, 8.2cqw, 12.5px);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, #ffffff 82%, var(--ball-paper, var(--island-paper, #f8f5eb))) 0%,
+    color-mix(in srgb, var(--ball-paper, var(--island-paper, #f8f5eb)) 86%, var(--ball-accent, #8c6a3e)) 100%
+  );
+  border: 1.2px solid color-mix(in srgb, var(--ball-accent, var(--island-brass, #7c5c34)) 44%, var(--ball-outline, #cfc6b6));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 1.5px 4px rgba(24, 18, 12, 0.14);
+  color: var(--ball-readout, var(--island-ink, #2c241b));
 }
 
 .ball-spirit-readout[data-urgent] {
@@ -281,17 +317,42 @@
     0 3px 9px color-mix(in srgb, var(--island-green, #385d4d) 38%, transparent);
 }
 
-.ball-spirit-layer[data-shape=capsule][data-has-readout] .ball-spirit-readout {
-  left: auto;
-  right: 9%;
+.ball-spirit-capsule-divider {
+  position: absolute;
+  left: 50%;
+  top: 26%;
+  bottom: 26%;
+  width: 1px;
+  background: color-mix(in srgb, var(--ball-outline, var(--island-line, #bfb4a2)) 78%, transparent);
+  opacity: 0.52;
+  pointer-events: none;
+}
+
+.ball-spirit-capsule-idle {
+  position: absolute;
+  left: 55%;
+  right: 8%;
   top: 50%;
   transform: translateY(-50%);
-  min-width: clamp(22px, 14cqw, 30px);
-  height: clamp(18px, 13cqw, 24px);
-  max-width: 44%;
-  padding: 0 7px;
-  font-size: clamp(9.5px, 8.8cqw, 13px);
-  box-shadow: 0 1px 3px rgba(24, 18, 12, 0.14);
+  height: clamp(16px, 11.5cqw, 22px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ball-accent, var(--island-brass)) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ball-accent, var(--island-brass)) 22%, transparent);
+}
+
+.ball-spirit-capsule-idle > i {
+  width: clamp(5px, 3.6cqw, 7px);
+  height: clamp(5px, 3.6cqw, 7px);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ball-accent, var(--island-brass)) 72%, var(--ball-paper, #fff));
+  opacity: 0.78;
+}
+
+.ball-spirit-layer[data-shape=capsule] .ball-spirit-headgear-react {
+  transform-origin: 25% 20%;
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -1,4 +1,8 @@
-use crate::{windowing::IslandMode, Runtime};
+use crate::{
+    storage::FloatingIslandShape,
+    windowing::{FloatingFrame, IslandMode, SpiritOuterAccessory},
+    Runtime,
+};
 use serde::Deserialize;
 use std::{cell::RefCell, mem::size_of, ptr::null_mut, sync::OnceLock};
 use tauri::{Manager, State, WebviewWindow};
@@ -140,6 +144,7 @@ enum BubbleTail {
         base_y: f32,
         half_w: f32,
         tip_r: f32,
+        curve_dx: f32,
         blend_k: f32,
     },
     Thought {
@@ -159,30 +164,52 @@ fn smin_poly(a: f32, b: f32, k: f32) -> f32 {
     a.min(b) - h * h * k * 0.25
 }
 
-/// 等腰三角形有符号距离（顶点在 (0, 0)，底边在 y = height，半宽 half_w；height 可正可负）。
-fn sd_isosceles_triangle(px: f32, py: f32, half_w: f32, height: f32) -> f32 {
-    let dir = if height >= 0.0 { 1.0 } else { -1.0 };
-    let h = height.abs().max(1.0);
-    let qx = half_w.max(1.0);
-    let p_x = px.abs();
-    let p_y = py * dir;
+/// 线段变径胶囊 SDF（从 A(r_a) 平滑过渡到 B(r_b)），用于拼接真正的弯曲漫画对话尾尖。
+fn sd_tapered_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32, r_a: f32, r_b: f32) -> f32 {
+    let pax = px - ax;
+    let pay = py - ay;
+    let bax = bx - ax;
+    let bay = by - ay;
+    let denom = (bax * bax + bay * bay).max(1e-5);
+    let h = ((pax * bax + pay * bay) / denom).clamp(0.0, 1.0);
+    let dx = pax - bax * h;
+    let dy = pay - bay * h;
+    let r = r_a + (r_b - r_a) * h;
+    (dx * dx + dy * dy).sqrt() - r
+}
 
-    let dot_pq = p_x * qx + p_y * h;
-    let dot_qq = qx * qx + h * h;
-    let t = (dot_pq / dot_qq).clamp(0.0, 1.0);
-    let ax = p_x - qx * t;
-    let ay = p_y - h * t;
-
-    let bx = p_x - qx * (p_x / qx).clamp(0.0, 1.0);
-    let by = p_y - h;
-
-    let d1 = ax * ax + ay * ay;
-    let d2 = bx * bx + by * by;
-    let dist = d1.min(d2).sqrt();
-    let s1 = p_x * h - p_y * qx;
-    let s2 = p_y - h;
-    let inside = s1 <= 0.0 && s2 <= 0.0 && p_y >= 0.0;
-    if inside { -dist } else { dist }
+/// 真正的弯曲漫画气泡尾尖 SDF：沿二次贝塞尔脊线从气泡底缘宽基平滑收窄并微弯指向纸灵。
+fn sd_curved_comic_tail(
+    px: f32,
+    py: f32,
+    tip_x: f32,
+    tip_y: f32,
+    base_y: f32,
+    half_w: f32,
+    tip_r: f32,
+    curve_dx: f32,
+) -> f32 {
+    const STEPS: usize = 6;
+    let mut best = f32::MAX;
+    let mut prev_x = tip_x + curve_dx;
+    let mut prev_y = tip_y;
+    let mut prev_r = tip_r.max(0.9);
+    for i in 1..=STEPS {
+        let t = i as f32 / STEPS as f32;
+        let inv = 1.0 - t;
+        // 二次曲线脊线：在基部 t=1 处垂直切入气泡底边，越靠近尖端 t=0 越自然微弯。
+        let nx = tip_x + curve_dx * inv * inv;
+        let ny = tip_y + (base_y - tip_y) * t;
+        let nr = tip_r.max(0.9) + (half_w - tip_r.max(0.9)).max(0.5) * (t * t * 0.78 + t * 0.22);
+        let d = sd_tapered_segment(px, py, prev_x, prev_y, nx, ny, prev_r, nr);
+        if d < best {
+            best = d;
+        }
+        prev_x = nx;
+        prev_y = ny;
+        prev_r = nr;
+    }
+    best
 }
 
 fn sd_speech_bubble(
@@ -204,10 +231,11 @@ fn sd_speech_bubble(
             base_y,
             half_w,
             tip_r,
+            curve_dx,
             blend_k,
         }) => {
-            let d_tri = sd_isosceles_triangle(px - tip_x, py - tip_y, half_w, base_y - tip_y) - tip_r;
-            smin_poly(d_box, d_tri, blend_k)
+            let d_tail = sd_curved_comic_tail(px, py, tip_x, tip_y, base_y, half_w, tip_r, curve_dx);
+            smin_poly(d_box, d_tail, blend_k)
         }
         Some(BubbleTail::Thought {
             cx,
@@ -225,12 +253,13 @@ fn sd_speech_bubble(
 
 fn offset_tail(tail: Option<BubbleTail>, dy: f32, shrink: f32) -> Option<BubbleTail> {
     tail.map(|t| match t {
-        BubbleTail::Pointer { tip_x, tip_y, base_y, half_w, tip_r, blend_k } => BubbleTail::Pointer {
+        BubbleTail::Pointer { tip_x, tip_y, base_y, half_w, tip_r, curve_dx, blend_k } => BubbleTail::Pointer {
             tip_x,
             tip_y: tip_y + dy,
             base_y: base_y + dy,
             half_w: (half_w - shrink).max(2.0),
-            tip_r,
+            tip_r: (tip_r - shrink * 0.2).max(0.8),
+            curve_dx,
             blend_k,
         },
         BubbleTail::Thought { cx, near_y, far_y, r_near, r_far } => BubbleTail::Thought {
@@ -390,13 +419,16 @@ impl BallTip {
         card: &BallTipCard,
         scale: f64,
         exclude_from_capture: bool,
+        ball_size: u16,
+        ball_shape: FloatingIslandShape,
+        outer_accessory: SpiritOuterAccessory,
     ) -> Option<Self> {
-        let mut ball = RECT::default();
+        let mut raw_ball = RECT::default();
         let mut monitor = MONITORINFO {
             cbSize: size_of::<MONITORINFO>() as u32,
             ..Default::default()
         };
-        if GetWindowRect(owner, &mut ball) == 0
+        if GetWindowRect(owner, &mut raw_ball) == 0
             || GetMonitorInfoW(
                 MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST),
                 &mut monitor,
@@ -404,6 +436,15 @@ impl BallTip {
         {
             return None;
         }
+        // 剔除纸灵透明外延域，使气泡在球体上方与下方呈现对称、贴合的视觉间距。
+        let content = FloatingFrame::content_rect_from_window_rect(raw_ball, scale, ball_size, ball_shape, outer_accessory);
+        let ball = RECT {
+            left: content.left,
+            right: content.right,
+            // 上方预留部分头饰高度，防止气泡压住耳机/嫩芽/光环。
+            top: raw_ball.top + (content.top - raw_ball.top) / 3,
+            bottom: content.bottom,
+        };
 
         let s = (scale as f32).clamp(1.0, 3.0);
         let paper = Rgb::from_hex(&card.paper, DEFAULT_PAPER);
@@ -595,17 +636,21 @@ impl BallTip {
                 })
             } else {
                 let (tip_y, base_y) = if placement.placed_below {
-                    (card_y as f32 - 8.2 * s, card_y as f32 + 2.2 * s)
+                    (card_y as f32 - 8.6 * s, card_y as f32 + 2.4 * s)
                 } else {
-                    ((card_y + card_h) as f32 + 8.2 * s, (card_y + card_h) as f32 - 2.2 * s)
+                    ((card_y + card_h) as f32 + 8.6 * s, (card_y + card_h) as f32 - 2.4 * s)
                 };
+                // 尾尖随气泡相对球体偏位方向自然微弯（靠近右缘向左弯，靠近左缘向右弯）。
+                let rel_bias = ((tail_x - card_cx) / card_hw.max(1.0)).clamp(-1.0, 1.0);
+                let curve_dx = if rel_bias >= 0.0 { 3.4 * s } else { -3.4 * s };
                 Some(BubbleTail::Pointer {
                     tip_x: tail_x,
                     tip_y,
                     base_y,
-                    half_w: 7.4 * s,
-                    tip_r: 1.5 * s,
-                    blend_k: 3.0 * s,
+                    half_w: 6.8 * s,
+                    tip_r: 1.45 * s,
+                    curve_dx,
+                    blend_k: 3.4 * s,
                 })
             }
         } else {
@@ -981,7 +1026,7 @@ pub(crate) fn set_ball_title_tip(
     };
 
     // 关闭提示必须随按下立即生效。窗口正在切换时跳过这一次悬停提示，避免阻塞消息循环。
-    let (active_float, exclude_from_capture, mode, monitor) = runtime
+    let (active_float, exclude_from_capture, mode, monitor, ball_size, ball_shape, outer_accessory) = runtime
         .window
         .try_lock()
         .map(|state| {
@@ -990,9 +1035,12 @@ pub(crate) fn set_ball_title_tip(
                 state.exclude_from_capture,
                 state.mode,
                 state.monitor.clone(),
+                state.floating_size,
+                state.active_floating_shape(),
+                state.spirit_outer_accessory,
             )
         })
-        .unwrap_or((false, false, IslandMode::Compact, None));
+        .unwrap_or((false, false, IslandMode::Compact, None, 56, FloatingIslandShape::Circle, SpiritOuterAccessory::None));
 
     // 纸灵主动播报气泡遵守免打扰边界：全屏视频/游戏或正在编辑纸笺时不弹出；用户主动悬停查看则即时显示。
     let is_proactive = proactive.unwrap_or(false);
@@ -1005,7 +1053,7 @@ pub(crate) fn set_ball_title_tip(
         if let Some(card) = resolved_card {
             let owner = source.hwnd().map_err(|e| e.to_string())?.0 as usize;
             let scale = source.scale_factor().map_err(|e| e.to_string())?;
-            Some((owner, card, scale, exclude_from_capture))
+            Some((owner, card, scale, exclude_from_capture, ball_size, ball_shape, outer_accessory))
         } else {
             None
         }
@@ -1018,8 +1066,8 @@ pub(crate) fn set_ball_title_tip(
             TIP.with(|slot| {
                 let mut slot = slot.borrow_mut();
                 slot.take();
-                if let Some((owner, card, scale, exclude)) = payload {
-                    *slot = unsafe { BallTip::show(owner as HWND, &card, scale, exclude) };
+                if let Some((owner, card, scale, exclude, size, shape, outer)) = payload {
+                    *slot = unsafe { BallTip::show(owner as HWND, &card, scale, exclude, size, shape, outer) };
                 }
             })
         })
@@ -1093,13 +1141,18 @@ mod tests {
                 tip_x: 100.0,
                 tip_y: 16.0,
                 base_y: 26.0,
-                half_w: 7.4,
-                tip_r: 1.5,
-                blend_k: 3.0,
+                half_w: 6.8,
+                tip_r: 1.45,
+                curve_dx: 3.4,
+                blend_k: 3.4,
             }),
         );
         assert!(box_only > 0.0, "point outside box top edge should be positive without tail");
         assert!(with_tail < 0.0, "curved speech tail should enclose the point facing the ball");
+        // 验证弯尾在尖端处确实向 curve_dx (+3.4) 一侧偏弯，而非对称直三角。
+        let right_of_tip = sd_curved_comic_tail(103.4, 16.0, 100.0, 16.0, 26.0, 6.8, 1.45, 3.4);
+        let left_of_tip = sd_curved_comic_tail(96.6, 16.0, 100.0, 16.0, 26.0, 6.8, 1.45, 3.4);
+        assert!(right_of_tip < 0.0 && left_of_tip > 0.0, "tail tip should genuinely curve toward curve_dx");
     }
 
     #[test]

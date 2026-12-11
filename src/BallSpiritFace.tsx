@@ -19,6 +19,11 @@ import {
   type SpiritMouthKind,
   type SpiritPose,
 } from './ball-spirit';
+import {
+  resolveSpiritReadoutLayout,
+  resolveSpiritShapeGeometry,
+  type SpiritShapeGeometry,
+} from './spirit-shape-geometry';
 import './ball-spirit.css';
 
 export interface BallSpiritFaceProps {
@@ -119,34 +124,134 @@ function EyeShape({
   const rx = Math.max(3.6, 7.2 * width);
   const ry = Math.max(1.2, 10.6 * open);
 
-  if (mood === 'happy' || mood === 'celebrate' || mood === 'proud') {
+  if (mood === 'happy') {
     const arcY = y + 2.2;
-    const span = rx * 1.16;
-    const lift = Math.max(5.5, ry * 0.72);
+    const span = rx * 1.14;
+    const lift = Math.max(5.4, ry * 0.7);
     return (
-      <g className="ball-spirit-eye" data-eye-kind="arc">
+      <g className="ball-spirit-eye" data-eye-kind="happy">
         <path
           d={`M ${x - span} ${arcY} Q ${x} ${arcY - lift} ${x + span} ${arcY}`}
           fill="none"
           stroke="currentColor"
-          strokeWidth={4.5}
+          strokeWidth={4.4}
           strokeLinecap="round"
         />
       </g>
     );
   }
 
-  if (mood === 'vibing' || mood === 'yawn') {
+  if (mood === 'celebrate') {
+    // 欢呼弯月尖笑眼：更高更雀跃的月牙弧，外眼角带雀跃小撇，与日常开心明显区分。
+    const arcY = y + 3.2;
+    const span = rx * 1.22;
+    const lift = Math.max(8.2, ry * 0.92);
+    return (
+      <g className="ball-spirit-eye" data-eye-kind="celebrate">
+        <path
+          d={`M ${x - span} ${arcY} Q ${x} ${arcY - lift} ${x + span} ${arcY}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={4.8}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${x - span * 0.55} ${arcY + 3.0} Q ${x} ${arcY + 1.0} ${x + span * 0.55} ${arcY + 3.0}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.6}
+          strokeLinecap="round"
+          opacity={0.45}
+        />
+      </g>
+    );
+  }
+
+  if (mood === 'proud') {
+    // 得意神气眼：微扬的自信上挑半月眯眼（带内收眼尾），不再与开心撞型。
+    const arcY = y + 0.8;
+    const span = rx * 1.1;
+    const dir = isRight ? 1 : -1;
+    return (
+      <g className="ball-spirit-eye" data-eye-kind="proud">
+        <path
+          d={`M ${x - dir * span} ${arcY + 1.6} Q ${x} ${arcY - 5.2} ${x + dir * span} ${arcY - 1.4}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={4.3}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${x - span * 0.72} ${arcY + 3.4} Q ${x} ${arcY + 1.6} ${x + span * 0.72} ${arcY + 3.4}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.0}
+          strokeLinecap="round"
+          opacity={0.62}
+        />
+      </g>
+    );
+  }
+
+  if (mood === 'vibing') {
     const arcY = y - 1.2;
     const span = rx * 1.08;
-    const dip = mood === 'yawn' ? 5.6 : 4.8;
     return (
-      <g className="ball-spirit-eye" data-eye-kind={mood}>
+      <g className="ball-spirit-eye" data-eye-kind="vibing">
         <path
-          d={`M ${x - span} ${arcY} Q ${x} ${arcY + dip} ${x + span} ${arcY}`}
+          d={`M ${x - span} ${arcY} Q ${x} ${arcY + 5.0} ${x + span} ${arcY}`}
           fill="none"
           stroke="currentColor"
           strokeWidth={4.1}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  }
+
+  if (mood === 'yawn') {
+    // 打哈欠挤闭眼：略向外斜垂的柔和挤闭短线，区别于哼歌的放松下弧。
+    const span = rx * 1.05;
+    const dir = isRight ? 1 : -1;
+    return (
+      <g className="ball-spirit-eye" data-eye-kind="yawn">
+        <path
+          d={`M ${x - dir * span} ${y - 1.6} Q ${x} ${y + 1.4} ${x + dir * span} ${y + 2.6}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={3.9}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  }
+
+  if (mood === 'cool') {
+    // 酷酷墨镜片：贴脸酷感圆方墨镜片 + 俐落斜白反光条，辨识度极高。
+    const sw = rx * 2.35;
+    const sh = Math.max(10.5, ry * 1.45);
+    return (
+      <g className="ball-spirit-eye" data-eye-kind="cool">
+        <rect
+          x={x - sw / 2}
+          y={y - sh / 2}
+          width={sw}
+          height={sh}
+          rx={3.6}
+          fill={irisFill}
+        />
+        <path
+          className="ball-spirit-catchlight"
+          d={`M ${x - sw * 0.24} ${y - sh * 0.34} L ${x - sw * 0.02} ${y + sh * 0.34}`}
+          stroke="var(--spirit-catchlight)"
+          strokeWidth={2.0}
+          strokeLinecap="round"
+        />
+        <path
+          className="ball-spirit-catchlight secondary"
+          d={`M ${x + sw * 0.08} ${y - sh * 0.34} L ${x + sw * 0.22} ${y + sh * 0.14}`}
+          stroke="var(--spirit-catchlight)"
+          strokeWidth={1.35}
           strokeLinecap="round"
         />
       </g>
@@ -464,64 +569,53 @@ function SpiritFaceAccessoryLayer({
   );
 }
 
-/** 佩戴于球体外部轮廓的立体头饰（耳机 / 嫩芽 / 小冠 / 蝴蝶结），锚定球身几何外缘，避免遮挡五官。 */
+/** 佩戴于球体外部轮廓的立体头饰，按圆球/圆角方/短胶囊几何契约锚定纸灵头像外缘，避免遮挡五官或横向拉伸。 */
 function SpiritOuterHeadgearLayer({
   accessory,
-  shape,
-  viewWidth,
+  geom,
   gazeX,
   gazeY,
   tilt,
 }: {
   accessory?: SpiritAccessory;
-  shape: FloatingIslandShape;
-  viewWidth: number;
+  geom: SpiritShapeGeometry;
   gazeX: number;
   gazeY: number;
   tilt: number;
 }) {
   if (!accessory || accessory === 'none' || accessory === 'glasses') return null;
-  const cx = viewWidth / 2;
+  const cx = geom.headCx;
   const dx = gazeX * 1.1;
   const dy = gazeY * 0.7;
   const softTilt = (tilt * 0.38).toFixed(2);
 
   if (accessory === 'headphones') {
-    const capsule = shape === 'capsule';
-    const bandPath = capsule
-      ? `M -5 47 Q -5 -7 48 -7 L ${viewWidth - 48} -7 Q ${viewWidth + 5} -7 ${viewWidth + 5} 47`
-      : `M -5 47 A 55 55 0 0 1 105 47`;
-    const cushionPath = capsule
-      ? `M ${cx - 26} -7.4 L ${cx + 26} -7.4`
-      : `M 27 -2.4 A 55.2 55.2 0 0 1 73 -2.4`;
-    const cushionShine = capsule
-      ? `M ${cx - 19} -9.2 L ${cx + 19} -9.2`
-      : `M 33 -4.5 A 56.6 56.6 0 0 1 67 -4.5`;
+    const hp = geom.headphones;
     return (
       <g
         className="ball-spirit-accessory ball-spirit-outer-headgear"
         data-accessory="headphones"
         transform={`translate(${dx.toFixed(2)} ${dy.toFixed(2)}) rotate(${softTilt} ${cx} 50)`}
       >
-        {/* 环抱球体顶部外缘的头梁与柔软头垫 */}
-        <path className="ball-spirit-acc-band" d={bandPath} fill="none" strokeWidth={5.2} strokeLinecap="round" />
-        <path className="ball-spirit-acc-band-cushion" d={cushionPath} fill="none" strokeWidth={7.4} strokeLinecap="round" />
-        <path className="ball-spirit-acc-shine" d={cushionShine} fill="none" strokeWidth={1.5} strokeLinecap="round" />
+        {/* 环抱头像顶部外缘的定制曲率头梁与柔软头垫 */}
+        <path className="ball-spirit-acc-band" d={hp.bandPath} fill="none" strokeWidth={5.2} strokeLinecap="round" />
+        <path className="ball-spirit-acc-band-cushion" d={hp.cushionPath} fill="none" strokeWidth={7.4} strokeLinecap="round" />
+        <path className="ball-spirit-acc-shine" d={hp.cushionShine} fill="none" strokeWidth={1.5} strokeLinecap="round" />
         {/* 左侧球外立体耳罩 */}
-        <rect className="ball-spirit-acc-pad" x={-3.5} y={37} width={5.4} height={26} rx={2.7} />
-        <rect className="ball-spirit-acc-cup" x={-13.5} y={34} width={11.2} height={32} rx={5.5} strokeWidth={1.6} />
-        <path className="ball-spirit-acc-cup-shine" d="M -9.8 40.5 L -9.8 59.5" fill="none" strokeWidth={1.8} strokeLinecap="round" />
+        <rect className="ball-spirit-acc-pad" x={hp.leftPadX} y={hp.padY} width={5.4} height={hp.padH} rx={2.7} />
+        <rect className="ball-spirit-acc-cup" x={hp.leftCupX} y={hp.cupY} width={hp.cupW} height={hp.cupH} rx={hp.cupW * 0.49} strokeWidth={1.6} />
+        <path className="ball-spirit-acc-cup-shine" d={`M ${hp.leftShineX} ${hp.shineY1} L ${hp.leftShineX} ${hp.shineY2}`} fill="none" strokeWidth={1.8} strokeLinecap="round" />
         {/* 右侧球外立体耳罩 */}
-        <rect className="ball-spirit-acc-pad" x={viewWidth - 1.9} y={37} width={5.4} height={26} rx={2.7} />
-        <rect className="ball-spirit-acc-cup" x={viewWidth + 2.3} y={34} width={11.2} height={32} rx={5.5} strokeWidth={1.6} />
-        <path className="ball-spirit-acc-cup-shine" d={`M ${viewWidth + 9.8} 40.5 L ${viewWidth + 9.8} 59.5`} fill="none" strokeWidth={1.8} strokeLinecap="round" />
+        <rect className="ball-spirit-acc-pad" x={hp.rightPadX} y={hp.padY} width={5.4} height={hp.padH} rx={2.7} />
+        <rect className="ball-spirit-acc-cup" x={hp.rightCupX} y={hp.cupY} width={hp.cupW} height={hp.cupH} rx={hp.cupW * 0.49} strokeWidth={1.6} />
+        <path className="ball-spirit-acc-cup-shine" d={`M ${hp.rightShineX} ${hp.shineY1} L ${hp.rightShineX} ${hp.shineY2}`} fill="none" strokeWidth={1.8} strokeLinecap="round" />
       </g>
     );
   }
 
   if (accessory === 'sprout') {
     const sx = cx + dx;
-    const sy = 2 + dy;
+    const sy = geom.crownBaseY + dy;
     return (
       <g
         className="ball-spirit-accessory ball-spirit-outer-headgear"
@@ -554,7 +648,7 @@ function SpiritOuterHeadgearLayer({
 
   if (accessory === 'crown') {
     const sx = cx + dx;
-    const sy = 2 + dy;
+    const sy = geom.crownBaseY + dy;
     return (
       <g
         className="ball-spirit-accessory ball-spirit-outer-headgear"
@@ -576,14 +670,15 @@ function SpiritOuterHeadgearLayer({
   }
 
   if (accessory === 'catEars') {
-    const lx = 11;
-    const rx = viewWidth - 11;
+    const lx = geom.catEarLx;
+    const rx = geom.catEarRx;
+    const oy = geom.catEarOffsetY;
     const earTilt = (tilt * 0.45).toFixed(2);
     return (
       <g
         className="ball-spirit-accessory ball-spirit-outer-headgear"
         data-accessory="catEars"
-        transform={`translate(${dx.toFixed(2)} ${dy.toFixed(2)}) rotate(${earTilt} ${cx} 50)`}
+        transform={`translate(${dx.toFixed(2)} ${(dy + oy).toFixed(2)}) rotate(${earTilt} ${cx} 50)`}
       >
         <path
           className="ball-spirit-acc-ear-outer"
@@ -611,7 +706,7 @@ function SpiritOuterHeadgearLayer({
 
   if (accessory === 'halo') {
     const hx = cx + dx;
-    const hy = -11.5 + dy * 0.85;
+    const hy = -13.5 + geom.crownBaseY + dy * 0.85;
     return (
       <g
         className="ball-spirit-accessory ball-spirit-outer-headgear"
@@ -638,8 +733,8 @@ function SpiritOuterHeadgearLayer({
   }
 
   if (accessory === 'beret') {
-    const bx = (shape === 'capsule' ? 46 : 36) + dx;
-    const by = 4 + dy;
+    const bx = geom.beretX + dx;
+    const by = geom.beretY + dy;
     return (
       <g
         className="ball-spirit-accessory ball-spirit-outer-headgear"
@@ -660,8 +755,8 @@ function SpiritOuterHeadgearLayer({
   }
 
   if (accessory === 'starClip') {
-    const sx = 16 + dx;
-    const sy = 11.5 + dy;
+    const sx = geom.starClipX + dx;
+    const sy = geom.starClipY + dy;
     const starPath = (x: number, y: number, rOut: number, rIn: number) => {
       const pts: string[] = [];
       for (let i = 0; i < 10; i += 1) {
@@ -692,8 +787,8 @@ function SpiritOuterHeadgearLayer({
   }
 
   if (accessory === 'ribbon') {
-    const rx = viewWidth - 15 + dx;
-    const ry = 11.5 + dy;
+    const rx = geom.ribbonX + dx;
+    const ry = geom.ribbonY + dy;
     return (
       <g
         className="ball-spirit-accessory ball-spirit-outer-headgear"
@@ -1008,12 +1103,13 @@ export default function BallSpiritFace({
   const eyeGradId = `spirit-iris-${uid}`;
   const leftClipId = `spirit-lid-l-${uid}`;
   const rightClipId = `spirit-lid-r-${uid}`;
+  const geom = useMemo(() => resolveSpiritShapeGeometry(shape), [shape]);
   const capsule = shape === 'capsule';
-  const hasReadout = Boolean(readout);
-  const viewWidth = capsule ? 200 : 100;
-  const centerX = capsule ? (hasReadout ? 58 : 100) : 50;
-  // 非胶囊形态读数已移至正底缘骑缝小铭牌，五官恒定居中不再因待办数上下跳动。
-  const centerY = capsule ? 47 : 46;
+  const readoutLayout = resolveSpiritReadoutLayout(shape, readout, urgent, focus);
+  const hasReadout = readoutLayout !== 'none';
+  const viewWidth = geom.viewWidth;
+  const centerX = geom.faceCx;
+  const centerY = geom.faceCy;
   const eyeGap = 15.8;
   const leftEyeX = centerX - eyeGap;
   const rightEyeX = centerX + eyeGap;
@@ -1182,6 +1278,36 @@ export default function BallSpiritFace({
             </g>
           )}
 
+          {mood === 'thinking' && (
+            <g className={motionEnabled ? 'ball-spirit-notes-group' : undefined}>
+              <circle className="ball-spirit-think-dot" cx={rightEyeX + 10.5} cy={centerY - 11.5} r={1.6} />
+              <circle className="ball-spirit-think-dot" cx={rightEyeX + 14.5} cy={centerY - 15.5} r={2.2} />
+              <circle className="ball-spirit-think-dot" cx={rightEyeX + 19.2} cy={centerY - 20.5} r={2.8} />
+            </g>
+          )}
+
+          {mood === 'cool' && (
+            <path
+              className="ball-spirit-cool-bridge"
+              d={`M ${leftEyeX + 7.5 + gx} ${centerY - 1.6 + gy} Q ${centerX + gx} ${centerY - 3.6 + gy} ${rightEyeX - 7.5 + gx} ${centerY - 1.6 + gy}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2.3}
+              strokeLinecap="round"
+            />
+          )}
+
+          {mood === 'confused' && (
+            <text
+              className="ball-spirit-question"
+              x={rightEyeX + 12.2}
+              y={centerY - 10.5}
+              fontSize="13.5"
+            >
+              ?
+            </text>
+          )}
+
           <SpiritFaceAccessoryLayer
             accessory={accessory}
             centerY={centerY}
@@ -1194,8 +1320,7 @@ export default function BallSpiritFace({
           <g className={motionEnabled && (interaction === 'hover' || celebrating || mood === 'love' || mood === 'proud') ? 'ball-spirit-headgear-react' : undefined}>
             <SpiritOuterHeadgearLayer
               accessory={accessory}
-              shape={shape}
-              viewWidth={viewWidth}
+              geom={geom}
               gazeX={pose.gazeX}
               gazeY={pose.gazeY}
               tilt={pose.tilt}
@@ -1204,9 +1329,11 @@ export default function BallSpiritFace({
         </g>
       </svg>
 
-      {hasReadout && (() => {
+      {capsule && <span className="ball-spirit-capsule-divider" aria-hidden="true" />}
+
+      {hasReadout ? (() => {
         const readoutStr = String(readout ?? '');
-        const isOrb = !capsule && !urgent && !focus && [...readoutStr].length <= 3;
+        const isOrb = readoutLayout === 'orb';
         const lagStyle = isOrb
           ? ({
               '--orb-lag-x': `${(pose.gazeX * 1.9).toFixed(2)}px`,
@@ -1216,7 +1343,7 @@ export default function BallSpiritFace({
         return (
           <span
             className="ball-spirit-readout"
-            data-layout={capsule ? 'capsule' : isOrb ? 'orb' : 'pill'}
+            data-layout={readoutLayout}
             data-kind={urgent ? 'urgent' : focus ? 'focus' : 'count'}
             data-urgent={urgent || undefined}
             data-focus={focus || undefined}
@@ -1226,7 +1353,11 @@ export default function BallSpiritFace({
             {readoutStr}
           </span>
         );
-      })()}
+      })() : capsule ? (
+        <span className="ball-spirit-capsule-idle" data-animate={motionEnabled || undefined} aria-hidden="true">
+          <i />
+        </span>
+      ) : null}
     </span>
   );
 }

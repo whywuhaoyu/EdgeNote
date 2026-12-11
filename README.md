@@ -4,10 +4,10 @@
 
 **Windows 桌面纸笺、待办与边缘灵动岛**
 
-贴边灵动岛 · 三模 Markdown · `[[双链]]` 与导出 · FTS5 全文检索 · 15 种纸灵表情 · 公农历月历 · 纯本地离线
+贴边灵动岛 · 三模 Markdown · `[[双链]]` 与导出 · FTS5 全文检索 · 24 种纸灵表情 · 公农历月历 · 纯本地离线
 
 [![CI](https://github.com/whywuhaoyu/EdgeNote/actions/workflows/ci.yml/badge.svg)](https://github.com/whywuhaoyu/EdgeNote/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.4.37-5d6b4e?style=flat-square&labelColor=252a25)](https://github.com/whywuhaoyu/EdgeNote/releases)
+[![Version](https://img.shields.io/badge/version-v0.4.40-5d6b4e?style=flat-square&labelColor=252a25)](https://github.com/whywuhaoyu/EdgeNote/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-3a6494?style=flat-square&labelColor=252a25)](https://github.com/whywuhaoyu/EdgeNote/releases)
 [![Package](https://img.shields.io/badge/zip-~10.4%20MB-6c5b7b?style=flat-square&labelColor=252a25)](https://github.com/whywuhaoyu/EdgeNote/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-765424?style=flat-square&labelColor=252a25)](LICENSE)
@@ -30,7 +30,7 @@
 - **全场景防误触**：内置鼠标穿透（`Ctrl+Alt+P`）、快捷显隐（`Ctrl+Alt+I`）、暂停悬停展开、录屏隐身与全屏应用自动避让。
 - **三模 Markdown 与 `[[双链]]`**：基于 CodeMirror 6，支持实时排版 / 左右分栏 / 纯源码切换、`/` 斜杠菜单、`Ctrl+V` 本地截图自动去重落盘、`[[双链]]` 自动补全与反向链接，以及一键导出兼容 Obsidian 的标准 Markdown 文件夹。
 - **命令面板与毫秒检索**：内置 SQLite WAL + FTS5 中文全文索引与全局命令面板（`Ctrl+K` / `>`），单字、多字与中英混合即时定位。
-- **纸灵与三层悬笺球**：内置 15 种纸灵互动表情、深色琉璃光晕双眼、原生 32 位 ARGB 主题悬浮卡，以及「球面外观 × 球体动效 × 球内动效」三层独立定制。
+- **纸灵与三层悬笺球**：内置 24 种纸灵互动表情、10 款立体头饰装扮、圆球 / 圆角方 / 短胶囊三形态自适应、成长档案与拟人弯尾对话气泡、原生 32 位 ARGB 主题悬浮卡，以及「球面外观 × 球体动效 × 球内动效」三层独立定制。
 - **轻量离线、按期结清**：重复待办点「完成本次」只结清当期，后续提醒继续有效；裁剪思源常用汉字子集后整包仅约 **10.4 MB**，无账号登录、无后台遥测。
 
 ---
@@ -54,9 +54,9 @@
 
 ### 2. 悬笺球、纸灵表情与三层动效定制
 
-悬笺球分为 **球面外观 × 球体动效 × 球内动效** 三个独立层次，并内置 **15 种纸灵互动表情** 与 **原生 32 位 ARGB 主题悬浮卡**：
+悬笺球分为 **球面外观 × 球体动效 × 球内动效** 三个独立层次，并内置 **24 种纸灵互动表情**、**10 款头饰装扮** 与 **原生 32 位 ARGB 主题悬浮卡 / 弯尾对话气泡**：
 
-- **15 种纸灵互动表情**：覆盖日常好奇、小倔强、专注认真、笑眯眯、俏皮眨眼、星星眼、心动贴贴、害羞脸红、傲娇斜眼、临期惊觉、逾期委屈、空闲犯困、按下揉捏、拖拽晕乎与完成庆祝；浅色呈现纸墨眼、深色呈现琉璃光晕渐变虹膜与白色高光，支持独立「纸灵瞳色」。
+- **24 种纸灵互动表情与成长生态**：覆盖日常、开心、眨眼、贴贴、星星眼、欢呼、得意、傲娇、害羞、倔强、偷看、哼歌、灵光、沉思、酷酷、困惑、专注、惊觉、焦急、委屈、哈欠、犯困、捏扁与眩晕；浅色呈现纸墨眼、深色呈现琉璃光晕渐变虹膜与白色高光，支持独立「纸灵瞳色」、专属昵称、成长里程碑、精准区县天气与主动提醒节律。
 - **克制的智能摘要与原生浮卡**：仅在专注进行中、已到期/逾期或距截止 60 分钟内锁定倒计时；常态安静展示未完成数或纸灵神态，鼠标悬停即浮现与当前主题一致的圆角柔影原生卡片（零额外浏览器进程内存占用）。
 - **高频快捷交互**：中键直达快记，滚轮调节球径（48–96px），右键一键完成首项、切换球面方案或切显示模式，支持直接拖放网页链接与文字。
 
@@ -70,7 +70,7 @@
 
 | 层级 | 内置内容 | 扩展方式 |
 | --- | --- | --- |
-| **球面外观** | 圆球 / 短胶囊、5 种表面材质与独立透明度、曲率高光、进度环、指针微视差、15 种纸灵表情 | 支持 AI 生成球面与 JSON / 内容包导入，见 [球面文档](docs/ball-design/README.md) |
+| **球面外观** | 圆球 / 圆角方 / 短胶囊、5 种表面材质与独立透明度、曲率高光、进度环、指针微视差、24 种纸灵表情与 10 款头饰 | 支持 AI 生成球面与 JSON / 内容包导入，见 [球面文档](docs/ball-design/README.md) |
 | **球体动效** | 经典反馈 + 10 款内置动作（含掠光、软着陆、洇墨、错位重组、星轨流光、水波涟漪、极光果冻） | 支持 8 套多态一键灵感、AI 详细描述生成、一键微调克隆与 JSON 源码预览，见 [插件范例](docs/ball-design/examples/shell/一球三态.json) |
 | **球内动效** | 8 款内置图案（花瓣飘落、雾蓝棱镜、极光掠影、铜墨跳格、纸鹤乘风、夏夜流萤、青池游鲤、银杏听风） | 支持随球径自动适配或手动调数量 / 大小 / 速度，可按 9 种状态分别混搭 |
 

@@ -136,7 +136,12 @@ export default function ReminderView() {
       }) : <div className="reminder-empty">
         <span className="reminder-window-icon"><Icon name="bell" size={20} /></span>
         <span>{items ? '暂时没有提醒' : issue ? '提醒暂未读取' : '正在读取提醒'}</span>
-        {(items || issue) && <button type="button" className="reminder-action" onClick={() => { void hide(); }}>关闭</button>}
+        {(items || issue) && (
+          <div className="reminder-other-actions">
+            {issue && <button type="button" className="reminder-confirm" onClick={() => { setError(''); void reload(); }}>重新读取</button>}
+            <button type="button" className="reminder-action" onClick={() => { void hide(); }}>关闭</button>
+          </div>
+        )}
       </div>}
     </div>
     {issue && <p className="reminder-error" role="alert">{issue}</p>}

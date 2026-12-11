@@ -89,9 +89,9 @@ export default function IslandCategoryNav({ tabs, icons, counts, total, active, 
   return <div className="island-feed-nav" data-island-motion-part>
     <div className="island-feed-nav-heading">
       <span className="island-feed-nav-title"><Icon name="folderOpen" size={13} /><span>分类</span></span>
-      {useDirectory && <button ref={directory} type="button" className="island-all-categories" aria-label="全部分类" title="查看和搜索全部分类"
+      {useDirectory && <button ref={directory} type="button" className="island-all-categories" aria-label="全部分类" title="查看和切换全部分类"
         aria-haspopup="dialog" aria-expanded={directoryOpen} disabled={locked} onClick={() => onDirectory(true)}>
-        <Icon name="search" size={14} />
+        <Icon name="layers" size={14} />
       </button>}
     </div>
     <div className="island-feed-tabs" ref={tablist} role="tablist" aria-label="纸笺面板分类"

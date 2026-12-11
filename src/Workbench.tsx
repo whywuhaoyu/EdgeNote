@@ -141,8 +141,8 @@ const settingsSearchEntries: ReadonlyArray<{
   { label: '全局主题与配色', group: '外观', keywords: '主题 配色 暖纸 石墨 深色 浅色 AI 配色', section: 'appearance', surface: 'theme' },
   { label: '界面字体与字号', group: '外观', keywords: '字体 字号 大小 排版', section: 'appearance', surface: 'typography' },
   { label: '背景图片', group: '外观', keywords: '背景 壁纸 图片', section: 'appearance', surface: 'wallpaper' },
-  { label: '悬笺球形态、动效与 AI 生成', group: '外观', keywords: '悬笺球 球体动效 球内动效 球面 星轨 极光 涟漪 AI 生成 大小 圆球 胶囊', section: 'appearance', surface: 'ball' },
-  { label: '纸灵伙伴、性格配饰、提醒间隔与区县天气', group: '外观', keywords: '纸灵 伙伴 灵动双眼 眼睛 表情 性格 配饰 嫩芽 耳机 眼镜 皇冠 蝴蝶结 成长 主动提醒 间隔 免打扰 久坐 专注 区县 城市 天气', section: 'appearance', surface: 'spirit' },
+  { label: '悬笺球形态、动效与 AI 生成', group: '外观', keywords: '悬笺球 球体动效 球内动效 球面 星轨 极光 涟漪 AI 生成 大小 圆球 圆角 圆角方 胶囊 纸灵', section: 'appearance', surface: 'ball' },
+  { label: '纸灵伙伴、性格配饰、提醒间隔与区县天气', group: '外观', keywords: '纸灵 伙伴 灵动双眼 眼睛 24 表情 神态 性格 昵称 称呼 配饰 头饰 嫩芽 猫耳 耳机 墨镜 眼镜 小冠 皇冠 蝴蝶结 光环 贝雷帽 星发卡 成长 里程碑 印章 同步 历史 主动提醒 整点 报时 间隔 免打扰 久坐 专注 区县 城市 天气', section: 'appearance', surface: 'spirit' },
   { label: '纸笺岛外观、液态耳翼与毛玻璃', group: '外观', keywords: '纸笺岛 胶囊 宽度 动效 液态 内凹 耳翼 贴边 轮廓 毛玻璃 真实模糊 桌面透视', section: 'appearance', surface: 'island' },
   { label: '纸笺面板尺寸、分类栏与外观', group: '外观', keywords: '纸笺面板 面板 尺寸 宽高 大小 预设 分类 材质', section: 'appearance', surface: 'quickPanel' },
   { label: '纸笺中心材质外观', group: '外观', keywords: '纸笺中心 主窗口 材质', section: 'appearance', surface: 'workbench' },
@@ -151,7 +151,7 @@ const settingsSearchEntries: ReadonlyArray<{
   { label: 'AI 模型服务与密钥', group: 'AI 助手', keywords: 'AI 模型 DeepSeek OpenAI Ollama API Key 密钥 服务', section: 'ai' },
   { label: '开机启动、录屏隐身与全局快捷键', group: '运行与系统', keywords: '开机 自启 录屏 投屏 共享 隐身 鼠标穿透 穿透 快捷键 Ctrl+Alt+N Ctrl+Alt+F Ctrl+Alt+I Ctrl+Alt+P F4 退出', section: 'runtime' },
   { label: '纸笺模板管理', group: '纸笺模板', keywords: '模板 新建 导入', section: 'templates' },
-  { label: '资料库路径、备份与恢复', group: '数据与备份', keywords: '数据 备份 恢复 导入 导出 资料库 迁移', section: 'data' },
+  { label: '资料库路径、ZIP 备份、Markdown 导出与清理', group: '数据与备份', keywords: '数据 备份 zip 完整备份 恢复 导入 导出 markdown md obsidian 附件 清理 孤立附件 资料库 迁移', section: 'data' },
 ];
 const defaultAppearanceOrder = [...appearancePageIds];
 const defaultSettingsOrder = [...settingsSectionIds];
@@ -1350,6 +1350,7 @@ function WorkbenchContent() {
     return operation;
   };
   const changeBallDesign = (action: BallDesignAction | BallShellAction) => saveAppearance(generation => dispatch(action, generation));
+  const syncSpiritHistory = () => saveAppearance(generation => dispatch({ type: 'syncSpiritHistory' }, generation));
   const saveNamedPalette = (scheme: NamedPalette) => saveAppearance(async generation => {
     const latest = await api.loadSnapshot();
     if (latest.generation !== generation) throw new Error('资料库已切换，请重新打开外观。');
@@ -2271,6 +2272,7 @@ function WorkbenchContent() {
              surface={appearanceSurface} onSurfaceChange={setAppearanceSurface} hideTopNav
              systemReduced={systemReduced} update={updateSettings} generation={snapshot.generation} onChangeBallDesign={changeBallDesign}
              onSaveNamedPalette={saveNamedPalette}
+             onSyncSpiritHistory={syncSpiritHistory}
              onOpenAiSettings={page => openRelatedSetting({ section: 'ai', page }, document.activeElement instanceof HTMLElement ? document.activeElement : null)}
              onOpenOpacity={(page, trigger) => openRelatedSetting({ section: 'general', page }, trigger)}
              saving={settingsWrites > 0} settingsOnDisk={!snapshot.saveError && snapshot.savedRevision >= snapshot.revision}
