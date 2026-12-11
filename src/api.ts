@@ -278,9 +278,16 @@ export function getEntryHistory(entryId: string, generation: number): Promise<En
 
 const MAX_MARKDOWN_IMAGE_CACHE = 120;
 const markdownImageCache = new Map<string, Promise<string>>();
+const markdownImageResolved = new Map<string, string>();
 
 export function clearMarkdownImageCache(): void {
   markdownImageCache.clear();
+  markdownImageResolved.clear();
+}
+
+export function peekMarkdownImage(asset: string): string | undefined {
+  if (!asset.startsWith('edgenote-asset://')) return asset;
+  return markdownImageResolved.get(asset);
 }
 
 export interface AttachmentCleanupResult {
@@ -296,7 +303,13 @@ export function cleanupOrphanAttachments(): Promise<AttachmentCleanupResult> {
 
 export function saveMarkdownImage(dataBase64: string): Promise<string> {
   if (!isDesktop) return Promise.resolve(dataBase64);
-  return invoke<string>('save_markdown_image', { dataBase64 });
+  return invoke<string>('save_markdown_image', { dataBase64 }).then(asset => {
+    if (asset.startsWith('edgenote-asset://')) {
+      markdownImageResolved.set(asset, dataBase64);
+      markdownImageCache.set(asset, Promise.resolve(dataBase64));
+    }
+    return asset;
+  });
 }
 
 export function readMarkdownImage(asset: string): Promise<string> {
@@ -309,10 +322,19 @@ export function readMarkdownImage(asset: string): Promise<string> {
     return cached;
   }
   const req = isDesktop
-    ? invoke<string>('read_markdown_image', { asset }).catch(err => {
-        markdownImageCache.delete(asset);
-        throw err;
-      })
+    ? invoke<string>('read_markdown_image', { asset })
+        .then(dataUrl => {
+          markdownImageResolved.set(asset, dataUrl);
+          if (markdownImageResolved.size > MAX_MARKDOWN_IMAGE_CACHE) {
+            const oldest = markdownImageResolved.keys().next().value;
+            if (oldest) markdownImageResolved.delete(oldest);
+          }
+          return dataUrl;
+        })
+        .catch(err => {
+          markdownImageCache.delete(asset);
+          throw err;
+        })
     : Promise.reject(new Error('仅桌面端支持本地附件'));
   markdownImageCache.set(asset, req);
   if (markdownImageCache.size > MAX_MARKDOWN_IMAGE_CACHE) {

@@ -6,6 +6,7 @@ import { entryPriority, priorityLabels, type Entry } from './types';
 import { categoryColor, scheduleForOccurrence } from './calendar-utils';
 import { Icon } from './icons';
 import { islandThemeStyle, islandThemeTone, windowTheme } from './island-appearance';
+import { stripMarkdownSyntax } from './markdown-preview';
 import './reminder-view.css';
 
 interface DueReminder { key: string; item: Entry; occurrence: string; occurrenceDate: string }
@@ -74,7 +75,8 @@ export default function ReminderView() {
       {items?.length ? items.map((reminder, index) => {
         const { item, key, occurrence, occurrenceDate } = reminder;
         const [title, ...paragraphs] = item.text.split('\n');
-        const body = paragraphs.join('\n').trim();
+        const rawBody = paragraphs.join('\n').trim();
+        const body = item.bodyFormat === 'markdown' ? stripMarkdownSyntax(rawBody, { keepImagePlaceholder: true }) : rawBody;
         const date = new Date(occurrence);
         const hasTime = Number.isFinite(date.getTime());
         const time = hasTime ? timeFormat.format(date) : '—';

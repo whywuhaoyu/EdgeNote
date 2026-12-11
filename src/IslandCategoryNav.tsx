@@ -133,7 +133,7 @@ function CategoryDirectory({ tabs, active, locked, onSelect, onClose }: {
   }, []);
 
   return <dialog ref={dialog} className="category-dialog island-category-directory" aria-labelledby="island-directory-title"
-    onCancel={event => { event.preventDefault(); if (!composing.current) onClose(); }}
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!composing.current) onClose(); }}
     onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
     <header><h2 id="island-directory-title">全部分类</h2>
       <button type="button" className="icon-button small" aria-label="关闭全部分类" onClick={onClose}><Icon name="close" size={15} /></button>

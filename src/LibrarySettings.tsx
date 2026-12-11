@@ -201,7 +201,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
       </div>
     </section>
     {preview && <dialog ref={dialog} className="library-dialog data-dialog" aria-labelledby="library-dialog-heading"
-      onCancel={event => { event.preventDefault(); dismiss(); }}>
+      onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); dismiss(); }}>
       <header><h2 id="library-dialog-heading">{preview.rollback ? '回退数据目录' : '切换数据目录'}</h2>
         <button type="button" className="icon-button small" aria-label="关闭" disabled={working} onClick={dismiss}><Icon name="close" size={16} /></button>
       </header>

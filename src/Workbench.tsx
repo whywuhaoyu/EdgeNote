@@ -43,6 +43,8 @@ import DraftConflict from './DraftConflict';
 import { PaperChecklist, PaperTags } from './PaperChecklist';
 import { PaperReader, usePaperReaderCompletion } from './PaperReader';
 import { StyledText } from './TextFormatting';
+import { EntryImageStrip } from './EntryImageStrip';
+import { countMarkdownImages, countPaperWords, extractMarkdownImages, markdownToPlainSummary } from './markdown-preview';
 import { canSavePaperText, PaperBodyEditor, PaperTitleInput, paperTextParts, templateInsertOffset } from './PaperMarkdown';
 import { resolveNewEntryKind } from './entry-kind';
 import { collectBacklinks, entryTitleOf, resolveWikiTarget } from './wiki-links';
@@ -2579,10 +2581,14 @@ function WorkbenchContent() {
               const match = hasSearch ? paperMatchExcerpt(item, title, displayQuery) : undefined;
               const summary = firstBreak < 0 ? '' : item.text.slice(firstBreak + 1).trim();
               const summaryStart = summary ? item.text.indexOf(summary, firstBreak + 1) : 0;
-              const firstMarkdownLine = item.bodyFormat === 'markdown' ? /^(?!```)(?=[^\n]*\S)([^\n]+)$/m.exec(summary) : null;
-              const summaryLine = item.bodyFormat === 'markdown'
-                ? firstMarkdownLine?.[0].replace(/^\s*(?:#{1,6}\s+|(?:[-*+]\s+)?\[[ xX]\]\s+|[-*+>]\s+|\d+[.)]\s+)/, '') ?? '' : summary;
-              const summaryOffset = firstMarkdownLine ? summaryStart + firstMarkdownLine.index + firstMarkdownLine[0].length - summaryLine.length : summaryStart;
+              const isMarkdown = item.bodyFormat === 'markdown';
+              const summaryLine = isMarkdown ? markdownToPlainSummary(summary) : summary;
+              const cardImages = isMarkdown ? extractMarkdownImages(summary, 3) : [];
+              const cardImageCount = isMarkdown ? countMarkdownImages(summary) : 0;
+              const wordCount = countPaperWords(item.text, item.bodyFormat);
+              const countLabel = wordCount > 0
+                ? (cardImageCount > 0 ? `${wordCount} 字 · ${cardImageCount} 图` : `${wordCount} 字`)
+                : (cardImageCount > 0 ? `${cardImageCount} 张图片` : '0 字');
               const category = item.archived ? '归档' : item.categoryId && (categoryNames.get(item.categoryId) ?? '未分类');
               const modified = new Date(item.updatedAt);
               const canOperate = !item.archived && !item.trashed;
@@ -2702,15 +2708,37 @@ function WorkbenchContent() {
                           }}>另存为模板</button>
                           {!item.archived && <><button type="button" aria-label={`${item.pinned ? '取消列表置顶' : '列表置顶'}：${title}`} onClick={() => { void mutate({ type: 'setPinned', id: item.id, pinned: !item.pinned }, snapshot.generation); }}>{item.pinned ? '取消列表置顶' : '列表置顶'}</button>
                             <button type="button" onClick={() => { void mutate({ type: 'setCurrent', id: snapshot.workspace.currentEntryId === item.id ? null : item.id }, snapshot.generation); }}>{snapshot.workspace.currentEntryId === item.id ? '取消面板当前纸笺' : '设为面板当前纸笺'}</button></>}
-                          <button type="button" aria-label={`${item.archived ? '恢复' : '归档'}：${title}`} onClick={() => { void mutate({ type: 'setArchived', id: item.id, archived: !item.archived }, snapshot.generation); }}>{item.archived ? '移出归档' : '归档'}</button>
-                          <button type="button" aria-label={`移入废纸篓：${title}`} onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: true }, snapshot.generation); }}>移入废纸篓</button>
+                          <button type="button" aria-label={`${item.archived ? '恢复' : '归档'}：${title}`} onClick={() => {
+                            const nextArchived = !item.archived;
+                            const gen = snapshot.generation;
+                            void mutate({ type: 'setArchived', id: item.id, archived: nextArchived }, gen).then(ok => {
+                              if (ok) showToast({
+                                message: nextArchived ? '已归档此纸笺' : '已从归档恢复',
+                                tone: 'info',
+                                actionLabel: '撤销',
+                                onAction: () => { void mutate({ type: 'setArchived', id: item.id, archived: !nextArchived }, snapshotRef.current?.generation ?? gen); },
+                              });
+                            });
+                          }}>{item.archived ? '移出归档' : '归档'}</button>
+                          <button type="button" aria-label={`移入废纸篓：${title}`} onClick={() => {
+                            const gen = snapshot.generation;
+                            void mutate({ type: 'setTrashed', id: item.id, trashed: true }, gen).then(ok => {
+                              if (ok) showToast({
+                                message: '已移入废纸篓',
+                                tone: 'info',
+                                actionLabel: '撤销',
+                                onAction: () => { void mutate({ type: 'setTrashed', id: item.id, trashed: false }, snapshotRef.current?.generation ?? gen); },
+                              });
+                            });
+                          }}>移入废纸篓</button>
                       </EntryMore>}
                   </div>
                 </div>
                 <div className="entry-card-content" data-indented={canOperate || undefined}>
                 {match ? <p className="entry-summary">{match.before}<mark>{match.hit}</mark>{match.after}</p>
-                  : summaryLine && <p className="entry-summary"><StyledText text={item.text} textStyles={item.textStyles}
-                    start={summaryOffset} end={summaryOffset + summaryLine.length} /></p>}
+                  : summaryLine && <p className="entry-summary">{isMarkdown ? summaryLine : <StyledText text={item.text} textStyles={item.textStyles}
+                    start={summaryStart} end={summaryStart + summaryLine.length} />}</p>}
+                {cardImages.length > 0 && <EntryImageStrip images={cardImages} totalCount={cardImageCount} />}
                 <EntryReferences references={item.references ?? []}
                   entryId={item.trashed ? undefined : item.id} dragging={draggingReferenceEntry === item.id}
                   onOpen={item.trashed ? undefined : (reference, index) => { void api.openEntryReference(item.id, index, reference.target, snapshot.generation).catch(announce); }}
@@ -2720,7 +2748,7 @@ function WorkbenchContent() {
                   onChange={checklist => { void mutate({ type: 'setChecklist', id: item.id, expectedRevision: item.revision ?? 0, checklist }, snapshot.generation); }} />
                 {!featured && <footer className="entry-footer">
                   {metadata}
-                  <span className="entry-updated"><Icon name="clock" size={15} />更新 <time dateTime={item.updatedAt}>{Number.isNaN(modified.getTime()) ? item.updatedAt : updatedDate.format(modified)}</time><span className="entry-word-count">{[...item.text].length} 字</span></span>
+                  <span className="entry-updated"><Icon name="clock" size={15} />更新 <time dateTime={item.updatedAt}>{Number.isNaN(modified.getTime()) ? item.updatedAt : updatedDate.format(modified)}</time><span className="entry-word-count">{countLabel}</span></span>
                   {canOperate && <button className="plain-button entry-desktop" aria-keyshortcuts="F4" aria-label={`编辑正文：${title}`} title="编辑正文（F4）" onClick={() => void openBodyEditor(item)}>
                     <OutlineIcon name="pencil" size={14} />编辑正文
                   </button>}
@@ -2755,6 +2783,14 @@ function WorkbenchContent() {
         </div>
       </section> : ownsDraft ? (
       <form ref={editorForm} className="workbench-editor" data-entry-editor={editorModal} aria-labelledby="workbench-editor-title"
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || busy || conflict) return;
+          if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 's' || event.key === 'Enter')) {
+            if (!showOccurrenceEditor && !draftTextReady) return;
+            event.preventDefault();
+            editorForm.current?.requestSubmit();
+          }
+        }}
         onInvalidCapture={event => {
           event.preventDefault();
           const field = event.target;
@@ -2873,9 +2909,9 @@ function WorkbenchContent() {
           </div>
           {editorStorageFeedback}
           <div className="editor-buttons entry-editor-actions">
-            {editorModal === 'create' && <small className="editor-key-hint">按 <kbd>Esc</kbd> 取消</small>}
+            <small className="editor-key-hint"><kbd>Ctrl+S</kbd> 保存 · <kbd>Esc</kbd> 取消</small>
             <button type="button" className="plain-button" onClick={() => { void discardDraft(); }}>取消</button>
-            <button type="submit" className="primary-button" disabled={busy || !draftTextReady || Boolean(conflict)}>{editorModal === 'create' ? '创建纸笺' : '保存'}</button></div>
+            <button type="submit" className="primary-button" title="保存（Ctrl+S 或 Ctrl+Enter）" disabled={busy || !draftTextReady || Boolean(conflict)}>{editorModal === 'create' ? '创建纸笺' : '保存'}</button></div>
         </>}
       </form>) : <section className="workbench-editor" aria-labelledby="workbench-editor-title">
         <header><h2 id="workbench-editor-title">待续草稿</h2></header>
@@ -2943,7 +2979,7 @@ function WorkbenchContent() {
         setNotice('已恢复此版本。');
       }} />}
     {readerItem && readerTarget && <dialog ref={readerDialog} className="workbench-paper-reader"
-      aria-labelledby="workbench-reader-title" onCancel={event => { event.preventDefault(); closeReader(); }}>
+      aria-labelledby="workbench-reader-title" onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); closeReader(); }}>
       <PaperReader entry={readerItem} occurrence={readerOccurrence} titleId="workbench-reader-title" closeButtonRef={readerClose}
         categoryLabel={readerItem.categoryId ? categoryNames.get(readerItem.categoryId) : undefined}
         allItems={items}
@@ -2958,6 +2994,23 @@ function WorkbenchContent() {
           }
         }}
         busy={readerCompletion.busy} feedback={readerCompletion.feedback} onClose={() => closeReader()}
+        onToggleTask={!readerItem.archived && !readerItem.trashed ? (nextFullText, nextStyles) => {
+          void mutate({
+            type: 'saveEntry',
+            id: readerItem.id,
+            expectedRevision: readerItem.revision ?? 0,
+            kind: readerItem.kind,
+            text: nextFullText,
+            textStyles: nextStyles,
+            bodyFormat: readerItem.bodyFormat,
+            categoryId: readerItem.categoryId,
+            checklist: readerItem.checklist ?? [],
+            schedule: readerItem.schedule ?? null,
+          }, readerTarget.generation);
+        } : undefined}
+        onChangeChecklist={!readerItem.archived && !readerItem.trashed && !checklistLocked(readerItem.id) ? checklist => {
+          void mutate({ type: 'setChecklist', id: readerItem.id, expectedRevision: readerItem.revision ?? 0, checklist }, readerTarget.generation);
+        } : undefined}
          onEdit={!readerItem.archived ? () => { void openBodyEditor(readerItem, () => closeReader(false)); } : undefined}
         onAdjustSchedule={!readerItem.archived && (!readerItem.schedule || readerItem.schedule.repeat === 'none' || readerOccurrence)
           ? () => { void openEntrySchedule(readerItem, readerTarget.originalDate, () => closeReader(false)); } : undefined}
@@ -2966,7 +3019,7 @@ function WorkbenchContent() {
           ? () => { void readerCompletion.complete({ type: 'setDone', id: readerItem.id, date: readerTarget.originalDate,
             done: !(readerOccurrence?.done ?? readerItem.done) }, readerTarget.generation); } : undefined} />
     </dialog>}
-    {preview && <dialog className="restore-dialog" ref={backupDialog} aria-labelledby="restore-heading" onCancel={event => { event.preventDefault(); if (!busy) setPreview(null); }}>
+    {preview && <dialog className="restore-dialog" ref={backupDialog} aria-labelledby="restore-heading" onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!busy) setPreview(null); }}>
       <h2 id="restore-heading">恢复备份</h2>
         <p>{preview.itemCount} 条纸笺 · {preview.categoryCount} 个分类 · {preview.draftCount} 份草稿</p>
         <p>{preview.fileReferenceCount} 条外部文件引用。请单独复制原文件，恢复后可检查失效引用。模型密钥需重新配置。</p>
@@ -3137,5 +3190,9 @@ function EditorSurface({ children, modal, initialFocus, onClose }: { children: R
   const className = modal === 'rule' ? 'schedule-editor-dialog' :
     modal === 'create' ? 'entry-editor-dialog create-entry-dialog' : 'entry-editor-dialog';
   return <dialog className={className} ref={dialog} aria-labelledby="workbench-editor-title"
-    onCancel={event => { event.preventDefault(); void onClose(); }}>{children}</dialog>;
+    onCancel={event => {
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      void onClose();
+    }}>{children}</dialog>;
 }

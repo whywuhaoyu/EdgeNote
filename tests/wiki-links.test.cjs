@@ -58,7 +58,8 @@ test('准确解析目标、统计反向链接并自动推导画布去重连线',
   const backlinks = collectBacklinks('b', items);
   assert.equal(backlinks.length, 1);
   assert.equal(backlinks[0].entry.id, 'a');
-  assert.ok(backlinks[0].snippet.includes('[[短信通道切换]]'));
+  assert.ok(backlinks[0].snippet.includes('短信通道切换'));
+  assert.ok(!backlinks[0].snippet.includes('[['));
 
   // 手动连线已包含 a->b 时，自动双链只补充 b->a，不重复画 a->b
   const edges = computeWikiCanvasEdges([a, b], [{ id: 'manual-1', sourceId: 'a', targetId: 'b', label: '依赖' }]);

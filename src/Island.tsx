@@ -40,6 +40,7 @@ import { useDraftPersistence, useNativeDraftFlush } from './draft-persistence';
 import { Icon, StitchIcon } from './icons';
 import { resolveCategoryIcons } from './category-icons';
 import { matchesPaperQuery, paperMatchExcerpt, parsePaperQuery } from './quick-find-search';
+import { countMarkdownImages, markdownToPlainSummary } from './markdown-preview';
 import CategoryDialog from './CategoryDialog';
 import IslandCategoryNav, { panelCategoryShortcuts, showPanelCategoryDirectory } from './IslandCategoryNav';
 import EmptyState from './EmptyState';
@@ -2069,14 +2070,13 @@ export default function Island() {
     const heading = islandTextTitle(item.text);
     const title = heading.text;
     const rawExcerpt = islandTextExcerpt(item.text, heading.bodyStart)[0];
-    const excerpt = rawExcerpt && item.bodyFormat === 'markdown'
-      ? (() => {
-          const line = item.text.slice(rawExcerpt.start, rawExcerpt.end);
-          const cleaned = line.replace(/^\s*(?:#{1,6}\s+|(?:[-*+]\s+)?\[[ xX]\]\s+|[-*+>]\s+|\d+[.)]\s+)/, '');
-          const shift = line.length - cleaned.length;
-          return cleaned.trim() ? { start: rawExcerpt.start + shift, end: rawExcerpt.end } : undefined;
-        })()
-      : rawExcerpt;
+    const bodyText = item.text.slice(heading.bodyStart);
+    const mdImageCount = item.bodyFormat === 'markdown' ? countMarkdownImages(bodyText) : 0;
+    const cleanMdSummary = item.bodyFormat === 'markdown' ? markdownToPlainSummary(bodyText, 88) : '';
+    const excerpt = item.bodyFormat === 'markdown' ? undefined : rawExcerpt;
+    const displayMdExcerpt = item.bodyFormat === 'markdown'
+      ? (cleanMdSummary || (mdImageCount > 0 ? `[图片 ×${mdImageCount}]` : ''))
+      : '';
     const match = filteringFeed ? paperMatchExcerpt(item, title, paperQuery) : undefined;
     const actual = occurrence ? effectiveReminderAt(item, occurrence, snapshot?.reminders.receipts ?? []) : null;
     const reminderDate = actual ? dateKey(actual) : null;
@@ -2114,7 +2114,7 @@ export default function Island() {
           <Icon name="note" size={15} />
         </button>
       </div>
-      {(label || occurrence || excerpt || match) && <div className="island-event-detail">
+      {(label || occurrence || excerpt || displayMdExcerpt || match) && <div className="island-event-detail">
         {label && <small className={alert ? 'island-deadline-label' : priorityLabel ? 'island-priority' : 'island-event-active'}
           title={alert && priorityLabel ? `${alert} · ${priorityLabel}` : undefined}>
           {label}{alert && priorityLabel && <span className="sr-only">，{priorityLabel}</span>}
@@ -2135,6 +2135,7 @@ export default function Island() {
             </time>}
           </span>}
         {match ? <span className="island-event-excerpt">{match.before}<mark>{match.hit}</mark>{match.after}</span>
+          : displayMdExcerpt ? <span className="island-event-excerpt">{displayMdExcerpt}</span>
           : excerpt && <span className="island-event-excerpt"><StyledText text={item.text}
           textStyles={item.textStyles} start={excerpt.start} end={excerpt.end} /></span>}
       </div>}
@@ -2909,7 +2910,7 @@ export default function Island() {
       {mode === 'peek' && bodyPreview && previewItem && previewValid && (previewTrigger ? <dialog ref={previewDialog}
         className="island-body-preview" aria-labelledby="island-paper-reader-title" data-active="true"
         style={{ top: bodyPreview.top, maxHeight: bodyPreview.maxHeight }} data-above={bodyPreview.above || undefined}
-        onCancel={event => { event.preventDefault(); dismissBodyPreview(); }}>{paperPreview}</dialog> :
+        onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); dismissBodyPreview(); }}>{paperPreview}</dialog> :
         <aside ref={previewSurface} className="island-body-preview" aria-label="纸笺正文预览"
           style={{ top: bodyPreview.top, maxHeight: bodyPreview.maxHeight }} data-above={bodyPreview.above || undefined}
           onPointerEnter={() => clearTimeout(previewTimer.current)} onPointerLeave={hideBodyPreview}

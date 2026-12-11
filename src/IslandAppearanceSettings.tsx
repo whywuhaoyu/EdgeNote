@@ -191,14 +191,14 @@ function IslandSizeSetting({ id, label, visibleLabel = label, resetLabel, range,
   </div>;
 }
 
-function WindowOpacitySetting({ target, settings, onSave }: {
-  target: AppearanceSurface; settings: Settings; onSave: (opacity: number) => void;
+function WindowOpacitySetting({ target, settings, visibleLabel, onSave }: {
+  target: AppearanceSurface; settings: Settings; visibleLabel?: string; onSave: (opacity: number) => void;
 }) {
   const [draft, setDraft] = useState<number>();
   const { opacity } = getSurfaceAppearance(settings, target);
   const name = appearanceNames[target];
   useEffect(() => setDraft(undefined), [opacity]);
-  return <IslandSizeSetting id={`appearance-${target}-opacity`} label={`${name}不透明度`} visibleLabel={name}
+  return <IslandSizeSetting id={`appearance-${target}-opacity`} label={`${name}不透明度`} visibleLabel={visibleLabel ?? name}
     resetLabel={`恢复${name}默认不透明度`} unit="%" range={surfaceOpacityRange}
     value={draft ?? opacity} onPreview={setDraft} onSave={value => { setDraft(undefined); onSave(value); }} />;
 }
@@ -420,7 +420,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
     setBallPreviewState('idle');
     setPlayingMorph(false);
   }, [appearanceResetKey, setDraft]);
-  const [previewStageWidth, setPreviewStageWidth] = useState<number>();
+  const [previewStageSize, setPreviewStageSize] = useState<{ width: number; height: number }>();
   const [quickPanelMode, setQuickPanelMode] = useState<PreviewMode>('peek');
   const [backdrop, setBackdrop] = useState<'light' | 'dark'>('dark');
   const [playback, setPlayback] = useState(0);
@@ -590,8 +590,17 @@ export default function IslandAppearanceSettings({ settings, categories, default
   const ballPreviewShape = previewMorph ? 'capsule' : previewBallShapeBase;
   const ballDevicePixel = useBallDevicePixel();
   const ballAspect = ballPreviewShape === 'capsule' ? 2 : 1;
-  const fittedBallSize = previewStageWidth === undefined ? previewBallSize
-    : Math.min(previewBallSize, Math.max(1, Math.floor((previewStageWidth - 24) / ballAspect)));
+  const spiritPreviewVisual = Boolean(settings.floatingBallSpirit || isSpirit);
+  const fittedBallSize = !previewStageSize ? previewBallSize : (() => {
+    const widthFactor = ballAspect + (spiritPreviewVisual ? (ballPreviewShape === 'capsule' ? 0.34 : 0.36) : 0);
+    const maxByWidth = Math.floor((previewStageSize.width - 18) / widthFactor);
+    const hasStageTip = previewStageSize.height >= 156;
+    const verticalPad = hasStageTip ? 34 : 16;
+    const bottomExtra = spiritPreviewVisual && ballPreviewShape !== 'capsule' ? 28 : 0;
+    const topRatio = spiritPreviewVisual ? 0.24 : 0;
+    const maxByHeight = Math.floor((previewStageSize.height - verticalPad - bottomExtra) / (1 + topRatio));
+    return Math.min(previewBallSize, Math.max(36, Math.min(maxByWidth, maxByHeight)));
+  })();
   // 空日样例还有一件明天的待办；数量模式统计全库，不受日期与分类影响。
   const previewBallTotal = ballPreviewScene === 'noTasks' || ballPreviewState === 'upcoming' ? 1
     : ballPreviewState === 'empty' ? 0 : exampleAgenda.length;
@@ -690,7 +699,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
   useLayoutEffect(() => {
     const stage = preview.current;
     if (!stage || !isBallStage || ballMode !== 'compact') return;
-    const measure = () => setPreviewStageWidth(stage.clientWidth);
+    const measure = () => setPreviewStageSize({ width: stage.clientWidth, height: stage.clientHeight });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
@@ -707,7 +716,9 @@ export default function IslandAppearanceSettings({ settings, categories, default
 
   function renderBallPreview({ material, opacity }: typeof ballPreviewAppearance, label: string, subPreview = false) {
     return <div className="island-ball-frame island-preview-ball-frame"
-      data-island-motion-part data-shape={ballPreviewShape} data-motion-enabled={ballMotionEnabled || undefined}
+      data-island-motion-part data-shape={ballPreviewShape}
+      data-spirit={spiritPreviewVisual ? 'true' : undefined}
+      data-motion-enabled={ballMotionEnabled || undefined}
       role="img" tabIndex={0}
       onPointerEnter={() => setStagePointer('hover')}
       onPointerMove={event => {
@@ -757,7 +768,7 @@ export default function IslandAppearanceSettings({ settings, categories, default
           spirit: true, design: ballDesign, shellMotion, appearance: legacyBallAppearance, effectDesign: resolvedScene.effect?.design,
         }).suspendDesignLayers) && ballDesign?.base?.showSurface === false ? 'artwork' : undefined}
         data-activity={ballPreviewActivity} data-urgent={Boolean(ballPreviewPhase) || undefined} data-display={previewBallDisplay}>
-        <FloatingBallFace diameter={previewBallSize} shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
+        <FloatingBallFace diameter={fittedBallSize} shape={ballPreviewShape} kind={ballPreviewActivity} deadlinePhase={ballPreviewPhase}
           count={previewBallCount} totalCount={previewBallTotal}
           timerAvailable={ballPreviewActivity === 'focus' || ballPreviewPhase === 'deadline'}
           appearance={legacyBallAppearance} upcoming={previewUpcoming} interaction={ballInteraction} resolvedScene={resolvedScene}
@@ -980,6 +991,24 @@ export default function IslandAppearanceSettings({ settings, categories, default
           }}>一键切至磨砂玻璃 (82%)</button>
         </div>}
       </section>
+    </div>
+    <aside className="island-appearance-aside island-preview-aside">
+      <section className="island-appearance-options island-preview-settings" aria-label="纸笺岛预览">
+        <div className="island-preview-header">
+          <strong>纸笺岛预览</strong>
+          <div className="island-preview-controls">
+            <div className="island-settings-segments" aria-label="预览位置" role="group">
+              {(Object.keys(locations) as IslandDock[]).map(position => <button type="button" key={position} aria-label={`预览${locations[position]}`}
+                aria-pressed={dock === position} onClick={() => setChosenPreview(position)}>{locations[position]}</button>)}
+            </div>
+            {previewStates}
+          </div>
+        </div>
+        {visualPreview}
+        <div className="island-preview-footer">{previewBackdrop}<small>仅供实时预览</small></div>
+      </section>
+    </aside>
+    <div className="island-settings-bottom-row">
       <section className="island-appearance-options island-motion-settings" aria-labelledby="island-motion-heading">
         <div className="island-motion-heading">
           <h2 id="island-motion-heading">展开动效</h2>
@@ -1001,145 +1030,57 @@ export default function IslandAppearanceSettings({ settings, categories, default
           onSave={islandSideLength => update({ islandSideLength })} />
       </section>
     </div>
-    <aside className="island-appearance-aside island-preview-aside">
-      <section className="island-appearance-options island-preview-settings" aria-label="纸笺岛预览">
-        <div className="island-preview-header">
-          <strong>纸笺岛预览</strong>
-          <div className="island-preview-controls">
-            <div className="island-settings-segments" aria-label="预览位置" role="group">
-              {(Object.keys(locations) as IslandDock[]).map(position => <button type="button" key={position} aria-label={`预览${locations[position]}`}
-                aria-pressed={dock === position} onClick={() => setChosenPreview(position)}>{locations[position]}</button>)}
-            </div>
-            {previewStates}
-          </div>
-        </div>
-        {visualPreview}
-        <div className="island-preview-footer">{previewBackdrop}<small>仅供实时预览</small></div>
-      </section>
-    </aside>
   </div>;
 
   const quickPanelSettings = <div className="island-appearance-pane quick-panel-appearance">
-    <div className="quick-panel-main">
-      <div className="island-appearance-form quick-panel-controls">
-        {materialControl('quickPanel')}
-        <section className="island-appearance-options quick-panel-category-placement" aria-label="分类栏设置">
-          <h2>分类栏位置</h2>
-          <AppearanceOptions hideLegend legend="分类栏位置" options={[[ 'left', '左侧' ], [ 'top', '顶部' ], [ 'right', '右侧' ]]}
-            value={placement} onChange={islandCategoryPlacement => { setQuickPanelMode('peek'); update({ islandCategoryPlacement }); }} />
-        </section>
-        <section className="island-appearance-options quick-panel-dimensions" aria-label="纸笺面板尺寸">
-          <h2>
-            <span>面板尺寸</span>
-            <button type="button" className="plain-button"
-              disabled={panelWidth === panelDefault && panelHeight === islandPanelHeightRange.default}
+    <div className="island-appearance-form quick-panel-controls">
+      {materialControl('quickPanel')}
+      <section className="island-appearance-options quick-panel-category-placement" aria-label="分类栏设置">
+        <h2>分类栏位置</h2>
+        <AppearanceOptions hideLegend legend="分类栏位置" options={[[ 'left', '左侧' ], [ 'top', '顶部' ], [ 'right', '右侧' ]]}
+          value={placement} onChange={islandCategoryPlacement => { setQuickPanelMode('peek'); update({ islandCategoryPlacement }); }} />
+      </section>
+      <section className="island-appearance-options quick-panel-dimensions" aria-label="纸笺面板尺寸">
+        <h2>
+          <span>面板尺寸</span>
+          <button type="button" className="plain-button"
+            disabled={panelWidth === panelDefault && panelHeight === islandPanelHeightRange.default}
+            onClick={() => {
+              setPanelWidth(panelDefault);
+              setPanelHeight(islandPanelHeightRange.default);
+              setQuickPanelMode('peek');
+              update({ islandPanelWidth: undefined, islandPanelHeight: islandPanelHeightRange.default });
+            }}>恢复默认尺寸</button>
+        </h2>
+        {(() => {
+          const matched = panelSizePresets.find(preset => preset.width === panelWidth && preset.height === panelHeight)?.id ?? 'custom';
+          return <div className="settings-size-preset-grid" role="group" aria-label="纸笺面板尺寸预设">
+            {panelSizePresets.map(preset => <button key={preset.id} type="button" className="settings-size-preset"
+              aria-pressed={matched === preset.id}
               onClick={() => {
-                setPanelWidth(panelDefault);
-                setPanelHeight(islandPanelHeightRange.default);
+                setPanelWidth(preset.width);
+                setPanelHeight(preset.height);
                 setQuickPanelMode('peek');
-                update({ islandPanelWidth: undefined, islandPanelHeight: islandPanelHeightRange.default });
-              }}>恢复默认尺寸</button>
-          </h2>
-          {(() => {
-            const matched = panelSizePresets.find(preset => preset.width === panelWidth && preset.height === panelHeight)?.id ?? 'custom';
-            return <div className="settings-size-preset-grid" role="group" aria-label="纸笺面板尺寸预设">
-              {panelSizePresets.map(preset => <button key={preset.id} type="button" className="settings-size-preset"
-                aria-pressed={matched === preset.id}
-                onClick={() => {
-                  setPanelWidth(preset.width);
-                  setPanelHeight(preset.height);
-                  setQuickPanelMode('peek');
-                  update({ islandPanelWidth: preset.width, islandPanelHeight: preset.height });
-                }}>
-                <strong>{preset.label}</strong>
-                <small>{preset.width} × {preset.height}</small>
-              </button>)}
-              <div className="settings-size-preset" data-active={matched === 'custom' || undefined}>
-                <strong>当前尺寸</strong>
-                <small>{panelWidth} × {panelHeight}</small>
-              </div>
-            </div>;
-          })()}
-          <IslandSizeSetting id="island-panel-width" label="纸笺面板宽度" resetLabel="恢复纸笺面板默认宽度" visibleLabel="宽度"
-            range={{ ...islandPanelWidthRange, default: panelDefault }} value={panelWidth}
-            onPreview={value => { setPanelWidth(value); setQuickPanelMode('peek'); }}
-            onSave={islandPanelWidth => update({ islandPanelWidth })} onReset={() => update({ islandPanelWidth: undefined })} />
-          <IslandSizeSetting id="island-panel-height" label="纸笺面板高度" resetLabel="恢复纸笺面板默认高度" range={islandPanelHeightRange} value={panelHeight}
-            visibleLabel="高度"
-            onPreview={value => { setPanelHeight(value); setQuickPanelMode('peek'); }}
-            onSave={islandPanelHeight => update({ islandPanelHeight })} />
-          <p className="settings-floating-island-hint">支持预设、滑杆或直接拖动面板细边微调。</p>
-        </section>
-      </div>
-      <section className="island-appearance-options quick-panel-category-settings" aria-label="面板分类显示">
-        <h2>面板分类显示</h2>
-        <div className="quick-panel-category-controls">
-          <label className="appearance-material-row">
-            <span>展示分类</span>
-            <PaperSelect aria-label="展示分类" value={panelCategoryMode} onChange={event => {
-              setQuickPanelMode('peek');
-              update({ islandPanelCategoryMode: event.target.value as Settings['islandPanelCategoryMode'] });
-            }}>
-              <option value="auto">自动</option>
-              <option value="all">全部分类</option>
-              <option value="selected">指定分类</option>
-            </PaperSelect>
-          </label>
-          {panelCategoryMode === 'auto' && <label className="appearance-material-row">
-            <span>显示数量</span>
-            <input key={panelCategoryLimit ?? 'auto'} aria-label="显示分类数量" title="留空时沿用自动规则"
-              type="number" step={1} min={islandPanelCategoryLimitRange.min} max={islandPanelCategoryLimitRange.max}
-              defaultValue={panelCategoryLimit ?? ''} placeholder="自动"
-              onBlur={event => {
-                const field = event.currentTarget;
-                if (field.validity.badInput) { field.value = String(panelCategoryLimit ?? ''); return; }
-                const count = field.valueAsNumber;
-                const next = Number.isFinite(count) ? Math.min(islandPanelCategoryLimitRange.max,
-                  Math.max(islandPanelCategoryLimitRange.min, Math.round(count))) : null;
-                field.value = String(next ?? '');
-                if (next === (panelCategoryLimit ?? null)) return;
-                setQuickPanelMode('peek');
-                update({ islandPanelCategoryLimit: next });
-              }}
-              onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} />
-          </label>}
-          <label className="appearance-material-row">
-            <span>全部分类入口</span>
-            <PaperSelect aria-label="全部分类入口" value={settings.islandPanelCategoryDirectory ?? 'auto'} onChange={event => {
-              setQuickPanelMode('peek');
-              update({ islandPanelCategoryDirectory: event.target.value as Settings['islandPanelCategoryDirectory'] });
-            }}>
-              <option value="auto">有更多分类时显示</option>
-              <option value="show">始终显示</option>
-              <option value="hide">隐藏</option>
-            </PaperSelect>
-          </label>
-        </div>
-        {panelCategoryMode === 'selected' && (() => {
-          const perPage = 12;
-          const safeCatPage = Math.min(selectedCatPage, Math.max(0, Math.ceil(categories.length / perPage) - 1));
-          const visibleCategories = categories.slice(safeCatPage * perPage, safeCatPage * perPage + perPage);
-          return <>
-            <fieldset className="quick-panel-category-list">
-              <legend className="sr-only">选择要展示的分类</legend>
-              {visibleCategories.map(category => <label key={category.id}>
-                <input type="checkbox" checked={settings.islandPanelCategoryIds?.includes(category.id) ?? false}
-                  onChange={event => {
-                    const checked = event.target.checked;
-                    setQuickPanelMode('peek');
-                    update(current => {
-                      const selected = new Set(current.islandPanelCategoryIds);
-                      if (checked) selected.add(category.id); else selected.delete(category.id);
-                      return { islandPanelCategoryIds: [...selected] };
-                    });
-                  }} />
-                <span>{category.name}</span>
-              </label>)}
-            </fieldset>
-            <Pagination page={safeCatPage} pageSize={perPage} totalItems={categories.length}
-              onPageChange={setSelectedCatPage} itemLabel="个分类" ariaLabel="指定分类分页" compact />
-          </>;
+                update({ islandPanelWidth: preset.width, islandPanelHeight: preset.height });
+              }}>
+              <strong>{preset.label}</strong>
+              <small>{preset.width} × {preset.height}</small>
+            </button>)}
+            <div className="settings-size-preset" data-active={matched === 'custom' || undefined}>
+              <strong>当前尺寸</strong>
+              <small>{panelWidth} × {panelHeight}</small>
+            </div>
+          </div>;
         })()}
+        <IslandSizeSetting id="island-panel-width" label="纸笺面板宽度" resetLabel="恢复纸笺面板默认宽度" visibleLabel="宽度"
+          range={{ ...islandPanelWidthRange, default: panelDefault }} value={panelWidth}
+          onPreview={value => { setPanelWidth(value); setQuickPanelMode('peek'); }}
+          onSave={islandPanelWidth => update({ islandPanelWidth })} onReset={() => update({ islandPanelWidth: undefined })} />
+        <IslandSizeSetting id="island-panel-height" label="纸笺面板高度" resetLabel="恢复纸笺面板默认高度" range={islandPanelHeightRange} value={panelHeight}
+          visibleLabel="高度"
+          onPreview={value => { setPanelHeight(value); setQuickPanelMode('peek'); }}
+          onSave={islandPanelHeight => update({ islandPanelHeight })} />
+        <p className="settings-floating-island-hint">支持预设、滑杆或直接拖动面板细边微调。</p>
       </section>
     </div>
     <aside className="island-appearance-aside quick-panel-preview-aside">
@@ -1152,10 +1093,98 @@ export default function IslandAppearanceSettings({ settings, categories, default
         <div className="island-preview-footer">{previewBackdrop}</div>
       </section>
     </aside>
+    <section className="island-appearance-options quick-panel-category-settings" aria-label="面板分类显示">
+      <h2>面板分类显示</h2>
+      <div className="quick-panel-category-controls">
+        <label className="appearance-material-row">
+          <span>展示分类</span>
+          <PaperSelect aria-label="展示分类" value={panelCategoryMode} onChange={event => {
+            setQuickPanelMode('peek');
+            update({ islandPanelCategoryMode: event.target.value as Settings['islandPanelCategoryMode'] });
+          }}>
+            <option value="auto">自动</option>
+            <option value="all">全部分类</option>
+            <option value="selected">指定分类</option>
+          </PaperSelect>
+        </label>
+        {panelCategoryMode === 'auto' && <label className="appearance-material-row">
+          <span>显示数量</span>
+          <input key={panelCategoryLimit ?? 'auto'} aria-label="显示分类数量" title="留空时沿用自动规则"
+            type="number" step={1} min={islandPanelCategoryLimitRange.min} max={islandPanelCategoryLimitRange.max}
+            defaultValue={panelCategoryLimit ?? ''} placeholder="自动"
+            onBlur={event => {
+              const field = event.currentTarget;
+              if (field.validity.badInput) { field.value = String(panelCategoryLimit ?? ''); return; }
+              const count = field.valueAsNumber;
+              const next = Number.isFinite(count) ? Math.min(islandPanelCategoryLimitRange.max,
+                Math.max(islandPanelCategoryLimitRange.min, Math.round(count))) : null;
+              field.value = String(next ?? '');
+              if (next === (panelCategoryLimit ?? null)) return;
+              setQuickPanelMode('peek');
+              update({ islandPanelCategoryLimit: next });
+            }}
+            onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} />
+        </label>}
+        <label className="appearance-material-row">
+          <span>全部分类入口</span>
+          <PaperSelect aria-label="全部分类入口" value={settings.islandPanelCategoryDirectory ?? 'auto'} onChange={event => {
+            setQuickPanelMode('peek');
+            update({ islandPanelCategoryDirectory: event.target.value as Settings['islandPanelCategoryDirectory'] });
+          }}>
+            <option value="auto">有更多分类时显示</option>
+            <option value="show">始终显示</option>
+            <option value="hide">隐藏</option>
+          </PaperSelect>
+        </label>
+      </div>
+      {panelCategoryMode === 'selected' && (() => {
+        const perPage = 12;
+        const safeCatPage = Math.min(selectedCatPage, Math.max(0, Math.ceil(categories.length / perPage) - 1));
+        const visibleCategories = categories.slice(safeCatPage * perPage, safeCatPage * perPage + perPage);
+        return <>
+          <fieldset className="quick-panel-category-list">
+            <legend className="sr-only">选择要展示的分类</legend>
+            {visibleCategories.map(category => <label key={category.id}>
+              <input type="checkbox" checked={settings.islandPanelCategoryIds?.includes(category.id) ?? false}
+                onChange={event => {
+                  const checked = event.target.checked;
+                  setQuickPanelMode('peek');
+                  update(current => {
+                    const selected = new Set(current.islandPanelCategoryIds);
+                    if (checked) selected.add(category.id); else selected.delete(category.id);
+                    return { islandPanelCategoryIds: [...selected] };
+                  });
+                }} />
+              <span>{category.name}</span>
+            </label>)}
+          </fieldset>
+          <Pagination page={safeCatPage} pageSize={perPage} totalItems={categories.length}
+            onPageChange={setSelectedCatPage} itemLabel="个分类" ariaLabel="指定分类分页" compact />
+        </>;
+      })()}
+    </section>
   </div>;
 
   const workbenchSettings = <div className="island-appearance-pane workbench-material-settings">
-    {materialControl('workbench')}
+    <section className="island-appearance-options appearance-material-card workbench-material-card" aria-label="纸笺中心材质与通透度设置">
+      <h2>窗口材质</h2>
+      <label className="appearance-material-row">
+        <span>材质</span>
+        <PaperSelect aria-label="纸笺中心材质" value={settings.workbenchSurface ?? 'paper'}
+          onChange={event => update({ workbenchSurface: event.currentTarget.value as SurfaceMaterial })}>
+          {surfaceMaterialIds.map(material => <option key={material} value={material}>{surfaceMaterials[material].label}</option>)}
+        </PaperSelect>
+      </label>
+      <div className="workbench-opacity-block">
+        <WindowOpacitySetting target="workbench" settings={settings} visibleLabel="不透明度"
+          onSave={value => update(current => ({ surfaceOpacities: { ...current.surfaceOpacities, workbench: value } }))} />
+        <p className="island-setting-hint">100% 为实底，窗口最大化时自动提升不透明度。</p>
+      </div>
+      <div className="workbench-material-footer">
+        <button type="button" className="text-button appearance-opacity-link" aria-label="调整全部窗口不透明度"
+          onClick={event => onOpenOpacity('workbench', event.currentTarget)}>管理全部窗口不透明度<Icon name="arrow" size={13} /></button>
+      </div>
+    </section>
     <section className="island-appearance-options island-preview-settings" aria-label="纸笺中心预览">
       <div className="island-preview-header">
         <strong>纸笺中心预览</strong>

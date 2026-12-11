@@ -252,10 +252,7 @@ export default function NoteWindow({ id }: { id: string }) {
         setDraft(null);
       }
       setNotice('');
-      if (api.isDesktop) {
-        await api.closeAuxWindow(generation);
-        setEditorGeneration(null);
-      } else await finishEditing(generation);
+      await finishEditing(generation);
     } catch (reason) { announce(reason); }
     finally { setBusy(false); }
   };
@@ -401,8 +398,13 @@ export default function NoteWindow({ id }: { id: string }) {
       <div className="note-content" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}
         onBlur={() => { composing.current = false; }}
         onKeyDown={event => {
-          if (editing && event.key === 'Enter' && event.ctrlKey && !event.nativeEvent.isComposing && !composing.current) {
-            event.preventDefault(); void save();
+          if (!editing || event.nativeEvent.isComposing || composing.current) return;
+          if ((event.ctrlKey || event.metaKey) && (event.key === 'Enter' || event.key.toLowerCase() === 's')) {
+            event.preventDefault();
+            void save();
+          } else if (event.key === 'Escape' && !event.defaultPrevented) {
+            event.preventDefault();
+            void cancelEdit();
           }
         }}>
         <div className="note-heading">
@@ -446,7 +448,11 @@ export default function NoteWindow({ id }: { id: string }) {
                 });
               }} />}
             onEdit={(value, formatting) => change(value, undefined, rows, formatting)} />
-            : body.trim() ? <PaperBody text={text} textStyles={textStyles} bodyFormat={bodyFormat} className="note-body-reader"
+            : body.trim() ? <div className="note-body-reader-wrap" title={!busy && !workbenchOwns ? '双击进入编辑' : undefined}
+              onDoubleClick={event => {
+                if (busy || workbenchOwns || (event.target as HTMLElement)?.closest('a,button,input')) return;
+                void startEditing();
+              }}><PaperBody text={text} textStyles={textStyles} bodyFormat={bodyFormat} className="note-body-reader"
               onOpenWikiLink={openWikiTarget}
               onToggleTask={(!busy && !pendingCommit && !workbenchOwns && !conflict && !currentDraft && snapshot && entry) ? (nextText, nextStyles) => {
                 setBusy(true);
@@ -462,7 +468,7 @@ export default function NoteWindow({ id }: { id: string }) {
                   checklist: entry.checklist ?? [],
                   schedule: entry.schedule ?? null,
                 }, snapshot.generation).catch(announce).finally(() => setBusy(false));
-              } : undefined} />
+              } : undefined} /></div>
             : <button type="button" className="note-body-empty" disabled={busy || workbenchOwns}
               onClick={() => { void startEditing(); }}><Icon name="plus" size={17} />{editAction}</button>}
         </section>

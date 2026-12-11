@@ -6,8 +6,10 @@ import { Icon } from './icons';
 import { islandTextTitle } from './island-text';
 import { PaperBody } from './PaperMarkdown';
 import { StyledText } from './TextFormatting';
+import { PaperChecklist } from './PaperChecklist';
 import { collectBacklinks } from './wiki-links';
-import type { Entry } from './types';
+import type { ChecklistItem, Entry } from './types';
+import type { TextStyleSpan } from './text-styles';
 import { usePaperReaderCompletion, type PaperReaderFeedback } from './paper-reader-state';
 import './paper-reader.css';
 
@@ -28,10 +30,12 @@ type PaperReaderProps = {
   titleId?: string;
   allItems?: readonly Entry[];
   onOpenWikiLink?: (targetTitle: string) => void;
+  onToggleTask?: (nextFullText: string, nextStyles: TextStyleSpan[]) => void;
+  onChangeChecklist?: (rows: ChecklistItem[]) => void;
 };
 
 export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit, onAdjustSchedule,
-  onCompletion, busy, feedback, readOnlyPreview, closeButtonRef, titleId, allItems, onOpenWikiLink }: PaperReaderProps) {
+  onCompletion, busy, feedback, readOnlyPreview, closeButtonRef, titleId, allItems, onOpenWikiLink, onToggleTask, onChangeChecklist }: PaperReaderProps) {
   const title = islandTextTitle(entry.text);
   const done = occurrence?.done ?? entry.done;
   const date = occurrence?.date ?? entry.schedule?.date;
@@ -66,14 +70,20 @@ export function PaperReader({ entry, occurrence, categoryLabel, onClose, onEdit,
       </span>}
       {shifted && <span className="paper-reader-original">原期 {occurrence.originalDate}</span>}
       {status && <span className="paper-reader-state">{status}</span>}
+      {Boolean(entry.tags?.length) && <span className="paper-reader-tags">
+        {(entry.tags ?? []).map(tag => <span key={tag} className="paper-reader-tag">#{tag}</span>)}
+      </span>}
     </div>
     <div className="paper-reader-body" data-field={hasReadOnlyField || undefined}
       tabIndex={hasReadOnlyField ? 0 : undefined} role={hasReadOnlyField ? (markdownBody ? 'region' : 'textbox') : undefined}
       aria-label={hasReadOnlyField ? '纸笺正文' : undefined} aria-readonly={(hasReadOnlyField && !markdownBody) || undefined}
       aria-multiline={(hasReadOnlyField && !markdownBody) || undefined}>
-      {hasBody ? markdownBody ? <PaperBody text={entry.text} textStyles={entry.textStyles} bodyFormat={entry.bodyFormat} onOpenWikiLink={onOpenWikiLink} /> :
+      {hasBody ? markdownBody ? <PaperBody text={entry.text} textStyles={entry.textStyles} bodyFormat={entry.bodyFormat}
+        onToggleTask={!blocked ? onToggleTask : undefined} onOpenWikiLink={onOpenWikiLink} /> :
         <p><StyledText text={entry.text} textStyles={entry.textStyles} start={title.bodyStart} /></p> :
         <p className="paper-reader-empty">这张纸笺只有标题。</p>}
+      {Boolean(entry.checklist?.length) && <PaperChecklist rows={entry.checklist ?? []}
+        disabled={blocked || readOnlyPreview || !onChangeChecklist} onChange={rows => onChangeChecklist?.(rows)} />}
       {backlinks.length > 0 && <section className="paper-backlinks" aria-label="反向链接">
         <h3 className="paper-backlinks-heading"><Icon name="link" size={13} />反向链接（{backlinks.length}）</h3>
         <ul className="paper-backlinks-list">

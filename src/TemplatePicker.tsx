@@ -74,7 +74,7 @@ export default function TemplatePicker({ templates, categories, defaultCategorie
     {open && <dialog ref={dialog} className="template-picker" aria-labelledby={id}
       onClick={event => { if (event.target === event.currentTarget) toggle(false); }}
       onKeyDown={event => { event.stopPropagation(); }}
-      onCancel={event => { event.preventDefault(); event.stopPropagation(); toggle(false); }}>
+      onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); event.stopPropagation(); toggle(false); }}>
       <div className="template-picker-sheet">
         <header><h2 id={id}>插入模板</h2>
           <button type="button" className="icon-button small" aria-label="关闭模板选择" onClick={() => toggle(false)}><Icon name="close" size={15} /></button>

@@ -1,4 +1,6 @@
 import type { CanvasLink, Entry } from './types';
+import type { TextStyleSpan } from './text-styles';
+import { markdownToPlainSummary } from './markdown-preview';
 
 export interface WikiLinkOccurrence {
   raw: string;
@@ -118,7 +120,7 @@ export function collectBacklinks(targetEntryId: string, items: readonly Entry[])
     const lineStart = item.text.lastIndexOf('\n', matched.start) + 1;
     const rawEnd = item.text.indexOf('\n', matched.end);
     const lineEnd = rawEnd === -1 ? item.text.length : rawEnd;
-    const snippet = item.text.slice(lineStart, lineEnd).trim().slice(0, 120);
+    const snippet = markdownToPlainSummary(item.text.slice(lineStart, lineEnd)).slice(0, 120);
     results.push({
       entry: item,
       title: entryTitleOf(item),
@@ -157,16 +159,55 @@ export function computeWikiCanvasEdges(
 }
 
 export function transformWikiLinksToMarkdown(markdown: string): string {
+  return transformWikiLinksWithStyles(markdown).markdown;
+}
+
+export function transformWikiLinksWithStyles(
+  markdown: string,
+  textStyles?: readonly TextStyleSpan[],
+  start = 0,
+): { markdown: string; textStyles?: readonly TextStyleSpan[] } {
   const links = extractWikiLinks(markdown);
-  if (!links.length) return markdown;
+  if (!links.length) return { markdown, textStyles };
   let out = '';
   let cursor = 0;
+  const segments: Array<{ origStart: number; origEnd: number; outStart: number; outEnd: number }> = [];
   for (const link of links) {
     out += markdown.slice(cursor, link.start);
+    const outStart = out.length;
     const escapedLabel = link.display.replace(/([\[\]\\])/g, '\\$1');
-    out += `[${escapedLabel}](edgenote-wiki://${encodeURIComponent(link.target)})`;
+    const replacement = `[${escapedLabel}](edgenote-wiki://${encodeURIComponent(link.target)})`;
+    out += replacement;
+    segments.push({ origStart: link.start, origEnd: link.end, outStart, outEnd: out.length });
     cursor = link.end;
   }
   out += markdown.slice(cursor);
-  return out;
+
+  if (!textStyles?.length) return { markdown: out, textStyles };
+
+  const mapOffset = (globalPos: number, isEnd: boolean): number => {
+    const local = globalPos - start;
+    if (local <= 0) return globalPos;
+    let delta = 0;
+    for (const seg of segments) {
+      if (local >= seg.origEnd) {
+        delta += (seg.outEnd - seg.outStart) - (seg.origEnd - seg.origStart);
+      } else if (local > seg.origStart) {
+        return start + (isEnd ? seg.outEnd : seg.outStart);
+      } else {
+        break;
+      }
+    }
+    return globalPos + delta;
+  };
+
+  const remapped: TextStyleSpan[] = [];
+  for (const span of textStyles) {
+    const nextStart = mapOffset(span.start, false);
+    const nextEnd = mapOffset(span.end, true);
+    if (nextEnd > nextStart) {
+      remapped.push({ ...span, start: nextStart, end: nextEnd });
+    }
+  }
+  return { markdown: out, textStyles: remapped };
 }

@@ -1,28 +1,65 @@
-import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from 'react';
-import { remapTextStyles, sameTextStyles, selectionHasStyle, styleSelection, textareaDocument, textColors,
-  type TextColor, type TextSelection, type TextStyle, type TextStyleSpan } from './text-styles';
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { isHexColor, remapTextStyles, sameTextStyles, selectionHasStyle, styleSelection, textareaDocument, textBackgrounds, textColors,
+  type TextBackground, type TextColor, type TextSelection, type TextStyle, type TextStyleSpan } from './text-styles';
 import './text-formatting.css';
 
-export function TextColorPicker({ label, value, disabled, onColor }: {
-  label: string; value?: TextColor; disabled?: boolean; onColor: (color?: TextColor) => void;
+export function textSpanCssProps(color?: TextColor, background?: TextBackground): {
+  'data-text-color'?: string;
+  'data-text-bg'?: string;
+  style?: CSSProperties;
+} {
+  const attrs: { 'data-text-color'?: string; 'data-text-bg'?: string; style?: CSSProperties } = {};
+  const style: CSSProperties = {};
+  if (color) {
+    if (isHexColor(color)) {
+      style.color = color;
+      (style as Record<string, string>)['--chosen-text-color'] = color;
+    } else {
+      attrs['data-text-color'] = color;
+    }
+  }
+  if (background) {
+    if (isHexColor(background)) {
+      attrs['data-text-bg'] = 'custom';
+      style.background = `color-mix(in srgb, ${background} 34%, transparent)`;
+    } else {
+      attrs['data-text-bg'] = background;
+    }
+  }
+  if (Object.keys(style).length > 0) attrs.style = style;
+  return attrs;
+}
+
+export function TextColorPicker({ label, value, background, disabled, onColor, onBackground, onClear }: {
+  label: string;
+  value?: TextColor;
+  background?: TextBackground;
+  disabled?: boolean;
+  onColor: (color?: TextColor) => void;
+  onBackground?: (background?: TextBackground) => void;
+  onClear?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [customHex, setCustomHex] = useState<`#${string}`>(() => (isHexColor(value) ? value : '#e02424'));
   const host = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLSpanElement>(null);
   const menuId = useId();
+  useEffect(() => {
+    if (isHexColor(value)) setCustomHex(value);
+  }, [value]);
   useLayoutEffect(() => {
     const popup = menu.current;
     const anchor = trigger.current;
     if (!open || !popup || !anchor) return;
-    // A wrapped toolbar may put the trigger at the left edge of a narrow window.
     const position = () => {
       const field = anchor.getBoundingClientRect();
       const container = anchor.closest('dialog,[role="dialog"]')?.getBoundingClientRect();
-      const left = Math.max(4, container?.left ?? 0) + 4;
-      const right = Math.min(innerWidth - 4, container?.right ?? innerWidth) - 4;
-      const x = Math.max(left, Math.min(field.right, right) - popup.offsetWidth);
-      popup.style.left = (x - field.left) + 'px';
+      const left = Math.max(6, container?.left ?? 0) + 4;
+      const right = Math.min(innerWidth - 6, container?.right ?? innerWidth) - 4;
+      const desired = Math.min(field.left, right - popup.offsetWidth);
+      const x = Math.max(left, desired);
+      popup.style.left = `${x - field.left}px`;
     };
     position();
     window.addEventListener('resize', position);
@@ -39,26 +76,72 @@ export function TextColorPicker({ label, value, disabled, onColor }: {
     window.addEventListener('keydown', escape, true);
     return () => { document.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', escape, true); };
   }, [open]);
-  function choose(color?: TextColor) {
+  function chooseColor(color?: TextColor) {
     setOpen(false);
-    trigger.current?.focus({preventScroll:true});
+    trigger.current?.focus({ preventScroll: true });
     onColor(color);
   }
-  return <span className="paper-color-picker" ref={host}
-    onBlur={e => { if (e.relatedTarget && !host.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
+  function chooseBackground(bg?: TextBackground) {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+    onBackground?.(bg);
+  }
+  function handleClear() {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+    if (onClear) {
+      onClear();
+    } else {
+      onColor(undefined);
+      onBackground?.(undefined);
+    }
+  }
+  const triggerBgProps = textSpanCssProps(undefined, background);
+  const barProps = textSpanCssProps(value, undefined);
+  return <span className="paper-color-picker" ref={host}>
     <button type="button" className="plain-button paper-color-trigger" aria-label={label} aria-expanded={open && !disabled}
       aria-controls={open && !disabled ? menuId : undefined} ref={trigger} disabled={disabled}
       title={disabled ? (label === '标题颜色' ? '填写标题后可选色' : '选中正文文字后可选色') : label}
       onMouseDown={e => e.preventDefault()} onClick={() => setOpen(!open)}>
-      <span className="paper-color-letter" aria-hidden="true">A<i data-text-color={value}/></span>
+      <span className="paper-color-letter" aria-hidden="true" data-text-bg={triggerBgProps['data-text-bg']} style={triggerBgProps.style}>
+        A<i data-text-color={barProps['data-text-color']} style={barProps.style} />
+      </span>
     </button>
-    {open && !disabled && <span ref={menu} id={menuId} className="paper-color-menu" role="group" aria-label={label+'选项'}>
-      {([['', '默认字色'], ...Object.entries(textColors)] as const).map(([tone, name]) =>
-        <button type="button" className="plain-button paper-ink-swatch" key={tone} title={name} aria-label={name}
-          aria-pressed={value === (tone || undefined)} onMouseDown={e => e.preventDefault()} onClick={() => choose(tone as TextColor || undefined)}>
-          <i aria-hidden="true" data-text-color={tone || undefined}/></button>)}
-      <button type="button" className="plain-button paper-ink-default"
-        onMouseDown={e => e.preventDefault()} onClick={() => choose()}>恢复默认</button>
+    {open && !disabled && <span ref={menu} id={menuId} className="paper-color-menu" role="group" aria-label={`${label}选项`}>
+      <span className="paper-color-section">
+        <span className="paper-color-section-label">文字颜色</span>
+        <span className="paper-color-grid">
+          {(Object.entries(textColors) as [keyof typeof textColors, string][]).map(([tone, name]) =>
+            <button type="button" className="plain-button paper-ink-swatch" key={tone} title={name} aria-label={name}
+              aria-pressed={value === tone} onMouseDown={e => e.preventDefault()} onClick={() => chooseColor(tone)}>
+              <i aria-hidden="true" data-text-color={tone} />
+            </button>)}
+        </span>
+      </span>
+      {onBackground && <span className="paper-color-section">
+        <span className="paper-color-section-label">荧光高亮</span>
+        <span className="paper-color-grid paper-color-grid-bg">
+          {(Object.entries(textBackgrounds) as [keyof typeof textBackgrounds, string][]).map(([tone, name]) =>
+            <button type="button" className="plain-button paper-bg-swatch" key={tone} title={`高亮：${name}`} aria-label={`高亮：${name}`}
+              aria-pressed={background === tone} onMouseDown={e => e.preventDefault()}
+              onClick={() => chooseBackground(background === tone ? undefined : tone)}>
+              <i aria-hidden="true" data-text-bg={tone} />
+            </button>)}
+        </span>
+      </span>}
+      <span className="paper-color-footer">
+        <label className="paper-color-custom" title="自定义文字颜色">
+          <input type="color" aria-label="自定义文字颜色" value={customHex}
+            onChange={event => {
+              const hex = event.currentTarget.value.toUpperCase() as `#${string}`;
+              setCustomHex(hex);
+              onColor(hex);
+            }} />
+          <span>自定义</span>
+        </label>
+        <button type="button" className="plain-button paper-ink-default"
+          onMouseDown={e => e.preventDefault()} onClick={handleClear}>恢复默认</button>
+      </span>
     </span>}
   </span>;
 }
@@ -74,7 +157,9 @@ export function StyledText({ text, textStyles, start = 0, end = text.length }: {
     const from = Math.max(span.start, cursor);
     const to = Math.min(span.end, end);
     if (cursor < from) parts.push(text.slice(cursor, from));
-    parts.push(<span key={from} data-text-color={span.color} data-text-bold={span.bold || undefined}
+    const cssProps = textSpanCssProps(span.color, span.background);
+    parts.push(<span key={from} data-text-color={cssProps['data-text-color']} data-text-bg={cssProps['data-text-bg']}
+      style={cssProps.style} data-text-bold={span.bold || undefined}
       data-text-italic={span.italic || undefined}>{text.slice(from, to)}</span>);
     cursor = to;
   }

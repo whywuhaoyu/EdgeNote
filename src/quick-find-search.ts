@@ -1,4 +1,5 @@
 import type { Category, Entry, EntryKind } from './types';
+import { stripMarkdownForSearch, stripMarkdownSyntax } from './markdown-preview';
 
 const defaultResultLimit = 40;
 
@@ -48,8 +49,16 @@ export function parsePaperQuery(value: string) {
 
 export function matchesPaperQuery(item: Entry, { term, tagsOnly }: ReturnType<typeof parsePaperQuery>) {
   if (!term) return !tagsOnly;
-  return Boolean(item.tags?.some(tag => tag.toLowerCase().includes(term))) ||
-    (!tagsOnly && item.text.toLowerCase().includes(term));
+  const tokens = term.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return !tagsOnly;
+  const tagText = (item.tags ?? []).join(' ').toLowerCase();
+  if (tagsOnly) {
+    return tokens.every(tok => tagText.includes(tok));
+  }
+  const cleanText = stripMarkdownForSearch(item.text).toLowerCase();
+  const checklistText = (item.checklist ?? []).map(c => c.text).join(' ').toLowerCase();
+  const haystack = `${cleanText}\n${tagText}\n${checklistText}`;
+  return tokens.every(tok => haystack.includes(tok));
 }
 
 export function createQuickFindIndex(items: readonly Entry[], categories: readonly Category[]): QuickFindIndex {
@@ -57,7 +66,10 @@ export function createQuickFindIndex(items: readonly Entry[], categories: readon
   return items.filter(item => !item.trashed).map(item => {
     const firstBreak = item.text.indexOf('\n');
     const title = firstBreak < 0 ? item.text : item.text.slice(0, firstBreak);
-    const body = firstBreak < 0 ? '' : item.text.slice(firstBreak + 1);
+    const rawBody = firstBreak < 0 ? '' : item.text.slice(firstBreak + 1);
+    const cleanBody = item.bodyFormat === 'markdown'
+      ? stripMarkdownSyntax(rawBody, { keepImagePlaceholder: true })
+      : stripMarkdownForSearch(rawBody);
     return {
       id: item.id,
       kind: item.kind,
@@ -65,7 +77,7 @@ export function createQuickFindIndex(items: readonly Entry[], categories: readon
       archived: item.archived,
       updatedAt: Date.parse(item.updatedAt),
       title: searchable(title.trim()),
-      body: searchable(body.trim()),
+      body: searchable(cleanBody.trim()),
       tags: (item.tags ?? []).map(searchable),
     };
   }).sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
@@ -107,13 +119,17 @@ function isLowSurrogate(text: string, index: number) {
 
 /** A short excerpt around a match hidden below the title, or in a tag. */
 export function paperMatchExcerpt(item: Entry, title: string, { term, tagsOnly }: ReturnType<typeof parsePaperQuery>) {
-  if (!term || (!tagsOnly && title.toLowerCase().includes(term))) return;
-  const tag = item.tags?.find(value => value.toLowerCase().includes(term));
-  const text = searchable(tag ? '#' + tag : item.text);
-  const offset = text.lower.indexOf(term);
+  const firstToken = term.split(/\s+/).find(Boolean) ?? '';
+  if (!firstToken || (!tagsOnly && title.toLowerCase().includes(firstToken))) return;
+  const tag = item.tags?.find(value => value.toLowerCase().includes(firstToken));
+  const cleanedSource = item.bodyFormat === 'markdown'
+    ? stripMarkdownSyntax(item.text, { keepImagePlaceholder: true })
+    : stripMarkdownForSearch(item.text);
+  const text = searchable(tag ? '#' + tag : cleanedSource);
+  const offset = text.lower.indexOf(firstToken);
   if (offset < 0 || (tagsOnly && !tag)) return;
   const first = originalOffset(text, offset);
-  const last = originalOffset(text, offset + term.length - 1);
+  const last = originalOffset(text, offset + firstToken.length - 1);
   const end = last + (text.raw.codePointAt(last)! > 0xffff ? 2 : 1);
   let start = Math.max(0, first - 8);
   let stop = Math.min(text.raw.length, end + 36);

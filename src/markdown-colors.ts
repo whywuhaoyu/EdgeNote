@@ -1,6 +1,6 @@
 import type { Element, Root, RootContent, Text } from 'hast';
 import { decodeString } from 'micromark-util-decode-string';
-import type { TextStyleSpan } from './text-styles';
+import { isHexColor, type TextBackground, type TextColor, type TextStyleSpan } from './text-styles';
 
 // Markdown stores styles against the editable UTF-16 source. Use the parser's
 // source positions so identical words inside links, emphasis and tables stay distinct.
@@ -59,18 +59,44 @@ export function markPaperColors(styles: readonly TextStyleSpan[], documentStart:
         if (left === styles.length || styles[left].start >= high) { children.push(node); continue; }
         const mapping = raw === node.value ? undefined : sourceOffsets(raw, node.value, low, code);
         let begin = 0;
-        let active: TextStyleSpan['color'];
+        let activeColor: TextColor | undefined;
+        let activeBg: TextBackground | undefined;
         function append(end: number) {
           if (begin === end) return;
-          const text: Text = {type:'text', value: (node as Text).value.slice(begin,end)};
-          children.push(active ? {type:'element', tagName:'span', properties:{'data-text-color':active}, children:[text]} : text);
+          const text: Text = { type: 'text', value: (node as Text).value.slice(begin, end) };
+          if (!activeColor && !activeBg) {
+            children.push(text);
+            return;
+          }
+          const properties: Record<string, string> = {};
+          const inlineStyle: string[] = [];
+          if (activeColor) {
+            if (isHexColor(activeColor)) inlineStyle.push(`color:${activeColor}`);
+            else properties['data-text-color'] = activeColor;
+          }
+          if (activeBg) {
+            if (isHexColor(activeBg)) {
+              properties['data-text-bg'] = 'custom';
+              inlineStyle.push(`background:color-mix(in srgb, ${activeBg} 34%, transparent)`);
+            } else {
+              properties['data-text-bg'] = activeBg;
+            }
+          }
+          if (inlineStyle.length > 0) properties.style = inlineStyle.join(';');
+          children.push({ type: 'element', tagName: 'span', properties, children: [text] });
         }
         for (let i = 0; i < node.value.length; i++) {
           const offset = mapping ? mapping[i] : low + i;
           while (left < styles.length && styles[left].end <= offset) left++;
           const span = styles[left];
           const color = span && span.start <= offset ? span.color : undefined;
-          if (color !== active) { append(i); begin = i; active = color; }
+          const bg = span && span.start <= offset ? span.background : undefined;
+          if (color !== activeColor || bg !== activeBg) {
+            append(i);
+            begin = i;
+            activeColor = color;
+            activeBg = bg;
+          }
         }
         append(node.value.length);
       }

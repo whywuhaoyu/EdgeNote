@@ -65,7 +65,7 @@ export default function EntryHistory({ entry, generation, onRestore, onClose }: 
   }
 
   return <dialog ref={dialog} className="history-dialog data-dialog" aria-labelledby="history-heading"
-    onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!saving) onClose(); }}>
     <header>
       <div className="history-title"><h2 id="history-heading">修改历史</h2><span title={title}>{title}</span></div>
       <button type="button" className="icon-button small" aria-label="关闭修改历史" disabled={saving} onClick={onClose}><Icon name="close" size={16} /></button>

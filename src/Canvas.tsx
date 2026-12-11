@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { Icon as OutlineIcon, StitchIcon as Icon } from './icons';
 import { matchesPaperQuery, paperMatchExcerpt, parsePaperQuery } from './quick-find-search';
+import { markdownToPlainSummary } from './markdown-preview';
 import { PaperChecklist, type PaperRows } from './PaperChecklist';
 import { canvasBlocks, CanvasNoteBody } from './CanvasNoteBody';
 import { StyledText } from './TextFormatting';
@@ -84,7 +85,7 @@ function CanvasNavigator({ entries, categories, completed, onLocate, onClose }: 
       {rows.map(({ item, title }) => {
         const excerpt = paperMatchExcerpt(item, title, query);
         const detail = !excerpt && titleCounts.get(title)! > 1
-          ? item.text.slice(title.length).trimStart().split('\n', 1)[0] || item.tags?.map(tag => '#' + tag).join(' ')
+          ? markdownToPlainSummary(item.text.slice(title.length)) || item.tags?.map(tag => '#' + tag).join(' ')
           : undefined;
         return <button key={item.id} type="button" onClick={() => onLocate(item)}>
           <OutlineIcon name={completed.has(item.id) ? 'check' : 'note'} size={14} />

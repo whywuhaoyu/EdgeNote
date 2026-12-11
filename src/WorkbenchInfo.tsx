@@ -449,7 +449,7 @@ export default function WorkbenchInfo({ page, trigger, onClose, onOpenDataSettin
   }, [trigger]);
 
   return <dialog ref={dialog} className="workbench-info" data-info-page={page} aria-labelledby={heading}
-    onCancel={event => { event.preventDefault(); onClose(); }}>
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); onClose(); }}>
     <div className="workbench-info-sheet">
       <header className="wl-dialog-header">
         <span className="wl-dialog-icon" aria-hidden="true"><Icon name={changes ? 'clock' : 'book'} size={19} /></span>

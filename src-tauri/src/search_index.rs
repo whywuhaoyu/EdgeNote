@@ -9,7 +9,48 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const INDEX_FILE: &str = "edgenote-index.db";
-const INDEX_SCHEMA_VERSION: &str = "2";
+const INDEX_SCHEMA_VERSION: &str = "3";
+
+/// 清洗 Markdown 中的图片附件协议 `![alt](edgenote-asset://...)` 与常见标记，
+/// 避免搜 `edgenote` / `asset` / `png` 误命中图片，也让搜索摘要干净可读。
+fn sanitize_markdown_for_index(raw: &str) -> String {
+    if !raw.contains("![") && !raw.contains("](") {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'!' && i + 1 < bytes.len() && bytes[i + 1] == b'[' {
+            if let Some(close_bracket) = raw[i + 2..].find(']') {
+                let alt_end = i + 2 + close_bracket;
+                if alt_end + 1 < bytes.len() && bytes[alt_end + 1] == b'(' {
+                    if let Some(close_paren) = raw[alt_end + 2..].find(')') {
+                        let url_start = alt_end + 2;
+                        let url_end = url_start + close_paren;
+                        let url = &raw[url_start..url_end];
+                        let alt = raw[i + 2..alt_end].trim();
+                        if url.starts_with("edgenote-asset://") || url.starts_with("data:image/") {
+                            if !alt.is_empty() && !alt.starts_with("Snipaste_") {
+                                out.push_str("[图片：");
+                                out.push_str(alt);
+                                out.push(']');
+                            } else {
+                                out.push_str("[图片]");
+                            }
+                            i = url_end + 1;
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -328,7 +369,8 @@ fn upsert_item_in_tx(tx: &Connection, item: &Item, category: &str) -> Result<(),
     }
 
     let (title, raw_body) = split_title_and_body(&item.text);
-    let body = compose_searchable_body(&raw_body, item);
+    let clean_body = sanitize_markdown_for_index(&raw_body);
+    let body = compose_searchable_body(&clean_body, item);
     let tags_joined = item.tags.join(" ");
     let updated_ms = parse_updated_ms(&item.updated_at);
     let archived = if item.archived { 1i64 } else { 0i64 };

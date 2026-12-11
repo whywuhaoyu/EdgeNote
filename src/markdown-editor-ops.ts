@@ -204,11 +204,13 @@ export function computeMarkdownStats(markdown: string): MarkdownDocumentStats {
 
   const stripped = markdown
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/[`*_~>#]/g, ' ');
   const cjk = (stripped.match(/[\u4e00-\u9fff\u3400-\u4dbf]/gu) ?? []).length;
   const latinWords = (stripped.match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g) ?? []).length;
-  const chars = markdown.replace(/\s/g, '').length;
+  const chars = stripped.replace(/\s/g, '').length;
   return { chars, words: cjk + latinWords, tasksTotal, tasksDone };
 }
 

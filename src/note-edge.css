@@ -65,17 +65,20 @@
 .note-category i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .note-category > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.note-writing { flex: 1 0 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.note-writing { flex: 1 1 0; min-height: var(--note-edit-height); display: flex; flex-direction: column; gap: 6px; }
 .note-writing > .formatted-editor {
-  flex: 1; grid-template-rows: auto minmax(var(--note-edit-height), 1fr); gap: 0; margin: 0;
+  flex: 1; min-height: 0; grid-template-rows: auto minmax(0, 1fr); gap: 0; margin: 0;
   border-radius: 7px; background: var(--note-writing-paper);
 }
 .note-writing > .cm-md-editor {
-  flex: 1; min-height: var(--note-edit-height); width: 100%; max-width: 100%; min-width: 0;
+  flex: 1; min-height: 0; height: 100%; width: 100%; max-width: 100%; min-width: 0;
   background: var(--note-writing-paper);
 }
 .note-writing > .cm-md-editor .cm-md-workspace {
-  flex: 1; min-height: var(--note-edit-height); max-height: none;
+  flex: 1; min-height: 0; max-height: 100%; overflow: hidden;
+}
+.note-body-reader-wrap {
+  flex: 1; min-height: 90px; display: flex; flex-direction: column;
 }
 .note-writing > .cm-md-editor .cm-md-status:not(:has(.cm-md-status-tasks, .cm-md-status-notice)) {
   display: none;

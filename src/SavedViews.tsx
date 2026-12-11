@@ -131,7 +131,7 @@ function SavedViewsDialog({ trigger, title, icon, status, className, locked, onC
       event.stopPropagation();
       if (!locked) onClose();
     }}
-    onCancel={event => { event.preventDefault(); if (!locked) onClose(); }}>
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!locked) onClose(); }}>
     <div className="saved-views-dialog-sheet">
       <header><span className="saved-views-dialog-emblem"><Icon name={icon} size={18} /></span><h2 id={heading}>{title}</h2>
         {status && <small className="saved-views-dialog-status" title={status}>{status}</small>}

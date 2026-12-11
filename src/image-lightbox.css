@@ -1,0 +1,100 @@
+.edgenote-lightbox-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: rgba(16, 15, 13, 0.84);
+  backdrop-filter: blur(6px);
+  color: #f6f2ea;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.edgenote-lightbox-dialog::backdrop {
+  background: transparent;
+}
+.edgenote-lightbox-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: rgba(24, 22, 19, 0.72);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.edgenote-lightbox-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 1.3rem/1.4 var(--stitch-sans, sans-serif);
+}
+.edgenote-lightbox-title small {
+  color: rgba(246, 242, 234, 0.64);
+  font: 400 1.1rem/1.2 var(--stitch-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.edgenote-lightbox-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.edgenote-lightbox-tools button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f6f2ea;
+  font: 500 1.2rem/1 var(--stitch-sans, sans-serif);
+  cursor: pointer;
+}
+.edgenote-lightbox-tools button:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.edgenote-lightbox-close {
+  font-size: 1.7rem !important;
+  padding: 0 8px !important;
+}
+.edgenote-lightbox-scale {
+  min-width: 44px;
+  text-align: center;
+  font: 500 1.15rem/1 var(--stitch-mono, monospace);
+  font-variant-numeric: tabular-nums;
+  color: rgba(246, 242, 234, 0.85);
+}
+.edgenote-lightbox-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 18px;
+  user-select: none;
+}
+.edgenote-lightbox-stage[data-draggable] {
+  cursor: grab;
+}
+.edgenote-lightbox-stage[data-draggable]:active {
+  cursor: grabbing;
+}
+.edgenote-lightbox-stage img {
+  max-width: 92vw;
+  max-height: calc(100vh - 88px);
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+  transition: transform 90ms ease-out;
+  transform-origin: center center;
+}

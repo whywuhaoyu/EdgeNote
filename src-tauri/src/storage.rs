@@ -95,14 +95,36 @@ pub enum PriorityLevel {
     Urgent,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TextColor {
-    Red,
-    Amber,
-    Green,
-    Blue,
-    Violet,
+pub fn is_valid_hex_color(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 7
+        && bytes[0] == b'#'
+        && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn is_valid_text_color(value: &str) -> bool {
+    matches!(
+        value,
+        "red"
+            | "coral"
+            | "orange"
+            | "amber"
+            | "green"
+            | "teal"
+            | "cyan"
+            | "blue"
+            | "indigo"
+            | "violet"
+            | "pink"
+            | "slate"
+    ) || is_valid_hex_color(value)
+}
+
+pub fn is_valid_text_background(value: &str) -> bool {
+    matches!(
+        value,
+        "yellow" | "orange" | "pink" | "green" | "blue" | "purple" | "gray"
+    ) || is_valid_hex_color(value)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +137,9 @@ pub struct TextStyleSpan {
     #[serde(default, skip_serializing_if = "is_false")]
     pub italic: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub color: Option<TextColor>,
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -161,9 +185,14 @@ pub fn validate_text_styles(text: &str, spans: &[TextStyleSpan]) -> Result<(), S
     }
     let mut previous_end = 0;
     for span in spans {
-        if span.start < previous_end || span.start >= span.end || span.end >= boundaries.len()
-            || !boundaries[span.start] || !boundaries[span.end]
-            || !(span.bold || span.italic || span.color.is_some())
+        if span.start < previous_end
+            || span.start >= span.end
+            || span.end >= boundaries.len()
+            || !boundaries[span.start]
+            || !boundaries[span.end]
+            || span.color.as_deref().is_some_and(|c| !is_valid_text_color(c))
+            || span.background.as_deref().is_some_and(|bg| !is_valid_text_background(bg))
+            || !(span.bold || span.italic || span.color.is_some() || span.background.is_some())
         {
             return Err("正文格式的范围无效。".into());
         }

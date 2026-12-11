@@ -356,7 +356,7 @@ export default function TemplateLibrary({ snapshot, edit, onEdit: setEdit, dispa
     </div>
     {nextSelection && <dialog ref={leaveDialog} className="data-dialog confirmation-dialog template-leave-dialog"
       aria-labelledby={`${bodyId}-leave`} aria-describedby={`${bodyId}-leave-message`}
-      onCancel={event => { event.preventDefault(); closeLeave(); }}>
+      onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); closeLeave(); }}>
       <header><h2 id={`${bodyId}-leave`}>保存模板修改？</h2><button type="button" className="icon-button small" aria-label="关闭确认框" onClick={closeLeave}><Icon name="close" size={16} /></button></header>
       <p id={`${bodyId}-leave-message`}>{conflict ? '原模板已在别处更新或删除。请继续编辑并另存为新模板，或放弃这份修改。'
         : legacy ? '这份旧格式草稿尚未保存。请继续编辑并转为 Markdown 副本，或放弃修改。'

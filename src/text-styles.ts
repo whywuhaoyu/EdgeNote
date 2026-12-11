@@ -1,14 +1,54 @@
 export const textColors = {
-  red: '朱红', amber: '赭黄', green: '松绿', blue: '靛蓝', violet: '紫藤',
+  red: '绯红',
+  coral: '珊瑚橙',
+  orange: '活力橙',
+  amber: '琥珀金',
+  green: '翠绿',
+  teal: '青碧',
+  cyan: '晴空青',
+  blue: '宝石蓝',
+  indigo: '靛蓝',
+  violet: '紫罗兰',
+  pink: '樱桃玫',
+  slate: '石墨灰',
 } as const;
 
-export type TextColor = keyof typeof textColors;
+export const textBackgrounds = {
+  yellow: '荧光黄',
+  orange: '暖杏橙',
+  pink: '樱花粉',
+  green: '嫩芽绿',
+  blue: '晴空蓝',
+  purple: '丁香紫',
+  gray: '柔和灰',
+} as const;
+
+export type PresetTextColor = keyof typeof textColors;
+export type TextColor = PresetTextColor | `#${string}`;
+export type PresetTextBackground = keyof typeof textBackgrounds;
+export type TextBackground = PresetTextBackground | `#${string}`;
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function isHexColor(value: unknown): value is `#${string}` {
+  return typeof value === 'string' && HEX_COLOR_RE.test(value);
+}
+
+export function isValidTextColor(value: unknown): value is TextColor {
+  return typeof value === 'string' && (Object.hasOwn(textColors, value) || HEX_COLOR_RE.test(value));
+}
+
+export function isValidTextBackground(value: unknown): value is TextBackground {
+  return typeof value === 'string' && (Object.hasOwn(textBackgrounds, value) || HEX_COLOR_RE.test(value));
+}
+
 export interface TextStyleSpan {
   start: number;
   end: number;
   bold?: boolean;
   italic?: boolean;
   color?: TextColor;
+  background?: TextBackground;
 }
 export type TextStyle = Omit<TextStyleSpan, 'start' | 'end'>;
 export interface TextSelection { start: number; end: number }
@@ -23,7 +63,10 @@ export function sameTextStyles(a = emptyStyles, b = emptyStyles) {
 }
 
 function equalStyle(a: TextStyle, b: TextStyle) {
-  return Boolean(a.bold) === Boolean(b.bold) && Boolean(a.italic) === Boolean(b.italic) && a.color === b.color;
+  return Boolean(a.bold) === Boolean(b.bold)
+    && Boolean(a.italic) === Boolean(b.italic)
+    && a.color === b.color
+    && a.background === b.background;
 }
 
 function splitsCharacter(text: string, offset: number) {
@@ -41,17 +84,26 @@ export function validTextStyles(text: string, styles: unknown): boolean {
         span.start < end || span.start >= span.end || span.end > text.length ||
         splitsCharacter(text, span.start) || splitsCharacter(text, span.end) ||
         (span.bold !== undefined && typeof span.bold !== 'boolean') || (span.italic !== undefined && typeof span.italic !== 'boolean') ||
-        (span.color !== undefined && !Object.hasOwn(textColors, span.color)) || !(span.bold || span.italic || span.color)) return false;
+        (span.color !== undefined && !isValidTextColor(span.color)) ||
+        (span.background !== undefined && !isValidTextBackground(span.background)) ||
+        !(span.bold || span.italic || span.color || span.background)) return false;
     end = span.end;
     return true;
   });
 }
 
 function append(target: TextStyleSpan[], start: number, end: number, style: TextStyle) {
-  if (start >= end || !(style.bold || style.italic || style.color)) return;
+  if (start >= end || !(style.bold || style.italic || style.color || style.background)) return;
   const previous = target.at(-1);
   if (previous?.end === start && equalStyle(previous, style)) previous.end = end;
-  else target.push({ start, end, bold: style.bold || undefined, italic: style.italic || undefined, color: style.color });
+  else target.push({
+    start,
+    end,
+    bold: style.bold || undefined,
+    italic: style.italic || undefined,
+    color: style.color,
+    background: style.background,
+  });
 }
 
 export function textareaDocument(text: string, styles: TextStyleSpan[], start: number) {

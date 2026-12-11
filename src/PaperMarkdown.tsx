@@ -4,11 +4,12 @@ import { invoke } from '@tauri-apps/api/core';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import * as api from './api';
-import { FormattedTextarea, StyledText, TextColorPicker } from './TextFormatting';
+import { FormattedTextarea, StyledText, TextColorPicker, textSpanCssProps } from './TextFormatting';
 import { remapTextStyles, selectionHasStyle, styleSelection, textareaDocument, type TextStyleSpan } from './text-styles';
 import { markPaperColors } from './markdown-colors';
 import { toggleTaskCheckboxAtIndex } from './markdown-editor-ops';
-import { transformWikiLinksToMarkdown } from './wiki-links';
+import { transformWikiLinksWithStyles } from './wiki-links';
+import { ImageLightbox } from './ImageLightbox';
 import type { BodyFormat } from './types';
 import './paper-markdown.css';
 
@@ -53,8 +54,10 @@ export const PaperTitleInput = forwardRef<HTMLInputElement, TitleProps>(function
   const missingTitle = bodyFormat === 'markdown' && !title.trim() && Boolean(body.trim());
   const suffix = text.slice(title.length);
   const titleLimit = Math.max(title.length, Math.min(120, maxLength - suffix.length));
-  return <><div className="paper-title-field"><input type="text" aria-label="纸笺标题" placeholder="纸笺标题" {...inputProps} data-text-color={titleColor}
-    style={titleColor ? {...inputProps.style, color: 'var(--chosen-text-color)'} : inputProps.style}
+  const titleCss = textSpanCssProps(titleColor);
+  return <><div className="paper-title-field"><input type="text" aria-label="纸笺标题" placeholder="纸笺标题" {...inputProps}
+    data-text-color={titleCss['data-text-color']}
+    style={titleColor ? { ...inputProps.style, ...(titleCss.style ?? { color: 'var(--chosen-text-color)' }) } : inputProps.style}
     aria-invalid={missingTitle || undefined} aria-describedby={missingTitle ? hintId : undefined}
     className={['paper-title-input', className].filter(Boolean).join(' ')} ref={ref} value={title}
     maxLength={titleLimit} onChange={event => {
@@ -87,12 +90,28 @@ const markdownUrl = (url: string, key: string) => {
 };
 
 function MarkdownLocalImage({ src, alt }: { src?: string; alt?: string }) {
-  const [resolved, setResolved] = useState<string | null>(() => (src?.startsWith('data:image/') ? src : null));
+  const [resolved, setResolved] = useState<string | null>(() => {
+    if (!src) return null;
+    if (src.startsWith('data:image/')) return src;
+    return api.peekMarkdownImage(src) ?? null;
+  });
   const [failed, setFailed] = useState(false);
   const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
-    if (!src || !src.startsWith('edgenote-asset://')) return;
+    if (!src) return;
+    if (src.startsWith('data:image/')) {
+      setResolved(src);
+      setFailed(false);
+      return;
+    }
+    if (!src.startsWith('edgenote-asset://')) return;
+    const hit = api.peekMarkdownImage(src);
+    if (hit) {
+      setResolved(hit);
+      setFailed(false);
+      return;
+    }
     let alive = true;
     setFailed(false);
     void api.readMarkdownImage(src).then(dataUrl => {
@@ -113,14 +132,12 @@ function MarkdownLocalImage({ src, alt }: { src?: string; alt?: string }) {
     return <span className="paper-markdown-img-loading">载入图片…</span>;
   }
   return <>
-    <button type="button" className="paper-markdown-img-trigger" title="点击查看大图"
-      onPointerDown={e => e.stopPropagation()} onClick={() => setZoomed(true)}>
-      <img src={resolved} alt={alt || '纸笺图片'} loading="lazy" />
+    <button type="button" className="paper-markdown-img-trigger" title="点击放大查看高清原图"
+      onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setZoomed(true); }}>
+      <img src={resolved} alt={alt || '纸笺图片'} loading="lazy" onError={() => setFailed(true)} />
+      <span className="paper-markdown-img-zoom-hint" aria-hidden="true">点击放大</span>
     </button>
-    {zoomed && <div className="paper-markdown-lightbox" role="dialog" aria-label={alt || '查看大图'}
-      onPointerDown={e => e.stopPropagation()} onClick={() => setZoomed(false)}>
-      <img src={resolved} alt={alt || '纸笺图片'} />
-    </div>}
+    <ImageLightbox image={zoomed ? { src: resolved, alt: alt || '纸笺图片' } : null} onClose={() => setZoomed(false)} />
   </>;
 }
 
@@ -162,10 +179,11 @@ export const MarkdownContent = memo(function MarkdownContent({ value, textStyles
 }) {
   const prefix = `paper-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}-`;
   const [linkError, setLinkError] = useState(false);
-  const renderedValue = transformWikiLinksToMarkdown(value);
+  const { markdown: renderedValue, textStyles: mappedStyles } = transformWikiLinksWithStyles(value, textStyles, start);
+  const hasStyledSpans = mappedStyles?.some(span => (span.color || span.background) && span.end > start);
   let taskCursor = 0;
   return <div className="paper-markdown">
-    <Markdown remarkPlugins={markdownPlugins} rehypePlugins={textStyles?.some(span => span.color && span.end > start) ? [[markPaperColors, textStyles, start]] : undefined}
+    <Markdown remarkPlugins={markdownPlugins} rehypePlugins={hasStyledSpans && mappedStyles ? [[markPaperColors, mappedStyles, start]] : undefined}
       remarkRehypeOptions={{ clobberPrefix: prefix, footnoteLabel: '脚注', footnoteBackLabel: '返回引用' }}
       urlTransform={markdownUrl} components={{
         a({ href, id, title, 'aria-label': label, 'aria-describedby': description, children }) {

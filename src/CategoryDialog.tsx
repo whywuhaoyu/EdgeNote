@@ -44,7 +44,7 @@ export default function CategoryDialog({ category, categories, defaults, nameLim
   }, [category.trigger, raiseConfirmation]);
 
   return <dialog ref={dialog} className="category-dialog" aria-labelledby={`${labelId}-title`}
-    onCancel={event => { event.preventDefault(); if (!submitting.current && !composing.current) onClose(); }}>
+    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!submitting.current && !composing.current) onClose(); }}>
     <form className="category-form" onSubmit={async event => {
       event.preventDefault();
       if (!canSave || submitting.current || composing.current) return;

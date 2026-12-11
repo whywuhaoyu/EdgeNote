@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,8 +27,10 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { tags } from '@lezer/highlight';
 import * as api from './api';
 import { Icon } from './icons';
+import { useAppConfirmation } from './AppConfirmation';
+import { ImageLightbox, type LightboxImageItem } from './ImageLightbox';
 import { TextColorPicker } from './TextFormatting';
-import { remapTextStyles, styleSelection, type TextStyleSpan } from './text-styles';
+import { isHexColor, remapTextStyles, styleSelection, type TextBackground, type TextColor, type TextStyle, type TextStyleSpan } from './text-styles';
 import {
   buildMarkdownEdit,
   computeMarkdownStats,
@@ -167,42 +170,112 @@ class CheckboxWidget extends WidgetType {
   }
 }
 
+interface ImageWidgetCallbacks {
+  onPreview: (item: LightboxImageItem) => void;
+  onDelete: (from: number, to: number) => void;
+  onEditSource: (from: number, to: number) => void;
+}
+
 class InlineImageWidget extends WidgetType {
-  constructor(readonly src: string, readonly alt: string) {
+  constructor(
+    readonly src: string,
+    readonly alt: string,
+    readonly from: number,
+    readonly to: number,
+    readonly readOnly: boolean,
+    readonly callbacks: ImageWidgetCallbacks,
+  ) {
     super();
   }
   eq(other: InlineImageWidget) {
-    return this.src === other.src && this.alt === other.alt;
+    return this.src === other.src && this.alt === other.alt && this.from === other.from && this.to === other.to && this.readOnly === other.readOnly;
   }
   toDOM() {
     const wrap = document.createElement('span');
     wrap.className = 'cm-md-inline-image';
+    wrap.contentEditable = 'false';
+
+    const card = document.createElement('span');
+    card.className = 'cm-md-inline-image-card';
+    wrap.appendChild(card);
+
     const img = document.createElement('img');
     img.alt = this.alt || '纸笺图片';
     img.loading = 'lazy';
+    img.title = '点击放大查看高清原图';
+
     const caption = document.createElement('span');
     caption.className = 'cm-md-inline-image-status';
     caption.textContent = '载入图片…';
-    wrap.appendChild(caption);
+
+    const actions = document.createElement('span');
+    actions.className = 'cm-md-inline-image-actions';
+
+    let resolvedUrl = this.src.startsWith('data:image/') ? this.src : (api.peekMarkdownImage(this.src) ?? '');
+
+    const makeBtn = (label: string, title: string, danger: boolean, onClick: () => void) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = danger ? 'cm-md-img-action is-danger' : 'cm-md-img-action';
+      btn.textContent = label;
+      btn.title = title;
+      btn.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+      btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onClick(); });
+      return btn;
+    };
+
+    const zoomBtn = makeBtn('查看大图', '放大查看高清原图', false, () => {
+      if (resolvedUrl) this.callbacks.onPreview({ src: resolvedUrl, alt: this.alt || '纸笺图片' });
+    });
+    actions.appendChild(zoomBtn);
+
+    if (!this.readOnly) {
+      actions.appendChild(makeBtn('源码', '定位到图片 Markdown 源码', false, () => {
+        this.callbacks.onEditSource(this.from, this.to);
+      }));
+      actions.appendChild(makeBtn('删除', '删除这张图片', true, () => {
+        this.callbacks.onDelete(this.from, this.to);
+      }));
+    }
+
+    const showBroken = (msg: string) => {
+      img.remove();
+      caption.textContent = msg;
+      if (!caption.isConnected) card.prepend(caption);
+    };
 
     const applySrc = (url: string) => {
+      resolvedUrl = url;
       img.src = url;
       caption.remove();
-      wrap.appendChild(img);
+      if (!img.isConnected) card.prepend(img);
     };
-    if (this.src.startsWith('edgenote-asset://')) {
+
+    img.addEventListener('error', () => showBroken(`[图片损坏或不可读：${this.alt || '附件'}]`));
+    img.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+    img.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (resolvedUrl) this.callbacks.onPreview({ src: resolvedUrl, alt: this.alt || '纸笺图片' });
+    });
+
+    if (resolvedUrl) {
+      applySrc(resolvedUrl);
+    } else if (this.src.startsWith('edgenote-asset://')) {
+      card.appendChild(caption);
       void api.readMarkdownImage(this.src).then(applySrc).catch(() => {
-        caption.textContent = `[图片不可用：${this.alt || '附件'}]`;
+        showBroken(`[图片不可用：${this.alt || '附件'}]`);
       });
-    } else if (this.src.startsWith('data:image/')) {
-      applySrc(this.src);
     } else {
+      card.appendChild(caption);
       caption.textContent = `[图片：${this.alt || '外链'}]`;
     }
+
+    card.appendChild(actions);
     return wrap;
   }
   ignoreEvent() {
-    return false;
+    return true;
   }
 }
 
@@ -218,7 +291,7 @@ function selectionTouchesLine(state: EditorState, lineNumber: number): boolean {
   return selectionTouchesRange(state, line.from, line.to);
 }
 
-function buildLiveDecorations(view: EditorView, readOnly: boolean): DecorationSet {
+function buildLiveDecorations(view: EditorView, readOnly: boolean, imageCallbacks: ImageWidgetCallbacks): DecorationSet {
   const specs: Array<{ from: number; to: number; deco: Decoration }> = [];
   const state = view.state;
   const hidden = Decoration.replace({});
@@ -253,10 +326,25 @@ function buildLiveDecorations(view: EditorView, readOnly: boolean): DecorationSe
           const raw = state.doc.sliceString(nFrom, nTo);
           const match = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)$/.exec(raw);
           if (match && (match[2].startsWith('edgenote-asset://') || match[2].startsWith('data:image/'))) {
+            const widget = new InlineImageWidget(match[2], match[1], nFrom, nTo, readOnly, imageCallbacks);
+            // 仅当显式框选图片源码（例如点击「源码」按钮）或光标严格处于源码内部时展开源码，
+            // 避免打开编辑器光标停在 0 或行末时把长 URL 源码炸出来干扰阅读。
+            const editingImageSource = state.selection.ranges.some(r =>
+              (!r.empty && r.from <= nTo && r.to >= nFrom)
+              || (r.empty && r.head > nFrom && r.head < nTo),
+            );
+            if (!editingImageSource) {
+              specs.push({
+                from: nFrom,
+                to: nTo,
+                deco: Decoration.replace({ widget }),
+              });
+              return false;
+            }
             specs.push({
               from: nTo,
               to: nTo,
-              deco: Decoration.widget({ widget: new InlineImageWidget(match[2], match[1]), side: 1 }),
+              deco: Decoration.widget({ widget, side: 1 }),
             });
           }
         }
@@ -366,17 +454,17 @@ function buildLiveDecorations(view: EditorView, readOnly: boolean): DecorationSe
   return builder.finish();
 }
 
-function createLivePreviewPlugin(enabled: boolean, readOnly: boolean) {
+function createLivePreviewPlugin(enabled: boolean, readOnly: boolean, imageCallbacks: ImageWidgetCallbacks) {
   if (!enabled) return [];
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
       constructor(view: EditorView) {
-        this.decorations = buildLiveDecorations(view, readOnly);
+        this.decorations = buildLiveDecorations(view, readOnly, imageCallbacks);
       }
       update(update: ViewUpdate) {
         if (update.docChanged || update.selectionSet || update.viewportChanged) {
-          this.decorations = buildLiveDecorations(update.view, readOnly);
+          this.decorations = buildLiveDecorations(update.view, readOnly, imageCallbacks);
         }
       }
     },
@@ -385,8 +473,8 @@ function createLivePreviewPlugin(enabled: boolean, readOnly: boolean) {
 }
 
 function createTextColorPlugin(textStyles: readonly TextStyleSpan[], start: number) {
-  const colored = textStyles.filter(span => Boolean(span.color) && span.end > start);
-  if (!colored.length) return [];
+  const styled = textStyles.filter(span => Boolean(span.color || span.background) && span.end > start);
+  if (!styled.length) return [];
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
@@ -401,13 +489,28 @@ function createTextColorPlugin(textStyles: readonly TextStyleSpan[], start: numb
       build(view: EditorView) {
         const builder = new RangeSetBuilder<Decoration>();
         const len = view.state.doc.length;
-        for (const span of colored) {
+        for (const span of styled) {
           const from = Math.max(0, Math.min(len, span.start - start));
           const to = Math.max(from, Math.min(len, span.end - start));
-          if (to > from && span.color) {
+          if (to > from && (span.color || span.background)) {
+            const attributes: Record<string, string> = {};
+            const styles: string[] = [];
+            if (span.color) {
+              if (isHexColor(span.color)) styles.push(`color:${span.color}`);
+              else attributes['data-text-color'] = span.color;
+            }
+            if (span.background) {
+              if (isHexColor(span.background)) {
+                attributes['data-text-bg'] = 'custom';
+                styles.push(`background:color-mix(in srgb, ${span.background} 34%, transparent)`);
+              } else {
+                attributes['data-text-bg'] = span.background;
+              }
+            }
+            if (styles.length > 0) attributes.style = styles.join(';');
             builder.add(from, to, Decoration.mark({
               class: 'cm-md-ink-span',
-              attributes: { 'data-text-color': span.color },
+              attributes,
             }));
           }
         }
@@ -418,12 +521,37 @@ function createTextColorPlugin(textStyles: readonly TextStyleSpan[], start: numb
   );
 }
 
-function readFileAsDataUrl(file: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const SUPPORTED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp']);
+
+async function normalizeImageBlobToDataUrl(file: Blob): Promise<string> {
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error('单张图片不能超过 8 MB，请压缩后再上传。');
+  }
+  if (file.type && !SUPPORTED_IMAGE_TYPES.has(file.type)) {
+    throw new Error(`暂不支持该图片格式（${file.type}），请使用 PNG/JPG/WebP/GIF。`);
+  }
+  const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('无法读取所选图片。'));
     reader.readAsDataURL(file);
+  });
+  if (file.type !== 'image/bmp') return rawUrl;
+  // Windows 截图工具/Office 剪贴板可能输出 BMP，前端转 PNG 供桌面端统一保存
+  return new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { reject(new Error('无法转换 BMP 截图。')); return; }
+      ctx.drawImage(img, 0, 0);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error('无法解析剪贴板图片。'));
+    img.src = rawUrl;
   });
 }
 
@@ -497,10 +625,14 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
   onBlur,
   onFocus,
 }, externalRef) {
+  const { showToast } = useAppConfirmation();
   const editorRootRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [editorWidth, setEditorWidth] = useState(640);
+  const [lightboxImage, setLightboxImage] = useState<LightboxImageItem | null>(null);
+  const [activeSelection, setActiveSelection] = useState<{ from: number; to: number }>({ from: 0, to: 0 });
   const [mode, setMode] = useState<MarkdownEditorMode>(() => {
     try {
       const saved = localStorage.getItem('edgenote-md-editor-mode');
@@ -511,10 +643,31 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
   useEffect(() => {
     try { localStorage.setItem('edgenote-md-editor-mode', mode); } catch { /* ignore */ }
   }, [mode]);
+  useLayoutEffect(() => {
+    const el = editorRootRef.current;
+    if (!el) return;
+    const sync = () => setEditorWidth(el.clientWidth || 640);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // 双重防线：阻止文件选择器取消时的原生 cancel 事件冒泡到外层 <dialog>
+  useEffect(() => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    const stopCancel = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    input.addEventListener('cancel', stopCancel);
+    return () => input.removeEventListener('cancel', stopCancel);
+  }, []);
+  const canSplit = editorWidth >= 600;
+  const effectiveMode: MarkdownEditorMode = mode === 'split' && !canSplit ? 'live' : mode;
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [headingMenuOpen, setHeadingMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState('');
   const [slashMenu, setSlashMenu] = useState<{ from: number; query: string; index: number; top: number; left: number } | null>(null);
   const [wikiMenu, setWikiMenu] = useState<{ from: number; query: string; index: number; top: number; left: number } | null>(null);
 
@@ -528,17 +681,58 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
         setHeadingMenuOpen(false);
         setMoreMenuOpen(false);
       }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [headingMenuOpen, moreMenuOpen]);
+
+  const imageCallbacksRef = useRef<ImageWidgetCallbacks>({
+    onPreview: item => setLightboxImage(item),
+    onDelete: (from, to) => {
+      const view = viewRef.current;
+      if (!view || latestProps.current.disabled || latestProps.current.readOnly) return;
+      const doc = view.state.doc;
+      const safeFrom = Math.max(0, Math.min(doc.length, from));
+      const safeTo = Math.max(safeFrom, Math.min(doc.length, to));
+      let delFrom = safeFrom;
+      let delTo = safeTo;
+      const line = doc.lineAt(safeFrom);
+      if (line.text.slice(0, safeFrom - line.from).trim() === '' && line.text.slice(safeTo - line.from).trim() === '') {
+        delFrom = line.from;
+        delTo = line.to < doc.length ? line.to + 1 : (line.from > 0 ? line.from - 1 : line.to);
+        if (delTo < delFrom) {
+          delFrom = Math.max(0, line.from - 1);
+          delTo = line.to;
+        }
+      }
+      view.focus();
+      view.dispatch({
+        changes: { from: delFrom, to: delTo, insert: '' },
+        selection: EditorSelection.cursor(Math.min(delFrom, doc.length - (delTo - delFrom))),
+      });
+    },
+    onEditSource: (from, to) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const len = view.state.doc.length;
+      const safeFrom = Math.max(0, Math.min(len, from));
+      const safeTo = Math.max(safeFrom, Math.min(len, to));
+      view.focus();
+      view.dispatch({
+        selection: EditorSelection.range(safeFrom, safeTo),
+        scrollIntoView: true,
+      });
+    },
+  });
 
   const modeCompartment = useRef(new Compartment()).current;
   const editableCompartment = useRef(new Compartment()).current;
@@ -609,28 +803,33 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
     const view = viewRef.current;
     const p = latestProps.current;
     if (!view || p.disabled || p.readOnly) return;
-    setUploadNotice('正在保存图片…');
     try {
-      const dataUrl = await readFileAsDataUrl(file);
+      const dataUrl = await normalizeImageBlobToDataUrl(file);
       const assetUrl = await api.saveMarkdownImage(dataUrl);
-      const snippet = `![${altName.replace(/[\[\]()]/g, '').slice(0, 32) || '图片'}](${assetUrl})`;
+      if (viewRef.current !== view) return;
+      const safeAlt = altName.replace(/[\[\]()\r\n]/g, '').trim().slice(0, 32) || '图片';
       const sel = view.state.selection.main;
-      const docLen = view.state.doc.length;
-      if (p.maxLength !== undefined && docLen - (sel.to - sel.from) + snippet.length > p.maxLength) {
-        setUploadNotice('正文长度已达上限，无法插入图片。');
+      const doc = view.state.doc;
+      const needLeadBreak = sel.from > 0 && doc.sliceString(sel.from - 1, sel.from) !== '\n';
+      const nextChar = sel.to < doc.length ? doc.sliceString(sel.to, sel.to + 1) : '';
+      const lead = needLeadBreak ? '\n' : '';
+      const trail = nextChar === '\n' ? '\n' : '\n\n';
+      const snippet = `${lead}![${safeAlt}](${assetUrl})${trail}`;
+      if (p.maxLength !== undefined && doc.length - (sel.to - sel.from) + snippet.length > p.maxLength) {
+        showToast({ message: '正文长度已达上限，无法插入图片。', tone: 'warning' });
         return;
       }
       view.focus();
+      // 光标自动落到图片下方新行，实时模式立刻隐藏源码呈现干净图片
       view.dispatch({
         changes: { from: sel.from, to: sel.to, insert: snippet },
         selection: EditorSelection.cursor(sel.from + snippet.length),
         scrollIntoView: true,
       });
-      setUploadNotice('');
     } catch (reason) {
-      setUploadNotice(reason instanceof Error ? reason.message : String(reason));
+      showToast({ message: reason instanceof Error ? reason.message : String(reason), tone: 'error', durationMs: 4200 });
     }
-  }, []);
+  }, [showToast]);
 
   const applySlashItem = useCallback((item: SlashCommandItem) => {
     const view = viewRef.current;
@@ -649,21 +848,45 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
     applyFormat(item.id);
   }, [applyFormat]);
 
-  const applyColor = useCallback((color?: TextStyleSpan['color']) => {
+  const applyTextStyle = useCallback((patch: TextStyle) => {
     const view = viewRef.current;
     const p = latestProps.current;
     if (!view || p.disabled || p.readOnly) return;
     const sel = view.state.selection.main;
-    if (sel.from === sel.to) return;
+    let rangeFrom = sel.from;
+    let rangeTo = sel.to;
+    if (rangeFrom === rangeTo) {
+      // 无显式选区时，自动作用于当前光标所在非空行，避免点击色盘静默无响应
+      const line = view.state.doc.lineAt(sel.head);
+      if (!line.text.trim()) {
+        showToast({ message: '请先选中文字，或把光标放在有文字的行后再选颜色。', tone: 'info' });
+        return;
+      }
+      rangeFrom = line.from;
+      rangeTo = line.to;
+    }
     const nextStyles = styleSelection(
       p.text,
       p.textStyles,
-      { start: p.start + sel.from, end: p.start + sel.to },
-      { color },
+      { start: p.start + rangeFrom, end: p.start + rangeTo },
+      patch,
     );
     p.onEdit(p.text, nextStyles);
     view.focus();
-  }, []);
+  }, [showToast]);
+
+  const applyColor = useCallback((color?: TextColor) => applyTextStyle({ color }), [applyTextStyle]);
+  const applyBackground = useCallback((background?: TextBackground) => applyTextStyle({ background }), [applyTextStyle]);
+  const clearColorAndBackground = useCallback(() => applyTextStyle({ color: undefined, background: undefined }), [applyTextStyle]);
+
+  const activeStyleAtSelection = useMemo(() => {
+    if (!textStyles.length) return { color: undefined as TextColor | undefined, background: undefined as TextBackground | undefined };
+    const from = start + activeSelection.from;
+    const to = start + activeSelection.to;
+    const probe = from === to ? from : from;
+    const hit = textStyles.find(span => span.start <= probe && span.end > probe);
+    return { color: hit?.color, background: hit?.background };
+  }, [textStyles, start, activeSelection]);
 
   // 兼容外部调用的 textarea ref（focus / selectionStart / selectionEnd / setSelectionRange）
   useImperativeHandle(externalRef, () => {
@@ -820,6 +1043,8 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
         }
       }
       if (update.docChanged || update.selectionSet) {
+        const currentSel = update.state.selection.main;
+        setActiveSelection(prev => (prev.from === currentSel.from && prev.to === currentSel.to ? prev : { from: currentSel.from, to: currentSel.to }));
         if (latestProps.current.disabled || latestProps.current.readOnly || update.view.composing) {
           if (slashRef.current) setSlashMenu(null);
           if (wikiRef.current) setWikiMenu(null);
@@ -876,15 +1101,26 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
         if (latestProps.current.disabled || latestProps.current.readOnly) return false;
         const dt = event.clipboardData;
         if (!dt) return false;
+        const imageFiles: File[] = [];
         for (const item of Array.from(dt.items)) {
           if (item.kind === 'file' && item.type.startsWith('image/')) {
             const file = item.getAsFile();
-            if (file) {
-              event.preventDefault();
-              void insertImageFile(file, '粘贴截图');
-              return true;
-            }
+            if (file) imageFiles.push(file);
           }
+        }
+        if (!imageFiles.length && dt.files?.length) {
+          for (const file of Array.from(dt.files)) {
+            if (file.type.startsWith('image/')) imageFiles.push(file);
+          }
+        }
+        if (imageFiles.length > 0) {
+          event.preventDefault();
+          void (async () => {
+            for (const file of imageFiles) {
+              await insertImageFile(file, file.name ? file.name.replace(/\.[^.]+$/, '') : '粘贴截图');
+            }
+          })();
+          return true;
         }
         const pasted = dt.getData('text/plain');
         const sel = view.state.selection.main;
@@ -906,11 +1142,15 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
         if (latestProps.current.disabled || latestProps.current.readOnly) return false;
         const files = event.dataTransfer?.files;
         if (!files?.length) return false;
-        const imageFile = Array.from(files).find(f => f.type.startsWith('image/'));
-        if (!imageFile) return false;
+        const imageFiles = Array.from(files).filter(f => f.type.startsWith('image/'));
+        if (!imageFiles.length) return false;
         event.preventDefault();
         event.stopPropagation();
-        void insertImageFile(imageFile, imageFile.name.replace(/\.[^.]+$/, ''));
+        void (async () => {
+          for (const imageFile of imageFiles) {
+            await insertImageFile(imageFile, imageFile.name.replace(/\.[^.]+$/, ''));
+          }
+        })();
         return true;
       },
       compositionstart() {
@@ -980,7 +1220,7 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
         lengthGuard,
         updateListener,
         domHandlers,
-        modeCompartment.of(createLivePreviewPlugin(mode === 'live', isLocked)),
+        modeCompartment.of(createLivePreviewPlugin(effectiveMode === 'live', isLocked, imageCallbacksRef.current)),
         editableCompartment.of([
           EditorView.editable.of(!isLocked),
           EditorState.readOnly.of(isLocked),
@@ -1014,9 +1254,9 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
 
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: modeCompartment.reconfigure(createLivePreviewPlugin(mode === 'live', isLocked)),
+      effects: modeCompartment.reconfigure(createLivePreviewPlugin(effectiveMode === 'live', isLocked, imageCallbacksRef.current)),
     });
-  }, [mode, isLocked, modeCompartment]);
+  }, [effectiveMode, isLocked, modeCompartment]);
 
   useEffect(() => {
     viewRef.current?.dispatch({
@@ -1056,7 +1296,7 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
     if (next !== null) emitBodyChange(next);
   }, [emitBodyChange]);
 
-  return <div ref={editorRootRef} className={['cm-md-editor', className].filter(Boolean).join(' ')} data-md-mode={mode} data-disabled={disabled || undefined}>
+  return <div ref={editorRootRef} className={['cm-md-editor', className].filter(Boolean).join(' ')} data-md-mode={effectiveMode} data-disabled={disabled || undefined}>
     <div className="cm-md-toolbar" role="toolbar" aria-label="Markdown 格式工具栏">
       <div className="cm-md-toolbar-group">
         <div className="cm-md-dropdown">
@@ -1086,7 +1326,9 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
           onMouseDown={e => e.preventDefault()} onClick={() => applyFormat('code')}><ToolbarGlyph kind="inlineCode" /></button>
         <button type="button" className="cm-md-btn cm-md-btn-compact-hide" title="插入本地图片（或直接 Ctrl+V 粘贴截图）" aria-label="插入图片" disabled={isLocked}
           onMouseDown={e => e.preventDefault()} onClick={() => fileInputRef.current?.click()}><ToolbarGlyph kind="image" /></button>
-        <TextColorPicker label="文字颜色" disabled={isLocked} onColor={applyColor} />
+        <TextColorPicker label="文字颜色与高亮" disabled={isLocked}
+          value={activeStyleAtSelection.color} background={activeStyleAtSelection.background}
+          onColor={applyColor} onBackground={applyBackground} onClear={clearColorAndBackground} />
         <div className="cm-md-dropdown">
           <button type="button" className="cm-md-btn" title="更多格式（删除线、代码块、表格、引用、链接、分割线）" aria-label="更多格式"
             aria-expanded={moreMenuOpen} disabled={isLocked}
@@ -1132,18 +1374,25 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
           <ToolbarGlyph kind="outline" /><span className="cm-md-outline-count">{outline.length}</span>
         </button>}
         <div className="cm-md-mode-switch" role="group" aria-label="编辑模式">
-          {MODE_OPTIONS.map(opt => <button key={opt.id} type="button" aria-pressed={mode === opt.id} title={opt.title}
+          {MODE_OPTIONS.filter(opt => opt.id !== 'split' || canSplit).map(opt => <button key={opt.id} type="button"
+            aria-pressed={effectiveMode === opt.id} title={opt.title}
             onClick={() => setMode(opt.id)}>{opt.label}</button>)}
         </div>
         {toolbarActions && <div className="cm-md-toolbar-actions">{toolbarActions}</div>}
       </div>
     </div>
 
-    <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
+    <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden
       onChange={event => {
-        const file = event.currentTarget.files?.[0];
+        const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = '';
-        if (file) void insertImageFile(file, file.name.replace(/\.[^.]+$/, ''));
+        if (files.length > 0) {
+          void (async () => {
+            for (const file of files) {
+              await insertImageFile(file, file.name.replace(/\.[^.]+$/, ''));
+            }
+          })();
+        }
       }} />
 
     <div className="cm-md-workspace" data-has-outline={(outlineOpen && outline.length > 0) || undefined}>
@@ -1178,7 +1427,7 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
         </div>}
       </div>
 
-      {mode === 'split' && renderPreview && <div className="cm-md-split-preview" role="region" aria-label="实时预览">
+      {effectiveMode === 'split' && renderPreview && <div className="cm-md-split-preview" role="region" aria-label="实时预览">
         {value.trim() ? renderPreview(value, handlePreviewCheckboxToggle) : <p className="cm-md-split-empty">在左侧书写 Markdown，右侧即时呈现排版。</p>}
       </div>}
     </div>
@@ -1187,8 +1436,8 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
       <span>{stats.words} 字</span>
       {stats.tasksTotal > 0 && <span className="cm-md-status-tasks">待办 {stats.tasksDone}/{stats.tasksTotal}</span>}
       <span className="cm-md-status-tip">输入 / 快捷插入 · [[ 双链 · Ctrl+V 贴图</span>
-      {uploadNotice && <span className="cm-md-status-notice" role="status">{uploadNotice}</span>}
     </footer>
+    <ImageLightbox image={lightboxImage} onClose={() => setLightboxImage(null)} />
   </div>;
 });
 

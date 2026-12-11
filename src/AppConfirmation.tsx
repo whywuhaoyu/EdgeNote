@@ -199,7 +199,7 @@ export function AppConfirmation({ children }: { children: ReactNode }) {
       data-alert-tone={options.kind === 'alert' ? options.tone ?? 'error' : undefined}
       data-discard-draft={options.kind === 'confirmation' && options.appearance === 'discard-draft' ? true : undefined}
       aria-modal="true" aria-labelledby="app-confirmation-title" aria-describedby="app-confirmation-message"
-      onCancel={event => { event.preventDefault(); settle(false); }}>
+      onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); settle(false); }}>
       <header>
         <h2 id="app-confirmation-title">
           {(options.kind === 'alert' || options.appearance === 'discard-draft') && <span className="confirmation-alert-icon">

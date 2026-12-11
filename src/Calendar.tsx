@@ -6,6 +6,7 @@ import { StitchIcon as Icon } from './icons';
 import PaperSelect from './PaperSelect';
 import TemplatePicker from './TemplatePicker';
 import { FormattedTextarea, StyledText } from './TextFormatting';
+import { markdownToPlainSummary, stripMarkdownSyntax } from './markdown-preview';
 import { activeIslandPalette, islandThemeTone } from './island-appearance';
 import { applyTemplate, templateInsertsText } from './templates';
 import { useDraftPersistence } from './draft-persistence';
@@ -524,7 +525,9 @@ export function CalendarView({ model, inline }: {
                   const time = value.time;
                   const priority = entryPriority(value.item);
                   const overdue = isOverdueCalendarTask(value, todayKey, localTime);
-                  const description = [time, value.item.text, priorityLabels[priority], overdue && '已逾期'].filter(Boolean).join(' · ');
+                  const cleanTitle = value.item.text.split('\n', 1)[0] ?? '';
+                  const cleanBody = markdownToPlainSummary(value.item.text.slice(cleanTitle.length + 1), 80);
+                  const description = [time, cleanTitle, cleanBody, priorityLabels[priority], overdue && '已逾期'].filter(Boolean).join(' · ');
                   return <button type="button" tabIndex={-1} key={`${value.item.id}-${value.originalDate}`} className={`calendar-event${value.done ? ' done' : ''}`}
                     data-priority={priority} data-overdue={overdue || undefined} title={description}
                     aria-label={`编辑纸笺 ${description}`} data-testid={`calendar-entry-${key}-${value.item.id}-${value.originalDate}`}
@@ -564,7 +567,10 @@ export function CalendarView({ model, inline }: {
           </p>}
           {selectedItems.map(value => {
             const [title, ...lines] = value.item.text.split('\n');
-            const details = lines.join('\n').trim();
+            const rawDetails = lines.join('\n').trim();
+            const details = value.item.bodyFormat === 'markdown'
+              ? stripMarkdownSyntax(rawDetails, { keepImagePlaceholder: true })
+              : rawDetails;
             const schedule = scheduleForOccurrence(value.item, value.originalDate);
             const reminderTime = postponedReminderTime(value);
             const priority = entryPriority(value.item);
@@ -682,7 +688,7 @@ export function CalendarView({ model, inline }: {
       </button>
     </div>}
     {viewActive && settingsOpen && <dialog ref={settingsDialogRef} className="calendar-preference-dialog" aria-labelledby="calendar-preference-title"
-      onCancel={event => { event.preventDefault(); event.stopPropagation(); closePreferences(); }}>
+      onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); event.stopPropagation(); closePreferences(); }}>
       <header className="calendar-preference-header">
         <Icon name="settings" size={18} />
         <h2 id="calendar-preference-title">视图偏好</h2>
