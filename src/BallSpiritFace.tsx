@@ -119,7 +119,7 @@ function EyeShape({
   const rx = Math.max(3.6, 7.2 * width);
   const ry = Math.max(1.2, 10.6 * open);
 
-  if (mood === 'happy' || mood === 'celebrate') {
+  if (mood === 'happy' || mood === 'celebrate' || mood === 'proud') {
     const arcY = y + 2.2;
     const span = rx * 1.16;
     const lift = Math.max(5.5, ry * 0.72);
@@ -130,6 +130,23 @@ function EyeShape({
           fill="none"
           stroke="currentColor"
           strokeWidth={4.5}
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  }
+
+  if (mood === 'vibing' || mood === 'yawn') {
+    const arcY = y - 1.2;
+    const span = rx * 1.08;
+    const dip = mood === 'yawn' ? 5.6 : 4.8;
+    return (
+      <g className="ball-spirit-eye" data-eye-kind={mood}>
+        <path
+          d={`M ${x - span} ${arcY} Q ${x} ${arcY + dip} ${x + span} ${arcY}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={4.1}
           strokeLinecap="round"
         />
       </g>
@@ -186,8 +203,9 @@ function EyeShape({
   const hasLidSculpt = lidTop > 0.02 || Math.abs(lidTilt) > 0.03 || lidBottom > 0.02;
   const visibleHeight = ry * 2 * Math.max(0.2, 1 - Math.max(0, lidTop) - Math.max(0, lidBottom) * 0.45);
   const showCatchlight = visibleHeight >= 7.2;
-  const starScale = mood === 'star' ? Math.max(0.75, sparkle) : 0;
+  const starScale = mood === 'star' || mood === 'idea' ? Math.max(0.75, sparkle) : 0;
   const heartScale = mood === 'love' ? Math.max(0.78, sparkle) : 0;
+  const isTeary = mood === 'teary';
   // 眼睑压低时让主高光随可视中心微降，避免被眼睑切掉全部高光。
   const catchlightYOffset = Math.max(0, lidTop) * ry * 0.72;
 
@@ -228,6 +246,15 @@ function EyeShape({
                 cx={x + rx * 0.3}
                 cy={y + ry * 0.28}
                 r={1.15}
+              />
+            )}
+            {isTeary && (
+              <ellipse
+                className="ball-spirit-tear-pool"
+                cx={x}
+                cy={y + ry * 0.56}
+                rx={rx * 0.62}
+                ry={2.1}
               />
             )}
           </>
@@ -344,6 +371,13 @@ function SpiritMouth({
           ry={3.2}
           fill="currentColor"
         />
+      );
+    case 'yawn':
+      return (
+        <g className="ball-spirit-mouth" data-mouth-kind="yawn">
+          <ellipse cx={x} cy={y + 1.8} rx={4.2} ry={5.3} fill="currentColor" />
+          <ellipse className="ball-spirit-yawn-tongue" cx={x} cy={y + 4.3} rx={2.5} ry={1.9} />
+        </g>
       );
     case 'frown':
       return (
@@ -701,12 +735,15 @@ export default function BallSpiritFace({
   const [hoverMood, setHoverMood] = useState<SpiritHoverMood>('happy');
   const [idleMood, setIdleMood] = useState<SpiritMood | undefined>(undefined);
   const [localDrowsy, setLocalDrowsy] = useState(false);
+  const [yawningBeforeSleep, setYawningBeforeSleep] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
   const [dizzyAfterDrag, setDizzyAfterDrag] = useState(false);
   const prevHoverRef = useRef(false);
+  const prevDrowsyRef = useRef(false);
   const prevCelebrateRef = useRef(celebrateKey);
   const lastIdleMoodRef = useRef<SpiritMood | undefined>(undefined);
   const dizzyTimerRef = useRef<number>();
+  const yawnTimerRef = useRef<number>();
   const celebrateTimerRef = useRef<number>();
   const wakeRef = useRef<() => void>(() => {});
 
@@ -804,12 +841,34 @@ export default function BallSpiritFace({
   const effectiveInteraction = interaction === 'pressed' || interaction === 'dragging'
     ? interaction
     : dizzyAfterDrag ? 'settled' : interaction;
-  const mood = useMemo(
-    () => (celebrating || effectiveInteraction === 'pressed' || effectiveInteraction === 'dragging' || effectiveInteraction === 'settled')
-      ? resolveSpiritMood({ scenario, interaction: effectiveInteraction, drowsy, celebrating, hoverMood, idleMood })
-      : moodOverride ?? resolveSpiritMood({ scenario, interaction: effectiveInteraction, drowsy, celebrating, hoverMood, idleMood }),
-    [scenario, effectiveInteraction, drowsy, celebrating, hoverMood, idleMood, moodOverride],
-  );
+  useEffect(() => {
+    if (drowsy && !prevDrowsyRef.current) {
+      setYawningBeforeSleep(true);
+      window.clearTimeout(yawnTimerRef.current);
+      yawnTimerRef.current = window.setTimeout(() => {
+        yawnTimerRef.current = undefined;
+        setYawningBeforeSleep(false);
+      }, 2_200);
+    } else if (!drowsy) {
+      window.clearTimeout(yawnTimerRef.current);
+      yawnTimerRef.current = undefined;
+      setYawningBeforeSleep(false);
+    }
+    prevDrowsyRef.current = drowsy;
+  }, [drowsy]);
+
+  useEffect(() => () => {
+    window.clearTimeout(yawnTimerRef.current);
+  }, []);
+
+  const mood = useMemo(() => {
+    if (celebrating || effectiveInteraction === 'pressed' || effectiveInteraction === 'dragging' || effectiveInteraction === 'settled') {
+      return resolveSpiritMood({ scenario, interaction: effectiveInteraction, drowsy, celebrating, hoverMood, idleMood });
+    }
+    if (moodOverride) return moodOverride;
+    const resolved = resolveSpiritMood({ scenario, interaction: effectiveInteraction, drowsy, celebrating, hoverMood, idleMood });
+    return resolved === 'sleepy' && yawningBeforeSleep ? 'yawn' : resolved;
+  }, [scenario, effectiveInteraction, drowsy, yawningBeforeSleep, celebrating, hoverMood, idleMood, moodOverride]);
 
   const animate = motionEnabled && !prefersReducedMotion();
   const staticPose = useMemo(() => spiritTargetPose(mood, { scenario }), [mood, scenario]);
@@ -1002,9 +1061,10 @@ export default function BallSpiritFace({
             />
           </clipPath>
         </defs>
-        <g
-          transform={`translate(${centerX} ${centerY}) rotate(${pose.tilt.toFixed(2)}) scale(${pose.squishX.toFixed(3)} ${pose.squishY.toFixed(3)}) translate(${-centerX} ${-centerY})`}
-        >
+        <g className={motionEnabled ? 'ball-spirit-breath' : undefined}>
+          <g
+            transform={`translate(${centerX} ${centerY}) rotate(${pose.tilt.toFixed(2)}) scale(${pose.squishX.toFixed(3)} ${pose.squishY.toFixed(3)}) translate(${-centerX} ${-centerY})`}
+          >
           {pose.blush > 0.05 && (
             <g className="ball-spirit-blush" opacity={Math.min(0.62, pose.blush * 0.58)}>
               <ellipse cx={leftEyeX - 6.2} cy={centerY + 12.2} rx={5.6} ry={3.0} />
@@ -1051,9 +1111,31 @@ export default function BallSpiritFace({
           </g>
 
           {mood === 'sleepy' && (
-            <text className="ball-spirit-zzz" x={rightEyeX + 11} y={centerY - 12} fontSize="11">
-              z
-            </text>
+            <g className={motionEnabled ? 'ball-spirit-zzz-group' : undefined}>
+              <text className="ball-spirit-zzz" x={rightEyeX + 10.5} y={centerY - 11.5} fontSize="10.5">
+                z
+              </text>
+              <text className="ball-spirit-zzz secondary" x={rightEyeX + 16.5} y={centerY - 19} fontSize="8.2">
+                Z
+              </text>
+            </g>
+          )}
+
+          {mood === 'yawn' && (
+            <circle className="ball-spirit-tear-drop" cx={rightEyeX + 10.5} cy={centerY + 4.2} r={2.2} />
+          )}
+
+          {mood === 'teary' && (
+            <g className={motionEnabled ? 'ball-spirit-tears-group' : undefined}>
+              <path
+                className="ball-spirit-tear-drop"
+                d={`M ${leftEyeX - 8.2} ${centerY + 7.5} Q ${leftEyeX - 5.6} ${centerY + 12.2} ${leftEyeX - 8.2} ${centerY + 14.5} Q ${leftEyeX - 10.8} ${centerY + 12.2} ${leftEyeX - 8.2} ${centerY + 7.5} Z`}
+              />
+              <path
+                className="ball-spirit-tear-drop"
+                d={`M ${rightEyeX + 8.2} ${centerY + 7.5} Q ${rightEyeX + 10.8} ${centerY + 12.2} ${rightEyeX + 8.2} ${centerY + 14.5} Q ${rightEyeX + 5.6} ${centerY + 12.2} ${rightEyeX + 8.2} ${centerY + 7.5} Z`}
+              />
+            </g>
           )}
 
           {mood === 'worried' && (
@@ -1063,10 +1145,28 @@ export default function BallSpiritFace({
             />
           )}
 
-          {(mood === 'celebrate' || mood === 'love') && (
+          {(mood === 'celebrate' || mood === 'love' || mood === 'proud') && (
             <g className="ball-spirit-sparkles">
               <path d={`M ${leftEyeX - 12} ${centerY - 16} l 1.4 -3.4 l 1.4 3.4 l 3.4 1.4 l -3.4 1.4 l -1.4 3.4 l -1.4 -3.4 l -3.4 -1.4 z`} />
               <path d={`M ${rightEyeX + 12} ${centerY - 15} l 1.2 -2.9 l 1.2 2.9 l 2.9 1.2 l -2.9 1.2 l -1.2 2.9 l -1.2 -2.9 l -2.9 -1.2 z`} />
+            </g>
+          )}
+
+          {mood === 'idea' && (
+            <g className="ball-spirit-idea-glow">
+              <path d={`M ${rightEyeX + 12} ${centerY - 19} l 1.7 -4.4 l 1.7 4.4 l 4.4 1.7 l -4.4 1.7 l -1.7 4.4 l -1.7 -4.4 l -4.4 -1.7 z`} />
+              <circle cx={rightEyeX + 18.5} cy={centerY - 23} r={1.35} />
+            </g>
+          )}
+
+          {mood === 'vibing' && (
+            <g className={motionEnabled ? 'ball-spirit-notes-group' : undefined}>
+              <text className="ball-spirit-music-note" x={rightEyeX + 11} y={centerY - 12} fontSize="11">
+                ♪
+              </text>
+              <text className="ball-spirit-music-note secondary" x={leftEyeX - 16} y={centerY - 15} fontSize="8.8">
+                ♫
+              </text>
             </g>
           )}
 
@@ -1090,27 +1190,43 @@ export default function BallSpiritFace({
             gazeX={pose.gazeX}
             gazeY={pose.gazeY}
           />
+          </g>
+          <g className={motionEnabled && (interaction === 'hover' || celebrating || mood === 'love' || mood === 'proud') ? 'ball-spirit-headgear-react' : undefined}>
+            <SpiritOuterHeadgearLayer
+              accessory={accessory}
+              shape={shape}
+              viewWidth={viewWidth}
+              gazeX={pose.gazeX}
+              gazeY={pose.gazeY}
+              tilt={pose.tilt}
+            />
+          </g>
         </g>
-        <SpiritOuterHeadgearLayer
-          accessory={accessory}
-          shape={shape}
-          viewWidth={viewWidth}
-          gazeX={pose.gazeX}
-          gazeY={pose.gazeY}
-          tilt={pose.tilt}
-        />
       </svg>
 
-      {hasReadout && (
-        <span
-          className="ball-spirit-readout"
-          data-kind={urgent ? 'urgent' : focus ? 'focus' : 'count'}
-          data-urgent={urgent || undefined}
-          data-focus={focus || undefined}
-        >
-          {readout}
-        </span>
-      )}
+      {hasReadout && (() => {
+        const readoutStr = String(readout ?? '');
+        const isOrb = !capsule && !urgent && !focus && [...readoutStr].length <= 3;
+        const lagStyle = isOrb
+          ? ({
+              '--orb-lag-x': `${(pose.gazeX * 1.9).toFixed(2)}px`,
+              '--orb-lag-y': `${(pose.gazeY * 1.5).toFixed(2)}px`,
+            } as CSSProperties)
+          : undefined;
+        return (
+          <span
+            className="ball-spirit-readout"
+            data-layout={capsule ? 'capsule' : isOrb ? 'orb' : 'pill'}
+            data-kind={urgent ? 'urgent' : focus ? 'focus' : 'count'}
+            data-urgent={urgent || undefined}
+            data-focus={focus || undefined}
+            data-animate={motionEnabled || undefined}
+            style={lagStyle}
+          >
+            {readoutStr}
+          </span>
+        );
+      })()}
     </span>
   );
 }

@@ -36,6 +36,7 @@ export default function NoteWindow({ id }: { id: string }) {
   const { snapshot, error, mutate, dispatch, reload, retryLoad, retrying } = useSnapshot();
   const { confirm, dismissConfirmation } = useAppConfirmation();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [checklistTouched, setChecklistTouched] = useState(false);
   const [editorGeneration, setEditorGeneration] = useState<number | null>(null);
   const [pendingCommitGeneration, setPendingCommitGeneration] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -159,8 +160,10 @@ export default function NoteWindow({ id }: { id: string }) {
   const textStyles = editingDraft ? editingDraft.textStyles : entry?.textStyles;
   const bodyFormat = editingDraft ? editingDraft.bodyFormat : entry?.bodyFormat;
   const { title, body } = paperTextParts(text);
-  // 旧独立便签的纯正文草稿会将缺失清单序列化为空数组。
-  const draftRows = editingDraft?.checklist?.length ? editingDraft.checklist : undefined;
+  // 旧独立便签的纯正文草稿可能缺少清单；仅在本次编辑显式改动清单时才将空数组 [] 透传覆盖保存。
+  const draftRows = editingDraft
+    ? (checklistTouched ? (editingDraft.checklist ?? []) : (editingDraft.checklist?.length ? editingDraft.checklist : undefined))
+    : undefined;
   const rows = draftRows ?? entry?.checklist ?? [];
   const startEditing = async () => {
     const generation = snapshot?.generation;
@@ -177,6 +180,7 @@ export default function NoteWindow({ id }: { id: string }) {
   };
   const finishEditing = async (generation: number) => {
     await api.releaseEntryEdit(id, generation);
+    setChecklistTouched(false);
     setEditorGeneration(current => current === generation ? null : current);
   };
   const change = (value: string, baseRevision?: number, checklist = rows, formatting = remapTextStyles(text, value, textStyles), format = bodyFormat) => {
@@ -187,7 +191,7 @@ export default function NoteWindow({ id }: { id: string }) {
   };
   const updateChecklist = (checklist: PaperRows) => {
     if (!entry || !snapshot || busy || pendingCommit || workbenchOwns || conflict || (!editing && currentDraft)) return false;
-    if (editing) { change(text, undefined, checklist); return true; }
+    if (editing) { setChecklistTouched(true); change(text, undefined, checklist); return true; }
     return mutate({ type: 'setChecklist', id, expectedRevision: entry.revision ?? 0, checklist }, snapshot.generation);
   };
   const save = async () => {
@@ -200,8 +204,9 @@ export default function NoteWindow({ id }: { id: string }) {
       if (stored?.saveError) throw new Error(stored.saveError);
       const result = await dispatch({ type: 'saveEntry', id, expectedRevision: currentDraft.baseRevision ?? 0, kind: entry.kind,
         text, textStyles: currentDraft.textStyles ?? [], bodyFormat: currentDraft.bodyFormat,
-        categoryId: currentDraft.categoryId, checklist: draftRows, schedule: entry.schedule ?? null, draftId }, generation);
+        categoryId: currentDraft.categoryId, checklist: checklistTouched ? (currentDraft.checklist ?? []) : draftRows, schedule: entry.schedule ?? null, draftId }, generation);
       setDraft(null);
+      setChecklistTouched(false);
       if (result.saveError) {
         // 事项已更新到内存，写盘成功前继续持有编辑权。
         setPendingCommitGeneration(generation);
@@ -347,13 +352,15 @@ export default function NoteWindow({ id }: { id: string }) {
   return <main className={`note-window ${settings?.reducedMotion ? 'motion-reduced' : ''}`} data-theme={theme} data-tone={tone} data-editing={editing || undefined} data-edge-peek={edgePeek || undefined}
     aria-label="正文编辑"
     onPointerEnter={() => { if (collapsed && edgePeek) clearTimeout(edgeLeaveTimer.current); }}
-    onPointerLeave={() => {
+    onPointerLeave={event => {
+      if (event.buttons !== 0) return;
       const hasFocusInEditor = Boolean(document.activeElement?.closest('input, textarea, [contenteditable="true"]'));
       if (!collapsed || !edgePeek || Boolean(currentDraft) || hasFocusInEditor || composing.current || busy) return;
       clearTimeout(edgeLeaveTimer.current);
       edgeLeaveTimer.current = setTimeout(() => {
         const stillFocused = Boolean(document.activeElement?.closest('input, textarea, [contenteditable="true"]'));
-        if (Boolean(draftRef.current) || stillFocused || composing.current || busy) return;
+        const hasSelection = Boolean(window.getSelection()?.toString());
+        if (Boolean(draftRef.current) || stillFocused || hasSelection || composing.current || busy) return;
         void api.setNoteWindow(undefined, undefined, snapshot?.generation, { peek: false })
           .then(() => setEdgePeek(false))
           .catch(() => {});

@@ -1,6 +1,8 @@
 use crate::Runtime;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -134,6 +136,143 @@ pub fn load_image_data_url(data_dir: &Path, asset: &str) -> Result<String, Strin
     Ok(format!("data:{mime};base64,{}", BASE64.encode(&bytes)))
 }
 
+pub fn extract_asset_filenames_from_text(text: &str, out: &mut BTreeSet<String>) {
+    let mut rest = text;
+    while let Some(pos) = rest.find(ASSET_SCHEME) {
+        let after = &rest[pos + ASSET_SCHEME.len()..];
+        let end = after
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+            .unwrap_or(after.len());
+        let candidate = &after[..end];
+        if let Ok((filename, _)) = parse_asset_filename(&candidate.to_ascii_lowercase()) {
+            out.insert(filename);
+        }
+        rest = &after[end..];
+    }
+}
+
+pub fn collect_referenced_assets(snapshot: &crate::repository::Snapshot) -> BTreeSet<String> {
+    let mut referenced = BTreeSet::new();
+    for item in &snapshot.data.items {
+        extract_asset_filenames_from_text(&item.text, &mut referenced);
+        for row in &item.checklist {
+            extract_asset_filenames_from_text(&row.text, &mut referenced);
+        }
+    }
+    extract_asset_filenames_from_text(&snapshot.data.draft.text, &mut referenced);
+    for draft in snapshot.data.drafts.values() {
+        extract_asset_filenames_from_text(&draft.text, &mut referenced);
+    }
+    for template in &snapshot.data.templates {
+        extract_asset_filenames_from_text(&template.fields.text, &mut referenced);
+    }
+    snapshot.for_each_history_text(|text| {
+        extract_asset_filenames_from_text(text, &mut referenced);
+    });
+    referenced
+}
+
+pub fn load_attachment_bytes(data_dir: &Path, filename: &str) -> Result<Option<Vec<u8>>, String> {
+    let (clean, _) = parse_asset_filename(filename)?;
+    let path = attachments_root(data_dir).join(clean);
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let bytes = fs::read(&path).map_err(|e| format!("读取图片附件失败：{e}"))?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("图片附件体积超出限制。".into());
+    }
+    Ok(Some(bytes))
+}
+
+pub fn write_attachment_bytes(data_dir: &Path, filename: &str, bytes: &[u8]) -> Result<(), String> {
+    let (clean, _) = parse_asset_filename(filename)?;
+    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+        return Err("备份中的图片附件体积无效。".into());
+    }
+    if ImageKind::from_magic(bytes).is_none() {
+        return Err("备份中的图片附件格式无效。".into());
+    }
+    let dir = attachments_root(data_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建图片附件目录：{e}"))?;
+    let target = dir.join(&clean);
+    if target.exists() {
+        return Ok(());
+    }
+    let mut temp = NamedTempFile::new_in(&dir).map_err(|e| format!("无法创建临时图片文件：{e}"))?;
+    temp.write_all(bytes)
+        .and_then(|_| temp.as_file().sync_all())
+        .map_err(|e| format!("无法写入图片附件：{e}"))?;
+    match temp.persist_noclobber(&target) {
+        Ok(_) => Ok(()),
+        Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(err) => Err(format!("无法恢复图片附件：{}", err.error)),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentCleanupResult {
+    pub removed_count: usize,
+    pub reclaimed_bytes: u64,
+    pub kept_count: usize,
+}
+
+pub fn cleanup_unused_attachments(
+    data_dir: &Path,
+    referenced: &BTreeSet<String>,
+) -> Result<AttachmentCleanupResult, String> {
+    let dir = attachments_root(data_dir);
+    if !dir.is_dir() {
+        return Ok(AttachmentCleanupResult {
+            removed_count: 0,
+            reclaimed_bytes: 0,
+            kept_count: 0,
+        });
+    }
+    let mut removed_count = 0usize;
+    let mut reclaimed_bytes = 0u64;
+    let mut kept_count = 0usize;
+    let entries = fs::read_dir(&dir).map_err(|e| format!("无法读取图片附件目录：{e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|v| v.to_str()) else {
+            continue;
+        };
+        let Ok((clean, _)) = parse_asset_filename(name) else {
+            continue;
+        };
+        if referenced.contains(&clean) {
+            kept_count += 1;
+            continue;
+        }
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if fs::remove_file(&path).is_ok() {
+            removed_count += 1;
+            reclaimed_bytes = reclaimed_bytes.saturating_add(size);
+        }
+    }
+    Ok(AttachmentCleanupResult {
+        removed_count,
+        reclaimed_bytes,
+        kept_count,
+    })
+}
+
+#[tauri::command]
+pub fn cleanup_orphan_attachments(
+    runtime: State<'_, Runtime>,
+) -> Result<AttachmentCleanupResult, String> {
+    runtime.sales_license.require_write()?;
+    let snapshot = runtime.store.load_snapshot()?;
+    let dir = runtime.store.active_directory()?;
+    let referenced = collect_referenced_assets(&snapshot);
+    cleanup_unused_attachments(&dir, &referenced)
+}
+
 #[tauri::command]
 pub fn save_markdown_image(
     data_base64: String,
@@ -198,5 +337,28 @@ mod tests {
         assert!(parse_asset_filename("edgenote-asset://../secret.png").is_err());
         assert!(parse_asset_filename("edgenote-asset://abc.svg").is_err());
         assert!(parse_asset_filename("edgenote-asset://0123456789abcdef.png").is_ok());
+    }
+
+    #[test]
+    fn cleanup_removes_only_unreferenced_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let kept_url = store_image_bytes(dir.path(), TINY_PNG).unwrap();
+        let kept_name = kept_url.strip_prefix(ASSET_SCHEME).unwrap().to_string();
+        let mut alt_png = TINY_PNG.to_vec();
+        alt_png.push(0x00);
+        let orphan_url = store_image_bytes(dir.path(), &alt_png).unwrap();
+        let orphan_name = orphan_url.strip_prefix(ASSET_SCHEME).unwrap().to_string();
+
+        let mut referenced = BTreeSet::new();
+        extract_asset_filenames_from_text(&format!("正文配图 ![图]({kept_url})"), &mut referenced);
+        assert!(referenced.contains(&kept_name));
+        assert!(!referenced.contains(&orphan_name));
+
+        let result = cleanup_unused_attachments(dir.path(), &referenced).unwrap();
+        assert_eq!(result.removed_count, 1);
+        assert_eq!(result.kept_count, 1);
+        assert!(result.reclaimed_bytes > 0);
+        assert!(load_attachment_bytes(dir.path(), &kept_name).unwrap().is_some());
+        assert!(load_attachment_bytes(dir.path(), &orphan_name).unwrap().is_none());
     }
 }

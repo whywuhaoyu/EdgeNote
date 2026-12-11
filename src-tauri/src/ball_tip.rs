@@ -46,6 +46,12 @@ pub(crate) struct BallTipCard {
     /// 启用纸灵主动对话气泡模式（在朝向球体一侧绘制抗锯齿气泡尾标）。
     #[serde(default)]
     pub speech: bool,
+    /// 纸灵身份眉栏（例如「小墨 · 记挂着」），存在时启用拟人三层对话气泡版式。
+    #[serde(default)]
+    pub speaker: Option<String>,
+    /// 思考泡模式（空闲/犯困时绘制两颗递减小圆点，而非对话尖角）。
+    #[serde(default)]
+    pub thought: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,6 +132,59 @@ fn blend_over_premul(dst: &mut [u8], sr: f32, sg: f32, sb: f32, sa: f32) {
     dst[3] = clamp_u8(out_a * 255.0);
 }
 
+#[derive(Clone, Copy)]
+enum BubbleTail {
+    Pointer {
+        tip_x: f32,
+        tip_y: f32,
+        base_y: f32,
+        half_w: f32,
+        tip_r: f32,
+        blend_k: f32,
+    },
+    Thought {
+        cx: f32,
+        near_y: f32,
+        far_y: f32,
+        r_near: f32,
+        r_far: f32,
+    },
+}
+
+fn smin_poly(a: f32, b: f32, k: f32) -> f32 {
+    if k <= 0.001 {
+        return a.min(b);
+    }
+    let h = (k - (a - b).abs()).max(0.0) / k;
+    a.min(b) - h * h * k * 0.25
+}
+
+/// 等腰三角形有符号距离（顶点在 (0, 0)，底边在 y = height，半宽 half_w；height 可正可负）。
+fn sd_isosceles_triangle(px: f32, py: f32, half_w: f32, height: f32) -> f32 {
+    let dir = if height >= 0.0 { 1.0 } else { -1.0 };
+    let h = height.abs().max(1.0);
+    let qx = half_w.max(1.0);
+    let p_x = px.abs();
+    let p_y = py * dir;
+
+    let dot_pq = p_x * qx + p_y * h;
+    let dot_qq = qx * qx + h * h;
+    let t = (dot_pq / dot_qq).clamp(0.0, 1.0);
+    let ax = p_x - qx * t;
+    let ay = p_y - h * t;
+
+    let bx = p_x - qx * (p_x / qx).clamp(0.0, 1.0);
+    let by = p_y - h;
+
+    let d1 = ax * ax + ay * ay;
+    let d2 = bx * bx + by * by;
+    let dist = d1.min(d2).sqrt();
+    let s1 = p_x * h - p_y * qx;
+    let s2 = p_y - h;
+    let inside = s1 <= 0.0 && s2 <= 0.0 && p_y >= 0.0;
+    if inside { -dist } else { dist }
+}
+
 fn sd_speech_bubble(
     px: f32,
     py: f32,
@@ -134,19 +193,54 @@ fn sd_speech_bubble(
     card_hw: f32,
     card_hh: f32,
     card_r: f32,
-    tail: Option<(f32, f32, f32)>,
+    tail: Option<BubbleTail>,
 ) -> f32 {
     let d_box = sd_rounded_box(px - card_cx, py - card_cy, card_hw, card_hh, card_r);
-    let Some((tail_cx, tail_cy, tail_half)) = tail else {
-        return d_box;
-    };
-    let dx = px - tail_cx;
-    let dy = py - tail_cy;
-    let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
-    let rx = (dx + dy) * inv_sqrt2;
-    let ry = (-dx + dy) * inv_sqrt2;
-    let d_tail = sd_rounded_box(rx, ry, tail_half, tail_half, tail_half * 0.28);
-    d_box.min(d_tail)
+    match tail {
+        None => d_box,
+        Some(BubbleTail::Pointer {
+            tip_x,
+            tip_y,
+            base_y,
+            half_w,
+            tip_r,
+            blend_k,
+        }) => {
+            let d_tri = sd_isosceles_triangle(px - tip_x, py - tip_y, half_w, base_y - tip_y) - tip_r;
+            smin_poly(d_box, d_tri, blend_k)
+        }
+        Some(BubbleTail::Thought {
+            cx,
+            near_y,
+            far_y,
+            r_near,
+            r_far,
+        }) => {
+            let d_near = ((px - cx).powi(2) + (py - near_y).powi(2)).sqrt() - r_near;
+            let d_far = ((px - (cx + r_far * 0.55)).powi(2) + (py - far_y).powi(2)).sqrt() - r_far;
+            d_box.min(d_near).min(d_far)
+        }
+    }
+}
+
+fn offset_tail(tail: Option<BubbleTail>, dy: f32, shrink: f32) -> Option<BubbleTail> {
+    tail.map(|t| match t {
+        BubbleTail::Pointer { tip_x, tip_y, base_y, half_w, tip_r, blend_k } => BubbleTail::Pointer {
+            tip_x,
+            tip_y: tip_y + dy,
+            base_y: base_y + dy,
+            half_w: (half_w - shrink).max(2.0),
+            tip_r,
+            blend_k,
+        },
+        BubbleTail::Thought { cx, near_y, far_y, r_near, r_far } => BubbleTail::Thought {
+            cx,
+            near_y: near_y + dy,
+            far_y: far_y + dy,
+            r_near: (r_near - shrink * 0.4).max(1.2),
+            r_far: (r_far - shrink * 0.3).max(1.0),
+        },
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -338,38 +432,55 @@ impl BallTip {
         }
 
         let title_font_h = (13.5 * s).round() as i32;
-        let meta_font_h = (11.5 * s).round() as i32;
+        let meta_font_h = (11.2 * s).round() as i32;
+        let speaker_font_h = (11.6 * s).round() as i32;
         let title_font = create_ui_font(title_font_h, FW_SEMIBOLD as i32);
         let meta_font = create_ui_font(meta_font_h, FW_NORMAL as i32);
-        if title_font.is_null() || meta_font.is_null() {
+        let speaker_font = create_ui_font(speaker_font_h, FW_SEMIBOLD as i32);
+        if title_font.is_null() || meta_font.is_null() || speaker_font.is_null() {
             if !title_font.is_null() { DeleteObject(title_font); }
             if !meta_font.is_null() { DeleteObject(meta_font); }
+            if !speaker_font.is_null() { DeleteObject(speaker_font); }
             DeleteDC(mem_dc);
             ReleaseDC(null_mut(), screen_dc);
             return None;
         }
 
-        let shadow_pad = (14.0 * s).round() as i32;
-        let pad_x = (13.0 * s).round() as i32;
-        let pad_y = (10.0 * s).round() as i32;
-        let max_content_w = (264.0 * s).round() as i32;
-        let dot_d = (6.5 * s).round() as i32;
-        let dot_gap = if dot_rgb.is_some() { dot_d + (7.0 * s).round() as i32 } else { 0 };
-        let max_title_w = (max_content_w - dot_gap).max(80);
+        let speaker_text = card.speaker.as_deref().map(str::trim).filter(|v| !v.is_empty());
+        let meta_text = card.meta.as_deref().map(str::trim).filter(|v| !v.is_empty());
+        let count_text = card.count_text.as_deref().map(str::trim).filter(|v| !v.is_empty());
+        let humanized = speaker_text.is_some();
+
+        let shadow_pad = (if card.speech && card.thought {
+            21.0
+        } else if card.speech {
+            18.0
+        } else {
+            14.0
+        } * s)
+            .round() as i32;
+        let pad_x = (if humanized { 15.0 } else { 13.0 } * s).round() as i32;
+        let pad_y = (if humanized { 11.5 } else { 10.0 } * s).round() as i32;
+        let max_content_w = (if humanized { 278.0 } else { 264.0 } * s).round() as i32;
+        let dot_d = (if humanized { 7.2 } else { 6.5 } * s).round() as i32;
+        let dot_gap = if humanized || dot_rgb.is_some() { dot_d + (7.0 * s).round() as i32 } else { 0 };
+        let max_title_w = if humanized { max_content_w } else { (max_content_w - dot_gap).max(80) };
 
         let (_, single_title_h) = measure_text_rect(mem_dc, title_font, "测", max_title_w, false);
         let (title_w_raw, title_h_raw) =
             measure_text_rect(mem_dc, title_font, &card.title, max_title_w, true);
         let title_w = title_w_raw.min(max_title_w);
-        let max_title_h = (single_title_h * 2 + (2.0 * s).round() as i32).max(single_title_h);
+        let max_lines = if humanized { 3 } else { 2 };
+        let max_title_h = (single_title_h * max_lines + (3.0 * s).round() as i32).max(single_title_h);
         let title_h = title_h_raw.min(max_title_h).max(single_title_h);
 
-        let meta_text = card.meta.as_deref().map(str::trim).filter(|v| !v.is_empty());
-        let count_text = card.count_text.as_deref().map(str::trim).filter(|v| !v.is_empty());
-        let pill_pad_x = (7.0 * s).round() as i32;
+        let pill_pad_x = (if humanized { 8.0 } else { 7.0 } * s).round() as i32;
         let pill_pad_y = (2.5 * s).round() as i32;
         let meta_gap = (10.0 * s).round() as i32;
 
+        let (speaker_tw, speaker_th) = speaker_text
+            .map(|t| measure_text_rect(mem_dc, speaker_font, t, max_content_w, false))
+            .unwrap_or((0, 0));
         let (meta_tw, meta_th) = meta_text
             .map(|t| measure_text_rect(mem_dc, meta_font, t, max_content_w, false))
             .unwrap_or((0, 0));
@@ -378,7 +489,7 @@ impl BallTip {
             .unwrap_or((0, 0));
 
         let pill_w = if meta_text.is_some() {
-            (meta_tw + pill_pad_x * 2).min(max_content_w)
+            (meta_tw + pill_pad_x * 2).min(if humanized { (max_content_w * 3 / 5).max(80) } else { max_content_w })
         } else {
             0
         };
@@ -387,20 +498,36 @@ impl BallTip {
         } else {
             0
         };
-        let has_row2 = meta_text.is_some() || count_text.is_some();
-        let row2_w = if meta_text.is_some() && count_text.is_some() {
+
+        let header_h = if humanized { speaker_th.max(pill_h).max(dot_d) } else { 0 };
+        let header_gap = if humanized { (7.0 * s).round() as i32 } else { 0 };
+        let header_w = if humanized {
+            let left_w = dot_gap + speaker_tw;
+            if meta_text.is_some() { left_w + meta_gap + pill_w } else { left_w }
+        } else {
+            0
+        };
+
+        let has_row2 = if humanized {
+            count_text.is_some()
+        } else {
+            meta_text.is_some() || count_text.is_some()
+        };
+        let row2_w = if humanized {
+            count_tw
+        } else if meta_text.is_some() && count_text.is_some() {
             pill_w + meta_gap + count_tw
         } else {
             pill_w.max(count_tw)
         };
-        let row2_h = pill_h.max(count_th);
-        let row_gap = if has_row2 { (7.0 * s).round() as i32 } else { 0 };
+        let row2_h = if humanized { count_th } else { pill_h.max(count_th) };
+        let row_gap = if has_row2 { (if humanized { 6.0 } else { 7.0 } * s).round() as i32 } else { 0 };
 
-        let content_w = (title_w + dot_gap)
+        let content_w = (if humanized { title_w.max(header_w) } else { title_w + dot_gap })
             .max(row2_w)
-            .clamp((110.0 * s).round() as i32, max_content_w);
+            .clamp((132.0 * s).round() as i32, max_content_w);
         let card_w = content_w + pad_x * 2;
-        let card_h = pad_y * 2 + title_h + row_gap + row2_h;
+        let card_h = pad_y * 2 + header_h + header_gap + title_h + row_gap + row2_h;
         let canvas_w = card_w + shadow_pad * 2;
         let canvas_h = card_h + shadow_pad * 2;
 
@@ -421,6 +548,7 @@ impl BallTip {
         if dib.is_null() || bits.is_null() {
             DeleteObject(title_font);
             DeleteObject(meta_font);
+            DeleteObject(speaker_font);
             DeleteDC(mem_dc);
             ReleaseDC(null_mut(), screen_dc);
             return None;
@@ -437,7 +565,7 @@ impl BallTip {
         let card_cy = card_y as f32 + card_h as f32 * 0.5;
         let card_hw = card_w as f32 * 0.5;
         let card_hh = card_h as f32 * 0.5;
-        let card_r = 10.5 * s;
+        let card_r = (if card.speech { 15.5 } else { 10.5 } * s).min(card_hh);
 
         let placement = place_card_window(
             ball,
@@ -445,46 +573,85 @@ impl BallTip {
             card_w,
             card_h,
             shadow_pad,
-            (if card.speech { 10.0 } else { 8.0 } * s).round() as i32,
+            (if card.speech { 13.0 } else { 8.0 } * s).round() as i32,
             (6.0 * s).round() as i32,
         );
         let tail_geom = if card.speech {
             let ball_cx = (ball.left + ball.right) as f32 * 0.5;
-            let tail_half = 4.6 * s;
             let tail_x = (ball_cx - placement.card_screen_x as f32 + card_x as f32)
-                .clamp(card_x as f32 + card_r + 7.0 * s, (card_x + card_w) as f32 - card_r - 7.0 * s);
-            let tail_y = if placement.placed_below {
-                card_y as f32 + 0.5 * s
+                .clamp(card_x as f32 + card_r + 9.0 * s, (card_x + card_w) as f32 - card_r - 9.0 * s);
+            if card.thought {
+                let (near_y, far_y) = if placement.placed_below {
+                    (card_y as f32 - 5.2 * s, card_y as f32 - 11.4 * s)
+                } else {
+                    ((card_y + card_h) as f32 + 5.2 * s, (card_y + card_h) as f32 + 11.4 * s)
+                };
+                Some(BubbleTail::Thought {
+                    cx: tail_x,
+                    near_y,
+                    far_y,
+                    r_near: 3.8 * s,
+                    r_far: 2.2 * s,
+                })
             } else {
-                (card_y + card_h) as f32 - 0.5 * s
-            };
-            Some((tail_x, tail_y, tail_half))
+                let (tip_y, base_y) = if placement.placed_below {
+                    (card_y as f32 - 8.2 * s, card_y as f32 + 2.2 * s)
+                } else {
+                    ((card_y + card_h) as f32 + 8.2 * s, (card_y + card_h) as f32 - 2.2 * s)
+                };
+                Some(BubbleTail::Pointer {
+                    tip_x: tail_x,
+                    tip_y,
+                    base_y,
+                    half_w: 7.4 * s,
+                    tip_r: 1.5 * s,
+                    blend_k: 3.0 * s,
+                })
+            }
         } else {
             None
         };
 
-        let dot_cx = (card_x + pad_x) as f32 + dot_d as f32 * 0.5;
-        let dot_cy = (card_y + pad_y) as f32 + single_title_h as f32 * 0.52;
-        let dot_r = dot_d as f32 * 0.5;
+        let header_y = card_y + pad_y;
+        let title_y = header_y + header_h + header_gap;
+        let row2_y = title_y + title_h + row_gap;
 
-        let row2_y = card_y + pad_y + title_h + row_gap;
-        let pill_x = card_x + pad_x;
-        let pill_y = row2_y + (row2_h - pill_h) / 2;
+        let effective_dot = if humanized { Some(dot_rgb.unwrap_or(accent)) } else { dot_rgb };
+        let dot_cx = (card_x + pad_x) as f32 + dot_d as f32 * 0.5;
+        let dot_cy = if humanized {
+            header_y as f32 + header_h as f32 * 0.5
+        } else {
+            title_y as f32 + single_title_h as f32 * 0.52
+        };
+        let dot_r = dot_d as f32 * (if humanized { 0.40 } else { 0.5 });
+
+        let (pill_x, pill_y) = if humanized {
+            (card_x + card_w - pad_x - pill_w, header_y + (header_h - pill_h) / 2)
+        } else {
+            (card_x + pad_x, row2_y + (row2_h - pill_h) / 2)
+        };
         let pill_cx = pill_x as f32 + pill_w as f32 * 0.5;
         let pill_cy = pill_y as f32 + pill_h as f32 * 0.5;
         let pill_hw = pill_w as f32 * 0.5;
         let pill_hh = pill_h as f32 * 0.5;
-        let pill_r = (5.5 * s).min(pill_hh);
+        let pill_r = if humanized { pill_hh } else { (5.5 * s).min(pill_hh) };
+        let soft_pill_bg = if humanized {
+            paper.mix(dot_rgb.unwrap_or(accent), if dark { 0.22 } else { 0.095 })
+        } else {
+            pill_bg
+        };
 
-        let shadow_ambient_sigma = 6.8 * s;
-        let shadow_ambient_alpha = if dark { 0.34 } else { 0.14 };
-        let shadow_contact_sigma = 2.2 * s;
+        let shadow_ambient_sigma = (if card.speech { 8.0 } else { 6.8 }) * s;
+        let shadow_ambient_alpha = if dark { 0.36 } else { 0.14 };
+        let shadow_contact_sigma = 2.4 * s;
         let shadow_contact_alpha = if dark { 0.20 } else { 0.08 };
-        let border_w = (1.0 * s).clamp(1.0, 1.8);
+        let border_w = (1.1 * s).clamp(1.0, 1.8);
+        let warm_bottom = paper.mix(accent, if dark { 0.04 } else { 0.03 });
 
-        // Pass 1: SDF anti-aliased drop shadow + border + opaque crisp paper interior + pill + dot
+        // Pass 1: SDF anti-aliased drop shadow + smooth curved speech tail + warm paper interior + pill + emblem dot
         for py in 0..canvas_h {
             let fy = py as f32 + 0.5;
+            let grad_t = ((fy - card_y as f32) / (card_h.max(1) as f32)).clamp(0.0, 1.0);
             for px in 0..canvas_w {
                 let fx = px as f32 + 0.5;
                 let idx = ((py * canvas_w + px) * 4) as usize;
@@ -494,13 +661,13 @@ impl BallTip {
 
                 // Soft layered shadow outside card
                 if d > -0.8 {
-                    let tail_amb = tail_geom.map(|(tx, ty, th)| (tx, ty + 3.5 * s, (th - 0.5 * s).max(1.0)));
-                    let tail_con = tail_geom.map(|(tx, ty, th)| (tx, ty + 1.2 * s, th));
+                    let tail_amb = offset_tail(tail_geom, 3.6 * s, 0.6 * s);
+                    let tail_con = offset_tail(tail_geom, 1.3 * s, 0.0);
                     let d_amb = sd_speech_bubble(
                         fx,
                         fy,
                         card_cx,
-                        card_cy + 3.5 * s,
+                        card_cy + 3.6 * s,
                         card_hw - 0.5 * s,
                         card_hh - 0.5 * s,
                         card_r,
@@ -511,7 +678,7 @@ impl BallTip {
                         fx,
                         fy,
                         card_cx,
-                        card_cy + 1.2 * s,
+                        card_cy + 1.3 * s,
                         card_hw,
                         card_hh,
                         card_r,
@@ -532,13 +699,16 @@ impl BallTip {
                 let card_cov = (0.5 - d).clamp(0.0, 1.0);
                 if card_cov > 0.002 {
                     let inner_cov = (-(d + border_w) + 0.5).clamp(0.0, 1.0);
-                    let mut sr = border.r as f32 * (1.0 - inner_cov) + paper.r as f32 * inner_cov;
-                    let mut sg = border.g as f32 * (1.0 - inner_cov) + paper.g as f32 * inner_cov;
-                    let mut sb = border.b as f32 * (1.0 - inner_cov) + paper.b as f32 * inner_cov;
+                    let fill_r = paper.r as f32 + (warm_bottom.r as f32 - paper.r as f32) * grad_t;
+                    let fill_g = paper.g as f32 + (warm_bottom.g as f32 - paper.g as f32) * grad_t;
+                    let fill_b = paper.b as f32 + (warm_bottom.b as f32 - paper.b as f32) * grad_t;
+                    let mut sr = border.r as f32 * (1.0 - inner_cov) + fill_r * inner_cov;
+                    let mut sg = border.g as f32 * (1.0 - inner_cov) + fill_g * inner_cov;
+                    let mut sb = border.b as f32 * (1.0 - inner_cov) + fill_b * inner_cov;
 
                     // Subtle top specular highlight strictly inside top edge
-                    if inner_cov > 0.5 && fy >= card_y as f32 + border_w && fy < card_y as f32 + border_w + 1.1 * s {
-                        let sheen = if dark { 0.07 } else { 0.35 };
+                    if inner_cov > 0.5 && fy >= card_y as f32 + border_w && fy < card_y as f32 + border_w + 1.2 * s {
+                        let sheen = if dark { 0.08 } else { 0.42 };
                         sr = sr + (255.0 - sr) * sheen;
                         sg = sg + (255.0 - sg) * sheen;
                         sb = sb + (255.0 - sb) * sheen;
@@ -549,17 +719,25 @@ impl BallTip {
                         let dp = sd_rounded_box(fx - pill_cx, fy - pill_cy, pill_hw, pill_hh, pill_r);
                         let p_cov = (0.5 - dp).clamp(0.0, 1.0);
                         if p_cov > 0.002 {
-                            sr = sr * (1.0 - p_cov) + pill_bg.r as f32 * p_cov;
-                            sg = sg * (1.0 - p_cov) + pill_bg.g as f32 * p_cov;
-                            sb = sb * (1.0 - p_cov) + pill_bg.b as f32 * p_cov;
+                            sr = sr * (1.0 - p_cov) + soft_pill_bg.r as f32 * p_cov;
+                            sg = sg * (1.0 - p_cov) + soft_pill_bg.g as f32 * p_cov;
+                            sb = sb * (1.0 - p_cov) + soft_pill_bg.b as f32 * p_cov;
                         }
                     }
 
-                    // Priority / focus dot inside interior
-                    if let Some(dot) = dot_rgb {
+                    // Mood emblem (soft halo ring + crisp inner gem) or classic priority dot
+                    if let Some(dot) = effective_dot {
                         if inner_cov > 0.99 {
-                            let dd = ((fx - dot_cx).powi(2) + (fy - dot_cy).powi(2)).sqrt() - dot_r;
-                            let d_cov = (0.5 - dd).clamp(0.0, 1.0);
+                            let dist_dot = ((fx - dot_cx).powi(2) + (fy - dot_cy).powi(2)).sqrt();
+                            if humanized {
+                                let halo_cov = (0.5 - (dist_dot - dot_r * 1.75)).clamp(0.0, 1.0) * 0.24;
+                                if halo_cov > 0.002 {
+                                    sr = sr * (1.0 - halo_cov) + dot.r as f32 * halo_cov;
+                                    sg = sg * (1.0 - halo_cov) + dot.g as f32 * halo_cov;
+                                    sb = sb * (1.0 - halo_cov) + dot.b as f32 * halo_cov;
+                                }
+                            }
+                            let d_cov = (0.5 - (dist_dot - dot_r)).clamp(0.0, 1.0);
                             if d_cov > 0.002 {
                                 sr = sr * (1.0 - d_cov) + dot.r as f32 * d_cov;
                                 sg = sg * (1.0 - d_cov) + dot.g as f32 * d_cov;
@@ -576,13 +754,40 @@ impl BallTip {
         // Pass 2: Draw ClearType text onto the fully opaque card interior (alpha = 255)
         SetBkMode(mem_dc, TRANSPARENT as i32);
         let old_font = SelectObject(mem_dc, title_font);
+
+        if let Some(speaker) = speaker_text {
+            SelectObject(mem_dc, speaker_font);
+            let speaker_color = dot_rgb.unwrap_or(accent);
+            SetTextColor(mem_dc, speaker_color.colorref());
+            let mut sp_utf16: Vec<u16> = speaker.encode_utf16().collect();
+            let sp_right = if meta_text.is_some() {
+                (pill_x - (6.0 * s).round() as i32).max(card_x + pad_x + dot_gap + 16)
+            } else {
+                card_x + card_w - pad_x
+            };
+            let mut sp_rc = RECT {
+                left: card_x + pad_x + dot_gap,
+                top: header_y,
+                right: sp_right,
+                bottom: header_y + header_h,
+            };
+            DrawTextW(
+                mem_dc,
+                sp_utf16.as_mut_ptr(),
+                sp_utf16.len() as i32,
+                &mut sp_rc,
+                DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | DT_LEFT,
+            );
+        }
+
+        SelectObject(mem_dc, title_font);
         SetTextColor(mem_dc, ink.colorref());
         let mut title_utf16: Vec<u16> = card.title.encode_utf16().collect();
         let mut title_rc = RECT {
-            left: card_x + pad_x + dot_gap,
-            top: card_y + pad_y,
+            left: card_x + pad_x + if humanized { 0 } else { dot_gap },
+            top: title_y,
             right: card_x + card_w - pad_x,
-            bottom: card_y + pad_y + title_h,
+            bottom: title_y + title_h,
         };
         DrawTextW(
             mem_dc,
@@ -613,7 +818,7 @@ impl BallTip {
         }
 
         if let Some(count) = count_text {
-            let count_left = if meta_text.is_some() {
+            let count_left = if !humanized && meta_text.is_some() {
                 (pill_x + pill_w + meta_gap).max(card_x + card_w - pad_x - count_tw)
             } else {
                 card_x + pad_x
@@ -722,6 +927,7 @@ impl BallTip {
         DeleteObject(dib);
         DeleteObject(title_font);
         DeleteObject(meta_font);
+        DeleteObject(speaker_font);
         DeleteDC(mem_dc);
         ReleaseDC(null_mut(), screen_dc);
 
@@ -741,6 +947,7 @@ pub(crate) fn set_ball_title_tip(
     runtime: State<'_, Runtime>,
     text: Option<String>,
     card: Option<BallTipCard>,
+    proactive: Option<bool>,
 ) -> Result<(), String> {
     if source.label() != "main" {
         return Err("只有悬笺球可以显示标题。".into());
@@ -751,6 +958,7 @@ pub(crate) fn set_ball_title_tip(
                 return dismiss_tip(source);
             };
             payload.title = title;
+            payload.speaker = sanitize_line(payload.speaker, 48);
             payload.meta = sanitize_line(payload.meta, 240);
             payload.count_text = sanitize_line(payload.count_text, 64);
             Some(payload)
@@ -767,6 +975,8 @@ pub(crate) fn set_ball_title_tip(
             pill_bg: "#EFE9DB".into(),
             dot_color: None,
             speech: false,
+            speaker: None,
+            thought: false,
         }),
     };
 
@@ -784,8 +994,10 @@ pub(crate) fn set_ball_title_tip(
         })
         .unwrap_or((false, false, IslandMode::Compact, None));
 
-    // 纸灵主动气泡遵守免打扰边界：全屏视频/游戏或正在编辑纸笺时不弹出。
-    let speech_blocked = resolved_card.as_ref().is_some_and(|card| card.speech)
+    // 纸灵主动播报气泡遵守免打扰边界：全屏视频/游戏或正在编辑纸笺时不弹出；用户主动悬停查看则即时显示。
+    let is_proactive = proactive.unwrap_or(false);
+    let speech_blocked = is_proactive
+        && resolved_card.as_ref().is_some_and(|card| card.speech)
         && (crate::editor_is_foreground(source.app_handle(), mode)
             || crate::windowing::fullscreen_on_selected(&source, monitor.as_deref()));
 
@@ -869,8 +1081,47 @@ mod tests {
     #[test]
     fn speech_bubble_sdf_extends_tail_outside_box_edge() {
         let box_only = sd_speech_bubble(100.0, 20.0, 100.0, 50.0, 80.0, 26.0, 10.0, None);
-        let with_tail = sd_speech_bubble(100.0, 20.0, 100.0, 50.0, 80.0, 26.0, 10.0, Some((100.0, 24.0, 5.0)));
+        let with_tail = sd_speech_bubble(
+            100.0,
+            20.0,
+            100.0,
+            50.0,
+            80.0,
+            26.0,
+            10.0,
+            Some(BubbleTail::Pointer {
+                tip_x: 100.0,
+                tip_y: 16.0,
+                base_y: 26.0,
+                half_w: 7.4,
+                tip_r: 1.5,
+                blend_k: 3.0,
+            }),
+        );
         assert!(box_only > 0.0, "point outside box top edge should be positive without tail");
-        assert!(with_tail < 0.0, "speech tail should enclose the point facing the ball");
+        assert!(with_tail < 0.0, "curved speech tail should enclose the point facing the ball");
+    }
+
+    #[test]
+    fn thought_bubble_sdf_encloses_floating_dots_outside_box() {
+        let box_only = sd_speech_bubble(100.0, 18.8, 100.0, 50.0, 80.0, 26.0, 10.0, None);
+        let with_thought = sd_speech_bubble(
+            100.0,
+            18.8,
+            100.0,
+            50.0,
+            80.0,
+            26.0,
+            10.0,
+            Some(BubbleTail::Thought {
+                cx: 100.0,
+                near_y: 18.8,
+                far_y: 12.6,
+                r_near: 3.8,
+                r_far: 2.2,
+            }),
+        );
+        assert!(box_only > 0.0, "point above card should lie outside plain box");
+        assert!(with_thought < -3.0, "thought bubble should enclose its floating dots");
     }
 }

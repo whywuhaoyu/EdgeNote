@@ -2516,6 +2516,16 @@ function WorkbenchContent() {
               <button className="plain-button" aria-pressed={view === 'list'} onClick={() => { if (view !== 'list') navigatePage('list'); }}><Icon name="list" size={15} />列表</button>
               <button className="plain-button" aria-pressed={view === 'canvas'} onClick={() => { if (view !== 'canvas') navigatePage('canvas'); }}><Icon name="board" size={15} />画布</button>
             </div>}
+            {view === 'list' && filter === 'trash' && trashCount > 0 && <button type="button" className="plain-button"
+              onClick={async () => {
+                if (!await confirm({
+                  title: `清空废纸篓（共 ${trashCount} 项）？`,
+                  message: '清空后这些纸笺及其修改历史将被永久删除，无法撤销。',
+                  action: '彻底清空',
+                })) return;
+                const ok = await mutate({ type: 'emptyTrash' }, snapshot.generation);
+                if (ok) showToast({ message: `已彻底清空废纸篓（${trashCount} 项）`, tone: 'info' });
+              }}><Icon name="trash" size={15} />清空废纸篓</button>}
             {view === 'list' && <PaperSelect aria-label="排序" value={criteria?.sortMode ?? sort}
               onChange={event => changeSort(event.target.value as SavedViewSort)}><option value="date">截止时间</option><option value="new">按更新</option><option value="title">按标题</option></PaperSelect>}
             {view === 'list' && filter !== 'trash' && filter !== 'archive' && filter !== 'agenda' &&
@@ -2656,10 +2666,23 @@ function WorkbenchContent() {
                       aria-label={`查看正文：${title}`} title="查看正文" onClick={event => setReaderTarget({
                         id: item.id, originalDate: occurrence?.originalDate, generation: snapshot.generation, trigger: event.currentTarget,
                       })}><OutlineIcon name="book" size={15} /><span>查看正文</span></button>}
-                    {item.trashed ? <button type="button" className="plain-button entry-restore" aria-label={`还原：${title}`}
-                      onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: false }, snapshot.generation); }}>
-                      <OutlineIcon name="restore" size={16} />还原
-                    </button> :
+                    {item.trashed ? <>
+                      <button type="button" className="plain-button entry-restore" aria-label={`还原：${title}`}
+                        onClick={() => { void mutate({ type: 'setTrashed', id: item.id, trashed: false }, snapshot.generation); }}>
+                        <OutlineIcon name="restore" size={16} />还原
+                      </button>
+                      <button type="button" className="plain-button" aria-label={`彻底删除：${title}`}
+                        onClick={async () => {
+                          if (!await confirm({
+                            title: `彻底删除「${title}」？`,
+                            message: '删除后该纸笺及其修改历史将无法恢复。',
+                            action: '彻底删除',
+                          })) return;
+                          await mutate({ type: 'deleteEntry', id: item.id }, snapshot.generation);
+                        }}>
+                        <Icon name="trash" size={15} />彻底删除
+                      </button>
+                    </> :
                       <EntryMore title={title}>
                           {canAdjustOccurrence(item, occurrence?.originalDate ?? null) && <button type="button"
                             onClick={() => openEditor(item, { occurrenceDate: occurrence?.originalDate, adjustOccurrence: true })}>调整本次排期</button>}

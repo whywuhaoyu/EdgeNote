@@ -96,12 +96,10 @@ fn rewrite_and_collect_assets(body: &str, rel_prefix: &str, used_assets: &mut BT
 }
 
 fn priority_label(item: &Item) -> &'static str {
-    match item.priority_level {
-        Some(PriorityLevel::Urgent) => "urgent",
-        Some(PriorityLevel::Important) => "important",
-        Some(PriorityLevel::Normal) => "normal",
-        None if item.priority => "important",
-        None => "normal",
+    match item.priority_level() {
+        PriorityLevel::Urgent => "urgent",
+        PriorityLevel::Important => "important",
+        PriorityLevel::Normal => "normal",
     }
 }
 
@@ -386,8 +384,8 @@ mod tests {
             checklist: vec![],
             references: vec![],
             trashed: false,
-            priority: false,
-            priority_level: None,
+            priority: true,
+            priority_level: Some(PriorityLevel::Urgent),
         });
 
         let result = export_snapshot_to_markdown(&snap, data_dir.path(), export_parent.path())
@@ -405,9 +403,13 @@ mod tests {
 
         let md = fs::read_to_string(&first_file).unwrap();
         assert!(md.contains("title: \"接口排查:A/B\""));
+        assert!(md.contains("priority: important"));
         assert!(md.contains("tags: [\"后端\", \"高优\"]"));
         assert!(md.contains("[[周报汇总]]"));
         assert!(md.contains(&format!("![截图](../attachments/{sample_name})")));
         assert!(md.contains("- [x] 确认日志"));
+
+        let md2 = fs::read_to_string(&second_file).unwrap();
+        assert!(md2.contains("priority: urgent"));
     }
 }

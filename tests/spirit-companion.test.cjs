@@ -301,3 +301,49 @@ test('supports custom spirit name, companion days, milestones, hourly chime, lev
   assert.ok(samples.length >= 5);
   assert.ok(samples.every(s => s.meta.startsWith('小墨 · ')));
 });
+
+test('humanized task hover speech and idle thought bubble format speaker, persona copy, and metadata', () => {
+  const ctx = baseCtx({ spiritName: '团子', persona: 'cheerful' });
+  const normal = companion.buildSpiritTaskHoverSpeech(ctx, {
+    subjectTitle: '先完成小红书后台账号注册',
+    scheduleMeta: '今日 17:00 · 还有 8 时 45 分',
+    countText: '今日 2 项',
+  });
+  assert.equal(normal.speaker, '团子 · 记挂着');
+  assert.match(normal.title, /小红书后台账号注册/);
+  assert.equal(normal.meta, '今日 17:00 · 还有 8 时 45 分');
+  assert.equal(normal.countText, '今日 2 项 · 单击展开处理');
+
+  const focused = companion.buildSpiritTaskHoverSpeech(baseCtx({ spiritName: '小墨', persona: 'strict' }), {
+    subjectTitle: '核对季度报表',
+    focused: true,
+    scheduleMeta: '剩余 18 分钟',
+  });
+  assert.equal(focused.speaker, '小墨 · 陪你专注');
+  assert.match(focused.title, /别分心/);
+
+  const urgent = companion.buildSpiritTaskHoverSpeech(baseCtx({ spiritName: '小墨', persona: 'concise' }), {
+    subjectTitle: '提交周报',
+    urgent: true,
+    scheduleMeta: '已逾期 · 今日 11:15',
+  });
+  assert.equal(urgent.speaker, '小墨 · 急事提醒');
+  assert.match(urgent.title, /紧急待办/);
+
+  const idle = companion.buildIdleSpiritHoverSummary(baseCtx({
+    spiritName: '团子',
+    persona: 'scholar',
+    doneTodayCount: 3,
+    lunar: { lunarDate: '十一月初二' },
+    weather: {
+      city: '丰台区', resolvedName: '丰台区', temperature: 14, apparentTemperature: 13,
+      tempMin: 9, tempMax: 16, precipitationProbability: 10, weatherCode: 0,
+      condition: '晴', kind: 'clear', advice: '', fetchedAt: 0,
+    },
+  }));
+  assert.equal(idle.speaker, '团子 · 悠闲守候');
+  assert.equal(idle.thought, true);
+  assert.match(idle.title, /3 项/);
+  assert.match(idle.meta, /丰台区 晴 14°C/);
+  assert.match(idle.countText, /十一月初二/);
+});

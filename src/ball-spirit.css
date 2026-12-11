@@ -162,11 +162,14 @@
   --spirit-star-iris: #ffffff;
 }
 
-:is(.island, .island-preview)[data-tone=dark] .ball-spirit-readout:not([data-urgent]):not([data-focus]),
-:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-readout:not([data-urgent]):not([data-focus]) {
-  background: color-mix(in srgb, var(--ball-accent, var(--island-brass)) 86%, #1c1915);
-  color: #161411;
-  border-color: color-mix(in srgb, #ffffff 34%, transparent);
+:is(.island, .island-preview)[data-tone=dark] .ball-spirit-readout[data-layout=orb],
+:is(.island, .island-preview)[data-tone=light] .island-ball-surface[data-ball-style=glow] .ball-spirit-readout[data-layout=orb] {
+  background: linear-gradient(155deg, color-mix(in srgb, var(--ball-paper, #22262f) 92%, #ffffff) 0%, var(--ball-paper, #1b1f27) 100%);
+  color: color-mix(in srgb, var(--spirit-eye-base) 88%, #ffffff);
+  border-color: color-mix(in srgb, var(--spirit-eye-base) 56%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 3px 9px rgba(0, 0, 0, 0.36);
 }
 
 .ball-spirit-blush {
@@ -193,29 +196,29 @@
   font: 700 11px/1 var(--stitch-mono);
   opacity: 0.78;
 }
+.ball-spirit-zzz.secondary { opacity: 0.56; }
+.ball-spirit-yawn-tongue { fill: #ea8e92; }
+.ball-spirit-tear-pool { fill: #bce7ff; opacity: 0.85; }
+.ball-spirit-tear-drop { fill: #7ec9fa; opacity: 0.92; }
+.ball-spirit-idea-glow {
+  fill: #f4be3c;
+  filter: drop-shadow(0 0 2.5px rgba(244, 190, 60, 0.55));
+}
+.ball-spirit-music-note {
+  fill: var(--ball-accent, var(--island-brass));
+  font: 700 11px/1 var(--stitch-sans);
+  opacity: 0.88;
+}
+.ball-spirit-music-note.secondary { opacity: 0.65; }
 
-/* 正底缘 6 点钟骑缝小铭牌：100% 中轴对称、五官不让位、与所有头饰零冲突。 */
+/* 方案 A：伴生悬浮小灵珠（4:30 外侧隔空跟随）+ 隔空底缘宽浮标（专注/逾期 6:00 悬空）。 */
 .ball-spirit-readout {
   position: absolute;
-  left: 50%;
-  top: 100%;
-  transform: translate(-50%, -44%);
   z-index: 4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: clamp(16px, 26cqw, 22px);
-  height: clamp(15px, 23cqw, 20px);
-  max-width: 82%;
-  padding: 0 clamp(4.5px, 8cqw, 7px);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ball-accent, var(--island-brass)) 88%, var(--ball-readout, #2d2218));
-  border: 1px solid color-mix(in srgb, var(--ball-paper, var(--island-paper)) 32%, transparent);
-  box-shadow:
-    0 0 0 1.6px var(--ball-paper, var(--island-paper)),
-    0 2px 5px rgba(24, 18, 12, 0.22);
-  color: #fffdf8;
-  font: 700 clamp(9px, 15.5cqw, 11.5px)/1 var(--island-mono, var(--stitch-mono));
+  font: 700 clamp(9.5px, 16cqw, 12px)/1 var(--island-mono, var(--stitch-mono));
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   white-space: nowrap;
@@ -223,20 +226,59 @@
   text-overflow: ellipsis;
 }
 
+.ball-spirit-readout[data-layout=orb] {
+  left: 109%;
+  top: 104%;
+  min-width: clamp(18px, 26cqw, 23px);
+  height: clamp(18px, 26cqw, 23px);
+  max-width: 56%;
+  padding: 0 clamp(4px, 5.5cqw, 6px);
+  border-radius: 999px;
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, #ffffff 88%, var(--ball-paper, var(--island-paper, #f8f5eb))) 0%,
+    color-mix(in srgb, var(--ball-paper, var(--island-paper, #f8f5eb)) 90%, var(--ball-accent, #8c6a3e)) 100%
+  );
+  border: 1.35px solid color-mix(in srgb, var(--ball-accent, var(--island-brass, #7c5c34)) 54%, var(--ball-outline, #cfc6b6));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 3px 9px rgba(24, 18, 12, 0.2);
+  color: var(--ball-readout, var(--island-ink, #2c241b));
+  transform: translate(calc(-50% + var(--orb-lag-x, 0px)), calc(-50% + var(--orb-lag-y, 0px)));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ball-spirit-readout[data-layout=pill] {
+  left: 50%;
+  top: calc(100% + clamp(6px, 8cqw, 9px));
+  transform: translateX(-50%);
+  min-width: clamp(26px, 42cqw, 40px);
+  height: clamp(17px, 24cqw, 22px);
+  max-width: 92%;
+  padding: 0 clamp(6px, 9cqw, 9px);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ball-paper, var(--island-paper)) 92%, var(--ball-accent, #7c5c34));
+  border: 1.3px solid color-mix(in srgb, var(--ball-accent, var(--island-brass)) 50%, var(--ball-outline));
+  box-shadow: 0 3px 9px rgba(24, 18, 12, 0.18);
+  color: var(--ball-readout, var(--island-ink));
+}
+
 .ball-spirit-readout[data-urgent] {
-  background: var(--island-danger, #9f4132);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--island-danger, #b84233) 92%, #ff9d8d) 0%, var(--island-danger, #9f4132) 100%);
+  border-color: rgba(255, 255, 255, 0.32);
   color: #fffdf9;
   box-shadow:
-    0 0 0 1.6px var(--ball-paper, var(--island-paper)),
-    0 2px 6px color-mix(in srgb, var(--island-danger, #9f4132) 45%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 3px 9px color-mix(in srgb, var(--island-danger, #9f4132) 42%, transparent);
 }
 
 .ball-spirit-readout[data-focus] {
-  background: var(--island-green, #385d4d);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--island-green, #385d4d) 90%, #86cfb0) 0%, var(--island-green, #325445) 100%);
+  border-color: rgba(255, 255, 255, 0.28);
   color: #f8fffb;
   box-shadow:
-    0 0 0 1.6px var(--ball-paper, var(--island-paper)),
-    0 2px 6px color-mix(in srgb, var(--island-green, #385d4d) 40%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 3px 9px color-mix(in srgb, var(--island-green, #385d4d) 38%, transparent);
 }
 
 .ball-spirit-layer[data-shape=capsule][data-has-readout] .ball-spirit-readout {
@@ -249,13 +291,59 @@
   max-width: 44%;
   padding: 0 7px;
   font-size: clamp(9.5px, 8.8cqw, 13px);
-  box-shadow: 0 1px 3px rgba(24, 18, 12, 0.16);
+  box-shadow: 0 1px 3px rgba(24, 18, 12, 0.14);
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .ball-spirit-breath {
+    animation: spirit-living-breath 3.8s ease-in-out infinite;
+  }
   .ball-spirit-acc-halo-float {
     animation: spirit-halo-float 3.2s ease-in-out infinite;
   }
+  .ball-spirit-headgear-react {
+    transform-origin: 50% 20%;
+    animation: spirit-headgear-twitch 420ms cubic-bezier(0.22, 1.35, 0.36, 1) 1;
+  }
+  .ball-spirit-readout[data-layout=orb][data-animate] {
+    animation: spirit-orb-bob 4.2s ease-in-out infinite;
+  }
+  .ball-spirit-zzz-group {
+    animation: spirit-float-up 2.8s ease-in-out infinite;
+  }
+  .ball-spirit-notes-group {
+    animation: spirit-float-up 2.2s ease-in-out infinite;
+  }
+  .ball-spirit-tears-group {
+    animation: spirit-tear-quiver 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes spirit-living-breath {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-0.9px); }
+}
+
+@keyframes spirit-headgear-twitch {
+  0% { transform: rotate(0deg) scale(1); }
+  35% { transform: rotate(-3.5deg) scale(1.04); }
+  70% { transform: rotate(2.2deg) scale(1.01); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+@keyframes spirit-orb-bob {
+  0%, 100% { margin-top: 0px; }
+  50% { margin-top: -2.6px; }
+}
+
+@keyframes spirit-float-up {
+  0%, 100% { transform: translateY(0px); opacity: 0.92; }
+  50% { transform: translateY(-2.4px); opacity: 0.65; }
+}
+
+@keyframes spirit-tear-quiver {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(1.1px); }
 }
 
 @keyframes spirit-halo-float {

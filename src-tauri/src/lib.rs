@@ -352,7 +352,11 @@ async fn apply_operation(
     }
     let apply_note_visibility = matches!(
         &operation,
-        Operation::SetArchived { .. } | Operation::SetTrashed { .. } | Operation::SetNoteWindow { .. }
+        Operation::SetArchived { .. }
+            | Operation::SetTrashed { .. }
+            | Operation::DeleteEntry { .. }
+            | Operation::EmptyTrash
+            | Operation::SetNoteWindow { .. }
     );
     let apply_window_settings = matches!(
         &operation,
@@ -371,6 +375,7 @@ async fn apply_operation(
         | Operation::SetDone { id, .. }
         | Operation::SetArchived { id, .. }
         | Operation::SetTrashed { id, .. }
+        | Operation::DeleteEntry { id }
         | Operation::SetPriority { id, .. }
         | Operation::SetChecklist { id, .. }
         | Operation::RestoreEntryHistory { id, .. }
@@ -379,7 +384,7 @@ async fn apply_operation(
     };
     let fts_sync_all = matches!(
         &operation,
-        Operation::SaveCategory { .. } | Operation::DeleteCategory { .. }
+        Operation::SaveCategory { .. } | Operation::DeleteCategory { .. } | Operation::EmptyTrash
     );
     let mut mutation = edit_claims::apply_entry_operation(&runtime, source.label(), generation, operation)?;
     mutation.snapshot.clear_entry_history();
@@ -704,6 +709,26 @@ pub(crate) fn editor_is_foreground(app: &tauri::AppHandle, mode: IslandMode) -> 
             || label.starts_with("note-")
             || (label == "main" && matches!(mode, IslandMode::Capture | IslandMode::CaptureSchedule
                 | IslandMode::CaptureReferences | IslandMode::CaptureReview | IslandMode::CaptureDetails | IslandMode::CapturePicker)))
+            && window.hwnd().is_ok_and(|handle| handle.0 as isize == owner)
+    })
+}
+
+/// 系统到期提醒仅在主面板快记录入时暂缓，避免用户开着纸笺中心工作台查看列表/月历时被永久吞掉到期提醒。
+fn popup_reminder_deferred(app: &tauri::AppHandle, mode: IslandMode) -> bool {
+    let Some(owner) = windowing::foreground_owner() else {
+        return false;
+    };
+    app.webview_windows().iter().any(|(label, window)| {
+        label == "main"
+            && matches!(
+                mode,
+                IslandMode::Capture
+                    | IslandMode::CaptureSchedule
+                    | IslandMode::CaptureReferences
+                    | IslandMode::CaptureReview
+                    | IslandMode::CaptureDetails
+                    | IslandMode::CapturePicker
+            )
             && window.hwnd().is_ok_and(|handle| handle.0 as isize == owner)
     })
 }
@@ -1210,7 +1235,7 @@ async fn export_backup(
         let name = if rescue {
             format!("悬笺救援-{stamp}.json")
         } else {
-            format!("悬笺备份-{stamp}.json")
+            format!("悬笺完整备份-{stamp}.zip")
         };
         let Some(path) = native_io::choose_backup(owner, Some(&name))? else {
             return Ok(None);
@@ -1318,6 +1343,7 @@ async fn export_markdown_vault(
     tauri::async_runtime::spawn_blocking(move || {
         let runtime = app.state::<Runtime>();
         ensure_not_restoring(&runtime)?;
+        flush_editors(&app, None)?;
         let destination = match target_dir {
             Some(raw) if !raw.trim().is_empty() => std::path::PathBuf::from(raw.trim()),
             _ => {
@@ -2109,6 +2135,7 @@ pub fn run() {
             open_markdown_link,
             attachments::save_markdown_image,
             attachments::read_markdown_image,
+            attachments::cleanup_orphan_attachments,
             export_backup,
             export_markdown_vault,
             export_trial_package,
@@ -2359,13 +2386,13 @@ pub fn run() {
                             if tick.focus_changed { let _ = reminder_app.emit("focus-changed", ()); }
                             if tick.focus_finished { let _ = reminder_app.emit("focus-finished", ()); }
                             pending_presentation |= tick.present;
-                            let (mode, monitor) = runtime.window.lock().ok()
-                                .map(|state| (state.mode, state.monitor.clone()))
-                                .unwrap_or((IslandMode::Compact, None));
+                            let mode = runtime.window.lock().ok()
+                                .map(|state| state.mode)
+                                .unwrap_or(IslandMode::Compact);
                             if pending_presentation
                                 && !runtime.sales_license.reminders_muted().unwrap_or(true)
-                                && !editor_is_foreground(&reminder_app, mode)
-                                && !windowing::fullscreen_on_selected(&main, monitor.as_deref()) {
+                                && !popup_reminder_deferred(&reminder_app, mode)
+                                && !windowing::fullscreen_on_any_monitor(&main) {
                                 let result = runtime.store.due().and_then(|due| {
                                     if due.is_empty() { Ok(()) } else { show_reminders(&reminder_app) }
                                 });

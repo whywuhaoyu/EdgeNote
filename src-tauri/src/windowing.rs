@@ -602,16 +602,21 @@ impl SpiritOuterAccessory {
                 if capsule {
                     (0, 0, 0)
                 } else {
-                    (0, 0, (side * 0.16).round() as i32)
+                    // 伴生悬浮小灵珠（4:30 外侧隔空）与隔空底标（6:00 悬空）均预留对称透明空气域。
+                    (
+                        (side * 0.30).round() as i32,
+                        0,
+                        (side * 0.36).round() as i32,
+                    )
                 }
             }
             _ => (
-                (side * 0.18).round() as i32,
+                (side * if capsule { 0.18 } else { 0.30 }).round() as i32,
                 (side * 0.22).round() as i32,
                 if capsule {
                     (side * 0.04).round() as i32
                 } else {
-                    (side * 0.16).round() as i32
+                    (side * 0.36).round() as i32
                 },
             ),
         }
@@ -913,14 +918,37 @@ unsafe fn create_floating_ball_region(
     let s = f64::from(bh);
     let w = frame.width;
     let h = frame.height;
-    // 非胶囊纸灵模式：将球体正底缘 6 点钟对称骑缝小铭牌纳入窗口轮廓，避免倒计时/数字与投影被裁切。
+    // 非胶囊纸灵模式：
+    // 1) 右下 4:30 方向隔空伴生小灵珠（与球体轮廓之间保留真实透明点击穿透空气缝隙）；
+    // 2) 正下方 6:00 方向隔空宽浮标（供专注倒计时/逾期等宽状态无裁切显示）。
     if shape != FloatingIslandShape::Capsule && frame.pad_bottom > 0 {
+        let orb_cx = bx + (s * 1.09).round() as i32;
+        let orb_cy = by + (s * 1.04).round() as i32;
+        let orb_hw = (s * 0.19).round() as i32;
+        let orb_hh = (s * 0.17).round() as i32;
+        let orb_r = (orb_hh * 2).max(2);
+        union_with(CreateRoundRectRgn(
+            (orb_cx - orb_hw).max(0),
+            (orb_cy - orb_hh).max(0),
+            (orb_cx + orb_hw).min(w + 1),
+            (orb_cy + orb_hh).min(h + 1),
+            orb_r,
+            orb_r,
+        ));
+
         let cx = bx + bw / 2;
-        let half_w = (s * 0.34).round() as i32;
-        let top = by + bh - (s * 0.14).round() as i32;
-        let bottom = (by + bh + frame.pad_bottom + 1).min(h + 1);
-        let r = (bottom - top).max(2);
-        union_with(CreateRoundRectRgn((cx - half_w).max(0), top, (cx + half_w).min(w + 1), bottom, r, r));
+        let half_w = (s * 0.40).round() as i32;
+        let pill_top = by + bh + (s * 0.06).round() as i32;
+        let pill_bottom = (by + bh + frame.pad_bottom + 1).min(h + 1);
+        let pill_r = (pill_bottom - pill_top).max(2);
+        union_with(CreateRoundRectRgn(
+            (cx - half_w).max(0),
+            pill_top,
+            (cx + half_w).min(w + 1),
+            pill_bottom,
+            pill_r,
+            pill_r,
+        ));
     }
     match outer {
         SpiritOuterAccessory::None | SpiritOuterAccessory::Base => {}
@@ -939,8 +967,9 @@ unsafe fn create_floating_ball_region(
             let ear_bottom = by + (s * 0.73).round() as i32;
             let ear_r = (s * 0.16).round() as i32;
             let ear_in = (s * 0.08).round() as i32;
-            union_with(CreateRoundRectRgn(0, ear_top, bx + ear_in, ear_bottom, ear_r, ear_r));
-            union_with(CreateRoundRectRgn(bx + bw - ear_in, ear_top, w + 1, ear_bottom, ear_r, ear_r));
+            let ear_out = (s * 0.20).round() as i32;
+            union_with(CreateRoundRectRgn((bx - ear_out).max(0), ear_top, bx + ear_in, ear_bottom, ear_r, ear_r));
+            union_with(CreateRoundRectRgn(bx + bw - ear_in, ear_top, (bx + bw + ear_out).min(w + 1), ear_bottom, ear_r, ear_r));
         }
         SpiritOuterAccessory::Sprout => {
             let cx = bx + bw / 2;
@@ -1020,7 +1049,7 @@ fn arrange_island_on_ui(
     let compact_edge = compact_edge_geometry(dock, edge_strip, liquid_edge, island_width, island_side_length);
     let (width, height) = match mode {
         IslandMode::Peek => (f64::from(island_panel_width), f64::from(island_panel_height)),
-        IslandMode::FloatMenu => (216.0, if outer_accessory != SpiritOuterAccessory::None { 212.0 } else { 134.0 }),
+        IslandMode::FloatMenu => (216.0, if outer_accessory != SpiritOuterAccessory::None { 212.0 } else { 164.0 }),
         IslandMode::FloatMenuPicker => (236.0, 252.0),
         IslandMode::Capture | IslandMode::CaptureSchedule | IslandMode::CaptureReferences
         | IslandMode::CaptureReview | IslandMode::CaptureDetails => (576.0, 320.0),
@@ -1327,21 +1356,23 @@ mod edge_tests {
         unsafe {
             let region = create_floating_ball_region(FloatingIslandShape::Circle, &hp, SpiritOuterAccessory::Headphones);
             assert!(!region.is_null());
-            // 球心、左耳罩、头梁顶端与底缘骑缝铭牌均在有效窗口轮廓内，而左下透明角落保持点击穿透。
+            // 球心、左耳罩、头梁顶端、4:30 伴生小灵珠与 6:00 悬空浮标均在有效轮廓内，左下透明角保持点击穿透。
             assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top + 40), 0);
-            assert_ne!(PtInRegion(region, 3, hp.pad_top + 40), 0);
+            assert_ne!(PtInRegion(region, hp.pad_x - 10, hp.pad_top + 40), 0);
             assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top - 6), 0);
+            assert_ne!(PtInRegion(region, hp.pad_x + 87, hp.pad_top + 83), 0);
             assert_ne!(PtInRegion(region, hp.pad_x + 40, hp.pad_top + 80 + hp.pad_bottom / 2), 0);
             assert_eq!(PtInRegion(region, 2, hp.height - 2), 0);
             DeleteObject(region);
 
-            // 无外置头饰的纸灵基座也包含底缘铭牌，且猫耳/光环在顶端可命中。
+            // 无外置头饰的纸灵基座对称预留左右与底部透明域，包含 4:30 伴生灵珠，且左下角穿透。
             let base_spirit = FloatingFrame::new(area, 1.0, 80, FloatingIslandShape::Circle, SpiritOuterAccessory::Base);
-            assert_eq!(base_spirit.pad_x, 0);
+            assert!(base_spirit.pad_x > 0);
             assert_eq!(base_spirit.pad_top, 0);
             assert!(base_spirit.pad_bottom > 0);
             let base_rgn = create_floating_ball_region(FloatingIslandShape::Circle, &base_spirit, SpiritOuterAccessory::Base);
-            assert_ne!(PtInRegion(base_rgn, 40, 80 + base_spirit.pad_bottom / 2), 0);
+            assert_ne!(PtInRegion(base_rgn, base_spirit.pad_x + 87, 83), 0);
+            assert_ne!(PtInRegion(base_rgn, base_spirit.pad_x + 40, 80 + base_spirit.pad_bottom / 2), 0);
             assert_eq!(PtInRegion(base_rgn, 2, base_spirit.height - 2), 0);
             DeleteObject(base_rgn);
 
@@ -1689,6 +1720,44 @@ pub fn activate_window(window: &WebviewWindow) -> Result<(), String> {
 
 pub fn fullscreen_on_selected(window: &WebviewWindow, selected: Option<&str>) -> bool {
     fullscreen_on_placement(window, &[selected])
+}
+
+/// 检查当前前台窗口是否在其所在任意显示器上处于无边框/独占全屏状态（避免副屏全屏打游戏或演示 PPT 时被提醒弹窗打断）。
+pub fn fullscreen_on_any_monitor(window: &WebviewWindow) -> bool {
+    let own = match window.hwnd() {
+        Ok(hwnd) => hwnd.0,
+        Err(_) => return false,
+    };
+    unsafe {
+        let foreground = GetForegroundWindow();
+        if foreground == null_mut()
+            || foreground == own
+            || IsWindowVisible(foreground) == 0
+            || IsZoomed(foreground) != 0
+        {
+            return false;
+        }
+        let mut class_name = [0u16; 80];
+        let len = GetClassNameW(foreground, class_name.as_mut_ptr(), class_name.len() as i32);
+        let class_name = String::from_utf16_lossy(&class_name[..len.max(0) as usize]);
+        if matches!(class_name.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+            return false;
+        }
+        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return false;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        let mut rect: RECT = std::mem::zeroed();
+        if GetMonitorInfoW(monitor, &mut info) == 0 || GetWindowRect(foreground, &mut rect) == 0 {
+            return false;
+        }
+        rect.left <= info.rcMonitor.left
+            && rect.top <= info.rcMonitor.top
+            && rect.right >= info.rcMonitor.right
+            && rect.bottom >= info.rcMonitor.bottom
+    }
 }
 
 pub fn fullscreen_on_placement(window: &WebviewWindow, selected: &[Option<&str>]) -> bool {

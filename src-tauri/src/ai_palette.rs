@@ -1191,7 +1191,7 @@ fn parse_paper_draft(bytes: &[u8]) -> Result<GeneratedPaperDraft, String> {
     let title = draft.title.trim();
     let body = draft.body.trim_matches(['\r', '\n']);
     if !valid_text(title, 1, 48) || title.contains(['\u{2028}', '\u{2029}'])
-        || body.trim().is_empty() || body.chars().count() > 1_800
+        || body.trim().is_empty() || body.chars().count() > 4_000
         || body.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
     {
         return Err(PAPER_DRAFT_FORMAT_ERROR.into());
@@ -1207,7 +1207,9 @@ pub(crate) async fn generate_paper_draft(
     check_window(&window)?;
     let kind = if matches!(request.paper_kind, Some(PaperKind::Template)) { Kind::Template } else { Kind::Note };
     let prompt = if kind == Kind::Template { PAPER_TEMPLATE_PROMPT } else { PAPER_DRAFT_PROMPT };
-    generate_work(&window, &request, kind, 420, prompt, PAPER_DRAFT_FORMAT_ERROR, parse_paper_draft).await
+    // 整理现有长纸笺时可能包含较长正文，放宽至 9000 字避免长文整理必报错。
+    let limit = if kind == Kind::Template { 1_200 } else { 9_000 };
+    generate_work(&window, &request, kind, limit, prompt, PAPER_DRAFT_FORMAT_ERROR, parse_paper_draft).await
 }
 
 fn suggestion_prompt(target: SuggestionTarget, direction: &str, variation: &str, previous: &str, recent: &[RecentSuggestion])

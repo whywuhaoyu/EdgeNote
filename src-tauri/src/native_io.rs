@@ -221,9 +221,19 @@ pub fn set_autostart(directory: &Path, enabled: bool) -> Result<AutostartStatus,
 
 pub fn choose_backup(owner: HWND, export: Option<&str>) -> Result<Option<PathBuf>, String> {
     let title = if export.is_some() { "保存悬笺备份" } else { "选择悬笺备份" };
-    let filter = if export.is_some() { "悬笺备份（*.json）\0*.json\0" }
-        else { "悬笺备份（*.json、*.json.bak）\0*.json;*.json.bak\0" };
-    choose_path(owner, title, filter, Some("json"), export)
+    let default_ext = export
+        .and_then(|name| Path::new(name).extension().and_then(|ext| ext.to_str()))
+        .unwrap_or("zip");
+    let filter = if export.is_some() {
+        if default_ext.eq_ignore_ascii_case("json") {
+            "悬笺 JSON 备份（*.json）\0*.json\0悬笺完整备份包（含图片，*.zip）\0*.zip\0"
+        } else {
+            "悬笺完整备份包（含图片，*.zip）\0*.zip\0悬笺 JSON 备份（*.json）\0*.json\0"
+        }
+    } else {
+        "悬笺备份（*.zip、*.json、*.json.bak）\0*.zip;*.json;*.json.bak\0"
+    };
+    choose_path(owner, title, filter, Some(default_ext), export)
 }
 
 pub fn choose_ball_design(owner: HWND, export: Option<&str>) -> Result<Option<PathBuf>, String> {

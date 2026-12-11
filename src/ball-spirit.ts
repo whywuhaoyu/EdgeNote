@@ -105,7 +105,7 @@ export function evaluateSpiritCompatibility(input: {
   };
 }
 
-export type SpiritHoverMood = 'happy' | 'wink' | 'star' | 'shy' | 'pout' | 'smug' | 'love' | 'curious';
+export type SpiritHoverMood = 'happy' | 'wink' | 'star' | 'shy' | 'pout' | 'smug' | 'love' | 'curious' | 'proud' | 'peek';
 
 export type SpiritMood =
   | SpiritHoverMood
@@ -113,11 +113,15 @@ export type SpiritMood =
   | 'focus'
   | 'surprised'
   | 'worried'
+  | 'teary'
+  | 'yawn'
   | 'sleepy'
   | 'celebrate'
-  | 'dizzy';
+  | 'dizzy'
+  | 'idea'
+  | 'vibing';
 
-export type SpiritMouthKind = 'none' | 'gentle' | 'flat' | 'cat' | 'grin' | 'openO' | 'frown' | 'wavy' | 'smirk';
+export type SpiritMouthKind = 'none' | 'gentle' | 'flat' | 'cat' | 'grin' | 'openO' | 'yawn' | 'frown' | 'wavy' | 'smirk';
 
 export type SpiritInteraction = 'hover' | 'pressed' | 'dragging' | 'settled';
 
@@ -130,9 +134,11 @@ export const SPIRIT_HOVER_MOODS: readonly SpiritHoverMood[] = [
   'smug',
   'love',
   'curious',
+  'proud',
+  'peek',
 ];
 
-export const SPIRIT_IDLE_MICRO_MOODS: readonly SpiritMood[] = ['happy', 'wink', 'pout', 'smug', 'shy'];
+export const SPIRIT_IDLE_MICRO_MOODS: readonly SpiritMood[] = ['happy', 'wink', 'pout', 'smug', 'shy', 'vibing', 'peek', 'idea'];
 export const SPIRIT_DROWSY_DELAY_MS = 60_000;
 export const SPIRIT_CELEBRATE_MS = 1_650;
 export const SPIRIT_SETTLED_MS = 950;
@@ -210,6 +216,7 @@ export function spiritMouthForMood(mood: SpiritMood): SpiritMouthKind {
     case 'happy':
     case 'love':
     case 'wink':
+    case 'vibing':
       return 'cat';
     case 'celebrate':
     case 'star':
@@ -218,17 +225,23 @@ export function spiritMouthForMood(mood: SpiritMood): SpiritMouthKind {
     case 'pout':
       return 'flat';
     case 'smug':
+    case 'proud':
       return 'smirk';
     case 'surprised':
     case 'sleepy':
+    case 'idea':
       return 'openO';
+    case 'yawn':
+      return 'yawn';
     case 'worried':
       return 'frown';
     case 'squish':
     case 'dizzy':
+    case 'teary':
       return 'wavy';
     case 'shy':
     case 'curious':
+    case 'peek':
     default:
       return 'gentle';
   }
@@ -465,6 +478,95 @@ export function spiritTargetPose(
       base.lidTiltR = -0.88;
       base.tilt = -2.5;
       break;
+    case 'teary':
+      base.gazeX = hasPointer ? px * 0.4 : 0;
+      base.gazeY = 0.12;
+      base.openL = 1.18;
+      base.openR = 1.18;
+      base.widthL = 1.12;
+      base.widthR = 1.12;
+      base.browL = 0.62;
+      base.browR = 0.62;
+      base.lidTopL = 0.24;
+      base.lidTopR = 0.24;
+      base.lidTiltL = -0.95;
+      base.lidTiltR = -0.95;
+      base.lidBottom = 0.16;
+      base.squishX = 0.98;
+      base.squishY = 1.03;
+      base.tilt = -4;
+      base.blush = 0.52;
+      base.sparkle = 0.7;
+      break;
+    case 'yawn':
+      base.gazeX = 0;
+      base.gazeY = 0.08;
+      base.openL = 0.22;
+      base.openR = 0.22;
+      base.widthL = 1.14;
+      base.widthR = 1.14;
+      base.browL = 0.5;
+      base.browR = 0.5;
+      base.squishX = 0.94;
+      base.squishY = 1.08;
+      base.tilt = 3.5;
+      base.blush = 0.36;
+      break;
+    case 'proud':
+      base.gazeX = hasPointer ? px * 0.45 : 0.12;
+      base.gazeY = -0.18;
+      base.openL = 0.88;
+      base.openR = 0.88;
+      base.widthL = 1.12;
+      base.widthR = 1.12;
+      base.browL = 0.65;
+      base.browR = 0.65;
+      base.lidBottom = 0.28;
+      base.squishX = 1.04;
+      base.squishY = 0.97;
+      base.tilt = -4.5;
+      base.blush = 0.62;
+      base.sparkle = 0.8;
+      break;
+    case 'idea':
+      base.gazeX = hasPointer ? px * 0.45 : 0.28;
+      base.gazeY = -0.22;
+      base.openL = 1.2;
+      base.openR = 1.2;
+      base.widthL = 1.1;
+      base.widthR = 1.1;
+      base.browL = 0.78;
+      base.browR = 0.78;
+      base.squishX = 0.96;
+      base.squishY = 1.06;
+      base.tilt = 4;
+      base.blush = 0.35;
+      base.sparkle = 0.95;
+      break;
+    case 'vibing':
+      base.gazeX = 0;
+      base.gazeY = 0.05;
+      base.openL = 0.76;
+      base.openR = 0.76;
+      base.widthL = 1.12;
+      base.widthR = 1.12;
+      base.browL = 0.32;
+      base.browR = 0.32;
+      base.tilt = -5.5;
+      base.blush = 0.56;
+      break;
+    case 'peek':
+      base.gazeX = hasPointer ? clamp(px * 0.9, -0.9, 0.9) : 0.72;
+      base.gazeY = hasPointer ? clamp(py * 0.6, -0.6, 0.6) : -0.1;
+      base.openL = 1.08;
+      base.openR = 1.08;
+      base.widthL = 1.06;
+      base.widthR = 1.06;
+      base.browL = -0.05;
+      base.browR = 0.55;
+      base.tilt = 9.5;
+      base.blush = 0.28;
+      break;
     case 'sleepy':
       base.gazeX = 0;
       base.gazeY = 0.34;
@@ -513,7 +615,7 @@ export function spiritTargetPose(
       break;
   }
 
-  if (blink > 0.01 && mood !== 'happy' && mood !== 'celebrate' && mood !== 'dizzy') {
+  if (blink > 0.01 && mood !== 'happy' && mood !== 'celebrate' && mood !== 'dizzy' && mood !== 'proud' && mood !== 'vibing' && mood !== 'yawn') {
     const factor = 1 - blink * 0.9;
     base.openL = Math.max(0.08, base.openL * factor);
     if (mood !== 'wink') {

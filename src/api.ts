@@ -259,18 +259,40 @@ export function openEntryReference(entryId: string, index: number, target: strin
 export function exportBackupFile(rescue = false): Promise<string | null> { return invoke('export_backup', { rescue }); }
 export function exportTrialPackage(): Promise<string | null> { return invoke('export_trial_package'); }
 export function previewBackup(): Promise<BackupPreview | null> { return invoke('preview_backup'); }
-export function restoreBackup(preview: BackupPreview): Promise<Mutation> {
-  return invoke('restore_backup', { path: preview.path, generation: preview.generation, expectedRevision: preview.revision });
+export async function restoreBackup(preview: BackupPreview): Promise<Mutation> {
+  const result = await invoke<Mutation>('restore_backup', { path: preview.path, generation: preview.generation, expectedRevision: preview.revision });
+  clearMarkdownImageCache();
+  return result;
 }
 export function getLibraryInfo(): Promise<LibraryInfo> { return invoke('library_info'); }
 export function openLibraryDirectory(): Promise<void> { return invoke('open_library_directory'); }
 export function previewLibrary(rollback: boolean): Promise<LibraryPreview | null> { return invoke('preview_library', { rollback }); }
-export function switchLibrary(token: number): Promise<Mutation> { return invoke('switch_library', { token }); }
+export async function switchLibrary(token: number): Promise<Mutation> {
+  const result = await invoke<Mutation>('switch_library', { token });
+  clearMarkdownImageCache();
+  return result;
+}
 export function getEntryHistory(entryId: string, generation: number): Promise<EntryHistoryRecord[]> {
   return invoke('entry_history', { entryId, generation });
 }
 
+const MAX_MARKDOWN_IMAGE_CACHE = 120;
 const markdownImageCache = new Map<string, Promise<string>>();
+
+export function clearMarkdownImageCache(): void {
+  markdownImageCache.clear();
+}
+
+export interface AttachmentCleanupResult {
+  removedCount: number;
+  reclaimedBytes: number;
+  keptCount: number;
+}
+
+export function cleanupOrphanAttachments(): Promise<AttachmentCleanupResult> {
+  if (!isDesktop) return Promise.resolve({ removedCount: 0, reclaimedBytes: 0, keptCount: 0 });
+  return invoke<AttachmentCleanupResult>('cleanup_orphan_attachments');
+}
 
 export function saveMarkdownImage(dataBase64: string): Promise<string> {
   if (!isDesktop) return Promise.resolve(dataBase64);
@@ -280,7 +302,12 @@ export function saveMarkdownImage(dataBase64: string): Promise<string> {
 export function readMarkdownImage(asset: string): Promise<string> {
   if (!asset.startsWith('edgenote-asset://')) return Promise.resolve(asset);
   const cached = markdownImageCache.get(asset);
-  if (cached) return cached;
+  if (cached) {
+    // 轻量 LRU：命中移至末尾，避免长期运行内存无上限膨胀。
+    markdownImageCache.delete(asset);
+    markdownImageCache.set(asset, cached);
+    return cached;
+  }
   const req = isDesktop
     ? invoke<string>('read_markdown_image', { asset }).catch(err => {
         markdownImageCache.delete(asset);
@@ -288,6 +315,10 @@ export function readMarkdownImage(asset: string): Promise<string> {
       })
     : Promise.reject(new Error('仅桌面端支持本地附件'));
   markdownImageCache.set(asset, req);
+  if (markdownImageCache.size > MAX_MARKDOWN_IMAGE_CACHE) {
+    const oldest = markdownImageCache.keys().next().value;
+    if (oldest) markdownImageCache.delete(oldest);
+  }
   return req;
 }
 

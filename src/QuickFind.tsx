@@ -108,6 +108,7 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
   const composing = useRef(false);
   const pending = useRef(false);
   const session = useRef(0);
+  const ftsTicket = useRef(0);
   const priorGeneration = useRef<number>();
 
   useEffect(() => {
@@ -133,14 +134,17 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
   useEffect(() => {
     const trimmed = query.trim();
     if (!isDesktop || commandMode || !trimmed || trimmed.startsWith('#') || trimmed.startsWith('＃')) {
+      ++ftsTicket.current;
       setFtsHits(null);
       return;
     }
-    let cancelled = false;
-    void searchEntriesFts(trimmed, includeArchived, resultLimit)
-      .then(hits => { if (!cancelled) setFtsHits(hits.length ? hits : null); })
-      .catch(() => { if (!cancelled) setFtsHits(null); });
-    return () => { cancelled = true; };
+    const ticket = ++ftsTicket.current;
+    const timer = window.setTimeout(() => {
+      void searchEntriesFts(trimmed, includeArchived, resultLimit)
+        .then(hits => { if (ftsTicket.current === ticket) setFtsHits(hits.length ? hits : null); })
+        .catch(() => { if (ftsTicket.current === ticket) setFtsHits(null); });
+    }, 120);
+    return () => { window.clearTimeout(timer); };
   }, [commandMode, includeArchived, query, snapshot?.generation, snapshot?.revision]);
 
   const generation = snapshot?.generation;
@@ -177,26 +181,36 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
   const entryChoices: PaletteChoice[] = useMemo(() => {
     if (generation === undefined || commandMode || !searching) return [];
     const byId = new Map<string, PaletteChoice>();
+    const ftsOrder = new Map<string, { idx: number; hit: FtsSearchHit }>();
+    if (ftsHits) {
+      ftsHits.forEach((hit, idx) => ftsOrder.set(hit.id, { idx, hit }));
+    }
     for (const match of localMatches) {
+      const fts = ftsOrder.get(match.id);
+      const rank = match.exactTitle
+        ? 0
+        : fts
+          ? 1.5 + fts.idx * 0.001
+          : 2.2;
       byId.set(match.id, {
         key: `entry-${generation}-${match.id}`,
         title: match.title,
-        rank: match.exactTitle ? 0 : 2,
+        rank,
         icon: match.kind === 'task' ? 'check' : 'note',
         category: match.category,
         archived: match.archived,
-        snippet: match.snippet,
+        snippet: match.snippet || fts?.hit.snippet || '',
         updatedAt: match.updatedAt,
         target: { kind: 'entry', id: match.id, generation, includeArchived },
       });
     }
     if (ftsHits) {
-      for (const hit of ftsHits) {
+      ftsHits.forEach((hit, idx) => {
         if (!byId.has(hit.id)) {
           byId.set(hit.id, {
             key: `entry-${generation}-${hit.id}`,
             title: hit.title,
-            rank: 2.5,
+            rank: 2.5 + idx * 0.001,
             icon: hit.kind === 'task' ? 'check' : 'note',
             category: hit.category,
             archived: hit.archived,
@@ -205,7 +219,7 @@ function QuickFindContent({ request, syncIssue }: { request: QuickFindRequest | 
             target: { kind: 'entry', id: hit.id, generation, includeArchived },
           });
         }
-      }
+      });
     }
     return [...byId.values()];
   }, [commandMode, ftsHits, generation, includeArchived, localMatches, searching]);

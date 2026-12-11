@@ -274,8 +274,8 @@ impl ReminderLedger {
             }
             "snooze" => {
                 let minutes = minutes
-                    .filter(|value| matches!(value, 5 | 10 | 15))
-                    .ok_or("稍后提醒只支持 5、10 或 15 分钟。")?;
+                    .filter(|value| (1..=2880).contains(value))
+                    .ok_or("稍后提醒支持 1 分钟至 48 小时内的延后时长。")?;
                 receipt.status = "snoozed".into();
                 receipt.snooze_until = Some(Local::now().timestamp() + i64::from(minutes) * 60);
             }
@@ -386,7 +386,7 @@ fn is_workday(date: NaiveDate) -> bool {
 }
 
 fn rolls_forward(date: NaiveDate) -> bool {
-    WORK_YEARS.contains_key(&date.year()) && !is_workday(date)
+    !is_workday(date)
 }
 
 fn effective_date(rule: &Schedule, mut original: NaiveDate) -> Option<NaiveDate> {
@@ -719,5 +719,56 @@ mod tests {
         data.items[0].overrides.get_mut("2026-12-10").unwrap().remind = Some(false);
         assert!(due_at(&data.items[0], parse_date("2026-12-10").unwrap()).is_none());
         assert!(due_at(&data.items[0], parse_date("2026-12-17").unwrap()).is_some());
+    }
+
+    #[test]
+    fn supports_extended_snooze_and_weekend_rollover_beyond_calendar_years() {
+        let mut rule = schedule("2028-01-08", "daily");
+        rule.shift_holidays = true;
+        // 2028-01-08 为周六，无内置法定日历时按周末顺延至周一 2028-01-10
+        assert_eq!(
+            effective_date(&rule, parse_date("2028-01-08").unwrap()),
+            Some(parse_date("2028-01-10").unwrap())
+        );
+
+        let mut ledger = ReminderLedger::default();
+        ledger.receipts.push(Receipt {
+            key: "a/2026-12-10".into(),
+            item_id: "a".into(),
+            schedule_key: String::new(),
+            occurrence: "2026-12-10T09:00:00+08:00".into(),
+            occurrence_date: "2026-12-10".into(),
+            status: "pending".into(),
+            snooze_until: None,
+            dismissed_occurrence: None,
+        });
+        assert!(ledger.act("a/2026-12-10", "snooze", Some(60)).unwrap());
+        assert_eq!(ledger.receipts[0].status, "snoozed");
+        assert!(ledger.receipts[0].snooze_until.is_some());
+
+        ledger.receipts.push(Receipt {
+            key: "b/2026-12-10".into(),
+            item_id: "b".into(),
+            schedule_key: String::new(),
+            occurrence: "2026-12-10T09:00:00+08:00".into(),
+            occurrence_date: "2026-12-10".into(),
+            status: "pending".into(),
+            snooze_until: None,
+            dismissed_occurrence: None,
+        });
+        assert!(ledger.act("b/2026-12-10", "snooze", Some(720)).unwrap());
+
+        ledger.receipts.push(Receipt {
+            key: "c/2026-12-10".into(),
+            item_id: "c".into(),
+            schedule_key: String::new(),
+            occurrence: "2026-12-10T09:00:00+08:00".into(),
+            occurrence_date: "2026-12-10".into(),
+            status: "pending".into(),
+            snooze_until: None,
+            dismissed_occurrence: None,
+        });
+        assert!(ledger.act("c/2026-12-10", "snooze", Some(0)).is_err());
+        assert!(ledger.act("c/2026-12-10", "snooze", Some(5000)).is_err());
     }
 }

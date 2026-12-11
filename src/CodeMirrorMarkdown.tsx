@@ -59,6 +59,7 @@ export interface CodeMirrorMarkdownProps {
   onEdit: (text: string, styles: TextStyleSpan[]) => void;
   toolbarActions?: ReactNode;
   wikiTargets?: readonly { id: string; title: string }[];
+  onOpenWikiLink?: (targetTitle: string) => void;
   renderPreview?: (value: string, onToggleTask: (taskIndex: number) => void) => ReactNode;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void;
   onCompositionStart?: () => void;
@@ -488,6 +489,7 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
   onEdit,
   toolbarActions,
   wikiTargets = [],
+  onOpenWikiLink,
   renderPreview,
   onKeyDown,
   onCompositionStart,
@@ -499,7 +501,16 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [mode, setMode] = useState<MarkdownEditorMode>('live');
+  const [mode, setMode] = useState<MarkdownEditorMode>(() => {
+    try {
+      const saved = localStorage.getItem('edgenote-md-editor-mode');
+      if (saved === 'live' || saved === 'source' || saved === 'split') return saved;
+    } catch { /* ignore */ }
+    return 'live';
+  });
+  useEffect(() => {
+    try { localStorage.setItem('edgenote-md-editor-mode', mode); } catch { /* ignore */ }
+  }, [mode]);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [headingMenuOpen, setHeadingMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -534,8 +545,8 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
   const colorCompartment = useRef(new Compartment()).current;
   const placeholderCompartment = useRef(new Compartment()).current;
 
-  const latestProps = useRef({ value, text, textStyles, start, maxLength, disabled, readOnly, writeText, onEdit, wikiTargets, onKeyDown, onCompositionStart, onCompositionEnd, onBlur, onFocus });
-  latestProps.current = { value, text, textStyles, start, maxLength, disabled, readOnly, writeText, onEdit, wikiTargets, onKeyDown, onCompositionStart, onCompositionEnd, onBlur, onFocus };
+  const latestProps = useRef({ value, text, textStyles, start, maxLength, disabled, readOnly, writeText, onEdit, wikiTargets, onOpenWikiLink, onKeyDown, onCompositionStart, onCompositionEnd, onBlur, onFocus });
+  latestProps.current = { value, text, textStyles, start, maxLength, disabled, readOnly, writeText, onEdit, wikiTargets, onOpenWikiLink, onKeyDown, onCompositionStart, onCompositionEnd, onBlur, onFocus };
 
   const slashRef = useRef(slashMenu);
   slashRef.current = slashMenu;
@@ -913,11 +924,40 @@ const CodeMirrorMarkdown = forwardRef<HTMLTextAreaElement, CodeMirrorMarkdownPro
       keydown(event) {
         latestProps.current.onKeyDown?.(event as unknown as ReactKeyboardEvent<HTMLTextAreaElement>);
       },
+      mousedown(event, view) {
+        if (!(event.ctrlKey || event.metaKey) || event.button !== 0) return false;
+        const onOpen = latestProps.current.onOpenWikiLink;
+        if (!onOpen) return false;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos === null) return false;
+        const line = view.state.doc.lineAt(pos);
+        const offset = pos - line.from;
+        const pattern = /\[\[([^\[\]\r\n]+?)\]\]/g;
+        let match: RegExpExecArray | null;
+        while ((match = pattern.exec(line.text)) !== null) {
+          const start = match.index;
+          const end = start + match[0].length;
+          if (offset >= start && offset <= end) {
+            const raw = match[1].trim();
+            const target = (raw.split('|')[0] ?? '').trim();
+            if (target) {
+              event.preventDefault();
+              event.stopPropagation();
+              onOpen(target);
+              return true;
+            }
+          }
+        }
+        return false;
+      },
       focus() {
         latestProps.current.onFocus?.();
       },
       blur() {
-        window.setTimeout(() => setSlashMenu(null), 150);
+        window.setTimeout(() => {
+          setSlashMenu(null);
+          setWikiMenu(null);
+        }, 150);
         latestProps.current.onBlur?.();
       },
     });

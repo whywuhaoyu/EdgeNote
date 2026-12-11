@@ -58,7 +58,7 @@ export function effectiveDay(schedule: Schedule, original: string): string {
   if (!schedule.shiftHolidays) return original;
   let day = parseDay(original);
   if (!day) return original;
-  while (hasWorkCalendar(day.getFullYear()) && !isChinaWorkday(day)) day = offsetDay(day, 1);
+  while (!isChinaWorkday(day)) day = offsetDay(day, 1);
   return dateKey(day);
 }
 
@@ -66,7 +66,7 @@ export function effectiveDay(schedule: Schedule, original: string): string {
 function shiftFloor(date: Date): Date {
   let floor = date;
   let prior = offsetDay(floor, -1);
-  while (hasWorkCalendar(prior.getFullYear()) && !isChinaWorkday(prior)) {
+  while (!isChinaWorkday(prior)) {
     floor = prior;
     prior = offsetDay(prior, -1);
   }

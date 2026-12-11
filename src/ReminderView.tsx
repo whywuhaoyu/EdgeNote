@@ -13,6 +13,13 @@ interface DueReminder { key: string; item: Entry; occurrence: string; occurrence
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const weekdayFormat = new Intl.DateTimeFormat('zh-CN', { weekday: 'short' });
 
+function minutesUntilTomorrowMorning(): number {
+  const now = new Date();
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+  const diff = Math.round((target.getTime() - now.getTime()) / 60_000);
+  return Math.max(15, Math.min(2880, diff));
+}
+
 export default function ReminderView() {
   const [items, setItems] = useState<DueReminder[] | null>(null);
   const [error, setError] = useState('');
@@ -107,8 +114,16 @@ export default function ReminderView() {
               <div className="reminder-card-actions">
                 <div className="reminder-quick-actions">
                   <button type="button" className={featured ? 'reminder-confirm' : 'reminder-delay'} disabled={actionDisabled} onClick={() => { void handle(key, 'complete'); }}><Icon name="check" size={15} />完成本次</button>
-                  <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 5); }}>5 分钟后</button>
-                  {featured && <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 15); }}>15 分钟后</button>}
+                  {featured ? <>
+                    <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 5); }}>5 分钟后</button>
+                    <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 15); }}>15 分钟后</button>
+                    <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 30); }}>30 分钟后</button>
+                    <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 60); }}>1 小时后</button>
+                    <button type="button" className="reminder-delay reminder-delay-wide" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', minutesUntilTomorrowMorning()); }}>明早 09:00</button>
+                  </> : <>
+                    <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 15); }}>15 分钟后</button>
+                    <button type="button" className="reminder-delay" disabled={actionDisabled} onClick={() => { void handle(key, 'snooze', 60); }}>1 小时后</button>
+                  </>}
                 </div>
                 <div className="reminder-other-actions">
                   <button type="button" className="reminder-action" onClick={() => { void openWorkbench(item.id).catch(reason => setError(`无法打开纸笺：${String(reason)}`)); }}>打开纸笺<Icon name="arrow" size={14} /></button>

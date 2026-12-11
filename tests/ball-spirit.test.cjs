@@ -143,3 +143,37 @@ test('evaluateSpiritCompatibility enforces 3-tier mutual exclusion and graceful 
   assert.equal(offCompat.suspendDesignLayers, false);
   assert.equal(offCompat.useSpiritMask, false);
 });
+
+test('six new moods (yawn, teary, proud, idea, vibing, peek) have distinct poses, mouths, and blink guards', () => {
+  const yawnOpen = spirit.spiritTargetPose('yawn', { blink: 0 });
+  const yawnBlink = spirit.spiritTargetPose('yawn', { blink: 1 });
+  const teary = spirit.spiritTargetPose('teary');
+  const proudOpen = spirit.spiritTargetPose('proud', { blink: 0 });
+  const proudBlink = spirit.spiritTargetPose('proud', { blink: 1 });
+  const idea = spirit.spiritTargetPose('idea');
+  const vibingOpen = spirit.spiritTargetPose('vibing', { blink: 0 });
+  const vibingBlink = spirit.spiritTargetPose('vibing', { blink: 1 });
+  const peek = spirit.spiritTargetPose('peek');
+
+  assert.equal(spirit.spiritMouthForMood('yawn'), 'yawn');
+  assert.equal(spirit.spiritMouthForMood('teary'), 'wavy');
+  assert.equal(spirit.spiritMouthForMood('proud'), 'smirk');
+  assert.equal(spirit.spiritMouthForMood('idea'), 'openO');
+  assert.equal(spirit.spiritMouthForMood('vibing'), 'cat');
+  assert.equal(spirit.spiritMouthForMood('peek'), 'gentle');
+
+  // 闭眼/眯眼型新表情在 blink=1 时不受眨眼系数二次压扁
+  assert.equal(yawnBlink.openL, yawnOpen.openL);
+  assert.equal(proudBlink.openL, proudOpen.openL);
+  assert.equal(vibingBlink.openL, vibingOpen.openL);
+  // 委屈、灵光、偷看拥有清晰区分的眉眼与歪头特征
+  assert.ok(teary.lidTiltL < -0.8 && teary.browL > 0.5 && teary.sparkle > 0.5);
+  assert.ok(idea.openL > 1.1 && idea.browL > 0.7 && idea.sparkle > 0.9);
+  assert.ok(peek.gazeX > 0.6 && peek.tilt > 8 && peek.browR > peek.browL);
+  // 悬停/发呆池已收录新表情
+  assert.ok(spirit.SPIRIT_HOVER_MOODS.includes('proud'));
+  assert.ok(spirit.SPIRIT_HOVER_MOODS.includes('peek'));
+  assert.ok(spirit.SPIRIT_IDLE_MICRO_MOODS.includes('idea'));
+  assert.ok(spirit.SPIRIT_IDLE_MICRO_MOODS.includes('vibing'));
+  assert.ok(spirit.SPIRIT_IDLE_MICRO_MOODS.includes('peek'));
+});

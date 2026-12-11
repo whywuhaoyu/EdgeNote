@@ -186,6 +186,7 @@
 .reminder-featured .reminder-quick-actions button { min-height: 33px; font-weight: 500; }
 .reminder-confirm { background: var(--reminder-button); color: var(--reminder-on-button); }
 .reminder-featured .reminder-quick-actions .reminder-confirm { grid-column: 1 / -1; min-height: 40px; font-size: 1.4rem; font-weight: 600; }
+.reminder-featured .reminder-quick-actions .reminder-delay-wide { grid-column: 1 / -1; }
 .reminder-confirm:hover:not(:disabled) {
   background: color-mix(in srgb, var(--reminder-button) 87%, var(--reminder-on-button));
 }

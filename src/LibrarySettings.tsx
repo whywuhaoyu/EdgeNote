@@ -23,6 +23,7 @@ export default function LibrarySettings({ children, busy, onChanged }: {
   const [issue, setIssue] = useState('');
   const [exportingTrial, setExportingTrial] = useState(false);
   const [exportingMd, setExportingMd] = useState(false);
+  const [cleaningAttachments, setCleaningAttachments] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const unavailable = busy || working || !api.isDesktop;
 
@@ -99,6 +100,24 @@ export default function LibrarySettings({ children, busy, onChanged }: {
     });
   }
 
+  function cleanupAttachments() {
+    void run(async () => {
+      setCleaningAttachments(true);
+      try {
+        const res = await api.cleanupOrphanAttachments();
+        if (res.removedCount === 0) {
+          showToast({ message: `当前没有未引用的多余图片（已保留 ${res.keptCount} 张使用中图片）。`, tone: 'info' });
+        } else {
+          const kb = Math.max(1, Math.round(res.reclaimedBytes / 1024));
+          const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
+          showToast({ message: `已清理 ${res.removedCount} 张未引用图片，释放 ${sizeLabel}。`, tone: 'success' });
+        }
+      } finally {
+        setCleaningAttachments(false);
+      }
+    });
+  }
+
   function exportTrialPackage() {
     void run(async () => {
       setExportingTrial(true);
@@ -164,6 +183,12 @@ export default function LibrarySettings({ children, busy, onChanged }: {
         <span>导出 Markdown 文件夹<small>导出标准 .md、YAML 属性、[[双链]] 与附件</small></span>
         <button type="button" className="plain-button" disabled={unavailable} onClick={exportMarkdownFolder}>
           <Icon name="folderOpen" size={15} />{exportingMd ? '正在导出…' : '导出 Markdown'}
+        </button>
+      </div>
+      <div className="library-row">
+        <span>清理未引用图片附件<small>扫描本地 attachments 目录，仅清理不再被任何纸笺或历史引用的孤儿图片</small></span>
+        <button type="button" className="plain-button" disabled={unavailable} onClick={cleanupAttachments}>
+          <OutlineIcon name="trash" size={14} />{cleaningAttachments ? '正在清理…' : '清理多余图片'}
         </button>
       </div>
     </section>

@@ -264,6 +264,17 @@ impl Snapshot {
         self.entry_history = Arc::default();
     }
 
+    pub(crate) fn for_each_history_text(&self, mut visitor: impl FnMut(&str)) {
+        for records in self.entry_history.values() {
+            for record in records.iter() {
+                visitor(&record.text);
+                for row in &record.checklist {
+                    visitor(&row.text);
+                }
+            }
+        }
+    }
+
     fn remember_entry(&mut self, id: String, previous: Option<HistoryRecord>) {
         if let Some(previous) = previous {
             let history = Arc::make_mut(&mut self.entry_history);
@@ -450,6 +461,10 @@ pub enum Operation {
         id: String,
         trashed: bool,
     },
+    DeleteEntry {
+        id: String,
+    },
+    EmptyTrash,
     SetPriority {
         id: String,
         priority: PriorityUpdate,
@@ -1038,12 +1053,17 @@ impl Repository {
         pause_snapshot(&mut copy);
         copy.save_error = None;
         copy.saved_revision = copy.revision;
-        write_new(path, |output| write_snapshot(output, &copy))?;
+        if is_zip_backup_path(path) {
+            let active_dir = self.active_directory()?;
+            export_zip_backup(path, &copy, &active_dir)?;
+        } else {
+            write_new(path, |output| write_snapshot(output, &copy))?;
+        }
         Ok(path.to_string_lossy().into_owned())
     }
 
     pub fn preview_backup(&self, path: &Path) -> Result<BackupPreview, String> {
-        let (snapshot, source_version) = read_snapshot(path, true)?.ok_or("找不到所选备份文件。")?;
+        let (snapshot, source_version) = read_backup_snapshot(path)?.ok_or("找不到所选备份文件。")?;
         let mut state = self.state.lock().map_err(|_| "数据暂时不可用。")?;
         let _ = self.load(&mut state);
         let (generation, revision) = state
@@ -1121,6 +1141,9 @@ impl Repository {
         restored.lunar_imported = true;
         restored.data.start_completion_tracking(Local::now().date_naive());
         pause_snapshot(&mut restored);
+        if is_zip_backup_file(&selected_path)? {
+            restore_zip_attachments(&selected_path, directory)?;
+        }
         auxiliary::write(&file, &restored)?;
         state.current = Some(restored.clone());
         state.load_error = None;
@@ -1228,6 +1251,114 @@ fn open_optional(path: &Path) -> Result<Option<File>, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("文件读取失败：{error}")),
     }
+}
+
+fn is_zip_backup_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+}
+
+fn is_zip_backup_file(path: &Path) -> Result<bool, String> {
+    if is_zip_backup_path(path) {
+        return Ok(true);
+    }
+    let Some(mut file) = open_optional(path)? else {
+        return Ok(false);
+    };
+    let mut magic = [0u8; 4];
+    Ok(file.read_exact(&mut magic).is_ok() && magic == [b'P', b'K', 0x03, 0x04])
+}
+
+fn read_backup_snapshot(path: &Path) -> Result<Option<(Snapshot, u32)>, String> {
+    if !is_zip_backup_file(path)? {
+        return read_snapshot(path, true);
+    }
+    let Some(file) = open_optional(path)? else {
+        return Ok(None);
+    };
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| "所选压缩备份已损坏或无法读取。")?;
+    let entry = archive
+        .by_name("edgenote-v3.json")
+        .map_err(|_| "备份包内缺少 edgenote-v3.json。")?;
+    const MAX_ZIP_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    entry
+        .take(MAX_ZIP_SNAPSHOT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("读取压缩备份主数据失败：{error}"))?;
+    if bytes.len() as u64 > MAX_ZIP_SNAPSHOT_BYTES {
+        return Err("备份包主数据体积超过安全上限（64 MB），原文件已保留。".into());
+    }
+    decode_snapshot(io::Cursor::new(bytes), true).map(Some)
+}
+
+fn export_zip_backup(path: &Path, snapshot: &Snapshot, data_dir: &Path) -> Result<(), String> {
+    let directory = path.parent().ok_or("无法确定备份目录。")?;
+    let json_bytes = serde_json::to_vec_pretty(snapshot)
+        .map_err(|error| format!("序列化备份内容失败：{error}"))?;
+    let referenced = crate::attachments::collect_referenced_assets(snapshot);
+    let temporary = tempfile::Builder::new()
+        .prefix("edgenote-backup-zip-")
+        .rand_bytes(12)
+        .suffix(".tmp")
+        .tempfile_in(directory)
+        .map_err(|error| format!("无法创建临时备份包：{error}"))?;
+    {
+        let mut zip = zip::ZipWriter::new(temporary.as_file());
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        zip.start_file("edgenote-v3.json", opts)
+            .and_then(|_| zip.write_all(&json_bytes).map_err(zip::result::ZipError::Io))
+            .map_err(|error| format!("写入备份包主数据失败：{error}"))?;
+        for filename in referenced {
+            if let Some(bytes) = crate::attachments::load_attachment_bytes(data_dir, &filename)? {
+                let entry_name = format!("attachments/{filename}");
+                zip.start_file(&entry_name, opts)
+                    .and_then(|_| zip.write_all(&bytes).map_err(zip::result::ZipError::Io))
+                    .map_err(|error| format!("写入备份包附件 {filename} 失败：{error}"))?;
+            }
+        }
+        zip.finish()
+            .map_err(|error| format!("封包备份文件失败：{error}"))?;
+        temporary
+            .as_file()
+            .sync_all()
+            .map_err(|error| format!("落盘备份包失败：{error}"))?;
+    }
+    temporary
+        .persist_noclobber(path)
+        .map_err(|error| format!("无法新建备份包（已有文件不会被覆盖）：{}", error.error))?;
+    Ok(())
+}
+
+fn restore_zip_attachments(path: &Path, target_dir: &Path) -> Result<(), String> {
+    let file = File::open(path).map_err(|error| format!("无法读取备份包附件：{error}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| "所选压缩备份已损坏或无法读取。")?;
+    for idx in 0..archive.len() {
+        let mut entry = archive
+            .by_index(idx)
+            .map_err(|_| "读取备份包附件条目失败。")?;
+        let name = entry.name().replace('\\', "/");
+        let Some(filename) = name.strip_prefix("attachments/") else {
+            continue;
+        };
+        if filename.is_empty() || filename.contains('/') {
+            continue;
+        }
+        let Ok((clean, _)) = crate::attachments::parse_asset_filename(filename) else {
+            continue;
+        };
+        if entry.size() > 8 * 1024 * 1024 {
+            return Err("备份包中存在超出 8 MB 限制的异常附件。".into());
+        }
+        let mut bytes = Vec::with_capacity(entry.size() as usize);
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("读取备份包附件 {clean} 失败：{error}"))?;
+        crate::attachments::write_attachment_bytes(target_dir, &clean, &bytes)?;
+    }
+    Ok(())
 }
 
 fn read_snapshot(path: &Path, allow_legacy: bool) -> Result<Option<(Snapshot, u32)>, String> {
@@ -1424,6 +1555,20 @@ fn validate_entry_history(snapshot: &Snapshot) -> Result<(), String> {
     Ok(())
 }
 
+fn credit_spirit_completion(data: &mut AppData) {
+    if !data.settings.floating_ball_spirit {
+        return;
+    }
+    let stats = data
+        .settings
+        .spirit_stats
+        .get_or_insert_with(crate::storage::SpiritStats::default);
+    stats.total_completed = stats.total_completed.saturating_add(1);
+    if stats.first_active_date.is_none() {
+        stats.first_active_date = Some(Local::now().format("%Y-%m-%d").to_string());
+    }
+}
+
 fn deactivate_entry(snapshot: &mut Snapshot, id: &str) {
     if let Some(window) = snapshot.workspace.windows.get_mut(id) {
         window.visible = false;
@@ -1439,6 +1584,63 @@ fn deactivate_entry(snapshot: &mut Snapshot, id: &str) {
         focus.status = "paused".into();
         focus.checkpoint_id = None;
     }
+}
+
+fn purge_trashed_entries(snapshot: &mut Snapshot, targets: &HashSet<String>) -> bool {
+    let before = snapshot.data.items.len();
+    snapshot
+        .data
+        .items
+        .retain(|item| !(item.trashed && targets.contains(&item.id)));
+    if snapshot.data.items.len() == before {
+        return false;
+    }
+    if snapshot
+        .workspace
+        .current_entry_id
+        .as_ref()
+        .is_some_and(|id| targets.contains(id))
+    {
+        snapshot.workspace.current_entry_id = None;
+    }
+    snapshot.workspace.island_order.retain(|id| !targets.contains(id));
+    snapshot.workspace.nodes.retain(|id, _| !targets.contains(id));
+    snapshot
+        .workspace
+        .links
+        .retain(|link| !targets.contains(&link.source_id) && !targets.contains(&link.target_id));
+    snapshot.workspace.windows.retain(|id, _| !targets.contains(id));
+    if snapshot
+        .focus
+        .as_ref()
+        .is_some_and(|focus| targets.contains(&focus.entry_id))
+    {
+        snapshot.focus = None;
+    }
+    snapshot
+        .reminders
+        .receipts
+        .retain(|receipt| !targets.contains(&receipt.item_id));
+    if !snapshot.entry_history.is_empty() {
+        let history = Arc::make_mut(&mut snapshot.entry_history);
+        history.retain(|id, _| !targets.contains(id));
+    }
+    if snapshot
+        .data
+        .draft
+        .editing_id
+        .as_ref()
+        .is_some_and(|id| targets.contains(id))
+    {
+        snapshot.data.draft = AppData::default().draft;
+    }
+    snapshot.data.drafts.retain(|_, draft| {
+        !draft
+            .editing_id
+            .as_ref()
+            .is_some_and(|id| targets.contains(id))
+    });
+    true
 }
 
 fn valid_coord(value: f64) -> bool {
@@ -1692,7 +1894,11 @@ fn change(
             }
         }
         Operation::SetDone { id, date, done } => {
-            return set_done(&mut snapshot.data, &id, date.as_deref(), done, &now);
+            let changed = set_done(&mut snapshot.data, &id, date.as_deref(), done, &now)?;
+            if changed && done {
+                credit_spirit_completion(&mut snapshot.data);
+            }
+            return Ok(changed);
         }
         Operation::SetArchived { id, archived } => {
             let item = item_mut(snapshot, &id)?;
@@ -1715,6 +1921,29 @@ fn change(
             if trashed {
                 deactivate_entry(snapshot, &id);
             }
+        }
+        Operation::DeleteEntry { id } => {
+            let Some(item) = snapshot.data.items.iter().find(|item| item.id == id) else {
+                return Ok(false);
+            };
+            if !item.trashed {
+                return Err("请先将纸笺移入废纸篓后再彻底删除。".into());
+            }
+            let targets = HashSet::from([id]);
+            return Ok(purge_trashed_entries(snapshot, &targets));
+        }
+        Operation::EmptyTrash => {
+            let targets: HashSet<String> = snapshot
+                .data
+                .items
+                .iter()
+                .filter(|item| item.trashed)
+                .map(|item| item.id.clone())
+                .collect();
+            if targets.is_empty() {
+                return Ok(false);
+            }
+            return Ok(purge_trashed_entries(snapshot, &targets));
         }
         Operation::SetChecklist {
             id,
@@ -2286,7 +2515,11 @@ fn change(
                     }
                     return Err("这次提醒已发生变化，请刷新后重试。".into());
                 }
-                return set_done(&mut snapshot.data, &item_id, Some(&date), true, &now);
+                let changed = set_done(&mut snapshot.data, &item_id, Some(&date), true, &now)?;
+                if changed {
+                    credit_spirit_completion(&mut snapshot.data);
+                }
+                return Ok(changed);
             }
             if receipt.status == "pending"
                 && !snapshot
@@ -4664,5 +4897,196 @@ mod tests {
         assert!(ledger.tick(&data, at(starts, 6)).1);
         assert_eq!(ledger.receipts.len(), 4);
         assert_eq!(ledger.receipts.last().unwrap().key, receipt_id);
+    }
+
+    #[test]
+    fn zip_backup_roundtrips_snapshot_and_attachments() {
+        let stamp = Local::now().timestamp_nanos_opt().unwrap();
+        let src_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work")
+            .join(format!("edgenote-zip-backup-src-{stamp}"));
+        let dst_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work")
+            .join(format!("edgenote-zip-backup-dst-{stamp}"));
+        let store = Repository::new(src_dir.clone());
+        let initial = store.load_snapshot().unwrap();
+        let png_used: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+        let png_orphan: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7, 6];
+        let used_url = crate::attachments::store_image_bytes(&src_dir, &png_used).unwrap();
+        let orphan_url = crate::attachments::store_image_bytes(&src_dir, &png_orphan).unwrap();
+        let used_name = used_url.strip_prefix("edgenote-asset://").unwrap().to_string();
+        let orphan_name = orphan_url.strip_prefix("edgenote-asset://").unwrap().to_string();
+
+        let created = store
+            .apply(
+                initial.generation,
+                create_entry("pic-note", &format!("封面图\n![cover]({used_url})"), None),
+            )
+            .unwrap();
+        assert!(created.error.is_none());
+
+        let zip_path = src_dir.join("full-backup.zip");
+        store.export_snapshot(&zip_path, false).unwrap();
+        assert!(zip_path.is_file());
+
+        let target = Repository::new(dst_dir.clone());
+        let target_initial = target.load_snapshot().unwrap();
+        let preview = target.preview_backup(&zip_path).unwrap();
+        assert!(preview.item_count >= 1);
+
+        let restored = target
+            .restore_backup(&zip_path, target_initial.generation, target_initial.revision)
+            .unwrap();
+        assert!(restored.data.items.iter().any(|item| item.id == "pic-note"));
+        assert_eq!(
+            fs::read(dst_dir.join("attachments").join(&used_name)).unwrap(),
+            png_used
+        );
+        assert!(
+            !dst_dir.join("attachments").join(&orphan_name).exists(),
+            "未被引用的孤儿图片不应被打包进备份"
+        );
+    }
+
+    #[test]
+    fn delete_entry_and_empty_trash_purge_related_state_and_unblock_category_delete() {
+        let stamp = Local::now().timestamp_nanos_opt().unwrap();
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work")
+            .join(format!("edgenote-empty-trash-{stamp}"));
+        let store = Repository::new(dir);
+        let initial = store.load_snapshot().unwrap();
+        let gen = initial.generation;
+
+        let cat = store
+            .apply(
+                gen,
+                Operation::SaveCategory {
+                    id: "temp-cat".into(),
+                    name: "临时分组".into(),
+                },
+            )
+            .unwrap();
+        assert!(cat.applied);
+        let e1 = store
+            .apply(
+                gen,
+                serde_json::from_value(serde_json::json!({
+                    "type": "saveEntry", "id": "t1", "kind": "note",
+                    "text": "待彻底删除一", "categoryId": "temp-cat"
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        let e2 = store
+            .apply(
+                gen,
+                serde_json::from_value(serde_json::json!({
+                    "type": "saveEntry", "id": "t2", "kind": "note",
+                    "text": "待彻底删除二", "categoryId": "temp-cat"
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        assert!(e1.applied && e2.applied);
+
+        // 未入废纸篓前拒绝直接彻底删除
+        let blocked_del = store
+            .apply(gen, Operation::DeleteEntry { id: "t1".into() })
+            .unwrap();
+        assert!(!blocked_del.applied && blocked_del.error.is_some());
+
+        // 移入废纸篓后，删除分类仍受保护；彻底清空废纸篓后即可顺畅删除分类
+        store
+            .apply(gen, Operation::SetTrashed { id: "t1".into(), trashed: true })
+            .unwrap();
+        store
+            .apply(gen, Operation::SetTrashed { id: "t2".into(), trashed: true })
+            .unwrap();
+        let blocked_cat = store
+            .apply(gen, Operation::DeleteCategory { id: "temp-cat".into() })
+            .unwrap();
+        assert!(!blocked_cat.applied && blocked_cat.error.is_some());
+
+        let del1 = store
+            .apply(gen, Operation::DeleteEntry { id: "t1".into() })
+            .unwrap();
+        assert!(del1.applied);
+        assert!(!del1.snapshot.data.items.iter().any(|i| i.id == "t1"));
+        assert!(del1.snapshot.data.items.iter().any(|i| i.id == "t2"));
+
+        let emptied = store.apply(gen, Operation::EmptyTrash).unwrap();
+        assert!(emptied.applied);
+        assert!(!emptied.snapshot.data.items.iter().any(|i| i.trashed));
+
+        let cat_del = store
+            .apply(gen, Operation::DeleteCategory { id: "temp-cat".into() })
+            .unwrap();
+        assert!(cat_del.applied);
+    }
+
+    #[test]
+    fn completing_entries_from_set_done_and_reminder_credits_spirit_stats() {
+        let stamp = Local::now().timestamp_nanos_opt().unwrap();
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../work")
+            .join(format!("edgenote-spirit-credit-{stamp}"));
+        let store = Repository::new(dir);
+        let initial = store.load_snapshot().unwrap();
+        let gen = initial.generation;
+
+        let mut settings = initial.data.settings.clone();
+        settings.floating_ball_spirit = true;
+        store
+            .apply(gen, Operation::SetSettings { settings })
+            .unwrap();
+        store
+            .apply(gen, create_entry("s1", "工作台勾选待办", None))
+            .unwrap();
+
+        let done_res = store
+            .apply(
+                gen,
+                Operation::SetDone {
+                    id: "s1".into(),
+                    date: None,
+                    done: true,
+                },
+            )
+            .unwrap();
+        assert!(done_res.applied);
+        assert_eq!(
+            done_res
+                .snapshot
+                .data
+                .settings
+                .spirit_stats
+                .as_ref()
+                .map(|s| s.total_completed),
+            Some(1)
+        );
+
+        // 幂等重复完成不递增 revision 且不会重复加分
+        let repeat = store
+            .apply(
+                gen,
+                Operation::SetDone {
+                    id: "s1".into(),
+                    date: None,
+                    done: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(repeat.snapshot.revision, done_res.snapshot.revision);
+        assert_eq!(
+            repeat
+                .snapshot
+                .data
+                .settings
+                .spirit_stats
+                .as_ref()
+                .map(|s| s.total_completed),
+            Some(1)
+        );
     }
 }

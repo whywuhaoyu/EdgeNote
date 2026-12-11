@@ -1706,11 +1706,15 @@ export default function IslandAppearanceSettings({ settings, categories, default
                   { key: 'idle', label: '日常', scene: 'idle' as const, mood: undefined },
                   { key: 'happy', label: '开心', scene: 'idle' as const, mood: 'happy' as SpiritMood },
                   { key: 'focus', label: '专注', scene: 'focus' as const, mood: undefined },
-                  { key: 'deadline', label: '临期', scene: 'deadline' as const, mood: undefined },
                   { key: 'overdue', label: '逾期', scene: 'overdue' as const, mood: undefined },
+                  { key: 'teary', label: '委屈', scene: 'idle' as const, mood: 'teary' as SpiritMood },
+                  { key: 'proud', label: '得意', scene: 'idle' as const, mood: 'proud' as SpiritMood },
+                  { key: 'idea', label: '灵光', scene: 'idle' as const, mood: 'idea' as SpiritMood },
+                  { key: 'vibing', label: '哼歌', scene: 'idle' as const, mood: 'vibing' as SpiritMood },
+                  { key: 'peek', label: '偷看', scene: 'idle' as const, mood: 'peek' as SpiritMood },
+                  { key: 'yawn', label: '哈欠', scene: 'idle' as const, mood: 'yawn' as SpiritMood },
                   { key: 'sleepy', label: '犯困', scene: 'idle' as const, mood: 'sleepy' as SpiritMood },
                   { key: 'dizzy', label: '眩晕', scene: 'idle' as const, mood: 'dizzy' as SpiritMood },
-                  { key: 'star', label: '惊艳', scene: 'idle' as const, mood: 'star' as SpiritMood },
                 ]).map(item => {
                   const active = ballMode === 'compact' && selectedBallScene === item.scene && spiritPreviewMood === item.mood;
                   return (

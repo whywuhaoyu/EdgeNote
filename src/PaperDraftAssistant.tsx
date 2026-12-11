@@ -19,11 +19,14 @@ export function PaperDraftAssistant({ target, disabled, sourceText, onOpenServic
   const [error, setError] = useState('');
   const { connection, current, loading } = useAiServices();
   const available = !loading && Boolean(connection && current?.credentialSaved);
-  const hasSourceText = target === 'entry' && Boolean(sourceText?.trim());
+  const trimmedSource = sourceText?.trim() ?? '';
+  const hasSourceText = target === 'entry' && Boolean(trimmedSource);
+  const sourceTruncated = target === 'entry' && [...trimmedSource].length > 8000;
   const hasExistingBody = target === 'entry' && Boolean(sourceText && sourceText.includes('\n') && sourceText.slice(sourceText.indexOf('\n') + 1).trim());
   const generate = async (organizeSource = false) => {
+    const sourceSlice = [...trimmedSource].slice(0, 8000).join('');
     const brief = organizeSource
-      ? [description.trim() ? `补充要求：${description.trim()}` : '', `待整理内容：\n${sourceText?.trim().slice(0, 1200) ?? ''}`].filter(Boolean).join('\n')
+      ? [description.trim() ? `补充要求：${description.trim()}` : '', `待整理内容：\n${sourceSlice}`].filter(Boolean).join('\n')
       : description.trim();
     if (!connection || !available || !brief || busy) return;
     setBusy(true);
@@ -66,6 +69,7 @@ export function PaperDraftAssistant({ target, disabled, sourceText, onOpenServic
         {suggestion && <div className="paper-draft-suggestion" role="group" aria-label="AI 草稿建议">
           <strong>{suggestion.title}</strong>
           <MarkdownContent value={suggestion.body} />
+          {sourceTruncated && <p role="status">当前正文超过 8000 字，仅整理了前 8000 字，建议使用「追加到末尾」避免覆盖后文。</p>}
           <div className="paper-draft-actions">
             <button type="button" className="primary-button" disabled={disabled || busy}
               onClick={() => applyDraft('append')}>{hasExistingBody ? '追加到末尾' : '使用草稿'}</button>

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const INDEX_FILE: &str = "edgenote-index.db";
-const INDEX_SCHEMA_VERSION: &str = "1";
+const INDEX_SCHEMA_VERSION: &str = "2";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -194,6 +194,29 @@ fn extract_snippet(body: &str, query: &str) -> String {
         .unwrap_or_default()
 }
 
+fn compose_searchable_body(body: &str, item: &Item) -> String {
+    if item.checklist.is_empty() && item.references.is_empty() {
+        return body.to_string();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if !body.is_empty() {
+        parts.push(body.to_string());
+    }
+    for row in &item.checklist {
+        let t = row.text.trim();
+        if !t.is_empty() {
+            parts.push(t.to_string());
+        }
+    }
+    for reference in &item.references {
+        let target = reference.target().trim();
+        if !target.is_empty() {
+            parts.push(target.to_string());
+        }
+    }
+    parts.join("\n")
+}
+
 fn init_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "
@@ -215,7 +238,8 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
             tags TEXT NOT NULL,
             kind TEXT NOT NULL,
             archived INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
+            updated_at INTEGER NOT NULL,
+            item_rev INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(
@@ -228,7 +252,30 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
         );
         ",
     )
-    .map_err(|e| format!("初始化 SQLite FTS5 索引失败：{e}"))
+    .map_err(|e| format!("初始化 SQLite FTS5 索引失败：{e}"))?;
+
+    // 旧版 v1 索引表缺少 item_rev 列时自动补列，配合 schema=2 触发一次重建即可平滑升级。
+    let has_item_rev: bool = conn
+        .prepare("PRAGMA table_info(entries)")
+        .and_then(|mut stmt| {
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let name: String = row.get(1)?;
+                if name == "item_rev" {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+        .unwrap_or(false);
+    if !has_item_rev {
+        conn.execute(
+            "ALTER TABLE entries ADD COLUMN item_rev INTEGER NOT NULL DEFAULT 0",
+            [],
+        )
+        .map_err(|e| format!("升级索引表结构失败：{e}"))?;
+    }
+    Ok(())
 }
 
 fn open_connection(directory: &Path) -> Result<Connection, String> {
@@ -280,15 +327,17 @@ fn upsert_item_in_tx(tx: &Connection, item: &Item, category: &str) -> Result<(),
         return Ok(());
     }
 
-    let (title, body) = split_title_and_body(&item.text);
+    let (title, raw_body) = split_title_and_body(&item.text);
+    let body = compose_searchable_body(&raw_body, item);
     let tags_joined = item.tags.join(" ");
     let updated_ms = parse_updated_ms(&item.updated_at);
     let archived = if item.archived { 1i64 } else { 0i64 };
+    let item_rev = item.revision as i64;
 
     tx.execute(
-        "INSERT INTO entries (id, title, body, category, tags, kind, archived, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![item.id, title, body, category, tags_joined, item.kind, archived, updated_ms],
+        "INSERT INTO entries (id, title, body, category, tags, kind, archived, updated_at, item_rev)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![item.id, title, body, category, tags_joined, item.kind, archived, updated_ms, item_rev],
     )
     .map_err(|e| format!("写入索引表失败：{e}"))?;
 
@@ -324,8 +373,8 @@ fn rebuild_all(conn: &mut Connection, snapshot: &Snapshot) -> Result<(), String>
     {
         let mut insert_entry = tx
             .prepare_cached(
-                "INSERT INTO entries (id, title, body, category, tags, kind, archived, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO entries (id, title, body, category, tags, kind, archived, updated_at, item_rev)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )
             .map_err(|e| format!("准备 entries 写入语句失败：{e}"))?;
         let mut insert_fts = tx
@@ -344,10 +393,12 @@ fn rebuild_all(conn: &mut Connection, snapshot: &Snapshot) -> Result<(), String>
                 .as_deref()
                 .and_then(|id| category_names.get(id).copied())
                 .unwrap_or("未分类");
-            let (title, body) = split_title_and_body(&item.text);
+            let (title, raw_body) = split_title_and_body(&item.text);
+            let body = compose_searchable_body(&raw_body, item);
             let tags_joined = item.tags.join(" ");
             let updated_ms = parse_updated_ms(&item.updated_at);
             let archived = if item.archived { 1i64 } else { 0i64 };
+            let item_rev = item.revision as i64;
 
             insert_entry
                 .execute(params![
@@ -358,7 +409,8 @@ fn rebuild_all(conn: &mut Connection, snapshot: &Snapshot) -> Result<(), String>
                     tags_joined,
                     item.kind,
                     archived,
-                    updated_ms
+                    updated_ms,
+                    item_rev
                 ])
                 .map_err(|e| format!("批量写入索引失败：{e}"))?;
             insert_fts
@@ -379,15 +431,83 @@ fn rebuild_all(conn: &mut Connection, snapshot: &Snapshot) -> Result<(), String>
     tx.commit().map_err(|e| format!("提交索引重建事务失败：{e}"))
 }
 
+fn sync_diff(conn: &mut Connection, snapshot: &Snapshot) -> Result<(), String> {
+    let category_names: HashMap<&str, &str> = snapshot
+        .data
+        .categories
+        .iter()
+        .map(|cat| (cat.id.as_str(), cat.name.as_str()))
+        .collect();
+
+    let mut existing: HashMap<String, (i64, String, i64)> = HashMap::new();
+    {
+        let mut stmt = conn
+            .prepare_cached("SELECT id, item_rev, category, archived FROM entries")
+            .map_err(|e| format!("读取现有索引条目状态失败：{e}"))?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    (row.get::<_, i64>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?),
+                ))
+            })
+            .map_err(|e| format!("扫描现有索引条目失败：{e}"))?;
+        for row in rows {
+            let (id, state) = row.map_err(|e| format!("解析索引条目状态失败：{e}"))?;
+            existing.insert(id, state);
+        }
+    }
+
+    let mut to_upsert: Vec<(&Item, &str)> = Vec::new();
+    for item in &snapshot.data.items {
+        if item.trashed {
+            continue;
+        }
+        let category = item
+            .category_id
+            .as_deref()
+            .and_then(|id| category_names.get(id).copied())
+            .unwrap_or("未分类");
+        let archived = if item.archived { 1i64 } else { 0i64 };
+        let rev = item.revision as i64;
+        let unchanged = existing
+            .remove(&item.id)
+            .is_some_and(|(old_rev, old_cat, old_arch)| {
+                old_rev == rev && old_cat == category && old_arch == archived
+            });
+        if !unchanged {
+            to_upsert.push((item, category));
+        }
+    }
+    let to_delete: Vec<String> = existing.into_keys().collect();
+
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启差分索引同步事务失败：{e}"))?;
+    for id in &to_delete {
+        tx.execute("DELETE FROM entries WHERE id = ?1", params![id])
+            .map_err(|e| format!("删除过期索引条目失败：{e}"))?;
+        tx.execute("DELETE FROM entries_fts WHERE entry_id = ?1", params![id])
+            .map_err(|e| format!("删除过期全文索引失败：{e}"))?;
+    }
+    for (item, category) in to_upsert {
+        upsert_item_in_tx(&tx, item, category)?;
+    }
+    set_meta(&tx, "revision", &snapshot.revision.to_string())?;
+    tx.commit().map_err(|e| format!("提交差分索引同步事务失败：{e}"))
+}
+
 fn ensure_synced(conn: &mut Connection, snapshot: &Snapshot) -> Result<(), String> {
     let schema = get_meta(conn, "schema")?;
     let gen = get_meta(conn, "generation")?;
     let rev = get_meta(conn, "revision")?;
     if schema.as_deref() == Some(INDEX_SCHEMA_VERSION)
         && gen.as_deref() == Some(&snapshot.generation.to_string())
-        && rev.as_deref() == Some(&snapshot.revision.to_string())
     {
-        return Ok(());
+        if rev.as_deref() == Some(&snapshot.revision.to_string()) {
+            return Ok(());
+        }
+        return sync_diff(conn, snapshot);
     }
     rebuild_all(conn, snapshot)
 }
@@ -695,5 +815,46 @@ mod tests {
         index.close();
         assert!(index.inner.lock().unwrap().is_none());
         assert_eq!(index.search(dir.path(), &snap, "旧库锁定", false, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn incremental_diff_sync_indexes_checklist_and_references_without_full_rebuild() {
+        use crate::storage::{CaptureReference, ChecklistItem};
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::new(dir.path().to_path_buf());
+        let mut snap = repo.load_snapshot().unwrap();
+        let cat_id = snap.data.categories[0].id.clone();
+
+        let mut item = make_item("id-rich", "发布清单\n准备周五上线材料", &cat_id, vec![], false);
+        item.checklist.push(ChecklistItem {
+            id: "c1".into(),
+            text: "核对财税对账脚本".into(),
+            done: false,
+        });
+        item.references.push(CaptureReference::File {
+            target: r"E:\docs\release-runbook-v2.pdf".into(),
+        });
+        snap.data.items.push(item);
+        snap.revision = 2;
+
+        let index = SearchIndex::default();
+        let cl_hits = index.search(dir.path(), &snap, "财税对账", false, 10).unwrap();
+        assert_eq!(cl_hits.len(), 1);
+        assert_eq!(cl_hits[0].id, "id-rich");
+        assert!(cl_hits[0].snippet.contains("财税对账"));
+
+        let ref_hits = index.search(dir.path(), &snap, "release-runbook", false, 10).unwrap();
+        assert_eq!(ref_hits.len(), 1);
+        assert_eq!(ref_hits[0].id, "id-rich");
+
+        // 模拟仅设置变更（snapshot.revision 跳跃 50，但条目 revision 未变），差分同步应零重建保持命中
+        snap.revision = 52;
+        assert_eq!(index.search(dir.path(), &snap, "财税对账", false, 10).unwrap().len(), 1);
+
+        // 条目进入回收站后，差分同步自动从索引摘除
+        snap.data.items[0].trashed = true;
+        snap.data.items[0].revision += 1;
+        snap.revision = 53;
+        assert!(index.search(dir.path(), &snap, "财税对账", false, 10).unwrap().is_empty());
     }
 }

@@ -143,7 +143,8 @@ equal(utils.occurrencesOn([rolled], day('2026-10-08')).filter(x => x.done).map(x
 equal(utils.upcomingOccurrence(rolled, '2026-10-04').date, '2026-10-08');
 equal(utils.occurrencesOn([{ ...rolled, trashed: true }], day('2026-10-08')), []);
 equal(utils.effectiveDay(rolled.schedule, '2026-10-10'), '2026-10-10');
-equal(utils.effectiveDay(rolled.schedule, '2028-01-08'), '2028-01-08');
+// 超出内置法定调休日历年份（2028）时，按周末兜底顺延至下周一
+equal(utils.effectiveDay(rolled.schedule, '2028-01-08'), '2028-01-10');
 const detached = { ...rolled, previousSchedules: [{ from: '2026-10-01', until: '2026-10-05', schedule: rolled.schedule }], schedule: null };
 equal(utils.occurrencesOn([detached], day('2026-10-08')).map(x => x.originalDate).sort(), ['2026-10-01','2026-10-02','2026-10-03','2026-10-04']);
 equal(utils.upcomingOccurrence(detached, '2026-10-08').date, '2026-10-08');

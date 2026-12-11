@@ -364,7 +364,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   const activeTipCard = proactiveTipCard ?? tipCard;
   const fullTitle = activeTipCard?.title ?? (upcoming ? `${upcoming.title} · ${upcoming.label}` : display !== 'count' ? subject : undefined);
   const tipCardKey = activeTipCard
-    ? `${activeTipCard.speech ? '1' : '0'}\0${activeTipCard.title}\0${activeTipCard.meta ?? ''}\0${activeTipCard.countText ?? ''}\0${activeTipCard.paper}\0${activeTipCard.ink}\0${activeTipCard.accent}\0${activeTipCard.dotColor ?? ''}`
+    ? `${activeTipCard.speech ? '1' : '0'}\0${activeTipCard.thought ? '1' : '0'}\0${activeTipCard.speaker ?? ''}\0${activeTipCard.title}\0${activeTipCard.meta ?? ''}\0${activeTipCard.countText ?? ''}\0${activeTipCard.paper}\0${activeTipCard.ink}\0${activeTipCard.accent}\0${activeTipCard.dotColor ?? ''}`
     : '';
   const [tipDismissed, setTipDismissed] = useState(false);
   const showProactiveTip = isDesktop && Boolean(proactiveTipCard) && !pressed && !dragging;
@@ -377,11 +377,11 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
     const delay = showProactiveTip || keyboardHover ? 0 : 220;
     const timer = window.setTimeout(() => {
       requested = true;
-      void invoke('set_ball_title_tip', { text: fullTitle, card: activeTipCard ?? null }).catch(onError);
+      void invoke('set_ball_title_tip', { text: fullTitle, card: activeTipCard ?? null, proactive: showProactiveTip }).catch(onError);
     }, delay);
     return () => {
       window.clearTimeout(timer);
-      if (requested) void invoke('set_ball_title_tip', { text: null, card: null }).catch(onError);
+      if (requested) void invoke('set_ball_title_tip', { text: null, card: null, proactive: false }).catch(onError);
     };
     // 仅在卡片展示内容或配色实际变化时刷新原生分层提示，避免每秒空刷。
   }, [fullTitle, tipCardKey, keyboardHover, showProactiveTip, showTitleTip]);
@@ -472,7 +472,7 @@ export default function FloatingIslandButton({ pendingTaskCount, totalCount, act
   const hasSpiritOuterHalo = Boolean(
     spirit && spiritAccessory && spiritAccessory !== 'none' && spiritAccessory !== 'glasses',
   );
-  const spiritHaloMode = hasSpiritOuterHalo ? 'full' : spirit && shape !== 'capsule' ? 'plaque' : undefined;
+  const spiritHaloMode = hasSpiritOuterHalo ? 'full' : spirit && shape !== 'capsule' ? 'orb' : undefined;
 
   return <button ref={button} type="button" className="island-floating-ball island-ball-frame" data-testid="floating-island-ball" data-island-motion-part
     style={{ '--ball-device-pixel': devicePixel } as CSSProperties}

@@ -18,6 +18,7 @@ export interface BallActivityReadout {
 
 export interface BallTipCardPayload {
   title: string;
+  speaker?: string;
   meta?: string;
   countText?: string;
   paper: string;
@@ -28,6 +29,7 @@ export interface BallTipCardPayload {
   pillBg: string;
   dotColor?: string;
   speech?: boolean;
+  thought?: boolean;
 }
 
 export interface BallSummaryInput {
@@ -188,6 +190,7 @@ function isDarkHex(hex: string): boolean {
 
 export function buildBallTipCard({
   title,
+  speaker,
   meta,
   countText,
   theme,
@@ -196,8 +199,10 @@ export function buildBallTipCard({
   urgent,
   focused,
   speech,
+  thought,
 }: {
   title: string;
+  speaker?: string;
   meta?: string;
   countText?: string;
   theme: IslandTheme;
@@ -206,6 +211,7 @@ export function buildBallTipCard({
   urgent?: boolean;
   focused?: boolean;
   speech?: boolean;
+  thought?: boolean;
 }): BallTipCardPayload {
   const base = islandThemes[theme] ?? islandThemes.warm;
   const paper = palette?.paper ?? base.paper;
@@ -225,6 +231,7 @@ export function buildBallTipCard({
 
   return {
     title,
+    speaker: speaker?.trim() || undefined,
     meta: meta?.trim() || undefined,
     countText: countText?.trim() || undefined,
     paper,
@@ -235,5 +242,6 @@ export function buildBallTipCard({
     pillBg,
     dotColor,
     speech: speech || undefined,
+    thought: thought || undefined,
   };
 }

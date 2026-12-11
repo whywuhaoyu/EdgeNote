@@ -424,6 +424,8 @@ export type V2Operation = BallDesignAction | BallShellAction
   | { type: 'setChecklist'; id: string; expectedRevision: number; checklist: ChecklistItem[] }
   | { type: 'restoreEntryHistory'; id: string; revision: number; expectedRevision: number }
   | { type: 'setTrashed'; id: string; trashed: boolean }
+  | { type: 'deleteEntry'; id: string }
+  | { type: 'emptyTrash' }
   | { type: 'setPriority'; id: string; priority: PriorityLevel | boolean }
   | { type: 'setPinned'; id: string; pinned: boolean }
   | { type: 'saveDraft'; id: string; draft: Draft | null }

@@ -840,15 +840,95 @@ export function buildSpiritPreviewSamples(
   }));
 }
 
-export function buildIdleSpiritHoverSummary(ctx: SpiritCompanionContext): { title: string; meta: string; countText?: string } {
+export function buildSpiritTaskHoverSpeech(
+  ctx: SpiritCompanionContext,
+  input: {
+    subjectTitle: string;
+    scheduleMeta?: string;
+    countText?: string;
+    urgent?: boolean;
+    focused?: boolean;
+  },
+): { speaker: string; title: string; meta?: string; countText?: string; thought?: boolean } {
   const name = resolveSpiritName(ctx.spiritName);
+  const persona: SpiritPersona = ctx.persona ?? 'scholar';
+  const subject = clipText(input.subjectTitle, 32);
+  const countLine = input.countText ? `${input.countText} · 单击展开处理` : '单击展开纸笺面板';
+
+  if (input.focused) {
+    const line = persona === 'concise'
+      ? `正在专注「${subject}」。`
+      : persona === 'strict'
+        ? `专注中！盯紧「${subject}」，别分心乱切窗口。`
+        : persona === 'cheerful'
+          ? `心流模式全开！正在陪你攻克「${subject}」，加油鸭～`
+          : `静心专注「${subject}」中，我替你守着时间。`;
+    return {
+      speaker: `${name} · 陪你专注`,
+      title: line,
+      meta: input.scheduleMeta,
+      countText: countLine,
+    };
+  }
+
+  if (input.urgent) {
+    const line = persona === 'concise'
+      ? `紧急待办：「${subject}」。`
+      : persona === 'strict'
+        ? `都快火烧眉毛啦！「${subject}」赶紧点开处理掉！`
+        : persona === 'cheerful'
+          ? `滴滴～「${subject}」正等着你搭救呢，快点我处理吧！`
+          : `提醒一下，「${subject}」已经很紧急了，先处理它更稳妥。`;
+    return {
+      speaker: `${name} · 急事提醒`,
+      title: line,
+      meta: input.scheduleMeta,
+      countText: countLine,
+    };
+  }
+
+  const line = persona === 'concise'
+    ? `下一项：「${subject}」。`
+    : persona === 'strict'
+      ? `别忘了还有「${subject}」，趁现在顺手推进吧！`
+      : persona === 'cheerful'
+        ? `记着呢～下一件是「${subject}」，一步步来超轻松！`
+        : `记着呢，下一件是「${subject}」，按节奏推进就好。`;
+  return {
+    speaker: `${name} · 记挂着`,
+    title: line,
+    meta: input.scheduleMeta,
+    countText: countLine,
+  };
+}
+
+export function buildIdleSpiritHoverSummary(ctx: SpiritCompanionContext): { speaker: string; title: string; meta?: string; countText?: string; thought?: boolean } {
+  const name = resolveSpiritName(ctx.spiritName);
+  const persona: SpiritPersona = ctx.persona ?? 'scholar';
   const weatherText = ctx.weather
     ? `${locationShortName(ctx.weather)} ${ctx.weather.condition} ${Math.round(ctx.weather.temperature)}°C`
     : undefined;
   const lunarText = ctx.lunar?.solarTerm || ctx.lunar?.festivals?.[0] || ctx.lunar?.lunarDate;
+  const line = ctx.doneTodayCount > 0
+    ? (persona === 'strict'
+        ? `今天已经清空 ${ctx.doneTodayCount} 项了，表现不错，准你摸会鱼。`
+        : persona === 'cheerful'
+          ? `耶！今日 ${ctx.doneTodayCount} 项全清零啦，我正在桌面开心地晃悠呢～`
+          : persona === 'concise'
+            ? `今日已完成 ${ctx.doneTodayCount} 项，暂无待办。`
+            : `今日 ${ctx.doneTodayCount} 项已全部清零，案头清净，安心歇会儿吧。`)
+    : (persona === 'strict'
+        ? '今日清单还空着呢，有新想法赶紧记下来别漏了。'
+        : persona === 'cheerful'
+          ? '今天好轻松呀～有新灵感随时点我或者按 Ctrl+Alt+N 告诉我！'
+          : persona === 'concise'
+            ? '今日暂无待办，随时可新建纸笺。'
+            : '今日暂无待办，我正在案头静静守候着你。');
   return {
-    title: ctx.doneTodayCount > 0 ? `今日待办已清空（完成 ${ctx.doneTodayCount} 项）` : `今日暂无待办，${name}在岗守候中`,
-    meta: weatherText ?? (lunarText ? `农历 ${lunarText}` : `${name} · 空闲`),
-    countText: weatherText && lunarText ? lunarText : '单击展开面板',
+    speaker: `${name} · 悠闲守候`,
+    title: line,
+    meta: weatherText ?? (lunarText ? `农历 ${lunarText}` : undefined),
+    countText: weatherText && lunarText ? `农历 ${lunarText} · 单击展开` : '单击展开纸笺面板',
+    thought: true,
   };
 }

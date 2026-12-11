@@ -263,6 +263,7 @@ export const MarkdownTextarea = forwardRef<HTMLTextAreaElement, MarkdownEditorPr
       onEdit={onEdit}
       toolbarActions={toolbarActions}
       wikiTargets={wikiTargets}
+      onOpenWikiLink={onOpenWikiLink}
       onKeyDown={onKeyDown}
       onCompositionStart={() => onCompositionStart?.({} as never)}
       onCompositionEnd={() => onCompositionEnd?.({} as never)}
